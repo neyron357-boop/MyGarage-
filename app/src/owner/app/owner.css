@@ -269,9 +269,11 @@ ol {
 .places button:active svg {
   transform: scale(0.92);
 }
-/* (a photo, the way to the Home Screen: over the places too) */
+/* (a photo, the way to the Home Screen: over the places too — while it is the one in front: what a notification opens stands over it) */
 .page[data-rise] {
   bottom: calc(-50px - var(--sab));
+}
+.page[data-rise]:last-child {
   z-index: 20;
 }
 
@@ -284,11 +286,24 @@ ol {
   flex-direction: column;
   background: var(--bg);
 }
-.page {
+/* (the two that move are layers of their own — before they do, or it begins with drawing them; no more of them: motion.ts) */
+.place:not([data-off]) > .page:nth-last-child(-n + 2) {
   will-change: transform;
 }
-/* (covered: not drawn, its scroll and what it holds stay) */
-.page[data-under] {
+/* (over a screen another one slides over: how far it is behind; motion.ts) */
+.shade {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  background: #000;
+  opacity: 0;
+  pointer-events: none;
+}
+.page[data-moving] > .shade {
+  will-change: opacity;
+}
+/* (two screens down: not drawn, its scroll and what it holds stay) */
+.page[data-deep] {
   visibility: hidden;
 }
 .page + .page:not([data-rise])::before {
@@ -1919,7 +1934,14 @@ p.end {
   color: #fff;
 }
 .page:has(.viewer) {
-  background: rgba(0, 0, 0, var(--dark, 1));
+  background: none;
+}
+/* (its own layer: a photo pulled down, it only fades) */
+.viewer .black {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  will-change: opacity;
 }
 .viewer .bar {
   position: absolute;
@@ -1977,6 +1999,10 @@ p.end {
 .shot {
   width: 100%;
   height: 100%;
+}
+/* (a finger is always on the frame: the picture in it is changed for a sharper one under it, and the end of the touch would be lost) */
+.shot > * {
+  pointer-events: none;
 }
 .shot img {
   width: 100%;

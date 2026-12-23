@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { labourName, labourRenames, labourWords, partNames, plainLabour, typedOwnName } from './labourName';
+import { aiLabourTitle, labourName, labourRenames, labourWords, partNames, plainLabour, typedOwnName } from './labourName';
 import type { OrderItem } from './types';
 
 /* The labour charge named by the job's parts (v0.80): «LABOR CHARGE: GEAR FILTER, TRANSMISSION COOLER». */
@@ -26,6 +26,15 @@ describe('labourName', () => {
     expect(partNames(items, 'en')).toEqual(['GEAR FILTER', 'TRANSMISSION COOLER', 'ФИЛЬТР КПП']);
     expect(labourName('LABOR CHARGE', partNames(items, 'en'))).toBe('LABOR CHARGE: GEAR FILTER, TRANSMISSION COOLER, ФИЛЬТР КПП');
     expect(labourName('LABOR CHARGE: OLD', [])).toBe('LABOR CHARGE');
+  });
+
+  it('the kind of a part taken out of its name leaves no empty brackets (v1.114)', () => {
+    const items = ['WHEEL BEARING (ORIGINAL)', 'SHOCK ABSORBER (AFTERMARKET) FRONT', 'BRAKE PADS (COPY, RH)', 'HOSE (2 PCS)'].map((titleEn, position) => line({ titleEn, position }));
+    expect(partNames(items, 'en')).toEqual(['WHEEL BEARING', 'SHOCK ABSORBER FRONT', 'BRAKE PADS (, RH)', 'HOSE (2 PCS)']);
+    // The AI's words said for the names with their empty brackets are still these parts' (a job open when the app was updated).
+    const said = { labourAi: { parts: 'WHEEL BEARING ()|HOSE (2 PCS)', text: 'REPLACE WHEEL BEARING AND HOSE' } };
+    expect(aiLabourTitle(said, 'LABOR CHARGE', 'WHEEL BEARING|HOSE (2 PCS)')).toBe('LABOR CHARGE: REPLACE WHEEL BEARING AND HOSE');
+    expect(aiLabourTitle(said, 'LABOR CHARGE', 'WHEEL BEARING')).toBeUndefined();
   });
 
   it('what changes: a draft labour charge; not one told to the customer, done outside, or named by hand', () => {

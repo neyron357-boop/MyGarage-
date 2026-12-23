@@ -87,11 +87,11 @@ function itemAmounts(item) {
 }
 function amountsBeforeOff(item) {
   if (item.customerSupplied) return fromNet(0, item.vatRateBp);
-  const signed2 = (x) => item.kind === "discount" ? -Math.abs(x) : x;
+  const signed = (x) => item.kind === "discount" ? -Math.abs(x) : x;
   if (item.unitGrossFils !== void 0 && item.vatRateBp > 0) {
-    return fromGross(signed2(roundFils(item.qty * item.unitGrossFils)), item.vatRateBp);
+    return fromGross(signed(roundFils(item.qty * item.unitGrossFils)), item.vatRateBp);
   }
-  return fromNet(signed2(roundFils(item.qty * item.unitPriceFils)), item.vatRateBp);
+  return fromNet(signed(roundFils(item.qty * item.unitPriceFils)), item.vatRateBp);
 }
 function itemRangeGross(item) {
   const actual = itemAmounts(item).gross;
@@ -247,10 +247,10 @@ function jobsOwing(s) {
     const items = s.items.get(order.id) ?? [];
     const dueFils = orderDue(order, items, inv, s.payments.get(order.id) ?? []);
     if (!isCustomerDebt(order, dueFils)) return [];
-    const signed2 = (s.debts.get(order.id) ?? []).filter((d) => d.status === "open").sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+    const signed = (s.debts.get(order.id) ?? []).filter((d) => d.status === "open").sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
     const active = activeInvoice(inv);
     const totalFils = active ? active.totalFils : summarize(items).approvedGross;
-    return [{ order, dueFils, totalFils, since: active?.issuedAt ?? order.deliveredAt ?? order.closedAt ?? order.createdAt, workedAt: order.arrivedAt ?? order.createdAt, ...active ? { invoicedAt: active.issuedAt } : {}, dueDate: signed2?.dueDate }];
+    return [{ order, dueFils, totalFils, since: active?.issuedAt ?? order.deliveredAt ?? order.closedAt ?? order.createdAt, workedAt: order.arrivedAt ?? order.createdAt, ...active ? { invoicedAt: active.issuedAt } : {}, dueDate: signed?.dueDate }];
   });
 }
 var withPeople = (found, customers, vehicles) => found.flatMap((f) => {
@@ -544,7 +544,7 @@ function classify(e, ctx) {
   const type = hand ?? rec.type;
   const recorded = ctx.recordedAt.get(key2);
   const time = recorded && dubaiDate(recorded) === e.date ? dubaiTime(recorded) : void 0;
-  const signed2 = e.kind === "in" ? e.amountFils : -e.amountFils;
+  const signed = e.kind === "in" ? e.amountFils : -e.amountFils;
   const code = e.source === "expense" ? ctx.expenseCodes.get(e.category) : e.source === "credit" ? ctx.expenseCodes.get(e.credit?.categoryId ?? "") : e.source === "income" ? e.category : void 0;
   const canFund = e.kind === "out" && (e.purse === "cash" || e.purse === "card") && type !== "cash_adjustment" && type !== "internal_transfer";
   const funds = canFund ? (tag?.funds ?? []).filter((f) => f.fils > 0) : [];
@@ -557,8 +557,8 @@ function classify(e, ctx) {
     time,
     kind: e.kind,
     amountFils: e.amountFils,
-    cash: e.purse === "cash" ? signed2 : 0,
-    bank: e.purse === "card" ? signed2 : 0,
+    cash: e.purse === "cash" ? signed : 0,
+    bank: e.purse === "card" ? signed : 0,
     type,
     by: hand ? "hand" : rec.by,
     proposal: hand ? void 0 : rec.proposal,
@@ -739,9 +739,9 @@ function adviceRows(order, items) {
   }));
 }
 var adviceCar = (v) => [[v.make, v.model].filter(Boolean).join(" "), hasPlate(v.plate) ? formatPlate(v.plate, "en") : ""].filter(Boolean).join(" · ");
-function documentName(what, car) {
+function documentName(what2, car) {
   const name = car ? [[car.make, car.model].filter(Boolean).join(" "), hasPlate(car.plate) ? formatPlate(car.plate, "en") : ""].filter(Boolean).join(" - ") : "";
-  return `${[what, name].filter(Boolean).join(" - ").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim()}.pdf`;
+  return `${[what2, name].filter(Boolean).join(" - ").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim()}.pdf`;
 }
 var givenAsIssued = (inv, invoices, payments, order, customer) => !invoicePaidAt(inv, invoices, payments, order) && invoiceBuyer(inv.buyer, customer) === inv.buyer && paidOnInvoice(inv, invoices, payments) <= 0;
 var keptPdfHolds = (inv, m) => (!inv.edits?.length || m.createdAt >= invoiceSince(inv)) && (!m.name || m.name.startsWith(`${inv.number} `) || m.name === `${inv.number}.pdf`);
@@ -924,7 +924,7 @@ function buildLedger(input) {
   }
   const expenses = new Map(input.expenses.map((e) => [e.id, e]));
   const paid = /* @__PURE__ */ new Map();
-  const owed = (e) => {
+  const owed2 = (e) => {
     const to = input.owed ? owedToOf(e, input.owed) : void 0;
     const shop = shopBeside(e, to);
     return { owedTo: to?.name, ...shop ? { shop } : {} };
@@ -933,7 +933,7 @@ function buildLedger(input) {
   const salaries = new Map((input.salaries ?? []).filter((p) => p.expenseId).map((p) => [p.expenseId, p]));
   for (const e of input.expenses) {
     if (e.voidedAt) continue;
-    const left = e.method === "credit" ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), ...owed(e) } : e.lenderId ? owed(e) : {};
+    const left = e.method === "credit" ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), ...owed2(e) } : e.lenderId ? owed2(e) : {};
     const sp = salaries.get(e.id);
     const shown = sp && e.note === machineNote(sp) ? { ...e, note: void 0 } : e;
     raw.push({ ...expenseEntry(shown), ...left, ...linkOf(e.orderId, e.vehicleId, e.customerId), ...sp ? { salary: salaryOf(sp) } : {} });
@@ -941,7 +941,7 @@ function buildLedger(input) {
   for (const c of input.creditPayments ?? []) {
     const e = expenses.get(c.expenseId);
     if (c.voidedAt || !e) continue;
-    raw.push({ ...creditEntry(c, e), ...owed(e), ...linkOf(e.orderId, e.vehicleId, e.customerId) });
+    raw.push({ ...creditEntry(c, e), ...owed2(e), ...linkOf(e.orderId, e.vehicleId, e.customerId) });
   }
   for (const m of input.movements) {
     if (m.paymentId || m.expenseId || m.incomeId || m.creditPaymentId) continue;
@@ -1965,8 +1965,8 @@ function stockCarFile(make, model) {
 // src/domain/visitPhotos.ts
 var visitAt = (o) => o.arrivedAt ?? o.createdAt;
 function photoOf(m, visits) {
-  const own = m.visit ? visits.find((o2) => o2.id === m.visit) : void 0;
-  const o = own ?? visits.filter((x) => visitAt(x) <= m.createdAt).sort((a, b) => visitAt(b).localeCompare(visitAt(a)) || b.createdAt.localeCompare(a.createdAt))[0];
+  const own2 = m.visit ? visits.find((o2) => o2.id === m.visit) : void 0;
+  const o = own2 ?? visits.filter((x) => visitAt(x) <= m.createdAt).sort((a, b) => visitAt(b).localeCompare(visitAt(a)) || b.createdAt.localeCompare(a.createdAt))[0];
   return { id: m.id, visit: o?.id, at: o ? visitAt(o) : m.createdAt, made: m.createdAt };
 }
 var photosByVisit = (photos, visits) => photos.map((m) => photoOf(m, visits)).sort((a, b) => a.at.localeCompare(b.at) || a.made.localeCompare(b.made));
@@ -2000,35 +2000,11 @@ var EN = {
   /** The same in a sum of several: «313.75 cash + 1,004.85 card». */
   by: { cash: "cash", card: "card", transfer: "bank transfer", cheque: "cheque", you: "by you", youIn: "to you", credit: "on credit" },
   count: { even: "Matched", short: "{sum} short", over: "{sum} over" },
-  /** What happened to the money — the first words of a notification. */
-  did: {
-    in: "Came in {sum}",
-    out: "Went out {sum}",
-    youIn: "You received {sum}",
-    youOut: "You paid {sum}",
-    toYou: "Handed to you {sum}",
-    fromYou: "Received from you {sum}",
-    credit: "Bought on credit {sum}",
-    toBank: "Moved to the bank {sum}",
-    toBox: "Taken from the bank {sum}",
-    fix: "Cash corrected {sum}",
-    even: "Cash counted: it matched",
-    short: "Cash counted: {sum} short",
-    over: "Cash counted: {sum} over"
-  },
   notPaid: "Not paid yet",
   owedTo: "owed to {who}",
-  paidFull: "paid in full",
   stillToPay: "{sum} still to pay",
-  /** («Counted» is said of the banknotes only.) */
-  notCounted: "It is out of the totals now",
-  /** The evening: «Today: in 1,522.50, out 1,241.25 AED». */
-  dayIs: "{day}: {what} AED",
-  dayIn: "in {sum}",
-  dayOut: "out {sum}",
   /** Written down after yesterday's evening, for days before today. */
-  dayAlso: "For earlier days: {what} AED",
-  notCountedAll: "They are out of the totals now",
+  dayAlso: "For earlier days: {what}",
   forDay: "On {day}",
   corrected: "Corrected",
   was: "was {what}",
@@ -2042,7 +2018,7 @@ var EN = {
   more: "and {n} more",
   refunds: "Refunds to customers",
   other: "Other",
-  helloTitle: "Notifications are on",
+  helloTitle: "🔔 Notifications are on",
   helloBody: "You will see every operation here."
 };
 var RU = {
@@ -2068,34 +2044,13 @@ var RU = {
   way: { cash: "Наличные", card: "Карта", transfer: "Перевод", cheque: "Банковский чек", youIn: "Заплатили вам", youOut: "Заплатили вы", credit: "В долг" },
   by: { cash: "наличными", card: "картой", transfer: "переводом", cheque: "банковским чеком", you: "вами", youIn: "вам", credit: "в долг" },
   count: { even: "Сошлось", short: "Не хватило {sum}", over: "Лишних {sum}" },
-  did: {
-    in: "Пришло {sum}",
-    out: "Ушло {sum}",
-    youIn: "Вы получили {sum}",
-    youOut: "Вы заплатили {sum}",
-    toYou: "Передано вам {sum}",
-    fromYou: "Получено от вас {sum}",
-    credit: "Куплено в долг {sum}",
-    toBank: "Отдано в банк {sum}",
-    toBox: "Взято из банка {sum}",
-    fix: "Наличные исправлены {sum}",
-    even: "Наличные пересчитаны: сошлось",
-    short: "Наличные пересчитаны: не хватило {sum}",
-    over: "Наличные пересчитаны: лишних {sum}"
-  },
   notPaid: "Ещё не оплачено",
   owedTo: "гараж должен: {who}",
-  paidFull: "оплачено полностью",
   stillToPay: "осталось доплатить {sum}",
-  notCounted: "В суммы больше не входит",
-  dayIs: "{day}: {what} AED",
-  dayIn: "пришло {sum}",
-  dayOut: "ушло {sum}",
-  dayAlso: "За прошлые дни: {what} AED",
-  notCountedAll: "В суммы больше не входят",
+  dayAlso: "За прошлые дни: {what}",
   forDay: "{day}",
   corrected: "Исправлено",
-  was: "было {what}",
+  was: "раньше: {what}",
   cancelled: "Отменено",
   many: "Операций: {n}",
   in: "Пришло",
@@ -2106,7 +2061,7 @@ var RU = {
   more: "и ещё {n}",
   refunds: "Возвраты клиентам",
   other: "Прочее",
-  helloTitle: "Уведомления включены",
+  helloTitle: "🔔 Уведомления включены",
   helloBody: "Здесь будет каждая операция."
 };
 var DICT = { en: EN, ru: RU };
@@ -2116,7 +2071,6 @@ function sum(fils) {
   const a = Math.abs(Math.round(fils));
   return `${Math.round(fils) < 0 ? "−" : ""}${String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${String(a % 100).padStart(2, "0")}`;
 }
-var signed = (o) => `${o.f === 0 ? "" : o.dir === "in" ? "+" : o.dir === "out" ? "−" : ""}${sum(o.f)}`;
 var LOCALE = { en: "en-GB", ru: "ru-RU" };
 var fmts = /* @__PURE__ */ new Map();
 var fmt = (lang, key2, o) => {
@@ -2138,7 +2092,8 @@ function dayHead(d, lang, today) {
 var monthText = (m, lang) => cap(`${fmt(lang, "mon", { month: "long" }).format(noon(`${m}-15`))} ${m.slice(0, 4)}`);
 var monthShort = (m, lang, today) => cap(m.slice(0, 4) === today.slice(0, 4) ? fmt(lang, "mon", { month: "long" }).format(noon(`${m}-15`)) : monthText(m, lang));
 var SHORT = new Set("oil air fan cap rod arm hub rim tie top new old car key bar pad pin nut kit set for and the of to in on at by or no per all box gas jet jaw cut fix fit wax rag mat van bus tyre tire end rear left side seal both low high mid out off up down work item hand hose pump belt bulb lamp door lock wash tea gum tap bag ink pen".split(" "));
-function calm(text) {
+function calm(raw) {
+  const text = raw.replace(/\s*\(\s*\)/g, "");
   if (!text || new RegExp("\\p{Ll}", "u").test(text)) return text.replace(new RegExp("^\\s*\\p{Ll}", "u"), (c) => c.toUpperCase());
   const out = text.replace(/[\p{L}\p{N}][\p{L}\p{N}’'-]*/gu, (w) => {
     if (/\d/.test(w)) return w;
@@ -2188,9 +2143,9 @@ var isNumber = (s) => /^#?[\w/-]*\d[\w/-]*$/.test(s) && !/\s/.test(s);
 function titleOf(o, cats, lang) {
   switch (o.kind) {
     case "customer":
-      return o.who || o.job?.who || o.job?.car || kindWord(o, lang);
+      return o.who || o.job?.who || o.job?.car || (o.note && !isNumber(o.note) ? calm(o.note) : void 0) || kindWord(o, lang);
     case "refund":
-      return o.who || o.job?.who || kindWord(o, lang);
+      return o.who || o.job?.who || o.job?.car || kindWord(o, lang);
     case "expense":
     case "credit_buy":
       return things(o, lang) || (o.note && !isNumber(o.note) ? calm(o.note) : void 0) || catName(o, cats, lang) || o.who || kindWord(o, lang);
@@ -2204,12 +2159,7 @@ function titleOf(o, cats, lang) {
       return kindWord(o, lang);
   }
 }
-function didWord(o, lang, f = o.f) {
-  const w = wordsOf(lang).did;
-  if (o.kind === "count") return o.count.diff === 0 ? w.even : fill(o.count.diff < 0 ? w.short : w.over, { sum: sum(Math.abs(o.count.diff)) });
-  const say = o.kind === "from_you" ? w.fromYou : o.kind === "to_you" ? w.toYou : o.kind === "credit_buy" ? w.credit : o.kind === "move" ? o.dir === "in" ? w.toBox : w.toBank : o.kind === "fix" ? w.fix : o.way === "you" ? o.dir === "in" ? w.youIn : w.youOut : o.dir === "in" ? w.in : w.out;
-  return fill(say, { sum: `${o.kind === "fix" ? signed({ dir: o.dir, f }) : sum(f)} AED` });
-}
+var wayWas = (o, lang) => lang === "ru" ? wayWord(o, lang).toLowerCase() : wayWord(o, lang);
 function countWord(c, lang) {
   const w = wordsOf(lang).count;
   return c.diff === 0 ? w.even : fill(c.diff < 0 ? w.short : w.over, { sum: sum(Math.abs(c.diff)) });
@@ -2311,7 +2261,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
   const today = dubaiDate(now);
   const settings = r.settings ?? {};
   const opening = openingCash(r.cashClosings, settings.cashStartFils);
-  const owed = owedIndex(r.suppliers, r.lenders);
+  const owed2 = owedIndex(r.suppliers, r.lenders);
   const book = buildLedger({
     cashStartFils: opening.fils,
     cardStartFils: settings.cardStartFils ?? 0,
@@ -2322,7 +2272,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     closings: r.cashClosings,
     creditPayments: r.creditPayments,
     orders: r.orders,
-    owed,
+    owed: owed2,
     salaries: r.salaryPayments
   });
   const recordedAt = recordedAtOf({ payments: r.payments, incomes: r.incomes, expenses: r.expenses, creditPayments: r.creditPayments, movements: r.cashMovements, closings: r.cashClosings });
@@ -2363,7 +2313,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
   );
   const visitsOf = groupBy(r.orders, (o) => o.vehicleId);
   const photos = new Map([...covers].map(([id, list2]) => [id, photosByVisit(list2, visitsOf.get(id) ?? [])]));
-  const carOf = (vehicleId) => {
+  const carOf2 = (vehicleId) => {
     const v = vehicleId ? vehicles.get(vehicleId) : void 0;
     if (!v) return {};
     const car = [v.make, v.model].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
@@ -2381,9 +2331,9 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     const o = orderId ? orders.get(orderId) : void 0;
     if (o) {
       const who = nameOf(customerTitle(customers.get(o.customerId)));
-      return { n: o.number, ...carOf(o.vehicleId), ...who ? { who } : {}, ...customers.has(o.customerId) ? { c: o.customerId } : {}, ...looksOf(o.vehicleId, o) };
+      return { n: o.number, ...carOf2(o.vehicleId), ...who ? { who } : {}, ...customers.has(o.customerId) ? { c: o.customerId } : {}, ...looksOf(o.vehicleId, o) };
     }
-    const car = carOf(vehicleId);
+    const car = carOf2(vehicleId);
     return car.car || car.plate ? { n: 0, ...car, ...looksOf(vehicleId) } : void 0;
   };
   const dueOf = (o) => orderDue(o, itemsOf.get(o.id) ?? [], invoicesOf.get(o.id) ?? [], paymentsOf.get(o.id) ?? []);
@@ -2422,8 +2372,8 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     if (e?.source === "credit") {
       const bought2 = expenses.get(e.credit?.expenseId ?? "");
       const p = bought2 ? paperOf(bought2) : void 0;
-      const what = p?.lines.length ? p.lines.map((l) => l.qty !== 1 ? `${l.name} × ${l.qty}` : l.name).join(", ") : p?.note;
-      if (what) out.note = what;
+      const what2 = p?.lines.length ? p.lines.map((l) => l.qty !== 1 ? `${l.name} × ${l.qty}` : l.name).join(", ") : p?.note;
+      if (what2) out.note = what2;
     } else if (kind !== "count" && paper.note && paper.note !== o.counterparty) out.note = paper.note;
     if (paper.lines?.length) out.lines = paper.lines.map((l) => l.unitFils ? [l.name, l.qty, l.unitFils] : [l.name, l.qty]);
     if (kind === "expense" || kind === "salary" || kind === "credit_buy" || kind === "debt_paid") out.cat = cat(o.categoryId ?? "", expenseCat.get(o.categoryId ?? ""));
@@ -2444,7 +2394,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     if (e?.source === "income" && e.category === "debt") {
       const jobs = (spread.get(e.id) ?? []).flatMap((p) => {
         const j = orders.get(p.orderId);
-        return j ? [{ n: j.number, ...carOf(j.vehicleId).car ? { car: carOf(j.vehicleId).car } : {}, f: p.kind === "refund" ? -p.amountFils : p.amountFils }] : [];
+        return j ? [{ n: j.number, ...carOf2(j.vehicleId).car ? { car: carOf2(j.vehicleId).car } : {}, f: p.kind === "refund" ? -p.amountFils : p.amountFils }] : [];
       });
       const old = (incomes.get(e.id)?.historyParts ?? []).reduce((s, h) => s + h.amountFils, 0);
       if (jobs.length || old) out.paid = { jobs: jobs.sort((a, b) => a.n - b.n), ...old ? { old } : {} };
@@ -2489,9 +2439,9 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
   const { creditors, loose } = groupCredits(credits, r.suppliers, r.lenders);
   const bought = (c, to) => {
     const p = paperOf(c.expense);
-    const what = p.lines.length ? p.lines.map((l) => l.qty !== 1 ? `${l.name} × ${l.qty}` : l.name).join(", ") : p.note;
+    const what2 = p.lines.length ? p.lines.map((l) => l.qty !== 1 ? `${l.name} × ${l.qty}` : l.name).join(", ") : p.note;
     const shop = shopBeside(c.expense, to);
-    return { k: opKey("expense", c.expense.id), d: c.expense.date, f: c.expense.amountFils, left: c.leftFils, ...what ? { what } : {}, ...shop ? { shop: nameOf(shop) } : {} };
+    return { k: opKey("expense", c.expense.id), d: c.expense.date, f: c.expense.amountFils, left: c.leftFils, ...what2 ? { what: what2 } : {}, ...shop ? { shop: nameOf(shop) } : {} };
   };
   const owedTo = [
     ...creditors.map((c) => ({ id: c.key, who: nameOf(c.name), f: c.leftFils, items: c.credits.map((x) => bought(x, c)) })),
@@ -2532,7 +2482,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
         at: i.issuedAt,
         ...who ? { who } : {},
         ...c ? { c: c.id } : {},
-        ...carOf(o.vehicleId),
+        ...carOf2(o.vehicleId),
         ...looksOf(o.vehicleId, o),
         f: i.totalFils,
         vat: i.vatFils,
@@ -2551,7 +2501,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
   for (const l of Object.values(inv)) l.sort((a, b) => a.at.localeCompare(b.at) || a.j - b.j);
   const counted = (l) => l.filter((i) => i.st !== "off");
   const sumOf = (l, f) => l.reduce((s, i) => s + f(i), 0);
-  const list = debtors.map((d) => debtorRow(d, today, carOf)).sort((a, b) => (b.late ?? 0) - (a.late ?? 0) || b.f - a.f);
+  const list = debtors.map((d) => debtorRow(d, today, carOf2)).sort((a, b) => (b.late ?? 0) - (a.late ?? 0) || b.f - a.f);
   const head = {
     v: 1,
     garage: calmName(settings.name ?? ""),
@@ -2602,9 +2552,9 @@ function invoiceKept(r, id, pdfs) {
   const customer = r.customers.find((c) => c.id === order.customerId);
   return givenAsIssued(inv, invoices, payments, order, customer) ? pdfs.find((m) => keptPdfHolds(inv, m))?.id : void 0;
 }
-function debtorRow(d, today, carOf) {
+function debtorRow(d, today, carOf2) {
   const late = debtorLateDays(d, today);
-  const jobRow = (j) => ({ n: j.order.number, ...carOf(j.vehicle.id), d: dubaiDate(j.since), f: j.dueFils });
+  const jobRow = (j) => ({ n: j.order.number, ...carOf2(j.vehicle.id), d: dubaiDate(j.since), f: j.dueFils });
   const old = (h) => ({ ...h.plate ? { plate: h.plate } : {}, d: h.date, f: h.dueFils });
   const account = billingOf(d.customer) === "month";
   const months = d.months.map((m) => ({ m: m.month, due: accountDue(m.month, payDayOf(d.customer)), f: m.dueFils, jobs: [...m.history.map(old), ...m.jobs.map(jobRow)] }));
@@ -2626,6 +2576,7 @@ function boxNow(movements, closings, cashStartFils = 0) {
 // src/owner/sums.ts
 var cameIn = (o) => o.dir === "in" && o.kind !== "from_you" && o.kind !== "move" && o.kind !== "fix";
 var wentOut = (o) => o.dir === "out" && o.kind !== "to_you" && o.kind !== "move" && o.kind !== "fix";
+var sideOf = (o) => o.kind === "credit_buy" ? "credit" : o.kind === "from_you" ? "fromYou" : o.kind === "to_you" ? "toYou" : cameIn(o) ? "in" : wentOut(o) ? "out" : "rest";
 var total = (ops) => ops.reduce((s, o) => s + o.f, 0);
 function parts2(ops, key2, name) {
   const by = /* @__PURE__ */ new Map();
@@ -2639,6 +2590,7 @@ function parts2(ops, key2, name) {
   return [...by.values()].sort((a, b) => b.f - a.f || a.name.localeCompare(b.name));
 }
 var WAY_ORDER = ["cash", "card", "transfer", "cheque", "you", "credit"];
+var purposeOf = (o) => o.kind === "debt_paid" || o.kind === "refund" ? o.kind : o.cat ?? "";
 var byWay = (ops, lang) => parts2(
   ops,
   (o) => o.way,
@@ -2651,6 +2603,46 @@ function splitText(ops, lang) {
   return by.length > 1 ? by.map((p) => `${sum(p.f)} ${word(p)}`).join(" + ") : by.map(word).join("");
 }
 var MONTHS = "january february march april may june july august september october november december января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split(" ");
+
+// src/owner/looks.ts
+var BY_WORDS = [
+  [/salar|\bwage|зарплат|аванс|bonus|преми/i, "person", "navy"],
+  [/fuel|petrol|diesel|топлив|бензин|солярк/i, "pump", "sand"],
+  [/\brent\b|аренд/i, "building", "teal"],
+  [/\boil|lubric|consumab|масл|расходник/i, "oil", "sand"],
+  // («Шины», «Автошины» — not «Мойка машин»; no lookbehind: Safari before 16.4 does not read it)
+  [/\bpart|запчаст|детал|\bt[yi]re|(?:^|[^а]|[^м]а)шин/i, "part", "blue"],
+  [/tool|equip|инструмент|оборудован/i, "wrench", "slate"],
+  [/subcontract|outsourc|подрядч|на стороне/i, "handshake", "teal"],
+  [/recovery|towing|transport|delivery|taxi|эвакуат|доставк|транспорт|такси/i, "truck", "sky"],
+  [/utilit|electric|water|dewa|sewa|коммунал|электр|вода|свет/i, "bolt", "sky"],
+  [/internet|phone|mobile|telecom|etisalat|\bdu\b|интернет|телефон|связь/i, "phone", "slate"],
+  [/food|lunch|coffee|\bteas?\b|meal|еда|обед|кофе|чай|питан/i, "cup", "rose"],
+  [/wash|clean|мойк|уборк/i, "drop", "sky"],
+  [/insur|страхов/i, "shield", "navy"],
+  [/visa|licen|govern|\brta\b|\bfine|\btax|passing|registr|виз|лиценз|штраф|налог|госус|пошлин|регистрац/i, "paper", "slate"],
+  [/bank|fee|commission|банк|комисси/i, "bank", "slate"],
+  [/\bmarketing|advert|реклам|маркетинг/i, "megaphone", "rose"],
+  [/incident|damage|инцидент|ущерб/i, "alert", "rose"],
+  [/office|station|print|офис|канцел/i, "paper", "slate"]
+];
+function lookOfPurpose(key2, cats) {
+  if (key2 === "debt_paid") return { sign: "back", hue: "slate" };
+  if (key2 === "refund") return { sign: "refund", hue: "rose" };
+  const c = cats[key2];
+  const words = c ? `${c.en} ${c.ru}` : "";
+  for (const [re, sign, hue] of BY_WORDS) if (re.test(words)) return { sign, hue };
+  return { sign: "tag", hue: "grey" };
+}
+function lookOf(o, cats) {
+  if (o.count) return { sign: "count", hue: "grey" };
+  if (o.kind === "from_you" || o.kind === "to_you") return { sign: "you", hue: "grey" };
+  if (o.kind === "move") return { sign: "swap", hue: "grey" };
+  if (o.kind === "fix") return { sign: "pencil", hue: "grey" };
+  if (sideOf(o) === "in") return { sign: "in", hue: "green" };
+  if (o.kind === "salary") return { sign: "person", hue: "navy" };
+  return lookOfPurpose(purposeOf(o), cats);
+}
 
 // src/owner/tell.ts
 var QUIET_MS = 3e4;
@@ -2694,7 +2686,42 @@ function whatIsNew(feed, told, waiting, now) {
   news.fresh.sort((a, b) => a.at.localeCompare(b.at) || a.k.localeCompare(b.k));
   return { news, next };
 }
-var join = (...x) => x.filter(Boolean).join(" · ");
+var EMOJI = {
+  part: "⚙️",
+  oil: "🛢️",
+  building: "🏢",
+  person: "👷",
+  bolt: "💡",
+  pump: "⛽",
+  wrench: "🔧",
+  handshake: "🤝",
+  truck: "🚚",
+  cup: "☕",
+  shield: "🛡️",
+  bank: "🏦",
+  paper: "📄",
+  megaphone: "📣",
+  phone: "📱",
+  drop: "💧",
+  alert: "⚠️",
+  tag: "🏷️",
+  back: "↩️",
+  refund: "💸",
+  in: "💰",
+  you: "👤",
+  swap: "🏦",
+  pencil: "✏️",
+  count: "🧮",
+  credit: "⏳"
+};
+var CORRECTED = EMOJI.pencil;
+var CANCELLED = "❌";
+var SEVERAL = "📋";
+var EVENING_SIGN = "🌙";
+var dot = (...x) => x.filter(Boolean).join(" · ");
+var lines = (...x) => x.filter(Boolean).join("\n");
+var low = (s) => s.charAt(0).toLowerCase() + s.slice(1);
+var up = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 function together(list) {
   const out = [];
   const by = /* @__PURE__ */ new Map();
@@ -2710,132 +2737,151 @@ function together(list) {
   }
   return out;
 }
-var lines = (...x) => x.filter(Boolean).join("\n");
-var comma = (...x) => x.filter(Boolean).join(", ");
-var low = (s) => s.charAt(0).toLowerCase() + s.slice(1);
-var paidOf = (g) => g.filter((o) => o.dir !== "none");
-function under(g, cats, lang, today, now, how = false) {
+var moneyOf = (g) => {
+  const paid = g.filter((o) => o.dir !== "none");
+  return paid.length ? paid : g;
+};
+var own = (o) => o.kind === "from_you" || o.kind === "to_you" || o.kind === "move" || o.kind === "fix" || o.kind === "count";
+var signOf = (g, cats) => EMOJI[moneyOf(g)[0].kind === "credit_buy" ? "credit" : lookOf(moneyOf(g)[0], cats).sign];
+function figure(g) {
+  const of = moneyOf(g);
+  const plus = cameIn(of[0]) || of[0].kind === "fix" && of[0].dir === "in";
+  const minus = wentOut(of[0]) || of[0].kind === "fix" && of[0].dir === "out";
+  return `${plus ? "+" : minus ? "−" : ""}${sum(total(of))} AED`;
+}
+function way(g, lang) {
+  const of = moneyOf(g);
+  if (own(of[0])) return kindWord(of[0], lang);
+  return of.every((o) => o.way === of[0].way) ? wayWord(of[0], lang) : void 0;
+}
+var headline = (g, cats, lang) => `${signOf(g, cats)} ${g[0].count ? dot(countWord(g[0].count, lang), kindWord(g[0], lang)) : dot(figure(g), way(g, lang))}`;
+var carOf = (o) => o.job?.car ?? o.job?.plate;
+var owed = (g) => {
+  const o = g.find((x) => x.kind === "credit_buy");
+  return o && (o.owe ?? (g.length === 1 || carOf(g[0]) ? o.who : void 0));
+};
+var owesWho = (g, lang) => {
+  const who = owed(g);
+  return who && fill(wordsOf(lang).owedTo, { who });
+};
+var byBank = (o, lang) => (o.kind === "from_you" || o.kind === "to_you") && o.after === void 0 && wayWord(o, lang);
+function what(g, cats, lang) {
+  const o = g[0];
+  if (own(o)) return calm(o.count?.why ?? o.note ?? "");
+  const name = titleOf(o, cats, lang);
+  const kind = kindWord(o, lang);
+  const rest = (o.kind === "salary" || o.kind === "debt_paid" || o.kind === "refund") && name !== kind ? kind : carOf(o) ?? (o.kind !== "customer" && o.who !== owed(g) ? o.who : void 0);
+  return dot(name, rest?.toLowerCase() !== name.toLowerCase() && rest);
+}
+var dayOf = (o, lang, today) => o.d !== today && fill(wordsOf(lang).forDay, { day: dayText(o.d, lang, today) });
+var inParts = (g, lang) => g.length > 1 && splitText(g, lang);
+var why = (g, cats, lang, today, first) => {
+  const day = dayOf(g[0], lang, today);
+  const note = what(g, cats, lang);
+  return up(dot(first, note, day && (first || note ? low(day) : day)));
+};
+function under(g, cats, lang, today, cash) {
   const w = wordsOf(lang);
   const o = g[0];
-  const day = o.d !== today && fill(w.forDay, { day: dayText(o.d, lang, today) });
-  const moved = g.filter((x) => x.after !== void 0).at(-1);
-  const cash = moved && `${w.cashNow}: ${sum(now ?? moved.after)}`;
-  if (o.kind === "count") return lines(o.count?.why && calm(o.count.why), day, cash);
-  if (o.kind === "from_you" || o.kind === "to_you" || o.kind === "move" || o.kind === "fix") return lines(o.note && calm(o.note), day, cash);
-  const title = titleOf(o, cats, lang);
-  const kind = o.kind === "salary" || o.kind === "refund" || o.kind === "debt_paid" || o.kind === "customer" && (o.pre || o.paid) ? kindWord(o, lang) : "";
-  const cat = catName(o, cats, lang);
-  const car = o.job && [o.job.car, o.job.plate].filter(Boolean).join(" · ");
-  const owe = g.find((x) => x.owe)?.owe;
+  if (own(o) && o.after !== void 0) return lines(why(g, cats, lang, today), `${w.cashNow}: ${sum(cash)}`);
   return lines(
-    comma(
-      title,
-      o.who !== title && o.who,
-      kind && kind !== title && low(kind),
-      !how && o.kind === "customer" && !o.pre && o.inv && (o.inv.due > 0 ? fill(w.stillToPay, { sum: sum(o.inv.due) }) : w.paidFull),
-      how && g.length === 1 && o.kind !== "credit_buy" && o.way !== "you" && w.by[o.way]
-    ),
-    // One purchase, several ways (v1.111: its part on credit — whom the garage owes, when another one paid for the shop).
-    g.length > 1 && comma(splitText(g, lang), paidOf(g).length > 0 && owe && fill(w.owedTo, { who: owe })),
-    o.kind === "debt_paid" && o.note && calm(o.note),
-    car || (o.kind === "expense" || o.kind === "credit_buy") && cat !== title && cat,
-    // v1.111: another one paid for the shop — whom the garage owes.
-    o.kind === "credit_buy" && !paidOf(g).length && comma(w.notPaid, owe && fill(w.owedTo, { who: owe })),
-    day,
-    cash
+    what(g, cats, lang),
+    // (one line of facts, begun as a line is)
+    up(dot(
+      o.kind === "customer" && (o.pre || o.paid) && titleOf(o, cats, lang) !== kindWord(o, lang) && kindWord(o, lang),
+      o.kind === "customer" && !o.pre && !!o.inv?.due && fill(w.stillToPay, { sum: sum(o.inv.due) }),
+      byBank(o, lang),
+      inParts(g, lang),
+      owesWho(g, lang) || g.length === 1 && o.kind === "credit_buy" && w.notPaid,
+      dayOf(o, lang, today)
+    ))
   );
-}
-function did(g, lang) {
-  const paid = paidOf(g);
-  const of = paid.length ? paid : g;
-  return didWord(of.some((o) => o.way !== of[0].way) ? { ...of[0], way: "cash" } : of[0], lang, total(of));
-}
-function headline(g, lang) {
-  const paid = paidOf(g);
-  const of = paid.length ? paid : g;
-  const ways = new Set(of.map((o) => o.way));
-  const way = of[0].way;
-  const how = ways.size === 1 && way !== "you" && way !== "credit" && of[0].kind !== "count" && of[0].kind !== "move" && of[0].kind !== "fix" && wordsOf(lang).by[way];
-  return comma(did(g, lang), how);
 }
 var tagOf = (g) => g.length > 1 ? g[0].split : g[0].k;
 function messagesOf(news, head, lang) {
   const w = wordsOf(lang);
   const cash = head.cash.f;
-  const inCash = (list) => list.some((o) => o.after !== void 0) && `${w.cashNow}: ${sum(cash)}`;
-  const moved = (list) => join(total(list.filter(cameIn)) > 0 && `${w.in} ${sum(total(list.filter(cameIn)))}`, total(list.filter(wentOut)) > 0 && `${w.out} ${sum(total(list.filter(wentOut)))}`);
+  const many = (n) => fill(w.many, { n });
+  const moved = (list) => dot(...sumsOf(list, lang));
+  const names = (l) => {
+    const each = l.map((g) => titleOf(g[0], head.cats, lang));
+    const said = [...new Set(each)].slice(0, 2);
+    const more = each.filter((x) => !said.includes(x)).length;
+    return dot(...said, more > 0 && fill(w.more, { n: more }));
+  };
   const out = [];
   const fresh = together(news.fresh);
-  if (fresh.length > MANY)
+  if (fresh.length > MANY) {
+    const beside = ["from_you", "to_you", "credit_buy"].map((k) => [k, total(news.fresh.filter((o) => o.kind === k))]).filter(([, f]) => f > 0);
+    const off = news.fresh.filter((o) => o.count?.diff).at(-1);
     out.push({
-      title: fill(w.many, { n: fresh.length }),
-      body: lines(moved(news.fresh), ...fresh.slice(-3).map((g) => join(headline(g, lang), g[0].kind !== "count" && titleOf(g[0], head.cats, lang))), fill(w.more, { n: fresh.length - 3 }), inCash(news.fresh)),
+      title: `${SEVERAL} ${many(fresh.length)}`,
+      body: lines(moved(news.fresh), ...beside.map(([k, f]) => `${w.kind[k]}: ${sum(f)}`), off && dot(kindWord(off, lang), countWord(off.count, lang).toLowerCase())) || names(fresh),
       tag: `many:${news.fresh.at(-1).k}`
     });
-  else for (const g of fresh) out.push({ title: headline(g, lang), body: under(g, head.cats, lang, head.today, cash), tag: g[0].split ?? g[0].k, open: g[0].k });
+  } else for (const g of fresh) out.push({ title: headline(g, head.cats, lang), body: under(g, head.cats, lang, head.today, cash), tag: tagOf(g), open: g[0].k });
   const before = new Map(news.changed.map((x) => [x.op.k, x.was]));
   const changed = together(news.changed.map((x) => x.op));
   const gone = together(news.gone);
   const flood = changed.length + gone.length > MANY;
-  if (flood && changed.length > 1)
-    out.push({
-      title: `${w.corrected}: ${fill(w.many, { n: changed.length })}`,
-      body: lines(...changed.slice(-3).map((g) => join(g[0].count ? didWord(g[0], lang) : `${sum(total(g))} AED`, g[0].kind !== "count" && titleOf(g[0], head.cats, lang))), changed.length > 3 && fill(w.more, { n: changed.length - 3 }), inCash(changed.flat())),
-      tag: `many:${changed.at(-1)[0].k}`
-    });
+  if (flood && changed.length > 1) out.push({ title: `${CORRECTED} ${dot(w.corrected, many(changed.length))}`, body: names(changed), tag: `many:${changed.at(-1)[0].k}` });
   else
     for (const g of changed) {
       const [op] = g;
       const was = g.map((o) => before.get(o.k));
       const tag = tagOf(g);
       if (op.count) {
-        out.push({ title: didWord(op, lang), body: lines(`${w.corrected}, ${fill(w.was, { what: countWord(was[0].count, lang).toLowerCase() })}`, under(g, head.cats, lang, head.today, cash)), tag, open: op.k });
+        out.push({ title: `${CORRECTED} ${dot(countWord(op.count, lang), kindWord(op, lang))}`, body: lines(why(g, head.cats, lang, head.today, dot(w.corrected, fill(w.was, { what: countWord(was[0].count, lang).toLowerCase() }))), `${w.cashNow}: ${sum(cash)}`), tag, open: op.k });
         continue;
       }
-      const other = join(was[0].way !== op.way && wayWord(was[0], lang), was[0].d !== op.d && dayText(was[0].d, lang, head.today));
+      const parts3 = inParts(was, lang) !== inParts(g, lang) && inParts(was, lang);
+      const old = [parts3 || total(was) !== total(g) && sum(total(was)), !parts3 && was[0].way !== op.way && wayWas(was[0], lang), was[0].d !== op.d && dayText(was[0].d, lang, head.today)].filter(Boolean).join(", ");
+      const on = dayOf(op, lang, head.today);
       out.push({
-        title: comma(`${w.corrected}: ${low(did(g, lang))}`, total(was) !== total(g) && fill(w.was, { what: sum(total(was)) })),
-        body: lines(under(g, head.cats, lang, head.today, cash, true), other && fill(w.was, { what: other })),
+        title: `${CORRECTED} ${dot(w.corrected, figure(g))}`,
+        body: lines(what(g, head.cats, lang), up(dot(inParts(g, lang) || way(g, lang), (op.kind === "from_you" || op.kind === "to_you") && (was[0].way !== op.way || op.after === void 0) && wayWord(op, lang), owesWho(g, lang), on && low(on), old && fill(w.was, { what: old })))),
         tag,
         open: op.k
       });
     }
-  if (flood && gone.length > 1)
-    out.push({ title: `${w.cancelled}: ${fill(w.many, { n: gone.length })}`, body: lines(moved(news.gone), w.notCountedAll, inCash(news.gone)), tag: `many:${gone.at(-1)[0].k}` });
+  if (flood && gone.length > 1) out.push({ title: `${CANCELLED} ${dot(w.cancelled, many(gone.length))}`, body: names(gone), tag: `many:${gone.at(-1)[0].k}` });
   else
     for (const g of gone) {
       const [op] = g;
       out.push({
-        title: `${w.cancelled}: ${op.count ? `${low(w.kind.count)}, ${sum(op.count.actual)} AED` : low(did(g, lang))}`,
-        body: lines(under(g, head.cats, lang, head.today, cash, true), !op.count && w.notCounted),
+        title: `${CANCELLED} ${dot(w.cancelled, op.count ? kindWord(op, lang) : figure(g))}`,
+        body: lines(
+          op.count ? `${w.cashNow}: ${sum(cash)}` : dot(own(op) && kindWord(op, lang), what(g, head.cats, lang)),
+          // (a debt that is no more is said as it was: a figure with no sign, or its part that was money, does not say it)
+          up(dot(...g.some((o) => o.kind === "credit_buy") ? [inParts(g, lang) || way(g, lang), owesWho(g, lang)] : [], dayOf(op, lang, head.today)))
+        ),
         tag: tagOf(g)
       });
     }
   return out;
+}
+function sumsOf(list, lang) {
+  const w = wordsOf(lang);
+  const i = total(list.filter(cameIn));
+  const o = total(list.filter(wentOut));
+  return [...i > 0 ? [`${w.in} ${sum(i)}`] : [], ...o > 0 ? [`${w.out} ${sum(o)}`] : []];
 }
 function dayMessage(feed, day, lang, since) {
   const w = wordsOf(lang);
   const ops = (feed.ops[day.slice(0, 7)] ?? []).filter((o) => o.d === day);
   const late = since ? Object.values(feed.ops).flatMap((l) => l.filter((o) => o.d < day && o.at > since)) : [];
   if (!ops.length && !late.length) return void 0;
-  const said = (list) => {
-    const i = total(list.filter(cameIn));
-    const o = total(list.filter(wentOut));
-    return comma(i > 0 && fill(w.dayIn, { sum: sum(i) }), o > 0 && fill(w.dayOut, { sum: sum(o) }));
-  };
-  const also = said(late) && fill(w.dayAlso, { what: said(late) });
   const both = [...late.sort((a, b) => a.at.localeCompare(b.at)), ...ops];
   const count = both.filter((o) => o.count).pop()?.count;
-  const own = (k) => total(both.filter((o) => o.kind === k));
-  const name = dayHead(day, lang, feed.head.today);
-  const what = said(ops);
+  const ofKind = (k) => total(both.filter((o) => o.kind === k));
   return {
-    title: what ? fill(w.dayIs, { day: name, what }) : ops.length ? name : also || name,
+    title: `${EVENING_SIGN} ${dayHead(day, lang, feed.head.today)}`,
     body: lines(
-      ops.length > 0 && also,
-      ...["from_you", "to_you"].map((k) => own(k) > 0 && fill(k === "from_you" ? w.did.fromYou : w.did.toYou, { sum: sum(own(k)) })),
-      `${w.cashNow}: ${sum(feed.head.cash.f)}`,
-      count && didWord({ kind: "count", dir: "none", way: "cash", f: 0, count }, lang)
+      dot(...sumsOf(ops, lang)),
+      sumsOf(late, lang).length > 0 && fill(w.dayAlso, { what: dot(...sumsOf(late, lang).map(low)) }),
+      ...["from_you", "to_you", "credit_buy"].map((k) => ofKind(k) > 0 && `${w.kind[k]}: ${sum(ofKind(k))}`),
+      // (counted and it did not match: said beside the cash itself)
+      dot(`${w.cashNow}: ${sum(feed.head.cash.f)}`, !!count?.diff && countWord(count, lang).toLowerCase())
     ),
     tag: `day:${day}`,
     open: `day:${day}`

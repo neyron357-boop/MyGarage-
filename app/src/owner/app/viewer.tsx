@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { Velocity } from '../../ui/fling';
-import { paperKey, paperOf, sharePaper, type Paper } from './papers';
+import { project, springPath, Velocity } from '../../ui/fling';
+import { still } from './motion';
+import { paperKey, paperOf, sharePaper, wantPaper, type Paper } from './papers';
 import { Photo, Sign, useMoney, type Route } from './parts';
-import { useNav } from './stack';
+import { useNav, useOnTop } from './stack';
 
 /*
  * A receipt at full size (v1.109): two fingers or a double tap — closer, dragged about while close; sideways — the next; down — closed.
- * Close — its original comes: the small print of a paper is read.
+ * Close — its original comes: the small print of a paper is read. v1.114: pulled down, it leaves with the finger's own speed, and the screen
+ * it was opened from is seen behind it — before, black jumped back over an empty screen.
  */
 const MAX = 6;
 
@@ -19,10 +21,14 @@ export function Viewer({ ids, at: first, titles, pages, share }: { ids: string[]
   const [sharp, setSharp] = useState<ReadonlySet<number>>(new Set());
   const now = useRef(at);
   now.current = at;
+  const front = useRef(true);
+  front.current = useOnTop();
 
   useEffect(() => {
     const el = track.current!;
-    const page = el.closest('.page') as HTMLElement;
+    const box = el.parentElement!;
+    const black = box.querySelector<HTMLElement>('.black')!;
+    const bar = box.querySelector<HTMLElement>('.bar')!;
     el.scrollLeft = first * el.clientWidth;
     const slide = () => el.children[now.current].firstElementChild as HTMLElement;
     let k = 1;
@@ -67,10 +73,65 @@ export function Viewer({ ids, at: first, titles, pages, share }: { ids: string[]
     let k0 = 1;
     let tap = { t: 0, x: 0, y: 0 };
     const speed = new Velocity();
+    const across = new Velocity();
+    /** Pulled down by `d`: the picture goes with the finger, the black thins out. */
+    const scaleAt = (d: number) => Math.max(0.86, 1 - d / 1600);
+    const darkAt = (d: number) => Math.max(0, 1 - d / (el.clientHeight * 0.7));
+    const pull = (d: number) => {
+      const s = slide();
+      s.style.transition = 'none';
+      s.style.transform = d ? `translate3d(0,${d}px,0) scale(${scaleAt(d)})` : '';
+      black.style.opacity = d ? String(darkAt(d)) : '';
+      bar.style.opacity = d ? String(Math.max(0, 1 - d / 90)) : '';
+    };
+    let anims: Animation[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = () => {
+      clearTimeout(timer);
+      for (const a of anims) {
+        a.onfinish = null;
+        a.cancel();
+      }
+      anims = [];
+    };
+    /** Let go of at `d`: off the screen (`to` — its height) or back (0), with the finger's speed. */
+    const fly = (d: number, to: number, v: number, after?: () => void) => {
+      stop();
+      const s = slide();
+      const { at: ys, ms } = springPath(d, to, v, 0.34);
+      const small = scaleAt(d);
+      pull(to);
+      if (to) s.style.transform = `translate3d(0,${to}px,0) scale(${small})`;
+      const over = () => {
+        stop();
+        after?.();
+      };
+      anims = [
+        s.animate(ys.map((y) => ({ transform: `translate3d(0,${y}px,0) scale(${to ? small : scaleAt(Math.max(0, y))})` })), { duration: ms }),
+        black.animate(ys.map((y) => ({ opacity: darkAt(Math.max(0, y)) })), { duration: ms }),
+        bar.animate([{ opacity: Math.max(0, 1 - d / 90) }, { opacity: to ? 0 : 1 }], { duration: ms }),
+      ];
+      anims[0].onfinish = over;
+      timer = setTimeout(over, ms + 160);
+    };
+    let leaving = false;
+    /** The finger is gone without a word, or something else is in front: as it was. */
+    const calm = () => {
+      if (leaving) return;
+      if (mode === 'down') pull(0);
+      else if (mode !== 'none') {
+        if (k < 1.05) reset();
+        within();
+        put();
+      }
+      mode = 'none';
+    };
     const mid = (e: TouchEvent) => [(e.touches[0].clientX + e.touches[1].clientX) / 2, (e.touches[0].clientY + e.touches[1].clientY) / 2, Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY)];
     const start = (e: TouchEvent) => {
+      if (leaving) return;
       if (e.touches.length === 2) {
         e.preventDefault();
+        if (mode === 'down') pull(0);
         mode = 'pinch';
         dist = mid(e)[2];
         k0 = k;
@@ -80,9 +141,20 @@ export function Viewer({ ids, at: first, titles, pages, share }: { ids: string[]
       if (e.touches.length > 1) return;
       sx = e.touches[0].clientX;
       sy = e.touches[0].clientY;
+      if (k > 1) {
+        // (caught while it still slides: from where it is seen, not from where it goes)
+        const m = new DOMMatrixReadOnly(getComputedStyle(slide()).transform);
+        if (m.a > 1) {
+          x = m.m41;
+          y = m.m42;
+          k = m.a;
+          put();
+        }
+      }
       ox = x;
       oy = y;
-      speed.reset(0, e.timeStamp);
+      speed.reset(k > 1 ? y : 0, e.timeStamp);
+      across.reset(x, e.timeStamp);
       mode = k > 1 ? 'pan' : 'wait';
     };
     const move = (e: TouchEvent) => {
@@ -102,46 +174,58 @@ export function Viewer({ ids, at: first, titles, pages, share }: { ids: string[]
         e.preventDefault();
         x = ox + dx;
         y = oy + dy;
+        across.add(x, e.timeStamp);
+        speed.add(y, e.timeStamp);
         put();
       } else if (mode === 'wait') {
         if (Math.hypot(dx, dy) < 8) return;
         mode = dy > 0 && dy > Math.abs(dx) * 1.2 ? 'down' : 'side';
-        if (mode === 'down') sy = e.touches[0].clientY;
+        if (mode === 'down') {
+          stop();
+          sy = e.touches[0].clientY;
+        }
       }
       if (mode === 'down') {
         e.preventDefault();
         const d = Math.max(0, e.touches[0].clientY - sy);
         speed.add(d, e.timeStamp);
-        slide().style.transition = 'none';
-        slide().style.transform = `translate3d(0,${d}px,0) scale(${Math.max(0.86, 1 - d / 1600)})`;
-        page.style.setProperty('--dark', String(Math.max(0.3, 1 - d / 500)));
+        pull(d);
       }
     };
     const end = (e: TouchEvent) => {
+      if (leaving) return;
+      if (!front.current || e.type === 'touchcancel') return calm();
       if (mode === 'pinch') {
-        if (e.touches.length) {
-          // One finger still down: it goes on dragging from here.
+        if (e.touches.length && k >= 1.05) {
+          // One finger still down: it goes on dragging from here (pinched back to the whole — it is put right below, and that is all).
           sx = e.touches[0].clientX;
           sy = e.touches[0].clientY;
           ox = x;
           oy = y;
-          mode = k > 1 ? 'pan' : 'none';
+          mode = 'pan';
           return;
         }
         if (k < 1.05) reset();
         within();
         put(true);
       } else if (mode === 'pan') {
+        // (let go of on its way: it goes on a little, and stops at its edge)
+        x += project(across.now(e.timeStamp), 0.99);
+        y += project(speed.now(e.timeStamp), 0.99);
         within();
         put(true);
       } else if (mode === 'down') {
         const d = Math.max(0, e.changedTouches[0].clientY - sy);
-        page.style.removeProperty('--dark');
-        if (d + speed.now(e.timeStamp) * 200 > 130) {
-          mode = 'none';
-          return nav.back();
+        const v = speed.now(e.timeStamp);
+        mode = 'none';
+        if (d + v * 200 > 130) {
+          leaving = true;
+          if (still()) return nav.back({ now: true });
+          return fly(d, el.clientHeight, Math.max(v, 0.4), () => nav.back({ now: true }));
         }
-        put(true);
+        if (still()) pull(0);
+        else fly(d, 0, v);
+        return;
       }
       const p = e.changedTouches[0];
       if ((mode === 'wait' || mode === 'pan') && Math.hypot(p.clientX - sx, p.clientY - sy) < 10) {
@@ -193,15 +277,28 @@ export function Viewer({ ids, at: first, titles, pages, share }: { ids: string[]
     el.addEventListener('wheel', wheel, { passive: false });
     el.addEventListener('scroll', scrolled, { passive: true });
     addEventListener('keydown', keys);
+    // (the phone turned: closer to the foot of a paper, it stood by the edges of before — off the glass)
+    const turned = new ResizeObserver(() => {
+      if (k === 1) return;
+      within();
+      put();
+    });
+    turned.observe(el);
+    const left = () => document.visibilityState === 'hidden' && calm();
+    document.addEventListener('visibilitychange', left);
     return () => {
       cancelAnimationFrame(raf);
+      stop();
+      turned.disconnect();
       removeEventListener('keydown', keys);
+      document.removeEventListener('visibilitychange', left);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
     <div className="viewer">
+      <div className="black" />
       <div className="track" ref={track}>
         {ids.map((id, i) => (
           <div className="slide" key={id}>
@@ -246,6 +343,7 @@ export function PaperView({ id }: { id: string }) {
   useEffect(() => {
     let alive = true;
     setBad(false);
+    wantPaper(id);
     paperOf(fileKey, id, of)
       .then(async (paper) => ({ paper, pages: await paper.pages() }))
       .then(
@@ -260,6 +358,7 @@ export function PaperView({ id }: { id: string }) {
   if (got) return <Viewer ids={got.pages} pages={got.pages} at={0} titles={got.pages.map(() => title)} share={() => void sharePaper(got.paper.file)} />;
   return (
     <div className="viewer">
+      <div className="black" />
       <div className="making">
         {bad ? (
           <>

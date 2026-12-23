@@ -3,7 +3,7 @@ import { sideOf } from '../sums';
 import { asTold } from '../tell';
 import { installed, isAndroid, isIos } from './link';
 import { setLang, useLive } from './live';
-import { Bar, Card, Cell, Head, Pic, Scroll, Sign, Tile, useMoney, type Route } from './parts';
+import { Bar, Card, Cell, Head, Pic, Push, Scroll, Sign, Tile, useMoney, type Route } from './parts';
 import { pushState, setMode, turnOn, type PushState } from './push';
 import { useNav } from './stack';
 
@@ -57,16 +57,7 @@ export function Settings() {
           <Card className="ask">
             <p>{state === 'can' ? t.askShort : state === 'install' ? t.onlyApp : state === 'denied' ? (isAndroid() ? t.deniedAndroid : t.denied) : t.noPush}</p>
             {last && (state === 'can' || state === 'install') && (
-              <div className="push" aria-hidden>
-                <span className="appicon">{Sign.app}</span>
-                <span className="c">
-                  <b>
-                    {said!.title}
-                    <em>{last.t}</em>
-                  </b>
-                  <p>{said!.body}</p>
-                </span>
-              </div>
+              <Push {...said!} when={last.t} />
             )}
             {state === 'can' && (
               <button className="main" onClick={() => void on()} disabled={busy} data-turn-on>

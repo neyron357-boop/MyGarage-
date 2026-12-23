@@ -215,10 +215,6 @@ const EN = {
   isOffSay: 'Ask the garage for a new one.',
   cannotReach: 'Cannot reach the garage',
   cannotReachSay: 'Checking again by itself. The internet on this phone, or the garage’s computer, is off.',
-  exIn: 'Came in 1,522.50 AED, cash',
-  exInSay: 'Desert Line Transport, paid in full\nHyundai H-1 · Dubai L 64402\nCash in the garage: 17,938.65',
-  exOut: 'Went out 579.60 AED, cash',
-  exOutSay: 'Alternator, Al Noor Auto Spare Parts\nHonda Accord · Dubai F 9313\nCash in the garage: 17,359.05',
 };
 export type Text = typeof EN;
 
@@ -423,10 +419,6 @@ const RU: Text = {
   isOffSay: 'Попросите у гаража новую.',
   cannotReach: 'Нет связи с гаражом',
   cannotReachSay: 'Проверяю сам. Нет интернета на телефоне или выключен компьютер гаража.',
-  exIn: 'Пришло 1,522.50 AED, наличными',
-  exInSay: 'Desert Line Transport, оплачено полностью\nHyundai H-1 · Dubai L 64402\nНаличные в гараже: 17,938.65',
-  exOut: 'Ушло 579.60 AED, наличными',
-  exOutSay: 'Alternator, Al Noor Auto Spare Parts\nHonda Accord · Dubai F 9313\nНаличные в гараже: 17,359.05',
 };
 export const textOf = (lang: OwnerLang): Text => (lang === 'ru' ? RU : EN);
 

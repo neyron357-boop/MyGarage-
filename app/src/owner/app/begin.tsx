@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { asTold } from '../tell';
+import type { FeedHead, FeedOp } from '../types';
 import type { OwnerLang } from '../words';
 import { installed, iosVersion, isAndroid, isIos, keyIn } from './link';
 import { pasteKey, setLang } from './live';
-import { Sign } from './parts';
+import { AppIcon, Push, Sign } from './parts';
 import { turnOn } from './push';
 import type { Text } from './text';
 
@@ -33,7 +35,6 @@ const Step = ({ sign, name, say }: { sign: ReactNode; name: string; say?: string
     </span>
   </li>
 );
-const AppIcon = () => <span className="appicon">{Sign.app}</span>;
 
 export function Langs({ lang }: { lang: OwnerLang }) {
   return (
@@ -134,23 +135,20 @@ export function Begin({ t, lang, onLook }: { t: Text; lang: OwnerLang; onLook: (
   );
 }
 
-const Push = ({ name, say, when }: { name: string; say: string; when: string }) => (
-  <div className="push">
-    <AppIcon />
-    <span className="c">
-      <b>
-        {name}
-        <em>{when}</em>
-      </b>
-      <p>{say}</p>
-    </span>
-  </div>
-);
-/** What a notification looks like: money that came, money that went (invented). */
-export const Examples = ({ t }: { t: Text }) => (
+/** Money that came, money that went (invented) — said by the very words a notification is. */
+const CATS: FeedHead['cats'] = { parts: { en: 'Spare parts', ru: 'Запчасти' }, fuel: { en: 'Fuel', ru: 'Топливо' } };
+const DAY = '2026-12-01';
+const SHOWN: FeedOp[] = [
+  { k: '1', d: DAY, t: '16:40', at: DAY, dir: 'in', kind: 'customer', way: 'cash', f: 152_250, who: 'Desert Line Transport', job: { n: 1, car: 'Hyundai H-1' } },
+  { k: '2', d: DAY, t: '17:05', at: DAY, dir: 'out', kind: 'expense', way: 'card', f: 57_960, cat: 'parts', lines: [['ALTERNATOR', 1]], job: { n: 2, car: 'Honda Accord' } },
+  { k: '3', d: DAY, t: '17:30', at: DAY, dir: 'out', kind: 'expense', way: 'cash', f: 12_000, cat: 'fuel' },
+];
+/** What a notification looks like. */
+export const Examples = ({ lang }: { lang: OwnerLang }) => (
   <div className="pushes" aria-hidden>
-    <Push name={t.exIn} say={t.exInSay} when="16:40" />
-    <Push name={t.exOut} say={t.exOutSay} when="17:05" />
+    {SHOWN.map((o) => (
+      <Push key={o.k} {...asTold(o, CATS, lang, DAY)} when={o.t!} />
+    ))}
   </div>
 );
 
@@ -166,7 +164,7 @@ export function AskPush({ t, lang, onDone }: { t: Text; lang: OwnerLang; onDone:
         </div>
         <h1>{t.askTitle}</h1>
         <p>{t.askSay}</p>
-        <Examples t={t} />
+        <Examples lang={lang} />
         {bad && <p className="late">{t.failed}</p>}
       </div>
       <div className="foot">

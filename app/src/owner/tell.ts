@@ -1,6 +1,7 @@
 import type { Feed, FeedHead, FeedOp } from './types';
 import { cameIn, splitText, total, wentOut } from './sums';
-import { calm, catName, countWord, dayHead, dayText, didWord, fill, kindWord, sum, titleOf, wayWord, wordsOf, type OwnerLang } from './words';
+import { calm, countWord, dayHead, dayText, fill, kindWord, sum, titleOf, wayWas, wayWord, wordsOf, type OwnerLang } from './words';
+import { lookOf, type SignName } from './looks';
 
 /*
  * What the owner is told, and when (v1.109: «в это приложение приходит оповещение по каждой операции») — the garage's server asks this
@@ -98,14 +99,60 @@ export function whatIsNew(feed: Feed, told: ReadonlyMap<string, Told>, waiting: 
 export interface Message {
   title: string;
   body: string;
-  /** The same operation again takes the place of its notification. */
+  /** The same operation again takes the place of its notification (an iPhone puts it beside the first: it knows no places). */
   tag: string;
   /** The operation it opens (none — the list). */
   open?: string;
 }
 
 type Cats = FeedHead['cats'];
-const join = (...x: (string | undefined | false)[]) => x.filter(Boolean).join(' · ');
+
+/*
+ * v1.114 («куча текста не делай. слева разные иконки в зависимости от типа транзакции, справа понятный, не загруженная информация»).
+ * An iPhone draws the app's own icon on the left of every notification and «from Garage Money» under the first line — a web app
+ * changes neither (WebKit takes no `icon`, up to iOS 27). So the sign of what it is stands first in the title, as banks do it:
+ *
+ *   💰 +1,240.00 AED · Card          — the sign, the sum, how: what does not fit in one line is cut from the end, never the sum
+ *   Ahmed Saleh · Toyota Camry       — who or what, and the car
+ *   300.00 still to pay              — only when there is something to say: still to pay, owed to whom, in parts, another day
+ */
+const EMOJI: Record<SignName, string> = {
+  part: '⚙️',
+  oil: '🛢️',
+  building: '🏢',
+  person: '👷',
+  bolt: '💡',
+  pump: '⛽',
+  wrench: '🔧',
+  handshake: '🤝',
+  truck: '🚚',
+  cup: '☕',
+  shield: '🛡️',
+  bank: '🏦',
+  paper: '📄',
+  megaphone: '📣',
+  phone: '📱',
+  drop: '💧',
+  alert: '⚠️',
+  tag: '🏷️',
+  back: '↩️',
+  refund: '💸',
+  in: '💰',
+  you: '👤',
+  swap: '🏦',
+  pencil: '✏️',
+  count: '🧮',
+  credit: '⏳',
+};
+const CORRECTED = EMOJI.pencil;
+const CANCELLED = '❌';
+const SEVERAL = '📋';
+const EVENING_SIGN = '🌙';
+
+const dot = (...x: (string | undefined | false)[]) => x.filter(Boolean).join(' · ');
+const lines = (...x: (string | undefined | false)[]) => x.filter(Boolean).join('\n');
+const low = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+const up = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** The parts of an expense paid in several ways — one purchase. */
 function together(list: FeedOp[]): FeedOp[][] {
@@ -124,98 +171,121 @@ function together(list: FeedOp[]): FeedOp[][] {
   return out;
 }
 
-const lines = (...x: (string | undefined | false)[]) => x.filter(Boolean).join('\n');
-const comma = (...x: (string | undefined | false)[]) => x.filter(Boolean).join(', ');
-const low = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
-const paidOf = (g: FeedOp[]) => g.filter((o) => o.dir !== 'none');
+/** What of a purchase in parts was money: its part on credit is not. All of it on credit — all of it. */
+const moneyOf = (g: FeedOp[]) => {
+  const paid = g.filter((o) => o.dir !== 'none');
+  return paid.length ? paid : g;
+};
+/** Between him and the garage, the garage and the bank, a correction, a count: what it is is the whole of it — no seller, no category. */
+const own = (o: FeedOp) => o.kind === 'from_you' || o.kind === 'to_you' || o.kind === 'move' || o.kind === 'fix' || o.kind === 'count';
 
-/**
- * The operation in a few short lines (a locked phone shows three or four): what and from whom, for which car, and the cash after it.
- * `how` — an operation put right or taken back: how it was paid is said here (its first words do not), what its invoice was then is not.
- * `now` — what is in the cash now: an operation of
- * another day, or one put right, has another figure in the book after it.
- */
-function under(g: FeedOp[], cats: Cats, lang: OwnerLang, today: string, now: number | undefined, how = false): string {
+const signOf = (g: FeedOp[], cats: Cats) => EMOJI[moneyOf(g)[0].kind === 'credit_buy' ? 'credit' : lookOf(moneyOf(g)[0], cats).sign];
+/** «+1,240.00 AED», «−126.00 AED»; with no sign — what is in neither sum, as in the app's own list (a correction says which way it went). */
+function figure(g: FeedOp[]): string {
+  const of = moneyOf(g);
+  const plus = cameIn(of[0]) || (of[0].kind === 'fix' && of[0].dir === 'in');
+  const minus = wentOut(of[0]) || (of[0].kind === 'fix' && of[0].dir === 'out');
+  return `${plus ? '+' : minus ? '−' : ''}${sum(total(of))} AED`;
+}
+/** How it was paid; paid several ways — nothing (its second line says them); of his own hand-overs, the bank, a correction — what it is. */
+function way(g: FeedOp[], lang: OwnerLang): string | undefined {
+  const of = moneyOf(g);
+  if (own(of[0])) return kindWord(of[0], lang);
+  return of.every((o) => o.way === of[0].way) ? wayWord(of[0], lang) : undefined;
+}
+const headline = (g: FeedOp[], cats: Cats, lang: OwnerLang) => `${signOf(g, cats)} ${g[0].count ? dot(countWord(g[0].count, lang), kindWord(g[0], lang)) : dot(figure(g), way(g, lang))}`;
+
+/** The car by its make and model; taken in by its plate alone — by that. */
+const carOf = (o: FeedOp) => o.job?.car ?? o.job?.plate;
+/** Whom the garage owes for it. */
+const owed = (g: FeedOp[]) => {
+  const o = g.find((x) => x.kind === 'credit_buy');
+  // (in parts, for no car: the shop itself stands in the first line)
+  return o && (o.owe ?? (g.length === 1 || carOf(g[0]) ? o.who : undefined));
+};
+const owesWho = (g: FeedOp[], lang: OwnerLang) => {
+  const who = owed(g);
+  return who && fill(wordsOf(lang).owedTo, { who });
+};
+/** His own money that did not go through the cash box: by the bank or how else. */
+const byBank = (o: FeedOp, lang: OwnerLang) => (o.kind === 'from_you' || o.kind === 'to_you') && o.after === undefined && wayWord(o, lang);
+/** Who or what, and the car (none — the shop): two things, no more. */
+function what(g: FeedOp[], cats: Cats, lang: OwnerLang): string {
+  const o = g[0];
+  // (of the cash counted — why it did not match, when the garage knows)
+  if (own(o)) return calm(o.count?.why ?? o.note ?? '');
+  const name = titleOf(o, cats, lang);
+  const kind = kindWord(o, lang);
+  const rest = (o.kind === 'salary' || o.kind === 'debt_paid' || o.kind === 'refund') && name !== kind ? kind : (carOf(o) ?? (o.kind !== 'customer' && o.who !== owed(g) ? o.who : undefined));
+  return dot(name, rest?.toLowerCase() !== name.toLowerCase() && rest);
+}
+const dayOf = (o: FeedOp, lang: OwnerLang, today: string) => o.d !== today && fill(wordsOf(lang).forDay, { day: dayText(o.d, lang, today) });
+const inParts = (g: FeedOp[], lang: OwnerLang) => g.length > 1 && splitText(g, lang);
+
+/** Of the cash itself — why, and of which day, in one line: the cash of now stands under it. */
+const why = (g: FeedOp[], cats: Cats, lang: OwnerLang, today: string, first?: string) => {
+  const day = dayOf(g[0], lang, today);
+  const note = what(g, cats, lang);
+  return up(dot(first, note, day && (first || note ? low(day) : day)));
+};
+
+/** Under the title. `cash` — what is in the cash now: said where the cash itself is what it is about. */
+function under(g: FeedOp[], cats: Cats, lang: OwnerLang, today: string, cash: number): string {
   const w = wordsOf(lang);
   const o = g[0];
-  const day = o.d !== today && fill(w.forDay, { day: dayText(o.d, lang, today) });
-  const moved = g.filter((x) => x.after !== undefined).at(-1);
-  const cash = moved && `${w.cashNow}: ${sum(now ?? moved.after!)}`;
-  if (o.kind === 'count') return lines(o.count?.why && calm(o.count.why), day, cash);
-  if (o.kind === 'from_you' || o.kind === 'to_you' || o.kind === 'move' || o.kind === 'fix') return lines(o.note && calm(o.note), day, cash);
-  const title = titleOf(o, cats, lang);
-  const kind = o.kind === 'salary' || o.kind === 'refund' || o.kind === 'debt_paid' || (o.kind === 'customer' && (o.pre || o.paid)) ? kindWord(o, lang) : '';
-  const cat = catName(o, cats, lang);
-  const car = o.job && [o.job.car, o.job.plate].filter(Boolean).join(' · ');
-  const owe = g.find((x) => x.owe)?.owe;
+  if (own(o) && o.after !== undefined) return lines(why(g, cats, lang, today), `${w.cashNow}: ${sum(cash)}`);
   return lines(
-    comma(
-      title,
-      o.who !== title && o.who,
-      kind && kind !== title && low(kind),
-      !how && o.kind === 'customer' && !o.pre && o.inv && (o.inv.due > 0 ? fill(w.stillToPay, { sum: sum(o.inv.due) }) : w.paidFull),
-      how && g.length === 1 && o.kind !== 'credit_buy' && o.way !== 'you' && w.by[o.way],
-    ),
-    // One purchase, several ways (v1.111: its part on credit — whom the garage owes, when another one paid for the shop).
-    g.length > 1 && comma(splitText(g, lang), paidOf(g).length > 0 && owe && fill(w.owedTo, { who: owe })),
-    o.kind === 'debt_paid' && o.note && calm(o.note),
-    car || ((o.kind === 'expense' || o.kind === 'credit_buy') && cat !== title && cat),
-    // v1.111: another one paid for the shop — whom the garage owes.
-    o.kind === 'credit_buy' && !paidOf(g).length && comma(w.notPaid, owe && fill(w.owedTo, { who: owe })),
-    day,
-    cash,
+    what(g, cats, lang),
+    // (one line of facts, begun as a line is)
+    up(dot(
+      o.kind === 'customer' && (o.pre || o.paid) && titleOf(o, cats, lang) !== kindWord(o, lang) && kindWord(o, lang),
+      o.kind === 'customer' && !o.pre && !!o.inv?.due && fill(w.stillToPay, { sum: sum(o.inv.due) }),
+      byBank(o, lang),
+      inParts(g, lang),
+      owesWho(g, lang) || (g.length === 1 && o.kind === 'credit_buy' && w.notPaid),
+      dayOf(o, lang, today),
+    )),
   );
 }
 
-/** «Went out 300.00 AED» — partly from the cash, partly by the owner himself: not «you paid» all of it. */
-function did(g: FeedOp[], lang: OwnerLang): string {
-  const paid = paidOf(g);
-  const of = paid.length ? paid : g;
-  return didWord(of.some((o) => o.way !== of[0].way) ? { ...of[0], way: 'cash' } : of[0], lang, total(of));
-}
-/** The first words: what happened to the money, how much and how — a purchase in parts by what was paid, all on credit by what was bought. */
-function headline(g: FeedOp[], lang: OwnerLang): string {
-  const paid = paidOf(g);
-  const of = paid.length ? paid : g;
-  const ways = new Set(of.map((o) => o.way));
-  const way = of[0].way;
-  const how = ways.size === 1 && way !== 'you' && way !== 'credit' && of[0].kind !== 'count' && of[0].kind !== 'move' && of[0].kind !== 'fix' && wordsOf(lang).by[way];
-  return comma(did(g, lang), how);
-}
-
 /** One operation as its notification says it. */
-export const asTold = (o: FeedOp, cats: Cats, lang: OwnerLang, today: string) => ({ title: headline([o], lang), body: under([o], cats, lang, today, undefined) });
+export const asTold = (o: FeedOp, cats: Cats, lang: OwnerLang, today: string) => ({ title: headline([o], cats, lang), body: under([o], cats, lang, today, o.after ?? 0) });
 
-/** Put right, taken back: a part alone (the manager takes a purchase in parts back one by one) — a notification of its own, or the next part's would take its place. */
+/** A part of a purchase told alone (typed, put right or taken back later than the other) — a notification of its own, or the next part's would take its place. */
 const tagOf = (g: FeedOp[]) => (g.length > 1 ? g[0].split! : g[0].k);
 
 /** The notifications of what is new — each operation its own (a purchase in parts is one), a flood one. */
 export function messagesOf(news: News, head: Pick<FeedHead, 'cats' | 'today' | 'cash'>, lang: OwnerLang): Message[] {
   const w = wordsOf(lang);
   const cash = head.cash.f;
-  const inCash = (list: FeedOp[]) => list.some((o) => o.after !== undefined) && `${w.cashNow}: ${sum(cash)}`;
-  const moved = (list: FeedOp[]) => join(total(list.filter(cameIn)) > 0 && `${w.in} ${sum(total(list.filter(cameIn)))}`, total(list.filter(wentOut)) > 0 && `${w.out} ${sum(total(list.filter(wentOut)))}`);
+  const many = (n: number) => fill(w.many, { n });
+  const moved = (list: FeedOp[]) => dot(...sumsOf(list, lang));
+  /** Of many: two by their names, and how many more. */
+  const names = (l: FeedOp[][]) => {
+    const each = l.map((g) => titleOf(g[0], head.cats, lang));
+    const said = [...new Set(each)].slice(0, 2);
+    const more = each.filter((x) => !said.includes(x)).length;
+    return dot(...said, more > 0 && fill(w.more, { n: more }));
+  };
   const out: Message[] = [];
 
   const fresh = together(news.fresh);
-  if (fresh.length > MANY)
+  if (fresh.length > MANY) {
+    // (what is in neither of the two sums is not hidden by them: his own money, a debt made, a cash that did not match)
+    const beside = (['from_you', 'to_you', 'credit_buy'] as const).map((k) => [k, total(news.fresh.filter((o) => o.kind === k))] as const).filter(([, f]) => f > 0);
+    const off = news.fresh.filter((o) => o.count?.diff).at(-1);
     out.push({
-      title: fill(w.many, { n: fresh.length }),
-      body: lines(moved(news.fresh), ...fresh.slice(-3).map((g) => join(headline(g, lang), g[0].kind !== 'count' && titleOf(g[0], head.cats, lang))), fill(w.more, { n: fresh.length - 3 }), inCash(news.fresh)),
+      title: `${SEVERAL} ${many(fresh.length)}`,
+      body: lines(moved(news.fresh), ...beside.map(([k, f]) => `${w.kind[k]}: ${sum(f)}`), off && dot(kindWord(off, lang), countWord(off.count!, lang).toLowerCase())) || names(fresh),
       tag: `many:${news.fresh.at(-1)!.k}`,
     });
-  else for (const g of fresh) out.push({ title: headline(g, lang), body: under(g, head.cats, lang, head.today, cash), tag: g[0].split ?? g[0].k, open: g[0].k });
+  } else for (const g of fresh) out.push({ title: headline(g, head.cats, lang), body: under(g, head.cats, lang, head.today, cash), tag: tagOf(g), open: g[0].k });
 
   const before = new Map(news.changed.map((x) => [x.op.k, x.was]));
   const changed = together(news.changed.map((x) => x.op));
   const gone = together(news.gone);
   const flood = changed.length + gone.length > MANY;
-  if (flood && changed.length > 1)
-    out.push({
-      title: `${w.corrected}: ${fill(w.many, { n: changed.length })}`,
-      body: lines(...changed.slice(-3).map((g) => join(g[0].count ? didWord(g[0], lang) : `${sum(total(g))} AED`, g[0].kind !== 'count' && titleOf(g[0], head.cats, lang))), changed.length > 3 && fill(w.more, { n: changed.length - 3 }), inCash(changed.flat())),
-      tag: `many:${changed.at(-1)![0].k}`,
-    });
+  if (flood && changed.length > 1) out.push({ title: `${CORRECTED} ${dot(w.corrected, many(changed.length))}`, body: names(changed), tag: `many:${changed.at(-1)![0].k}` });
   else
     for (const g of changed) {
       const [op] = g;
@@ -223,29 +293,43 @@ export function messagesOf(news: News, head: Pick<FeedHead, 'cats' | 'today' | '
       const tag = tagOf(g);
       if (op.count) {
         // The cash was counted, and an operation of that day came or changed since: only the difference is another one.
-        out.push({ title: didWord(op, lang), body: lines(`${w.corrected}, ${fill(w.was, { what: countWord(was[0].count!, lang).toLowerCase() })}`, under(g, head.cats, lang, head.today, cash)), tag, open: op.k });
+        out.push({ title: `${CORRECTED} ${dot(countWord(op.count, lang), kindWord(op, lang))}`, body: lines(why(g, head.cats, lang, head.today, dot(w.corrected, fill(w.was, { what: countWord(was[0].count!, lang).toLowerCase() }))), `${w.cashNow}: ${sum(cash)}`), tag, open: op.k });
         continue;
       }
-      const other = join(was[0].way !== op.way && wayWord(was[0], lang), was[0].d !== op.d && dayText(was[0].d, lang, head.today));
+      // (in parts, and the parts are others now: as they were — a sum of money and debt together would say nothing)
+      const parts = inParts(was, lang) !== inParts(g, lang) && inParts(was, lang);
+      const old = [parts || (total(was) !== total(g) && sum(total(was))), !parts && was[0].way !== op.way && wayWas(was[0], lang), was[0].d !== op.d && dayText(was[0].d, lang, head.today)].filter(Boolean).join(', ');
+      const on = dayOf(op, lang, head.today);
       out.push({
-        title: comma(`${w.corrected}: ${low(did(g, lang))}`, total(was) !== total(g) && fill(w.was, { what: sum(total(was)) })),
-        body: lines(under(g, head.cats, lang, head.today, cash, true), other && fill(w.was, { what: other })),
+        title: `${CORRECTED} ${dot(w.corrected, figure(g))}`,
+        body: lines(what(g, head.cats, lang), up(dot(inParts(g, lang) || way(g, lang), (op.kind === 'from_you' || op.kind === 'to_you') && (was[0].way !== op.way || op.after === undefined) && wayWord(op, lang), owesWho(g, lang), on && low(on), old && fill(w.was, { what: old })))),
         tag,
         open: op.k,
       });
     }
-  if (flood && gone.length > 1)
-    out.push({ title: `${w.cancelled}: ${fill(w.many, { n: gone.length })}`, body: lines(moved(news.gone), w.notCountedAll, inCash(news.gone)), tag: `many:${gone.at(-1)![0].k}` });
+  if (flood && gone.length > 1) out.push({ title: `${CANCELLED} ${dot(w.cancelled, many(gone.length))}`, body: names(gone), tag: `many:${gone.at(-1)![0].k}` });
   else
     for (const g of gone) {
       const [op] = g;
       out.push({
-        title: `${w.cancelled}: ${op.count ? `${low(w.kind.count)}, ${sum(op.count.actual)} AED` : low(did(g, lang))}`,
-        body: lines(under(g, head.cats, lang, head.today, cash, true), !op.count && w.notCounted),
+        title: `${CANCELLED} ${dot(w.cancelled, op.count ? kindWord(op, lang) : figure(g))}`,
+        body: lines(
+          op.count ? `${w.cashNow}: ${sum(cash)}` : dot(own(op) && kindWord(op, lang), what(g, head.cats, lang)),
+          // (a debt that is no more is said as it was: a figure with no sign, or its part that was money, does not say it)
+          up(dot(...(g.some((o) => o.kind === 'credit_buy') ? [inParts(g, lang) || way(g, lang), owesWho(g, lang)] : []), dayOf(op, lang, head.today))),
+        ),
         tag: tagOf(g),
       });
     }
   return out;
+}
+
+/** «Came in 500.00», «Went out 126.00» — what there was of the two. */
+function sumsOf(list: FeedOp[], lang: OwnerLang): string[] {
+  const w = wordsOf(lang);
+  const i = total(list.filter(cameIn));
+  const o = total(list.filter(wentOut));
+  return [...(i > 0 ? [`${w.in} ${sum(i)}`] : []), ...(o > 0 ? [`${w.out} ${sum(o)}`] : [])];
 }
 
 /**
@@ -257,22 +341,18 @@ export function dayMessage(feed: Feed, day: string, lang: OwnerLang, since?: str
   const ops = (feed.ops[day.slice(0, 7)] ?? []).filter((o) => o.d === day);
   const late = since ? Object.values(feed.ops).flatMap((l) => l.filter((o) => o.d < day && o.at > since)) : [];
   if (!ops.length && !late.length) return undefined;
-  const said = (list: FeedOp[]) => {
-    const i = total(list.filter(cameIn));
-    const o = total(list.filter(wentOut));
-    return comma(i > 0 && fill(w.dayIn, { sum: sum(i) }), o > 0 && fill(w.dayOut, { sum: sum(o) }));
-  };
-  const also = said(late) && fill(w.dayAlso, { what: said(late) });
   const both = [...late.sort((a, b) => a.at.localeCompare(b.at)), ...ops];
   const count = both.filter((o) => o.count).pop()?.count;
-  const own = (k: 'from_you' | 'to_you') => total(both.filter((o) => o.kind === k));
-  const name = dayHead(day, lang, feed.head.today);
-  const what = said(ops);
+  const ofKind = (k: 'from_you' | 'to_you' | 'credit_buy') => total(both.filter((o) => o.kind === k));
   return {
-    title: what ? fill(w.dayIs, { day: name, what }) : ops.length ? name : also || name,
+    title: `${EVENING_SIGN} ${dayHead(day, lang, feed.head.today)}`,
     body: lines(
-      ops.length > 0 && also,
-      ...(['from_you', 'to_you'] as const).map((k) => own(k) > 0 && fill(k === 'from_you' ? w.did.fromYou : w.did.toYou, { sum: sum(own(k)) })), `${w.cashNow}: ${sum(feed.head.cash.f)}`, count && didWord({ kind: 'count', dir: 'none', way: 'cash', f: 0, count }, lang)),
+      dot(...sumsOf(ops, lang)),
+      sumsOf(late, lang).length > 0 && fill(w.dayAlso, { what: dot(...sumsOf(late, lang).map(low)) }),
+      ...(['from_you', 'to_you', 'credit_buy'] as const).map((k) => ofKind(k) > 0 && `${w.kind[k]}: ${sum(ofKind(k))}`),
+      // (counted and it did not match: said beside the cash itself)
+      dot(`${w.cashNow}: ${sum(feed.head.cash.f)}`, !!count?.diff && countWord(count, lang).toLowerCase()),
+    ),
     tag: `day:${day}`,
     open: `day:${day}`,
   };

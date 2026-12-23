@@ -22,6 +22,8 @@ export const labourWords = (title: string): string => lineName(title.split(':')[
 /** A name of plain labour words, with or without the parts after them. */
 export const plainLabour = (title: string): boolean => PLAIN.test(labourWords(title));
 
+/** What is left of «BEARING (ORIGINAL)» without its kind. */
+const EMPTY_BRACKETS = /\s*\([\s,/·-]*\)/g;
 /** Which kind of a part a name says (v0.90: an original and its copy side by side are one part to the labour charge). */
 const KIND_WORDS = /\s*(?<![A-ZА-ЯЁ])(ORIGINAL|GENUINE|OEM|DUPLICATE|AFTERMARKET|COPY|ОРИГИНАЛ|КОПИЯ|ДУБЛИКАТ)(?![A-ZА-ЯЁ])/g;
 
@@ -32,7 +34,7 @@ export function partNames(items: OrderItem[], lang: 'en' | 'ru'): string[] {
     .filter((i) => i.kind === 'part')
     .sort(byPosition);
   for (const p of parts) {
-    const name = lineName(((lang === 'ru' ? p.titleRu || p.titleEn : p.titleEn || p.titleRu) ?? '').trim()).replace(KIND_WORDS, '').trim();
+    const name = lineName(((lang === 'ru' ? p.titleRu || p.titleEn : p.titleEn || p.titleRu) ?? '').trim()).replace(KIND_WORDS, '').replace(EMPTY_BRACKETS, '').trim();
     if (name && !out.includes(name)) out.push(name);
   }
   return out;
@@ -47,12 +49,15 @@ export const LABOUR_AI_V = 2;
 /** The parts a labour charge's AI words were said for (v0.86): the same parts — the same words. */
 export const partsKey = (items: OrderItem[]): string => partNames(items, 'en').join('|');
 
+/** A key written before v1.114 has the empty brackets in it («RIGHT WHEEL BEARING ()»): the same parts. */
+const bareKey = (key: string): string => [...new Set(key.split('|').map((n) => n.replace(EMPTY_BRACKETS, '').trim()).filter(Boolean))].join('|');
+
 /**
  * The words the AI said for these parts (v0.86): «LABOR CHARGE: REPLACE FRONT BRAKE PADS & DISCS» — while the parts are
  * the ones it said them for; else none (the parts' own names until it says them anew).
  */
 export const aiLabourTitle = (i: Pick<OrderItem, 'labourAi'>, title: string, key: string): string | undefined =>
-  i.labourAi?.text && i.labourAi.parts === key ? `${labourWords(title)}${LABOUR_JOIN}${i.labourAi.text}` : undefined;
+  i.labourAi?.text && bareKey(i.labourAi.parts) === key ? `${labourWords(title)}${LABOUR_JOIN}${i.labourAi.text}` : undefined;
 
 /** The labour charge's name with these parts: its words, then the parts («LABOR CHARGE: GEAR FILTER, OIL SEAL»). */
 export const labourName = (title: string, parts: string[]): string => (parts.length ? `${labourWords(title)}${LABOUR_JOIN}${parts.join(', ')}` : labourWords(title));

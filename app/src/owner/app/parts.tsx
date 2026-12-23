@@ -4,11 +4,13 @@ import type { FeedHead, FeedInvoice, FeedJob, FeedOp } from '../types';
 import { invoiceSums, standOf, type Stand } from '../invoices';
 import { initials, isCompany, lookOf, type Hue, type Look } from '../looks';
 import { cameIn, daysOf, sideOf, total, wentOut, type Day, type Picked, type Side } from '../sums';
-import { calm, countWord, dayHead, dayText, fill, jobText, kindWord, monthShort, sum, titleOf, wayWord, wordsOf, type OwnerLang } from '../words';
+import { calm, countWord, dayHead, dayText, fill, jobText, kindWord, monthShort, sum, titleOf, wayWas, wayWord, wordsOf, type OwnerLang } from '../words';
 import { Pic, Sign, type PicName } from './icons';
 import { NoFile, modelNow, modelPhoto, photo, photoNow, type Size } from './net';
 import { useLive } from './live';
 import { over, useNav, useOnTop, useRoot } from './stack';
+import { still as calmly } from './motion';
+import { project, springPath, translateYNow, Velocity } from '../../ui/fling';
 import { count, type Text } from './text';
 
 export { Pic, Sign, type PicName } from './icons';
@@ -329,10 +331,26 @@ const WAY_PIC: Record<FeedOp['way'], PicName> = { cash: 'cash', card: 'card', tr
 export const WaySign = ({ way }: { way: FeedOp['way'] }) => <Pic n={WAY_PIC[way]} />;
 export const wayPic = (way: FeedOp['way']) => WAY_PIC[way];
 
+/** The app's own icon, as the phone shows it. */
+export const AppIcon = () => <span className="appicon">{Sign.app}</span>;
+/** A notification as it stands on a locked phone. */
+export const Push = ({ title, body, when }: { title: string; body: string; when?: string }) => (
+  <div className="push" aria-hidden>
+    <AppIcon />
+    <span className="c">
+      <b>
+        {title}
+        <em>{when}</em>
+      </b>
+      <p>{body}</p>
+    </span>
+  </div>
+);
+
 /** The line under its first words: for which car, else from whom, else what for. */
 export function underOf(o: FeedOp, head: FeedHead, lang: OwnerLang, title: string): string | undefined {
   const cat = o.cat ? head.cats[o.cat]?.[lang] : undefined;
-  const first = (...x: (string | undefined | false)[]) => x.find((s) => s && s !== title) || undefined;
+  const first = (...x: (string | undefined | false)[]) => x.find((s) => s && s.toLowerCase() !== title.toLowerCase()) || undefined;
   const car = o.job && (o.job.car || o.job.plate) ? [o.job.car, o.job.plate && shortPlate(o.job.plate)].filter(Boolean).join(' · ') : undefined;
   switch (o.kind) {
     case 'count':
@@ -347,7 +365,7 @@ export function underOf(o: FeedOp, head: FeedHead, lang: OwnerLang, title: strin
     case 'refund':
       return first(kindWord(o, lang));
     case 'customer':
-      return o.pre || o.paid ? kindWord(o, lang) : first(car, jobText(o), kindWord(o, lang));
+      return o.pre || o.paid ? first(kindWord(o, lang), car) : first(car, jobText(o), kindWord(o, lang));
     default:
       return first(car, o.who, cat, kindWord(o, lang));
   }
@@ -458,7 +476,7 @@ export const shortHead = (d: string, lang: OwnerLang, today: string) => {
 };
 export const weekday = (d: string, lang: OwnerLang) => new Intl.DateTimeFormat(lang === 'ru' ? 'ru-RU' : 'en-GB', { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${d}T12:00:00Z`));
 export const wasText = ({ was, dir }: { was: NonNullable<FeedOp['was']>; dir: FeedOp['dir'] }, lang: OwnerLang, today: string) =>
-  fill(wordsOf(lang).was, { what: [was.f !== undefined && sum(was.f), was.diff !== undefined && countWord({ diff: was.diff }, lang).toLowerCase(), was.way && wayWord({ way: was.way, dir }, lang), was.d && dayText(was.d, lang, today)].filter(Boolean).join(', ') });
+  fill(wordsOf(lang).was, { what: [was.f !== undefined && sum(was.f), was.diff !== undefined && countWord({ diff: was.diff }, lang).toLowerCase(), was.way && wayWas({ way: was.way, dir }, lang), was.d && dayText(was.d, lang, today)].filter(Boolean).join(', ') });
 
 /** The operations by their days; a long list comes as it is scrolled. `link` — a day opens; `sums` — what it brought beside its name. */
 export function Days({ ops, after, link, sums, month }: { ops: readonly FeedOp[]; after?: boolean; link?: boolean; sums?: boolean; month?: (m: string) => ReactNode }) {
@@ -626,19 +644,128 @@ export function Choose({ title, list, onPick, onClose }: { title: string; list: 
   const { t } = useMoney();
   const box = useRef<HTMLDivElement>(null);
   const dim = useRef<HTMLButtonElement>(null);
-  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const still = calmly();
   const top = useOnTop();
-  useLayoutEffect(() => {
-    if (still) return;
-    box.current!.animate([{ transform: 'translate3d(0,100%,0)' }, { transform: 'none' }], { duration: 360, easing: 'cubic-bezier(.32,.72,0,1)' });
-    dim.current!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240 });
-  }, [still]);
-  const close = (then?: () => void) => {
-    then?.();
-    if (still) return onClose();
-    dim.current!.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: 'forwards' });
-    box.current!.animate([{ transform: 'none' }, { transform: 'translate3d(0,100%,0)' }], { duration: 260, easing: 'cubic-bezier(.32,.72,0,1)', fill: 'forwards' }).finished.then(onClose, onClose);
+  const moves = useRef<Animation[]>([]);
+  const clock = useRef<ReturnType<typeof setTimeout>>();
+  const gone = useRef(false);
+  const done = useRef(onClose);
+  done.current = onClose;
+  /** The sheet `y` below its place. */
+  const stand = (y: number) => {
+    const b = box.current!;
+    b.style.transform = y ? `translate3d(0,${y}px,0)` : '';
+    dim.current!.style.opacity = y ? String(Math.max(0, 1 - y / b.offsetHeight)) : '';
   };
+  const stop = () => {
+    clearTimeout(clock.current);
+    for (const a of moves.current) {
+      a.onfinish = null;
+      a.cancel();
+    }
+    moves.current = [];
+  };
+  /** From where it is to its place, or off the screen — then it is closed; let go of by a finger: with its speed. */
+  const go = (from: number, to: number, v?: number) => {
+    stop();
+    const h = box.current!.offsetHeight;
+    const path = v === undefined ? undefined : springPath(from, to, v, 0.36);
+    const ys = path?.at ?? [from, to];
+    const ms = path?.ms ?? (to ? 280 : 380);
+    stand(to);
+    const ease = path ? {} : { easing: 'cubic-bezier(.32,.72,0,1)' };
+    const over = () => {
+      stop();
+      if (to) done.current();
+    };
+    moves.current = [
+      box.current!.animate(ys.map((y) => ({ transform: `translate3d(0,${y}px,0)`, ...ease })), { duration: ms }),
+      dim.current!.animate(ys.map((y) => ({ opacity: Math.max(0, 1 - y / h), ...ease })), { duration: ms }),
+    ];
+    moves.current[0].onfinish = over;
+    clock.current = setTimeout(over, ms + 160);
+  };
+  useLayoutEffect(() => {
+    if (!still) go(box.current!.offsetHeight, 0);
+    return stop;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const close = (then?: () => void) => {
+    if (gone.current) return;
+    gone.current = true;
+    if (still) {
+      then?.();
+      return onClose();
+    }
+    go(translateYNow(box.current!), box.current!.offsetHeight);
+    // (what was chosen draws the list behind anew: once the sheet is on its way, not before)
+    if (then) setTimeout(then, 40);
+  };
+  // Pulled down by a finger — by its head, or by the list that stands at its top.
+  useEffect(() => {
+    const b = box.current!;
+    const items = b.querySelector<HTMLElement>('.items')!;
+    let id = -1;
+    let x0 = 0;
+    let y0 = 0;
+    let y = 0;
+    let pulling = false;
+    const speed = new Velocity();
+    const mine = (l: TouchList) => [...l].find((t) => t.identifier === id);
+    const start = (e: TouchEvent) => {
+      if (gone.current || (id >= 0 && mine(e.touches))) return;
+      if (pulling) go(y, 0, 0);
+      pulling = false;
+      id = -1;
+      if (e.touches.length > 1 || (items.contains(e.target as Node) && items.scrollTop > 0)) return;
+      const t = e.changedTouches[0];
+      id = t.identifier;
+      x0 = t.clientX;
+      y0 = t.clientY;
+    };
+    const move = (e: TouchEvent) => {
+      const t = mine(e.changedTouches);
+      if (!t || gone.current) return;
+      if (!pulling) {
+        const dx = Math.abs(t.clientX - x0);
+        const dy = t.clientY - y0;
+        if (dx < 6 && Math.abs(dy) < 6) return;
+        if (dy <= dx || !e.cancelable) return void (id = -1);
+        pulling = true;
+        y = Math.max(0, translateYNow(b));
+        stop();
+        y0 = t.clientY - y;
+        speed.reset(y, e.timeStamp);
+      }
+      e.preventDefault();
+      y = Math.max(0, t.clientY - y0);
+      speed.add(y, e.timeStamp);
+      stand(y);
+    };
+    const end = (e: TouchEvent) => {
+      if (!mine(e.changedTouches)) return;
+      id = -1;
+      if (!pulling) return;
+      pulling = false;
+      const v = e.type === 'touchcancel' ? 0 : speed.now(e.timeStamp);
+      const h = b.offsetHeight;
+      const off = e.type !== 'touchcancel' && y + project(v) > h * 0.45;
+      if (off) gone.current = true;
+      if (still) return off ? done.current() : stand(0);
+      go(y, off ? h : 0, v);
+    };
+    b.addEventListener('touchstart', start, { passive: true });
+    b.addEventListener('touchmove', move, { passive: false });
+    b.addEventListener('touchend', end);
+    b.addEventListener('touchcancel', end);
+    return () => {
+      b.removeEventListener('touchstart', start);
+      b.removeEventListener('touchmove', move);
+      b.removeEventListener('touchend', end);
+      b.removeEventListener('touchcancel', end);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;

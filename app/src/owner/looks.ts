@@ -16,22 +16,23 @@ export type SignName =
 
 // (the first that is said, so the narrow ones stand before the wide)
 const BY_WORDS: [RegExp, SignName, Hue][] = [
-  [/salar|wage|зарплат|аванс|bonus|преми/i, 'person', 'navy'],
+  [/salar|\bwage|зарплат|аванс|bonus|преми/i, 'person', 'navy'],
   [/fuel|petrol|diesel|топлив|бензин|солярк/i, 'pump', 'sand'],
   [/\brent\b|аренд/i, 'building', 'teal'],
-  [/oil|lubric|consumab|масл|расходник/i, 'oil', 'sand'],
-  [/part|запчаст|детал|tyre|tire|шин/i, 'part', 'blue'],
+  [/\boil|lubric|consumab|масл|расходник/i, 'oil', 'sand'],
+  // («Шины», «Автошины» — not «Мойка машин»; no lookbehind: Safari before 16.4 does not read it)
+  [/\bpart|запчаст|детал|\bt[yi]re|(?:^|[^а]|[^м]а)шин/i, 'part', 'blue'],
   [/tool|equip|инструмент|оборудован/i, 'wrench', 'slate'],
   [/subcontract|outsourc|подрядч|на стороне/i, 'handshake', 'teal'],
   [/recovery|towing|transport|delivery|taxi|эвакуат|доставк|транспорт|такси/i, 'truck', 'sky'],
   [/utilit|electric|water|dewa|sewa|коммунал|электр|вода|свет/i, 'bolt', 'sky'],
   [/internet|phone|mobile|telecom|etisalat|\bdu\b|интернет|телефон|связь/i, 'phone', 'slate'],
-  [/food|lunch|coffee|tea|meal|еда|обед|кофе|чай|питан/i, 'cup', 'rose'],
+  [/food|lunch|coffee|\bteas?\b|meal|еда|обед|кофе|чай|питан/i, 'cup', 'rose'],
   [/wash|clean|мойк|уборк/i, 'drop', 'sky'],
   [/insur|страхов/i, 'shield', 'navy'],
+  [/visa|licen|govern|\brta\b|\bfine|\btax|passing|registr|виз|лиценз|штраф|налог|госус|пошлин|регистрац/i, 'paper', 'slate'],
   [/bank|fee|commission|банк|комисси/i, 'bank', 'slate'],
-  [/visa|licen|govern|\brta\b|fine|tax|passing|registr|виз|лиценз|штраф|налог|госус|пошлин/i, 'paper', 'slate'],
-  [/market|advert|реклам|маркетинг/i, 'megaphone', 'rose'],
+  [/\bmarketing|advert|реклам|маркетинг/i, 'megaphone', 'rose'],
   [/incident|damage|инцидент|ущерб/i, 'alert', 'rose'],
   [/office|station|print|офис|канцел/i, 'paper', 'slate'],
 ];

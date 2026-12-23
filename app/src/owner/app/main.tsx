@@ -14,6 +14,7 @@ import { MonthPage, Receipts } from './month';
 import { OpPage, Slice } from './operation';
 import { MoneyContext, Sign, type Money, type Route } from './parts';
 import { placeKept, renewWhenBack } from './renew';
+import { motion } from './motion';
 import { checkPush, clearBadge, pushState, registerWorker } from './push';
 import { Settings } from './settings';
 import { Stack, useNav, type Nav, type Place } from './stack';
@@ -250,7 +251,9 @@ function afterKeyboard() {
   };
   size();
   addEventListener('resize', size);
-  const heal = () => {
+  const heal = async () => {
+    // (drawn anew, a screen on its way would jump)
+    await motion.still();
     if (document.activeElement?.matches('input')) return;
     scrollTo(0, 0);
     if (h - innerHeight <= 4) return;
@@ -262,8 +265,8 @@ function afterKeyboard() {
     for (const [e, y] of at) e.scrollTop = y;
   };
   document.addEventListener('focusout', () => {
-    setTimeout(heal, 140);
-    setTimeout(heal, 600);
+    setTimeout(() => void heal(), 140);
+    setTimeout(() => void heal(), 600);
   });
 }
 

@@ -13,7 +13,7 @@ const path = require('path');
 const { launch } = require('./walook.cjs');
 const { records } = require('./ownerdata.cjs');
 
-const SITE = path.join(__dirname, '..', 'dist-site');
+const SITE = path.resolve(process.env.SITE || path.join(__dirname, '..', 'dist-site'));
 const OUT = path.join(__dirname, '..', 'test-results', 'owner');
 const PARTS = process.argv.slice(2);
 const wants = (p) => !PARTS.length || PARTS.includes(p);
@@ -329,7 +329,7 @@ async function walk(p, see) {
   await see('39-expense-end');
 }
 
-(async () => {
+const run = async () => {
   if (!fs.existsSync(path.join(SITE, 'owner', 'sw.js'))) throw new Error('build it first: node scripts/site.cjs --owner');
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await launch();
@@ -517,12 +517,13 @@ async function walk(p, see) {
     const mon = signed(await top('[data-cash-sum] .cell .m').allTextContents());
     check(adds(mon) && mon.at(-1) === g.box, 'the month’s cash: from the first day to now', mon.join(' '));
     // A finger along the days: each says its own, and they add up.
-    const bars = await top('.bars[data-live] [data-bar]').evaluateAll((l) => l.map((b) => ({ x: b.getBoundingClientRect().x + b.getBoundingClientRect().width / 2, y: b.getBoundingClientRect().y + 30 })));
+    const bars = await top('.bars[data-live] [data-bar]').evaluateAll((l) => l.map((b) => ({ d: b.getAttribute('data-bar'), x: b.getBoundingClientRect().x + b.getBoundingClientRect().width / 2, y: b.getBoundingClientRect().y + 30 })));
     const days = [0, 0];
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [bars[0]] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: bars[0].x, y: bars[0].y }] });
     for (const b of bars) {
-      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [b] });
-      await page.waitForTimeout(40);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: b.x, y: b.y }] });
+      // (a busy computer draws it later: asked until it is this very day)
+      await page.waitForFunction((d) => document.querySelector('.place:not([data-off]) > .page:last-child [data-picked-day]')?.getAttribute('data-picked-day') === d, b.d, { timeout: 5000 });
       (await top('.picked .m').allTextContents()).map(n).forEach((f, i) => (days[i] += f));
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
@@ -757,4 +758,6 @@ async function walk(p, see) {
   g.close();
   console.log(errors.length ? `\n${errors.length} FAILED:\n${errors.join('\n')}` : '\nall good');
   process.exit(errors.length ? 1 : 0);
-})();
+};
+if (require.main === module) void run();
+module.exports = { garage, phone, launch, check, errors, ANDROID, IOS, OUT };

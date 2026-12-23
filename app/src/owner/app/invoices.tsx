@@ -4,7 +4,7 @@ import { flushSync } from 'react-dom';
 import type { FeedInvoice } from '../types';
 import { calm, dayText, fill, sum, wayWord } from '../words';
 import { useLive } from './live';
-import { paperKey, paperNow, paperOf, sharePaper } from './papers';
+import { paperKey, paperNow, paperOf, sharePaper, wantPaper } from './papers';
 import { Search } from './history';
 import { Bar, BillRow, Card, CarPic, Cell, Chip, Choose, daysBetween, Head, monthName, Nothing, Pic, Pill, Plate, RoundButton, Scroll, shortDay, Sign, Strokes, Sum, Tile, useEnd, useMoney, wayPic, type Route } from './parts';
 import { useNav, useRoot } from './stack';
@@ -253,7 +253,10 @@ export function InvoicePage({ id }: { id: string }) {
   const share = async () => {
     const now = paperNow(id, of);
     // (not made yet: the phone lets the sheet open only in a tap — he taps once more when it is)
-    if (!now) return setAgain(true);
+    if (!now) {
+      wantPaper(id);
+      return setAgain(true);
+    }
     setAgain(false);
     if (!(await sharePaper(now.file))) setAgain(true);
   };

@@ -214,15 +214,15 @@ describe('the owner’s money app (v1.109)', () => {
     const hello = said();
     assert.equal(hello.length, 1);
     assert.equal(hello[0].web_push, 8030);
-    assert.equal(hello[0].notification.title, 'Notifications are on');
+    assert.equal(hello[0].notification.title, '🔔 Notifications are on');
     put('expenses', expense('e2', { amountFils: 7_000, lines: [{ name: 'OIL FILTER', qty: 1 }], createdAt: new Date(clock).toISOString() }));
     await later(5_000);
     assert.equal(said().length, 0);
     await later(31_000);
     const [n, ...none] = said();
     assert.equal(none.length, 0);
-    assert.equal(n.notification.title, 'Went out 70.00 AED, cash');
-    assert.match(n.notification.body, /^Oil filter, Star Spares\nSpare parts/);
+    assert.equal(n.notification.title, '⚙️ −70.00 AED · Cash');
+    assert.equal(n.notification.body, 'Oil filter · Star Spares');
     assert.equal(n.notification.navigate, 'https://neyron357-boop.github.io/owner/?open=expense%3Ae2');
     assert.equal(n.app_badge, 1);
     // The link's key is never in it.
@@ -236,8 +236,8 @@ describe('the owner’s money app (v1.109)', () => {
     await later(1_000);
     await later(31_000);
     const [c] = said();
-    assert.equal(c.notification.title, 'Corrected: went out 80.00 AED, was 70.00');
-    assert.match(c.notification.body, /^Oil filter, Star Spares, cash\n/);
+    assert.equal(c.notification.title, '✏️ Corrected · −80.00 AED');
+    assert.equal(c.notification.body, 'Oil filter · Star Spares\nCash · was 70.00');
     assert.equal(c.app_badge, 2);
     const f = await ask({ k: key, v: V, do: 'feed', on: 1 });
     assert.equal(f.body.ops['2027-03'].find((o) => o.k === 'expense:e2').was.f, 7_000);
@@ -245,7 +245,7 @@ describe('the owner’s money app (v1.109)', () => {
     await later(1_000);
     await later(31_000);
     const [x] = said();
-    assert.equal(x.notification.title, 'Cancelled: went out 80.00 AED');
+    assert.equal(x.notification.title, '❌ Cancelled · −80.00 AED');
     assert.equal(x.app_badge, 1);
   });
 
@@ -264,7 +264,7 @@ describe('the owner’s money app (v1.109)', () => {
     owner.start();
     await later(3_600_000);
     await later(60_000);
-    assert.deepEqual(said().map((n) => n.notification.body.split('\n')[0]), ['Tea, Star Spares', 'Water, Star Spares']);
+    assert.deepEqual(said().map((n) => n.notification.body.split('\n')[0]), ['Tea · Star Spares', 'Water · Star Spares']);
     await later(600_000);
     assert.equal(said().length, 0);
   });
@@ -285,8 +285,8 @@ describe('the owner’s money app (v1.109)', () => {
     owner.tick();
     await owner.pump();
     const [d] = said();
-    assert.equal(d.notification.title, 'Сегодня: ушло 219.00 AED');
-    assert.equal(d.notification.body, 'Наличные в гараже: 781.00');
+    assert.equal(d.notification.title, '🌙 Сегодня');
+    assert.equal(d.notification.body, 'Ушло 219.00\nНаличные в гараже: 781.00');
     owner.tick();
     await owner.pump();
     assert.equal(said().length, 0);
@@ -359,7 +359,7 @@ describe('the owner’s money app (v1.109)', () => {
     put('expenses', expense('w2', { amountFils: 1_200 }));
     await later(1_000);
     await later(120_000);
-    assert.deepEqual(said().map((x) => x.notification.title), ['Went out 11.00 AED, cash', 'Went out 12.00 AED, cash']);
+    assert.deepEqual(said().map((x) => x.notification.title), ['⚙️ −11.00 AED · Cash', '⚙️ −12.00 AED · Cash']);
     await later(120_000);
     assert.equal(said().length, 0);
   });
@@ -386,7 +386,7 @@ describe('the owner’s money app (v1.109)', () => {
     clock = Date.parse('2027-04-03T09:00:00+04:00');
     owner.tick();
     await owner.pump();
-    assert.deepEqual(said().map((x) => x.notification.title), ['Yesterday: out 50.00 AED']);
+    assert.deepEqual(said().map((x) => [x.notification.title, x.notification.body.split('\n')[0]]), [['🌙 Yesterday', 'Went out 50.00']]);
     owner.tick();
     await owner.pump();
     assert.equal(said().length, 0);

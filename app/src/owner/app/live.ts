@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import type { FeedHead, FeedInvoice, FeedOp } from '../types';
 import type { OwnerLang } from '../words';
 import { buryKey, holdKey, installed, keyIn, takeKey } from './link';
+import { motion } from './motion';
 import { answer, forgetFiles, NoAnswer, type Me } from './net';
 
 /*
@@ -131,6 +132,8 @@ async function run() {
       const have = Object.fromEntries((state.head?.months ?? []).filter((m) => state.ops[m.m]).map((m) => [m.m, m.h]));
       const inv = Object.fromEntries((state.head?.inv ?? []).filter((m) => state.inv[m.m]).map((m) => [m.m, m.h]));
       const r = await answer(asked, { do: 'feed', ver: ver || undefined, have, inv, wait: first ? 0 : 1, on: 1, app: installed(), lang: state.lang }, { ms: first ? 15_000 : 40_000, signal });
+      // (every screen is drawn anew by it: not while one of them moves)
+      await motion.still();
       if (signal.aborted || state.key !== asked) break;
       fails = 0;
       first = false;

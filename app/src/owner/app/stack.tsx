@@ -1,7 +1,9 @@
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { edgeLock } from '../../ui/edgeSwipe';
-import { project, springEase, Velocity } from '../../ui/fling';
+import { project, Velocity } from '../../ui/fling';
 import { installed, isIos } from './link';
+import { motion, still } from './motion';
 
 /*
  * The screens (v1.109): three places at the foot of the phone, each with its own screens one over another. A new one comes from the
@@ -11,6 +13,9 @@ import { installed, isIos } from './link';
  * In the app on an iPhone's Home Screen nothing goes into the browser's history (Safari's own swipe between pages would begin there —
  * ui/virtualHistory.ts); elsewhere each step is one of it, so the phone's and the browser's «Back» works: a step remembers what was
  * open, and coming to it shows that.
+ *
+ * What moves the screens is motion.ts (v1.114): here — only what is open, and the finger. A screen is made once: another one opened, a
+ * place changed — the rest of them are not drawn anew.
  */
 
 export interface Shown<R> {
@@ -21,7 +26,8 @@ export interface Shown<R> {
 export interface Nav<R> {
   /** `now` — there at once, without a motion (what a notification opens). */
   open(route: R, opts?: { rise?: boolean; now?: boolean }): void;
-  back(): void;
+  /** `now` — gone already (a photo pulled off the screen by a finger). */
+  back(opts?: { now?: boolean }): void;
   /** Another place, as he left it; the one he is in — its first screen, at its top. `route` — that place begun anew from it. */
   tab(id: string, route?: R): void;
   top(): R;
@@ -48,8 +54,8 @@ export const useRoot = () => useContext(RootContext);
 /** A list open from below over the screens: the phone's «Back» closes it. */
 export const over: { close?: () => void } = {};
 
-const EASE = 'cubic-bezier(.32,.72,0,1)';
-const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+/** A second tap of the same finger comes within this (ms): it was for the screen that is gone. */
+const TWICE = 300;
 /** Its own steps in the browser's history. */
 const steps = () => !(isIos() && installed());
 
@@ -65,10 +71,11 @@ export function Stack<R>({ places, render, onNav }: { places: Place<R>[]; render
     setState(next);
   }
   const els = useRef(new Map<number, HTMLElement>());
-  /** Those that come with a motion. */
-  const coming = useRef(new Set<number>());
-  /** A motion on its way: what ends it at once. `in` — a screen coming. */
-  const moving = useRef<{ in: boolean; end: () => void }>();
+  /** The one that comes with a motion, and when it was asked for. */
+  const coming = useRef<number>();
+  const openedAt = useRef(-Infinity);
+  /** The step back the browser is asked for is of a screen that is off already. */
+  const gone = useRef(false);
   /** The steps of the browser's history, and which of them it is on. */
   const past = useRef<State<R>[]>([state]);
   const at = useRef(0);
@@ -86,64 +93,68 @@ export function Stack<R>({ places, render, onNav }: { places: Place<R>[]; render
   }, []);
   const popped = (s: State<R>): State<R> => ({ ...s, stacks: { ...s.stacks, [s.tab]: s.stacks[s.tab].slice(0, -1) } });
 
-  /** The top screen goes, and `next` is what is shown; `from` — where the finger left it, `v` — its speed. */
+  /** The screen in front and the one under it. */
+  const front = useCallback(() => {
+    const l = now.current.stacks[now.current.tab];
+    const s = l[l.length - 1];
+    const top = els.current.get(s.id);
+    const below = l.length > 1 ? els.current.get(l[l.length - 2].id) : undefined;
+    return top && below ? { top, below, rise: !!s.rise } : undefined;
+  }, []);
+  /** The top screen goes, and `next` is what is shown; `from` — where it is by now, `v` — the speed a finger let it go with. */
   const leave = useCallback(
-    (next: State<R>, from = 0, v = 0) => {
-      moving.current?.end();
-      const l = now.current.stacks[now.current.tab];
-      if (l.length < 2) return;
-      const top = l[l.length - 1];
-      const el = els.current.get(top.id);
-      const below = els.current.get(l[l.length - 2].id);
-      if (!el || still()) return put(next);
-      below?.removeAttribute('data-under');
-      const size = top.rise ? el.offsetHeight : el.offsetWidth;
-      const pos = (x: number) => (top.rise ? `translate3d(0,${x}px,0)` : `translate3d(${x}px,0,0)`);
-      const s = v ? springEase(from, size, v, 0.36) : { easing: EASE, ms: 320 };
-      const under = top.rise ? undefined : below?.animate([{ transform: `translate3d(${-0.28 * (size - from)}px,0,0)` }, { transform: 'none' }], { duration: s.ms, easing: s.easing });
-      const go = el.animate([{ transform: pos(from) }, { transform: pos(size) }], { duration: s.ms, easing: s.easing, fill: 'forwards' });
-      const end = () => {
-        if (moving.current?.end !== end) return;
-        moving.current = undefined;
-        go.onfinish = null;
-        under?.cancel();
-        put(next);
-      };
-      moving.current = { in: false, end };
-      go.onfinish = end;
+    (next: State<R>, from = 0, v?: number) => {
+      const p = front();
+      if (!p || still()) {
+        motion.finish();
+        return put(next);
+      }
+      // (taken out at once: new figures that waited for the end of the motion would draw the closed screen once more, in its place)
+      motion.leave(p, from, v, () => flushSync(() => put(next)));
     },
-    [put],
+    [front, put],
   );
+  /** «Back» while a screen still comes: it turns round where it is. Anything else on its way is over. */
+  const turn = () => {
+    if (motion.way() === 'in') return motion.now();
+    motion.finish();
+    return 0;
+  };
 
   const nav = useMemo<Nav<R>>(
     () => ({
       open(route, opts) {
         // (a second tap of the same finger, the first screen still on its way)
-        if (moving.current?.in && !opts?.now) return;
-        moving.current?.end();
+        if (!opts?.now && performance.now() - openedAt.current < TWICE) return;
+        motion.finish();
         (document.activeElement as HTMLElement | null)?.blur?.();
         const s = now.current;
         const id = n.current++;
-        if (!opts?.now && !still()) coming.current.add(id);
+        coming.current = opts?.now || still() ? undefined : id;
+        openedAt.current = coming.current === id ? performance.now() : -Infinity;
         const next: State<R> = { ...s, stacks: { ...s.stacks, [s.tab]: [...s.stacks[s.tab], { id, route, rise: opts?.rise }] } };
         step(next);
         put(next);
       },
-      back() {
+      back(opts) {
         // (tapped twice in a row: the first one is over, the second goes on from there)
-        moving.current?.end();
+        const from = opts?.now ? (motion.finish(), 0) : turn();
         const s = now.current;
         if (s.stacks[s.tab].length < 2) return;
         const next = popped(s);
+        const go = () => (opts?.now ? put(next) : leave(next, from));
         const before = past.current[at.current - 1];
-        if (!steps()) return leave(next);
+        if (!steps()) return go();
         // The step before is this very screen's: the browser goes back to it (and says so — below).
-        if (before?.tab === s.tab && before.stacks[s.tab].length === next.stacks[s.tab].length && before.stacks[s.tab].at(-1)?.id === next.stacks[s.tab].at(-1)?.id) return history.back();
+        if (before?.tab === s.tab && before.stacks[s.tab].length === next.stacks[s.tab].length && before.stacks[s.tab].at(-1)?.id === next.stacks[s.tab].at(-1)?.id) {
+          gone.current = !!opts?.now;
+          return history.back();
+        }
         step(next);
-        leave(next);
+        go();
       },
       tab(id, route) {
-        moving.current?.end();
+        motion.finish();
         const s = now.current;
         if (route) {
           // (from a card that says what is there: this very thing, not what was left open in that place)
@@ -154,15 +165,17 @@ export function Stack<R>({ places, render, onNav }: { places: Place<R>[]; render
         }
         if (s.tab === id && s.stacks[id].length < 2) return void els.current.get(s.stacks[id][0].id)?.querySelector('.scroll')?.scrollTo({ top: 0, behavior: still() ? 'auto' : 'smooth' });
         (document.activeElement as HTMLElement | null)?.blur?.();
-        const next = s.tab === id ? { ...s, stacks: { ...s.stacks, [id]: s.stacks[id].slice(0, 1) } } : { ...s, tab: id };
+        const first: State<R> = { ...s, stacks: { ...s.stacks, [id]: s.stacks[id].slice(0, 1) } };
+        const next = s.tab === id ? first : { ...s, tab: id };
         step(next);
+        // (one screen over the first — it goes as «Back» takes it; several — at once)
+        if (s.tab === id && s.stacks[id].length === 2) return leave(next);
         put(next);
       },
       top: () => now.current.stacks[now.current.tab].at(-1)!.route,
     }),
-    [leave, put, step],
+    [front, leave, put, step],
   );
-  useEffect(() => onNav?.(nav), [nav, onNav]);
   useEffect(() => {
     if (!steps()) return;
     // (a page loaded again somewhere in its own history: it begins from the first screen)
@@ -178,17 +191,22 @@ export function Stack<R>({ places, render, onNav }: { places: Place<R>[]; render
         return over.close();
       }
       at.current = to;
-      moving.current?.end();
+      const off = gone.current || !!(e as { hasUAVisualTransition?: boolean }).hasUAVisualTransition;
+      gone.current = false;
+      const from = off ? 0 : turn();
       const s = now.current;
       const a = s.stacks[s.tab];
       const b = next.stacks[next.tab];
       // One screen back, as it goes away; anything else, and what Safari's own swipe has shown already — at once.
-      if (next.tab === s.tab && b.length === a.length - 1 && b.at(-1)?.id === a.at(-2)?.id && !(e as { hasUAVisualTransition?: boolean }).hasUAVisualTransition) leave(next);
-      else put(next);
+      if (next.tab === s.tab && b.length === a.length - 1 && b.at(-1)?.id === a.at(-2)?.id && !off) return leave(next, from);
+      motion.finish();
+      put(next);
     };
     addEventListener('popstate', pop);
     return () => removeEventListener('popstate', pop);
   }, [leave, put]);
+  // (after the history has begun: a notification opens its day at once — a step of it, so «Back» shows the first screen)
+  useEffect(() => onNav?.(nav), [nav, onNav]);
   // Escape, on a computer.
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && nav.back();
@@ -203,16 +221,43 @@ export function Stack<R>({ places, render, onNav }: { places: Place<R>[]; render
     const t = setTimeout(() => setRest(true), 700);
     return () => clearTimeout(t);
   }, []);
-  const pulled = useCallback((from: number, v: number) => leave(popped(now.current), from, v), [leave]);
+  // Once drawn: the new screen comes over the one before it; all that take no part stand in their places.
+  useLayoutEffect(() => {
+    const l = state.stacks[state.tab];
+    const p = coming.current === l[l.length - 1].id ? front() : undefined;
+    if (p) {
+      coming.current = undefined;
+      motion.enter(p);
+    }
+    motion.tidy(
+      Object.values(state.stacks).flatMap((list) =>
+        list.flatMap((x, i) => {
+          const el = els.current.get(x.id);
+          return el ? [{ el, deep: i < list.length - 2 }] : [];
+        }),
+      ),
+    );
+  });
+  useEffect(() => {
+    // The app left in the middle of a motion: it is over when he is back.
+    const left = () => document.visibilityState === 'hidden' && motion.finish();
+    document.addEventListener('visibilitychange', left);
+    addEventListener('pagehide', motion.finish);
+    return () => {
+      document.removeEventListener('visibilitychange', left);
+      removeEventListener('pagehide', motion.finish);
+      motion.drop();
+    };
+  }, []);
+  const deep = state.stacks[state.tab].length > 1;
+  useEdge(deep && !steps(), front, (from, v) => leave(popped(now.current), from, v));
 
   return (
     <NavContext.Provider value={nav as Nav<unknown>}>
       {places.map((p) => (
         <div key={p.id} className="place" data-off={state.tab !== p.id || undefined}>
           {((rest || been.current.has(p.id)) ? (state.stacks[p.id] ?? []) : []).map((s, i, l) => (
-            <Screen key={s.id} s={s} depth={i} top={i === l.length - 1 && state.tab === p.id} covered={i < l.length - 1} els={els.current} coming={coming.current} moving={moving} onLeave={steps() ? undefined : pulled}>
-              {render(s.route)}
-            </Screen>
+            <Screen key={s.id} s={s} depth={i} top={i === l.length - 1 && state.tab === p.id} els={els.current} render={render} />
           ))}
         </div>
       ))}
@@ -232,46 +277,20 @@ interface ScreenProps<R> {
   s: Shown<R>;
   depth: number;
   top: boolean;
-  covered: boolean;
   els: Map<number, HTMLElement>;
-  coming: Set<number>;
-  moving: { current?: { in: boolean; end: () => void } };
-  onLeave?: (from: number, v: number) => void;
-  children: ReactNode;
+  render: (route: R) => ReactNode;
 }
-const Screen = memo(function Screen<R>({ s, depth, top, covered, els, coming, moving, onLeave, children }: ScreenProps<R>) {
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current!;
-    els.set(s.id, el);
-    const below = depth > 0 ? (el.previousElementSibling as HTMLElement | null) : null;
-    if (coming.delete(s.id)) {
-      const size = s.rise ? el.offsetHeight : el.offsetWidth;
-      const under = s.rise ? undefined : below?.animate([{ transform: 'none' }, { transform: `translate3d(${-0.28 * size}px,0,0)` }], { duration: 360, easing: EASE });
-      const go = el.animate([{ transform: s.rise ? `translate3d(0,${size}px,0)` : `translate3d(${size}px,0,0)` }, { transform: 'none' }], { duration: 360, easing: EASE });
-      const end = () => {
-        if (moving.current?.end !== end) return;
-        moving.current = undefined;
-        go.cancel();
-        under?.cancel();
-        below?.setAttribute('data-under', '');
-      };
-      moving.current = { in: true, end };
-      go.onfinish = end;
-    } else below?.setAttribute('data-under', '');
-    return () => void els.delete(s.id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  // Uncovered: seen again (the one over it may have left without a motion).
-  useLayoutEffect(() => {
-    if (!covered) ref.current?.removeAttribute('data-under');
-  }, [covered]);
+const Screen = memo(function Screen<R>({ s, depth, top, els, render }: ScreenProps<R>) {
+  const hold = useCallback((el: HTMLDivElement | null) => void (el ? els.set(s.id, el) : els.delete(s.id)), [els, s.id]);
+  // (made once: what is in it is drawn anew by its own figures, not by the screens round it)
+  const body = useMemo(() => render(s.route), [render, s.route]);
   return (
     <TopContext.Provider value={top}>
       <RootContext.Provider value={depth === 0}>
-        <div className="page" ref={ref} data-rise={s.rise || undefined} aria-hidden={!top || undefined}>
-          {children}
-          {depth > 0 && top && !s.rise && onLeave && <Edge page={ref} moving={moving} onLeave={onLeave} />}
+        {/* (a computer's Tab does not walk through the covered one; on the Home Screen of an iPhone it is not asked: it would draw it anew) */}
+        <div className="page" ref={hold} data-rise={s.rise || undefined} aria-hidden={!top || undefined} {...(!top && steps() ? { inert: '' } : {})}>
+          {body}
+          <i className="shade" aria-hidden />
         </div>
       </RootContext.Provider>
     </TopContext.Provider>
@@ -279,90 +298,123 @@ const Screen = memo(function Screen<R>({ s, depth, top, covered, els, coming, mo
 }) as <R>(p: ScreenProps<R>) => ReactNode;
 
 /** How near to the edge the finger begins. */
-const EDGE = 18;
-/** «Back» from the left edge: the screen goes with the finger, the one under it is seen; let go — by where it was going. */
-function Edge({ page, moving, onLeave }: { page: { current: HTMLDivElement | null }; moving: ScreenProps<unknown>['moving']; onLeave: (from: number, v: number) => void }) {
-  const cb = useRef(onLeave);
-  cb.current = onLeave;
+const EDGE = 20;
+/**
+ * «Back» from the left edge: the screen goes with the finger, the one under it is seen; let go — by where it was going. A screen on its way
+ * is caught where it is.
+ *
+ * A finger is said to be gone only to what it touched: a row drawn anew under it, and the page never hears of the end — so the rest of a
+ * touch is listened to on the very thing it began on, and by the window too (WebKit has it both ways). The second finger is nobody's; a
+ * touch that is no longer on the glass — a call, the app switcher took it — is let go of by the next one, and when the app is left.
+ */
+function useEdge(on: boolean, front: () => { top: HTMLElement; below: HTMLElement; rise: boolean } | undefined, onLeave: (from: number, v: number) => void) {
+  const cb = useRef({ front, onLeave });
+  cb.current = { front, onLeave };
   useEffect(() => {
-    // (the whole window listens, not a strip laid over the list: the list scrolls and its rows are tapped at the very edge too — and a
-    // finger half off the glass, over the page's empty margin, is said by some browsers to be over nothing at all)
+    if (!on) return;
     let id = -1;
+    let what: EventTarget | null = null;
     let x0 = 0;
     let y0 = 0;
     let going = false;
+    let base = 0;
     let dx = 0;
+    let seen: Event | undefined;
     const speed = new Velocity();
-    const under = () => page.current?.previousElementSibling as HTMLElement | null;
-    const start = (e: TouchEvent) => {
+    /** This finger, if the event is of it and is heard for the first time. */
+    const mine = (e: TouchEvent) => {
+      if (e === seen) return undefined;
+      seen = e;
+      return [...e.changedTouches].find((t) => t.identifier === id);
+    };
+    const drop = () => {
+      what?.removeEventListener('touchmove', move as EventListener);
+      what?.removeEventListener('touchend', end as EventListener);
+      what?.removeEventListener('touchcancel', end as EventListener);
+      what = null;
       id = -1;
-      if (moving.current || e.touches.length > 1) return;
+      going = false;
+    };
+    /** Not «Back» after all: the screen returns to its place. */
+    const stay = (v: number) => {
+      const p = cb.current.front();
+      if (!p || still()) motion.finish();
+      else motion.enter(p, dx, v);
+    };
+    const lost = () => {
+      if (id < 0) return;
+      const was = going;
+      drop();
+      if (was) stay(0);
+    };
+    const start = (e: TouchEvent) => {
+      if (id >= 0) {
+        if ([...e.touches].some((t) => t.identifier === id)) return;
+        lost();
+      }
+      if (e.touches.length > 1) return;
       const t = e.changedTouches[0];
-      const left = page.current?.getBoundingClientRect().left ?? 0;
-      if (t.clientX < left || t.clientX >= left + EDGE || (e.target as Element).closest?.('.bar, .places, .sheet')) return;
+      const p = cb.current.front();
+      if (!p || p.rise) return;
+      const left = p.top.parentElement!.getBoundingClientRect().left;
+      if (t.clientX < left || t.clientX >= left + EDGE || (e.target as Element).closest?.('.places, .sheet')) return;
       id = t.identifier;
       x0 = t.clientX;
       y0 = t.clientY;
-      dx = 0;
-      speed.reset(0, e.timeStamp);
+      what = e.target;
+      what!.addEventListener('touchmove', move as EventListener, { passive: false });
+      what!.addEventListener('touchend', end as EventListener);
+      what!.addEventListener('touchcancel', end as EventListener);
     };
     const move = (e: TouchEvent) => {
-      const t = [...e.changedTouches].find((x) => x.identifier === id);
-      const el = page.current;
-      if (!t || !el) return;
-      const x = t.clientX - x0;
+      const t = mine(e);
+      if (!t) return;
       if (!going) {
         // (the thumb comes from the side of the phone: up first, only then across — ui/edgeSwipe.ts)
-        const way = edgeLock(x, t.clientY - y0);
-        if (way === 'v') return void (id = -1);
+        const way = edgeLock(t.clientX - x0, t.clientY - y0);
+        if (way === 'v') return drop();
         if (way === 'wait' && e.cancelable) e.preventDefault();
         if (way !== 'h') return;
-        if (!e.cancelable) return void (id = -1);
+        const p = e.cancelable ? cb.current.front() : undefined;
+        if (!p || p.rise) return drop();
         going = true;
         x0 = t.clientX;
-        under()?.removeAttribute('data-under');
+        dx = base = motion.hold(p);
+        speed.reset(dx, e.timeStamp);
       }
       e.preventDefault();
-      dx = Math.max(0, t.clientX - x0);
+      // (something else took the screens: a notification opened)
+      if (motion.way() !== 'held') return drop();
+      dx = Math.min(motion.size(), Math.max(0, base + t.clientX - x0));
       speed.add(dx, e.timeStamp);
-      el.style.transform = `translate3d(${dx}px,0,0)`;
-      const u = under();
-      if (u) u.style.transform = `translate3d(${-0.28 * (el.offsetWidth - dx)}px,0,0)`;
+      motion.drag(dx);
     };
     const end = (e: TouchEvent) => {
-      if (id < 0 || ![...e.changedTouches].some((x) => x.identifier === id)) return;
-      id = -1;
-      const el = page.current;
-      const u = under();
-      if (!going || !el) return;
-      going = false;
-      const v = speed.now(e.timeStamp);
-      el.style.transform = '';
-      if (u) u.style.transform = '';
-      if (e.type !== 'touchcancel' && dx + project(v) > el.offsetWidth / 2) return cb.current(dx, v);
-      const s = springEase(dx, 0, v, 0.32);
-      const a = u?.animate([{ transform: `translate3d(${-0.28 * (el.offsetWidth - dx)}px,0,0)` }, { transform: `translate3d(${-0.28 * el.offsetWidth}px,0,0)` }], { duration: s.ms, easing: s.easing });
-      const b = el.animate([{ transform: `translate3d(${dx}px,0,0)` }, { transform: 'none' }], { duration: s.ms, easing: s.easing });
-      const done = () => {
-        if (moving.current?.end !== done) return;
-        moving.current = undefined;
-        a?.cancel();
-        b.cancel();
-        u?.setAttribute('data-under', '');
-      };
-      moving.current = { in: false, end: done };
-      b.onfinish = done;
+      if (!mine(e)) return;
+      const was = going;
+      const v = e.type === 'touchcancel' ? 0 : speed.now(e.timeStamp);
+      drop();
+      if (!was || motion.way() !== 'held') return;
+      if (e.type !== 'touchcancel' && dx + project(v) > motion.size() / 2) cb.current.onLeave(dx, v);
+      else stay(v);
     };
+    const left = () => document.visibilityState === 'hidden' && lost();
     window.addEventListener('touchstart', start, { passive: true });
+    // (it says to the phone, too, that a list may be held: asked for in the middle of a touch, it is too late)
     window.addEventListener('touchmove', move, { passive: false });
     window.addEventListener('touchend', end);
     window.addEventListener('touchcancel', end);
+    window.addEventListener('blur', lost);
+    document.addEventListener('visibilitychange', left);
     return () => {
+      if (going) motion.finish();
+      drop();
       window.removeEventListener('touchstart', start);
       window.removeEventListener('touchmove', move);
       window.removeEventListener('touchend', end);
       window.removeEventListener('touchcancel', end);
+      window.removeEventListener('blur', lost);
+      document.removeEventListener('visibilitychange', left);
     };
-  }, [page, moving]);
-  return null;
+  }, [on]);
 }

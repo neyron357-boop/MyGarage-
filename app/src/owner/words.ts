@@ -33,35 +33,11 @@ const EN = {
   /** The same in a sum of several: «313.75 cash + 1,004.85 card». */
   by: { cash: 'cash', card: 'card', transfer: 'bank transfer', cheque: 'cheque', you: 'by you', youIn: 'to you', credit: 'on credit' },
   count: { even: 'Matched', short: '{sum} short', over: '{sum} over' },
-  /** What happened to the money — the first words of a notification. */
-  did: {
-    in: 'Came in {sum}',
-    out: 'Went out {sum}',
-    youIn: 'You received {sum}',
-    youOut: 'You paid {sum}',
-    toYou: 'Handed to you {sum}',
-    fromYou: 'Received from you {sum}',
-    credit: 'Bought on credit {sum}',
-    toBank: 'Moved to the bank {sum}',
-    toBox: 'Taken from the bank {sum}',
-    fix: 'Cash corrected {sum}',
-    even: 'Cash counted: it matched',
-    short: 'Cash counted: {sum} short',
-    over: 'Cash counted: {sum} over',
-  },
   notPaid: 'Not paid yet',
   owedTo: 'owed to {who}',
-  paidFull: 'paid in full',
   stillToPay: '{sum} still to pay',
-  /** («Counted» is said of the banknotes only.) */
-  notCounted: 'It is out of the totals now',
-  /** The evening: «Today: in 1,522.50, out 1,241.25 AED». */
-  dayIs: '{day}: {what} AED',
-  dayIn: 'in {sum}',
-  dayOut: 'out {sum}',
   /** Written down after yesterday's evening, for days before today. */
-  dayAlso: 'For earlier days: {what} AED',
-  notCountedAll: 'They are out of the totals now',
+  dayAlso: 'For earlier days: {what}',
   forDay: 'On {day}',
   corrected: 'Corrected',
   was: 'was {what}',
@@ -75,7 +51,7 @@ const EN = {
   more: 'and\u00a0{n}\u00a0more',
   refunds: 'Refunds to customers',
   other: 'Other',
-  helloTitle: 'Notifications are on',
+  helloTitle: '🔔 Notifications are on',
   helloBody: 'You will see every operation here.',
 };
 type Dict = typeof EN;
@@ -103,34 +79,13 @@ const RU: Dict = {
   way: { cash: 'Наличные', card: 'Карта', transfer: 'Перевод', cheque: 'Банковский чек', youIn: 'Заплатили вам', youOut: 'Заплатили вы', credit: 'В долг' },
   by: { cash: 'наличными', card: 'картой', transfer: 'переводом', cheque: 'банковским чеком', you: 'вами', youIn: 'вам', credit: 'в долг' },
   count: { even: 'Сошлось', short: 'Не хватило {sum}', over: 'Лишних {sum}' },
-  did: {
-    in: 'Пришло {sum}',
-    out: 'Ушло {sum}',
-    youIn: 'Вы получили {sum}',
-    youOut: 'Вы заплатили {sum}',
-    toYou: 'Передано вам {sum}',
-    fromYou: 'Получено от вас {sum}',
-    credit: 'Куплено в долг {sum}',
-    toBank: 'Отдано в банк {sum}',
-    toBox: 'Взято из банка {sum}',
-    fix: 'Наличные исправлены {sum}',
-    even: 'Наличные пересчитаны: сошлось',
-    short: 'Наличные пересчитаны: не хватило {sum}',
-    over: 'Наличные пересчитаны: лишних {sum}',
-  },
   notPaid: 'Ещё не оплачено',
   owedTo: 'гараж должен: {who}',
-  paidFull: 'оплачено полностью',
   stillToPay: 'осталось доплатить {sum}',
-  notCounted: 'В суммы больше не входит',
-  dayIs: '{day}: {what} AED',
-  dayIn: 'пришло {sum}',
-  dayOut: 'ушло {sum}',
-  dayAlso: 'За прошлые дни: {what} AED',
-  notCountedAll: 'В суммы больше не входят',
+  dayAlso: 'За прошлые дни: {what}',
   forDay: '{day}',
   corrected: 'Исправлено',
-  was: 'было {what}',
+  was: 'раньше: {what}',
   cancelled: 'Отменено',
   many: 'Операций: {n}',
   in: 'Пришло',
@@ -141,7 +96,7 @@ const RU: Dict = {
   more: 'и\u00a0ещё\u00a0{n}',
   refunds: 'Возвраты клиентам',
   other: 'Прочее',
-  helloTitle: 'Уведомления включены',
+  helloTitle: '🔔 Уведомления включены',
   helloBody: 'Здесь будет каждая операция.',
 };
 const DICT: Record<OwnerLang, Dict> = { en: EN, ru: RU };
@@ -197,7 +152,9 @@ const SHORT = new Set('oil air fan cap rod arm hub rim tie top new old car key b
  * «Front brake pads × 2»; what is a mark, a size or an abbreviation stays («AC compressor», «Oil 5W-30», «KYB»). Words with small
  * letters in them were typed as they should be.
  */
-export function calm(text: string): string {
+export function calm(raw: string): string {
+  // (a kind taken out of a name left its brackets: «RIGHT WHEEL BEARING ()», on invoices given before v1.114)
+  const text = raw.replace(/\s*\(\s*\)/g, '');
   // (typed with small letters: as it was typed, only begun with a capital)
   if (!text || /\p{Ll}/u.test(text)) return text.replace(/^\s*\p{Ll}/u, (c) => c.toUpperCase());
   const out = text.replace(/[\p{L}\p{N}][\p{L}\p{N}’'-]*/gu, (w) => {
@@ -268,9 +225,9 @@ export const isNumber = (s: string) => /^#?[\w/-]*\d[\w/-]*$/.test(s) && !/\s/.t
 export function titleOf(o: FeedOp, cats: Cats, lang: OwnerLang): string {
   switch (o.kind) {
     case 'customer':
-      return o.who || o.job?.who || o.job?.car || kindWord(o, lang);
+      return o.who || o.job?.who || o.job?.car || (o.note && !isNumber(o.note) ? calm(o.note) : undefined) || kindWord(o, lang);
     case 'refund':
-      return o.who || o.job?.who || kindWord(o, lang);
+      return o.who || o.job?.who || o.job?.car || kindWord(o, lang);
     case 'expense':
     case 'credit_buy':
       return things(o, lang) || (o.note && !isNumber(o.note) ? calm(o.note) : undefined) || catName(o, cats, lang) || o.who || kindWord(o, lang);
@@ -288,13 +245,8 @@ export function titleOf(o: FeedOp, cats: Cats, lang: OwnerLang): string {
 /** «№412 · Toyota Camry» — the car alone when there is no job. */
 export const jobText = (o: Pick<FeedOp, 'job'>, plate = false) => (o.job ? [o.job.n ? `№${o.job.n}` : '', o.job.car, plate ? o.job.plate : ''].filter(Boolean).join(' · ') : '');
 
-/** What happened to the money: «Went out 579.60 AED», «Handed to you 2,000.00 AED», «Cash counted: it matches». */
-export function didWord(o: Pick<FeedOp, 'kind' | 'dir' | 'way' | 'f' | 'count'>, lang: OwnerLang, f = o.f): string {
-  const w = wordsOf(lang).did;
-  if (o.kind === 'count') return o.count!.diff === 0 ? w.even : fill(o.count!.diff < 0 ? w.short : w.over, { sum: sum(Math.abs(o.count!.diff)) });
-  const say = o.kind === 'from_you' ? w.fromYou : o.kind === 'to_you' ? w.toYou : o.kind === 'credit_buy' ? w.credit : o.kind === 'move' ? (o.dir === 'in' ? w.toBox : w.toBank) : o.kind === 'fix' ? w.fix : o.way === 'you' ? (o.dir === 'in' ? w.youIn : w.youOut) : o.dir === 'in' ? w.in : w.out;
-  return fill(say, { sum: `${o.kind === 'fix' ? signed({ dir: o.dir, f }) : sum(f)} AED` });
-}
+/** «Card · was Cash», «Карта · раньше: наличные» — the way it was paid before, within a sentence. */
+export const wayWas = (o: Pick<FeedOp, 'way' | 'dir'>, lang: OwnerLang): string => (lang === 'ru' ? wayWord(o, lang).toLowerCase() : wayWord(o, lang));
 
 /** The cash box counted: «Matches», «Short 5.00». */
 export function countWord(c: { diff: number }, lang: OwnerLang): string {
