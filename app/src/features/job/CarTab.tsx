@@ -17,6 +17,7 @@ import {
   IconUserPlus,
   type Icon,
 } from '@tabler/icons-react';
+import { paintOf } from '../../domain/carColor';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -190,7 +191,7 @@ export function CarTab({
   return (
     <div className="car-tab" data-car-tab>
       <Group>
-        <CarRow icon={IconCar} color="cobalt" label={[v.make, v.model].filter(Boolean).join(' ') || t('job.carTab.car')} value={[v.year, v.color].filter(Boolean).join(' · ') || undefined} onClick={acts.car} data="car" />
+        <CarRow icon={IconCar} color="cobalt" label={[v.make, v.model].filter(Boolean).join(' ') || t('job.carTab.car')} value={[v.year, paintOf(v.color) ? t(`carColor.${paintOf(v.color)}`) : v.color].filter(Boolean).join(' · ') || undefined} onClick={acts.car} data="car" />
         <CarRow icon={IconHash} color="gray" label={t('job.carTab.plate')} value={<PlateText plate={v.plate} size="xs" />} onClick={acts.car} data="plate" />
         <VinTile vehicleId={v.id} vin={v.vin} year={v.year} hideEmpty={!open} full />
         <MulkiyaTile vehicleId={v.id} hideEmpty={!open} />

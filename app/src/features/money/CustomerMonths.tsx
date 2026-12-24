@@ -9,7 +9,7 @@ import type { HistoryInvoice } from '../../domain/types';
 import { dayIn, type MonthWork, type WorkMonth } from '../../domain/workMonths';
 import { setMonthLocked } from '../../services/monthLock';
 import { loadWorkMonths, type WorkMonthsView } from '../../services/workMonths';
-import { ConfirmModal, EmptyState, List, ListRow, Money, PageHeader, PageSkeleton, PlateLine } from '../../ui/components';
+import { ConfirmModal, EmptyState, List, ListRow, Money, NotFound, PageHeader, PageSkeleton, PlateLine } from '../../ui/components';
 import { DeskSplit, useDesk } from '../../ui/desk';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
@@ -219,7 +219,7 @@ export function CustomerMonthsPage() {
   const [history, setHistory] = useState<HistoryInvoice | null>(null);
   const [unlock, setUnlock] = useState<string | null>(null);
   if (view === undefined) return <PageSkeleton />;
-  if (view === null) return <EmptyState title={t('err.notFound')} />;
+  if (view === null) return <NotFound />;
   const months = view.months;
   // On a PC one month is always open beside the list (the one asked, else the newest); on a phone — the one tapped.
   const shown = asked && months.some((m) => m.month === asked) ? asked : desk ? months[0]?.month : undefined;

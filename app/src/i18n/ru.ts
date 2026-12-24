@@ -3448,10 +3448,10 @@ export const ru = {
     title: 'Зам',
     of: '{{n}} из {{count}}',
     hello: { morning: 'Доброе утро', day: 'Добрый день', evening: 'Добрый вечер' },
-    main_one: 'Главное сейчас — {{count}} дело',
-    main_few: 'Главное сейчас — {{count}} дела',
-    main_many: 'Главное сейчас — {{count}} дел',
-    main_other: 'Главное сейчас — {{count}} дела',
+    main_one: 'Главное\u00a0сейчас\u00a0— {{count}}\u00a0дело',
+    main_few: 'Главное\u00a0сейчас\u00a0— {{count}}\u00a0дела',
+    main_many: 'Главное\u00a0сейчас\u00a0— {{count}}\u00a0дел',
+    main_other: 'Главное\u00a0сейчас\u00a0— {{count}}\u00a0дела',
     looking: 'Смотрю, что важно…',
     // v1.92: its face is the button — pressed: it speaks (a tap — quiet), not: a tap — it speaks
     voice: 'Голос Зама',
@@ -3713,7 +3713,7 @@ export const ru = {
     mulkiya: 'Mulkiya до {{date}} — напомнить клиенту',
     // v1.49 (ИИ-аудит Н11): вопрос клиента в WhatsApp, на который не ответили
     reply: '{{who}} ждёт ответа · {{time}}',
-    statement: 'Выписка компании за {{month}} · инвойсов: {{n}}',
+    statement: 'Выписка за {{month}}\u00a0·\u00a0{{n}}\u00a0инв.',
     replyVoice: '🎤 голосовое',
     someone: 'Клиент',
     service: 'Пора на сервис',

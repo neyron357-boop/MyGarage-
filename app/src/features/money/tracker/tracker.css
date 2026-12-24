@@ -76,7 +76,7 @@
 /* Cards. */
 .fin-card {
   background: var(--app-card);
-  border-radius: 18px;
+  border-radius: var(--radius-group);
   padding: 14px 16px;
   min-width: 0;
 }
@@ -627,7 +627,7 @@ button.fin-status-line {
   min-height: 76px;
   padding: 12px 14px;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--radius-group);
   background: var(--app-card);
   color: inherit;
   text-align: left;
@@ -1264,4 +1264,31 @@ button.fin-bar-row + button.fin-bar-row {
   [data-fin-export-open] {
     margin-left: -4px;
   }
+}
+
+/* v1.123 — the app's own geometry on a phone: its corners and its 16, the period's arrows at both edges, one line over the result. */
+html:not(.desk) .fin-status {
+  border-radius: var(--radius-group);
+}
+html:not(.desk) .fin-kpi,
+html:not(.desk) :is(.fin-status-line, .fin-status-head, .fin-status-in) {
+  padding-inline: 16px;
+}
+html:not(.desk) .fin-profit-result {
+  margin-top: 0;
+  padding-top: 0;
+}
+html:not(.desk) .fin-split + .fin-profit-rows > .fin-profit-row:first-child {
+  border-top: 0;
+}
+html:not(.desk) .fin-period-pick > :is(.month-field, .fin-stepper) {
+  flex: 1 1 auto;
+}
+html:not(.desk) .fin-stepper {
+  justify-content: space-between;
+  margin-inline: -6px;
+}
+html:not(.desk) .fin-stepper > .mantine-ActionIcon-root:disabled {
+  background: transparent;
+  opacity: 0.28;
 }

@@ -408,6 +408,10 @@ export const cssResolver: CSSVariablesResolver = () => ({
     // Tinted words in the dark (text buttons, tinted buttons, badges) are the saturated system colours
     // of iOS, not Mantine's near-white shades.
     '--mantine-color-cobalt-light-color': 'var(--mantine-color-cobalt-4)',
+    // v1.123: the word shades (`c="green.7"`) are the same bright ones: «Мы должны» and the debts under it were two oranges.
+    '--mantine-color-orange-7': 'var(--mantine-color-orange-4)',
+    '--mantine-color-green-7': 'var(--mantine-color-green-4)',
+    '--mantine-color-red-7': 'var(--mantine-color-red-4)',
     '--mantine-color-green-light-color': 'var(--mantine-color-green-5)',
     '--mantine-color-red-light-color': 'var(--mantine-color-red-4)',
     '--mantine-color-gray-light-color': '#f2f2f7',

@@ -1,6 +1,6 @@
 import { Box, Button, Group, Stack, Text } from '@mantine/core';
 import { IconFileInvoice, IconReceipt } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -167,7 +167,7 @@ export function DebtPaymentsPage() {
           </div>
         )}
         {/* What was paid in the period; what is owed now. */}
-        <SimpleGrid cols={2} spacing="sm">
+        <SimpleGrid cols={2} spacing="sm" className="kpi-row" style={{ '--row-chars': Math.max(...[paid, left].map((x) => formatAed(x, undefined, false).length)) } as CSSProperties}>
           <Kpi label={t('debtPays.paid')} value={<Money fils={paid} roll />} color={side === 'owed' ? 'green' : undefined} hint={t('debtPays.count', { count: rows.length })} />
           <Kpi label={t('debtPays.left')} value={<Money fils={left} roll />} color={left > 0 ? (side === 'owed' ? 'red' : 'orange') : undefined} hint={t(by === 'invoice' ? 'debtPays.ofPeriod' : 'debtPays.now')} />
         </SimpleGrid>
@@ -218,7 +218,7 @@ export function DebtPaymentsPage() {
             const h = dayHeading(day, lang);
             return (
               <Box key={day}>
-                <Group justify="space-between" px={4} mb={6} wrap="nowrap">
+                <Group justify="space-between" px={16} mb={6} wrap="nowrap">
                   <Text size="sm" fw={600} c="dimmed" className="day-head">
                     {h.word ? t(`common.${h.word}`) : h.text}
                   </Text>

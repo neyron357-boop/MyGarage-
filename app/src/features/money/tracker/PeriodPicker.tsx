@@ -6,6 +6,7 @@ import type { Period } from '../../../domain/financeReport';
 import { dmy } from '../../../services/financeDocs';
 import { DateField, DayPill, MonthField } from '../../../ui/DateFields';
 import { ScrollTabs } from '../../../ui/components';
+import { usePhone } from '../../../ui/hooks';
 import { SimpleGrid } from '../../../ui/SimpleGrid';
 import './tracker.css';
 
@@ -94,14 +95,18 @@ export function PeriodPicker({ asked, onSet }: { asked: AskedPeriod; onSet: (pat
 
 function Stepper({ onPrev, onNext, children }: { onPrev: () => void; onNext?: () => void; children: React.ReactNode }) {
   const { t } = useTranslation();
+  // (a phone: the arrows of the month's field, at both edges — v1.123)
+  const phone = usePhone();
+  const variant = phone ? 'subtle' : 'default';
+  const icon = phone ? { size: 22, stroke: 2.2 } : { size: 18 };
   return (
     <Group gap={6} wrap="nowrap" className="fin-stepper">
-      <ActionIcon variant="default" radius="xl" size={40} aria-label={t('fin.ui.prev')} onClick={onPrev}>
-        <IconChevronLeft size={18} />
+      <ActionIcon variant={variant} radius="xl" size={40} aria-label={t('fin.ui.prev')} onClick={onPrev}>
+        <IconChevronLeft {...icon} />
       </ActionIcon>
       {children}
-      <ActionIcon variant="default" radius="xl" size={40} aria-label={t('fin.ui.next')} onClick={onNext} disabled={!onNext}>
-        <IconChevronRight size={18} />
+      <ActionIcon variant={variant} radius="xl" size={40} aria-label={t('fin.ui.next')} onClick={onNext} disabled={!onNext}>
+        <IconChevronRight {...icon} />
       </ActionIcon>
     </Group>
   );

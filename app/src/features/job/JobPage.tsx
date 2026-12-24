@@ -127,7 +127,7 @@ import { quickInvoice } from '../../services/money';
 import { bundleAmountDue, changeStage, toggleMechanic, updateOrder, type OrderBundle } from '../../services/orders';
 import { setProcurement } from '../../services/parts';
 import { loadJobSpending } from '../../services/jobSpending';
-import { ConfirmModal, EmptyState, List, ListRow, Money, MoneyInput, PageHeader, PageSkeleton, PlateText, ScrollTabs, StickyBar, undoToast } from '../../ui/components';
+import { ConfirmModal, List, ListRow, Money, MoneyInput, NotFound, PageHeader, PageSkeleton, PlateText, ScrollTabs, StickyBar, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { celebrate } from '../../ui/motion';
 import { useLongPress } from '../../ui/longPress';
@@ -1608,7 +1608,7 @@ export function JobPage() {
   );
 
   if (b === undefined) return <PageSkeleton variant="detail" />;
-  if (!b || !phase) return <EmptyState title={t('err.notFound')} />;
+  if (!b || !phase) return <NotFound />;
   if (locked === b.order.id) return <ClientView b={b} />;
 
   const oid = b.order.id;
@@ -2762,9 +2762,10 @@ export function JobPage() {
             .map((l, k) => (
               <ListRow
                 key={k}
-                title={lineName(l.description, l.kind)}
+                // (as a job's own line: 16, the sum bare — «AED» stands at «Итого», v1.123)
+                title={phone ? <Text span inherit fz={16}>{lineName(l.description, l.kind)}</Text> : lineName(l.description, l.kind)}
                 subtitle={[l.qty !== 1 ? `${l.qty} × ${formatAed(roundFils(l.gross / l.qty))}` : '', l.vatRateBp === 0 && !l.customerSupplied ? t('item.noVat') : ''].filter(Boolean).join(' · ') || undefined}
-                right={<Money fils={l.gross} />}
+                right={<Money fils={l.gross} bare={phone} />}
               />
             ))}
           {invOff.length > 0 && discountRow(undefined, invOff[0].description, invOff.reduce((a, l) => a + l.gross, 0), amendable && due > 0 ? () => setDiscountOpen(true) : undefined)}
@@ -2810,7 +2811,7 @@ export function JobPage() {
           <List animate={!picking} className={marked ? 'job-lines job-lines-marked' : 'job-lines'}>
             {/* A long job comes in two steps (v0.56): its first lines with the screen, the rest a frame later. */}
             {/* Audit 27/11: the customer's WhatsApp answer to the quote, a proposal — one tap records it; first, above the lines, where it is seen. */}
-            {onChosen && (phase === 'wait' || sentOptions.length > 0 || groupsWait.length > 0) && <CustomerAnswerRow orderId={oid} phone={c?.whatsapp || c?.phone} />}
+            {onChosen && (phase === 'wait' || sentOptions.length > 0 || groupsWait.length > 0) && <CustomerAnswerRow orderId={oid} phone={c?.whatsapp || c?.phone} marked={marked} />}
             {/* v1.49 (AI audit Н9, Н10): what the mechanics found and finished, said in the work group — a proposal, one tap puts it. */}
             {onChosen && phase !== 'out' && <MechanicRow orderId={oid} lang={b.order.docLanguage ?? 'en'} />}
             {/* v0.98: a request's autopilot — its one next step (ask the suppliers, the quote ready). */}

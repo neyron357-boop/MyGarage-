@@ -110,7 +110,8 @@ function JobRow({ m, onClick, 'data-route': route }: { m: JobMatch<JobHitData>; 
         <Stack gap={4} align="flex-start">
           {v && <PlateLine plate={v.plate}>{car ? nameOf(c) : ''}</PlateLine>}
           {!m.byNumber && (
-            <Text span inherit lineClamp={1} style={{ maxWidth: '100%' }}>
+            // (cut by letters, not by words: a line ended «ФИЛЬТР ·…» with a third of it free — v1.123)
+            <Text span inherit truncate style={{ display: 'block', maxWidth: '100%' }}>
               {shown.map((f, i) => (
                 <Fragment key={i}>
                   {i > 0 && ' · '}

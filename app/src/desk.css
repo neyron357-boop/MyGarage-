@@ -464,6 +464,8 @@ html.desk .desk-bar-right {
 }
 /* The toolbar's buttons: 34 px, the plain ones grey capsules, icons in round ones. */
 html.desk .desk-bar-right .mantine-Button-root {
+  /* (a button's own `h={40}` — inline — stood taller than the round ones beside it: v1.123) */
+  height: 34px !important;
   --button-height: 34px !important;
   --button-fz: 14px !important;
   --button-padding-x: 14px !important;
@@ -480,6 +482,13 @@ html.desk .desk-bar-right .mantine-ActionIcon-root svg {
   height: 19px;
 }
 html.desk .desk-bar-right .mantine-Button-root[data-variant='filled'] {
+  box-shadow: none;
+}
+/* One look of a round one (v1.123; the phone's bar has the same rule in calm.css): a grey fill, no glass, no shadow. */
+html.desk .desk-bar-right .mantine-ActionIcon-root:is(.glass, [data-variant='light']) {
+  background: var(--app-fill);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   box-shadow: none;
 }
 
@@ -552,6 +561,11 @@ html.desk .chip {
 /* A row of the car's papers is a row, not a chip: with a photo or a symbol, it begins at the card's own edge (v1.108). */
 html.desk .chip.paper-row {
   padding-inline: 0;
+  font-size: 14px;
+}
+/* (the value a step under its name, as everywhere — it was 15 beside a name of 13, v1.123) */
+html.desk .paper-value {
+  font-size: 13px;
 }
 html.desk .chip-row {
   gap: 6px;
@@ -1966,6 +1980,11 @@ html.desk .sticky-bar .mantine-Button-root {
   min-height: 42px;
   font-size: 15px;
 }
+/* (the round one beside it — its height, v1.123) */
+html.desk .bar-round {
+  flex-basis: 42px;
+  --ai-size: 42px !important;
+}
 
 /* ---------- A new job (v0.42): two columns — the car | what is wrong and whose it is; «Принять» at the right ---------- */
 @media (min-width: 75em) {
@@ -2669,6 +2688,24 @@ html.desk .money-glance-head {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* v1.123 — the ways under «Пришло / Ушло»: each whole, «·» only between two on one line (it hung at the end of a line); «Ушло за
+   декабрь» — one word's gap. */
+html.desk .money-glance-sub[data-ways] {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 11px;
+}
+html.desk .money-glance-sub[data-ways] > span {
+  position: relative;
+}
+html.desk .money-glance-sub[data-ways] > span + span::before {
+  content: '·';
+  position: absolute;
+  left: -7px;
+}
+html.desk .money-glance-month {
+  margin-left: -4px;
+}
 html.desk .money-glance-icon {
   display: inline-flex;
   align-items: center;
@@ -2773,7 +2810,11 @@ html.desk .desk-shell[data-side-rail] .desk-brand {
 html.desk .desk-shell[data-side-rail] .desk-side > .mantine-Button-root {
   padding-inline: 11px;
 }
-html.desk .desk-shell[data-side-rail] .desk-side :is(.desk-brand-name, .desk-search-btn > span, .desk-search-btn .mantine-Kbd-root, .nav-group, .desk-nav-item > span:not(.desk-nav-count), .desk-side-btn > span, .mantine-Button-label, .mantine-Button-section[data-position='right']) {
+/* (v1.123: the captions leave their room too — the strip had holes of 47 and 71 px where they stood unseen.) */
+html.desk .desk-shell[data-side-rail] .desk-nav .nav-group {
+  display: none;
+}
+html.desk .desk-shell[data-side-rail] .desk-side :is(.desk-brand-name, .desk-search-btn > span, .desk-search-btn .mantine-Kbd-root, .desk-nav-item > span:not(.desk-nav-count), .desk-side-btn > span, .mantine-Button-label, .mantine-Button-section[data-position='right']) {
   opacity: 0;
 }
 /* The strip: the chats' unread — a dot of a number at its icon's corner. */
@@ -2942,11 +2983,19 @@ html.desk .wa-desk-none {
   background-color: var(--wa-wall-bg);
   background-image: var(--wa-doodles);
 }
+html.desk .wa-none-combo {
+  justify-self: end;
+  white-space: nowrap;
+}
+html.desk .wa-none-keys > span {
+  display: contents;
+}
 html.desk .wa-none-keys {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto auto;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  gap: 10px 12px;
   margin-top: 8px;
   color: var(--app-label-2);
   font-size: 13px;
@@ -3558,6 +3607,14 @@ html.desk .payment-controls {
 }
 html.desk .payment-controls > * { margin: 0 !important; max-width: 100%; }
 html.desk .payment-controls > :has(> .month-field) { width: 254px; }
+/* v1.123: the same width where it stood across the window, an arrow at each edge; the tracker's days beside their kind. */
+html.desk :is([data-salaries], [data-staff-page]) > .month-field { width: 254px; }
+html.desk .fin-period {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+}
+html.desk .fin-period-pick:has(> .mantine-SimpleGrid-root) { flex: 0 1 380px; }
 html.desk .papers-actions { max-width: 420px; }
 html.desk .notify-layout {
   display: grid;
@@ -3839,4 +3896,46 @@ html.desk .car-find-group .list-row {
   border-radius: 12px;
   /* (gone up to with ↑: under the title and the field that stand over the rows it was not seen — and Enter takes it) */
   scroll-margin-block: calc(var(--find-head) + 62px) 8px;
+}
+
+/* ---------- v1.123: the second look at the PC (the polish audit) ---------- */
+/* The operations' title beside «Документы», «Машины»: one size, one edge. */
+html.desk [data-linked-money] > .section-head {
+  padding-inline: 2px;
+}
+html.desk [data-linked-money] > .section-head > .group-title {
+  font-size: 16px;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
+}
+html.desk .doc-none {
+  padding-inline: 2px;
+  font-size: 14px;
+}
+/* Tiles beside each other: a count and a sum on one line. */
+html.desk .kpi .value .money {
+  line-height: inherit;
+}
+/* «Все дела»: one edge at the right — the time, the tick, «›», the count; a picture's row even above and below. */
+html.desk .day-end > .day-when {
+  padding-right: 0;
+}
+html.desk .day-end > .day-count,
+html.desk .day-end > .day-count:only-child {
+  margin-right: 0;
+}
+html.desk :is(.day-end, .day-thing) > .day-tick,
+html.desk .day-end > .day-go-sign {
+  margin-right: -11px;
+}
+html.desk .day-pic {
+  margin-bottom: 10px;
+}
+/* The new job: the VIN's keyboard as tall as the button beside it; the «проверьте» dot off the last letter. */
+html.desk .vin-scan .vin-type-btn {
+  --ai-size: 34px !important;
+}
+html.desk .desk-form .chip[data-active='true'][data-unsure]::after {
+  top: -3px;
+  right: -3px;
 }

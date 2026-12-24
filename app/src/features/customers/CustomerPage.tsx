@@ -12,7 +12,7 @@ import { formatPhone } from '../../domain/phone';
 import { loadHistoryDebts } from '../../services/debts';
 import { statusOf } from '../../services/flow';
 import { bundleAmountDue, loadRowBundles } from '../../services/orders';
-import { ContactTiles, EmptyState, Field, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, PlateText, Section, PersonAvatar } from '../../ui/components';
+import { ContactTiles, EmptyState, Field, Kpi, List, ListRow, Money, NotFound, PageHeader, PageSkeleton, PersonAvatar, PlateText, Section } from '../../ui/components';
 import { LinkedMoney } from '../money/LinkedMoney';
 import { StatusTag } from '../job/phase';
 import { CustomerDrivers } from '../job/Driver';
@@ -63,7 +63,7 @@ export function CustomerPage() {
   const visitRows = useMoreRows(data?.orders.length ?? 0, id ?? '', 20);
   const carRows = useMoreRows(data?.cars.length ?? 0, id ?? '', 12);
   if (data === undefined) return <PageSkeleton variant="detail" />;
-  if (data === null) return <EmptyState title={t('err.notFound')} />;
+  if (data === null) return <NotFound />;
   const { c, cars, orders, statuses, debt, spent, vehicles } = data;
   const displayName = c.type === 'company' && c.companyName ? c.companyName : c.name;
   return (
@@ -131,11 +131,11 @@ export function CustomerPage() {
                 {c.notes}
               </Alert>
             )}
-            <SimpleGrid cols={3} spacing="sm" mt="md">
+            <SimpleGrid cols={3} spacing="sm" mt="md" className="kpi-three">
               <Kpi label={t('customer.visitsTitle')} value={orders.length} />
-              <Kpi label={t('customer.spent')} value={<Money fils={spent} display />} />
+              <Kpi label={t('customer.spent')} value={<Money fils={spent} display bare />} />
               {/* No debt is no figure: a quiet dash, the red amount only when there is one. */}
-              <Kpi label={t('flags.debt')} value={debt ? <Money fils={debt} display /> : '—'} color={debt ? 'red' : undefined} />
+              <Kpi label={t('flags.debt')} value={debt ? <Money fils={debt} display bare /> : <span style={{ color: 'var(--app-label-3)' }}>—</span>} color={debt ? 'red' : undefined} />
             </SimpleGrid>
           </>
         }

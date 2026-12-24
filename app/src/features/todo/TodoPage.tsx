@@ -165,9 +165,9 @@ export function TodoPage() {
   );
   const group = (key: 'now' | 'wait', n: number, body: ReactNode) => (
     <section data-day-group={key}>
-      <span className="group-title">
+      <div className="group-title">
         {t(`todo.group.${key}`)} <span className="count">{n}</span>
-      </span>
+      </div>
       {body}
     </section>
   );

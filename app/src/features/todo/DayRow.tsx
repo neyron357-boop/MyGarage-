@@ -13,6 +13,7 @@ import { waStore } from '../../services/whatsapp';
 import { wordsOf } from '../../services/zam';
 import { ListRow, Money, PersonAvatar } from '../../ui/components';
 import { useDesk } from '../../ui/desk';
+import { keepDots } from '../../domain/nbsp';
 import { Fold } from '../../ui/Fold';
 import { useLongPress } from '../../ui/longPress';
 import { backAt } from '../../ui/todaySnooze';
@@ -223,7 +224,7 @@ export function DayRow({ s, day, now, open, onOpen, act, onMenu, hide }: DayRowP
         </span>
       }
       titleClamp={own ? 2 : 1}
-      subtitle={sub ? <span className="day-sub" data-one={several || undefined}>{sub}</span> : undefined}
+      subtitle={sub ? <span className="day-sub" data-one={several || undefined}>{keepDots(sub)}</span> : undefined}
       right={
         <span className="day-end">
           {when && <WhenWord when={when} />}

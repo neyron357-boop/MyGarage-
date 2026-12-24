@@ -134,7 +134,7 @@ async function launchBrowser() {
     await settle(700);
     await shot(`${prefix}-01e-board-view`);
     await page.getByRole('dialog').locator('.mantine-SegmentedControl-label', { hasText: /Компактно|Compact/ }).click();
-    await page.locator('.mantine-Modal-close').first().click();
+    await page.locator('.mantine-Modal-close:visible').first().click();
     await settle(600);
     await shot(`${prefix}-01f-board-compact`);
     // (A hash of the same page is no reload: the view in memory would stay.)
@@ -142,7 +142,7 @@ async function launchBrowser() {
     await page.reload();
     await settle(900);
     // A job with lines (not an appointment): its screen, its sheets.
-    await page.locator('.screen[data-role="top"] .job-row').filter({ hasText: /Цена|Ждём|В работе|Price|Waiting|Awaiting|In work|In progress/ }).first().click();
+    await page.locator('.screen[data-role="top"] .job-row').filter({ hasText: /Цена|Ждём ответа|В работе|Price|Waiting|Awaiting|In work|In progress/ }).first().click();
     await settle(900);
     const order = await page.evaluate(() => location.hash);
     await shot(`${prefix}-02-job`);
@@ -151,9 +151,13 @@ async function launchBrowser() {
     await page.locator('.screen[data-role="top"] .nav-bar .mantine-ActionIcon-root').last().click();
     await settle(600);
     await shot(`${prefix}-02c-job-more`);
+    // (the upper sheet first: a tap on the job card's car opens the point's sheet over it)
     const closeSheet = async () => {
-      await page.locator('.mantine-Modal-close').first().click();
-      await settle(500);
+      const x = page.locator('.mantine-Modal-close:visible');
+      for (let i = 0; i < 3 && (await x.count()); i++) {
+        await x.last().click();
+        await settle(500);
+      }
     };
     await closeSheet();
     await page.locator('.screen[data-role="top"] .list-row.clickable').first().click();
@@ -182,7 +186,7 @@ async function launchBrowser() {
       await closeSheet();
     }
     // Jobs on the other steps: waiting for the customer's answer, in work.
-    for (const [k, step] of [[1, /Ждём|Waiting|Awaiting/], [2, /В работе|In work|In progress/]]) {
+    for (const [k, step] of [[1, /Ждём ответа|Waiting|Awaiting/], [2, /В работе|In work|In progress/]]) {
       await go('#/');
       await page.locator('.screen[data-role="top"] .job-row').filter({ hasText: step }).first().click();
       await settle(900);

@@ -89,7 +89,7 @@ function PhoneHistory() {
       </FormRow>
       <FormRow label={t('wa.history.phone')}>
         <Text c={st ? PHONE_COLOR[st.phone] : 'dimmed'} fw={500} data-wa-history-phone={st?.phone}>
-          {st ? t(`wa.history.says.${st.phone}`) : '…'}
+          {st?.phone ? t(`wa.history.says.${st.phone}`) : '…'}
         </Text>
       </FormRow>
       {!!st?.came && (
@@ -214,6 +214,7 @@ export function WaSetupPage() {
   const s = useWaStatus();
   const prefs = useWaPrefs();
   const { run, busy } = useAction({ exclusive: true });
+  const phone = usePhone();
   const [unlinking, setUnlinking] = useState(false);
   const st = s.status;
   const usable = waCan() && !s.old && !!st && st.installed && st.browser;
@@ -221,7 +222,7 @@ export function WaSetupPage() {
   if (!usable)
     return (
       <>
-        <PageHeader title={t('wa.setup')} eyebrow="WhatsApp" back="/whatsapp" />
+        <PageHeader title={phone ? t('more.waSetup') : t('wa.setup')} eyebrow={phone ? undefined : 'WhatsApp'} back="/whatsapp" />
         <WaGate s={s} />
       </>
     );
@@ -230,7 +231,7 @@ export function WaSetupPage() {
   const waiting = phase === 'starting' || phase === 'loading';
   return (
     <>
-      <PageHeader title={t('wa.setup')} eyebrow="WhatsApp" back="/whatsapp" />
+      <PageHeader title={phone ? t('more.waSetup') : t('wa.setup')} eyebrow={phone ? undefined : 'WhatsApp'} back="/whatsapp" />
       <div className="surface wa-state" data-wa-state={phase}>
         <span className="row-icon wa-state-icon" style={{ background: `var(--mantine-color-${PHASE_COLOR[phase]}-6)` }} aria-hidden>
           <IconBrandWhatsapp size={22} stroke={2} />

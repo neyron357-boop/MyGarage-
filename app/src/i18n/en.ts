@@ -3640,7 +3640,7 @@ export const en: typeof ru = {
     bookedTomorrow: 'Tomorrow at {{time}} — remind the customer',
     mulkiya: 'Mulkiya until {{date}} — remind the customer',
     reply: '{{who}} waits for an answer · {{time}}',
-    statement: 'Company statement for {{month}} · invoices: {{n}}',
+    statement: 'Statement for {{month}}\u00a0·\u00a0{{n}}\u00a0inv.',
     replyVoice: '🎤 voice message',
     someone: 'A customer',
     service: 'Service due',

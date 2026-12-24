@@ -90,7 +90,7 @@ export function PlateBlock({
           <PlateText plate={plate} size="xl" />
         ) : (
           // Paler (v1.18.6, А6: the grey «Dubai A 12345» read as a plate typed).
-          <span className="plate xl" style={{ opacity: 0.12 }} aria-hidden>
+          <span className="plate xl plate-ghost" aria-hidden>
             <span className="em">{EMIRATES.find((e) => e.code === plate.emirate)?.en}</span>
             <span className="code">A</span>
             <span className="num">12345</span>

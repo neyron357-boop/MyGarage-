@@ -272,7 +272,7 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
           </span>
         )}
         {wa && (
-          <span className="swipe-action lead" style={{ background: 'var(--mantine-color-green-6)' }} aria-hidden={sw.open !== 'leading'}>
+          <span className="swipe-action lead" style={{ background: 'var(--mantine-color-green-filled)' }} aria-hidden={sw.open !== 'leading'}>
             <button
               type="button"
               className="swipe-btn"

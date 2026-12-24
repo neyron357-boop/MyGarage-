@@ -216,7 +216,8 @@ async function launchBrowser() {
           await settle(500);
           // v0.67 (the owner's note): the job shown to its customer — the lock: no side menu, nothing opens, no keys, no
           // other screen; held, the lock opens.
-          await p.locator('[data-client-lock-btn]').click();
+          // (v1.93: the lock is the tile «Клиенту» of the job's actions)
+          await p.locator('[data-tile="show"]:visible').first().click();
           await settle(700);
           const lockedView = await p.evaluate(() => ({
             view: !!document.querySelector('[data-client-view]'),

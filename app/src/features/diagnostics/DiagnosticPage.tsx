@@ -15,7 +15,7 @@ import { getScannerPrefs, linkDiag, loadDiag, scanDiagPdf, settleScanDiags, take
 import { syncNow } from '../../services/sync/engine';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { copyText } from '../../ui/clipboard';
-import { EmptyState, FormRow, List, ListRow, PageHeader, PageSkeleton, PlateText, RowGroup, StickyBar, undoToast } from '../../ui/components';
+import { FormRow, List, ListRow, NotFound, PageHeader, PageSkeleton, PlateText, RowGroup, StickyBar, undoToast } from '../../ui/components';
 import { DeskSplit } from '../../ui/desk';
 import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
@@ -56,7 +56,7 @@ export function DiagnosticPage() {
   const aiAbout = useAiAbout(d0, others0, sum.about);
   const toJob = useToJob(d0);
   if (data === undefined) return <PageSkeleton />;
-  if (!data) return <EmptyState title={t('err.notFound')} />;
+  if (!data) return <NotFound />;
   const { row, others, carJobs } = data;
   const d = row.d;
   const s = sum.summary;

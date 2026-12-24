@@ -52,12 +52,11 @@ export function MoneyOverview({ tab, side, onGo }: { tab: string; side?: string;
     (['cash', 'card', 'outside'] as const)
       .filter((k) => w[k] > 0)
       // v1.39 (design audit 02/12, П3): each way whole on its line — «Карта 205.0…» cut the number itself.
-      .map((k) => keepTogether(`${k === 'outside' ? t('ledger.outside') : t(`payment.method.${k}`)} ${formatAed(w[k], lang, false)}`))
-      .join(' · ');
-  const tiles: { key: string; icon: Icon; color: string; label: string; fils?: number; sub?: string; on: boolean; go: () => void; tone?: string }[] = [
+      .map((k) => keepTogether(`${k === 'outside' ? t('ledger.outside') : t(`payment.method.${k}`)} ${formatAed(w[k], lang, false)}`));
+  const tiles: { key: string; icon: Icon; color: string; label: string; fils?: number; /** The ways — a part each (v1.123). */ sub?: string | string[]; on: boolean; go: () => void; tone?: string }[] = [
     { key: 'box', icon: IconCash, color: 'green', label: t('glance.box'), fils: g?.box, sub: t('glance.boxSub'), on: tab === 'cash', go: () => onGo('cash') },
-    { key: 'in', icon: IconArrowDownLeft, color: 'green', label: t('glance.in'), fils: g?.inFils, sub: g ? ways(g.inWays) : '', on: false, go: () => onGo('book') },
-    { key: 'out', icon: IconArrowUpRight, color: 'red', label: t('glance.out'), fils: g?.outFils, sub: g ? [ways(g.outWays), g.credit ? keepTogether(`${t('glance.credit')} ${formatAed(g.credit, lang, false)}`) : ''].filter(Boolean).join(' · ') : '', on: tab === 'expenses', go: () => onGo('book') },
+    { key: 'in', icon: IconArrowDownLeft, color: 'green', label: t('glance.in'), fils: g?.inFils, sub: g ? ways(g.inWays) : [], on: false, go: () => onGo('book') },
+    { key: 'out', icon: IconArrowUpRight, color: 'red', label: t('glance.out'), fils: g?.outFils, sub: g ? [...ways(g.outWays), ...(g.credit ? [keepTogether(`${t('glance.credit')} ${formatAed(g.credit, lang, false)}`)] : [])] : [], on: tab === 'expenses', go: () => onGo('book') },
     { key: 'owed', icon: IconUserDollar, color: 'red', label: t('debt.owed'), fils: g?.owed, sub: g?.owedWho ? t('debt.clientsN', { count: g.owedWho }) : t('glance.nobody'), on: tab === 'debts' && side !== 'owe', go: () => onGo('debts', 'owed'), tone: g?.owed ? 'red' : undefined },
     { key: 'owe', icon: IconClockDollar, color: 'orange', label: t('debt.weOwe'), fils: g?.owe, sub: g?.oweWho ? t('debt.toWhomN', { count: g.oweWho }) : t('glance.nobodyTo'), on: tab === 'debts' && side === 'owe', go: () => onGo('debts', 'owe'), tone: g?.owe ? 'orange' : undefined },
   ];
@@ -85,7 +84,15 @@ export function MoneyOverview({ tab, side, onGo }: { tab: string; side?: string;
             {/* «Ушло» says it went: no minus before the sum (Ф2). */}
             {x.fils === undefined ? '…' : <Money fils={x.fils} roll />}
           </span>
-          <span className="money-glance-sub">{x.sub || ' '}</span>
+          {Array.isArray(x.sub) && x.sub.length ? (
+            <span className="money-glance-sub" data-ways>
+              {x.sub.map((w) => (
+                <span key={w}>{w}</span>
+              ))}
+            </span>
+          ) : (
+            <span className="money-glance-sub">{(!Array.isArray(x.sub) && x.sub) || ' '}</span>
+          )}
         </button>
       ))}
     </div>

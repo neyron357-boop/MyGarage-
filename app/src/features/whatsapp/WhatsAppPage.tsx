@@ -1605,13 +1605,22 @@ export function WhatsAppPage() {
                   <Text c="dimmed">{t('wa.pick')}</Text>
                   <div className="wa-none-keys">
                     <span>
-                      <Kbd>Ctrl</Kbd>+<Kbd>Alt</Kbd>+<Kbd>/</Kbd> {t('wa.keys.search')}
+                      <span className="wa-none-combo">
+                        <Kbd>Ctrl</Kbd>+<Kbd>Alt</Kbd>+<Kbd>/</Kbd>
+                      </span>
+                      {t('wa.keys.search')}
                     </span>
                     <span>
-                      <Kbd>Alt</Kbd>+<Kbd>↑</Kbd> <Kbd>↓</Kbd> {t('wa.keys.chats')}
+                      <span className="wa-none-combo">
+                        <Kbd>Alt</Kbd>+<Kbd>↑</Kbd> <Kbd>↓</Kbd>
+                      </span>
+                      {t('wa.keys.chats')}
                     </span>
                     <span>
-                      <Kbd>Ctrl</Kbd>+<Kbd>Alt</Kbd>+<Kbd>N</Kbd> {t('wa.newChat')}
+                      <span className="wa-none-combo">
+                        <Kbd>Ctrl</Kbd>+<Kbd>Alt</Kbd>+<Kbd>N</Kbd>
+                      </span>
+                      {t('wa.newChat')}
                     </span>
                   </div>
                 </div>

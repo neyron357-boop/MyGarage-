@@ -78,7 +78,7 @@ html:not(.desk) .wa-tabs {
   z-index: 5;
   margin: 0 calc(-1 * var(--page-pad));
   padding: 4px var(--page-pad) 8px;
-  background: var(--app-card);
+  background: var(--app-canvas);
 }
 html:not(.desk) .wa-tabs .scroll-tabs[data-segmented] button,
 html:not(.desk) .wa-tabs .scroll-tabs[data-segmented] button[data-active='true'] {

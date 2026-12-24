@@ -546,6 +546,12 @@ function PhoneHeader({ title, back, backLabel, right, subtitle, eyebrow, inline,
     };
   }, [screen]);
   const calm = !inline && !lead;
+  // v1.123: the small line of any screen — who, how many, which days — stands in the bar under its name, as a job's does (it hung 40 pt
+  // below the title and pushed the content down). Not a line of words (a claim's plate) — under the bar, as before.
+  const said = [eyebrow, subtitle].filter((x): x is string => typeof x === 'string' && !!x);
+  const line = under ?? (said.length ? said.join(' · ') : undefined);
+  const over = typeof eyebrow === 'string' ? undefined : eyebrow;
+  const below = typeof subtitle === 'string' ? undefined : subtitle;
   const bar = (
     <div className="nav-bar" data-compact={!!inline} data-calm={calm || undefined} data-inline={inline || undefined} data-lead={lead ? true : undefined} data-left={back || corner ? true : undefined} ref={barRef}>
       <div className="nav-left" style={{ minWidth: 0 }}>
@@ -553,11 +559,11 @@ function PhoneHeader({ title, back, backLabel, right, subtitle, eyebrow, inline,
         {!back && corner}
         {lead}
       </div>
-      {calm && under ? (
+      {calm && line ? (
         // v1.108 (a job): its name and, small under it, its number and day — both in the bar.
-        <div className="nav-title nav-heading">
+        <div className="nav-title nav-heading" data-page={under ? undefined : true}>
           <h1 className="large-title">{title}</h1>
-          <div className="page-eyebrow">{under}</div>
+          <div className="page-eyebrow">{line}</div>
         </div>
       ) : calm ? (
         // The screen's heading itself (it was the large title's): «.large-title» kept for the checks that read it.
@@ -575,14 +581,14 @@ function PhoneHeader({ title, back, backLabel, right, subtitle, eyebrow, inline,
   return (
     <>
       {screen ? createPortal(bar, screen.nav) : bar}
-      {calm && (eyebrow || subtitle) && (
+      {calm && (over || below) && (
       <header className="page-head" data-calm>
-        {eyebrow && (
-          <div className="page-eyebrow">{eyebrow}</div>
+        {over && (
+          <div className="page-eyebrow">{over}</div>
         )}
-        {subtitle && (
+        {below && (
           <Text size="sm" c="dimmed" component="div" mt={2}>
-            {subtitle}
+            {below}
           </Text>
         )}
       </header>
@@ -741,7 +747,7 @@ export function ListRow({
       }
     : undefined;
   const action = (s: SwipeSpec, lead: boolean) => (
-    <span className={`swipe-action${lead ? ' lead' : ''}`} style={{ background: `var(--mantine-color-${s.color}-6)` }} aria-hidden={sw.open !== (lead ? 'leading' : 'trailing')}>
+    <span className={`swipe-action${lead ? ' lead' : ''}`} style={{ background: `var(--mantine-color-${s.color}-${s.color === 'green' ? 'filled' : '6'})` }} aria-hidden={sw.open !== (lead ? 'leading' : 'trailing')}>
       <button
         type="button"
         className="swipe-btn"
@@ -918,6 +924,17 @@ export function SearchField({
         </button>
       )}
     </div>
+  );
+}
+
+/** An address of something that is not there any more (deleted on another device, an old link): the bar with «‹», and the word. */
+export function NotFound() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <PageHeader back title="" />
+      <EmptyState icon={IconSearch} title={t('err.notFound')} />
+    </>
   );
 }
 
@@ -1449,9 +1466,9 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
 }
 
 /** Label/value pair for detail panels. */
-export function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
+export function Field({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <Box style={{ minWidth: 0 }}>
+    <Box style={{ minWidth: 0 }} className={className}>
       <div className="eyebrow">{label}</div>
       <Text size="sm" fw={500} mt={2} component="div">
         {children}

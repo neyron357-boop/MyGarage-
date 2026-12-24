@@ -2,7 +2,7 @@ import { Box, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { IconBrandWhatsapp, IconCalendarCheck, IconCalendarDollar, IconCalendarMonth, IconCash, IconChevronDown, IconClockDollar, IconFileInvoice, IconFileTypePdf, IconFileZip, IconLock, IconReceipt, IconTrash, IconUser, IconUserDollar } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { TFunction } from 'i18next';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -105,6 +105,24 @@ function DebtJobRow({ j, indent, account }: { j: DebtJob; indent?: boolean; /** 
 }
 
 /**
+ * Under a name: the facts, then the phone. A phone (v1.123): the number a line of its own on both tabs — it opened the second line with a
+ * «·» on one of them and closed the first with one on the other. (<br />, not two blocks: the two-line cut is of one flow.)
+ * «·» goes with the part after it (Ф6: the cut line ended «1 заказ ·…»).
+ */
+function factsAndPhone(facts: string[], phone: string | undefined, small: boolean): ReactNode {
+  const said = facts.filter(Boolean).map(keepTogether).join(` ·${NBSP}`);
+  const tel = phone ? keepTogether(formatPhone(phone)) : '';
+  if (!small) return [said, tel].filter(Boolean).join(` ·${NBSP}`);
+  return (
+    <>
+      {said}
+      {said && tel && <br />}
+      {tel}
+    </>
+  );
+}
+
+/**
  * One customer and what they owe (v0.30: folded — the name and the total; a tap unfolds it): each car with what each of
  * its jobs still owes, and the papers — take a payment, one sheet for all of it (a statement), every invoice in a .zip,
  * the customer's card.
@@ -121,6 +139,7 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
   const { run, busy } = useAction();
   const [open, setOpen] = useState(false);
   const [past, setPast] = useState(false);
+  const small = usePhone();
   const today = dubaiDate();
   const name = customerName(d.customer) || t('customer.noName');
   const jobs = d.cars.reduce((n, c) => n + c.jobs.length, 0);
@@ -161,17 +180,16 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
         }
         // v1.39 (design audit 02/12, С6/С7): how late first — at the end the cut took it («… · просрочен 1 д»); the parts joined
         // by no-break spaces inside («1 машина», «90 000 км» do not break across lines).
-        subtitle={[
-          lateDays > 0 ? t('debt.lateDays', { n: lateDays }) : '',
-          d.cars.length ? t('debt.cars', { count: d.cars.length }) : '',
-          jobs ? t('debt.jobs', { count: jobs }) : '',
-          before ? t('history.count', { count: before }) : '',
-          d.customer.phone ? formatPhone(d.customer.phone) : '',
-        ]
-          .filter(Boolean)
-          .map(keepTogether)
-          // «·» goes with the part after it (Ф6: the cut line ended «1 заказ ·…»).
-          .join(` ·${NBSP}`)}
+        subtitle={factsAndPhone(
+          [
+            lateDays > 0 ? t('debt.lateDays', { n: lateDays }) : '',
+            d.cars.length ? t('debt.cars', { count: d.cars.length }) : '',
+            jobs ? t('debt.jobs', { count: jobs }) : '',
+            before ? t('history.count', { count: before }) : '',
+          ],
+          d.customer.phone,
+          small,
+        )}
         right={
           <Group gap={6} wrap="nowrap" aria-expanded={open}>
             <Money fils={d.totalFils} c="red" fw={700} roll />
@@ -391,6 +409,7 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [past, setPast] = useState(false);
+  const small = usePhone();
   const phone = c.phone;
   // A credit says where it was bought when the seller is not who is owed (a person; v1.111 — another supplier who paid).
   const where = (e: CompanyDebt['expense']) => shopBeside(e, c) ?? '';
@@ -419,7 +438,11 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
             {c.name}
           </Text>
         }
-        subtitle={[phone ? formatPhone(phone) : '', t('debt.credits', { count: c.credits.length }), formatDate(c.credits[0].expense.date)].filter(Boolean).join(' · ')}
+        subtitle={
+          small
+            ? factsAndPhone([t('debt.credits', { count: c.credits.length }), formatDate(c.credits[0].expense.date)], phone, small)
+            : [phone ? formatPhone(phone) : '', t('debt.credits', { count: c.credits.length }), formatDate(c.credits[0].expense.date)].filter(Boolean).join(' · ')
+        }
         right={
           <Group gap={6} wrap="nowrap" aria-expanded={open}>
             <Money fils={c.leftFils} c="orange.7" fw={700} roll />

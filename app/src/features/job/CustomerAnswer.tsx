@@ -1,6 +1,6 @@
 import { ActionIcon, Button, Group, Stack, Text } from '@mantine/core';
 import { IconMessageCheck, IconMessageQuestion, IconX } from '@tabler/icons-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dubaiTime } from '../../domain/dates';
 import { NBSP } from '../../domain/nbsp';
@@ -12,7 +12,7 @@ import { ListRow, Money, undoToast } from '../../ui/components';
 import { AiMark } from '../ai/Ai';
 import { haptic } from '../../ui/haptics';
 import { openRoute } from '../../ui/openRoute';
-import { useAction } from '../../ui/hooks';
+import { useAction, usePhone } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 
 /**
@@ -24,8 +24,9 @@ import { SendDialog, type SendRequest } from '../../ui/SendDialog';
  * v1.110 (the calm-decisions audit, D2): his words fit several of his cars — «ok» — за какую машину?: the cars to tap, «Обе», or
  * the question to him, in the usual send sheet.
  */
-export function CustomerAnswerRow({ orderId, phone }: { orderId: string; phone?: string }) {
+export function CustomerAnswerRow({ orderId, phone, marked }: { orderId: string; phone?: string; /** The job's lines have their state marks: the words start after that column too. */ marked?: boolean }) {
   const { t } = useTranslation();
+  const small = usePhone();
   const { run, busy } = useAction({ exclusive: true });
   const undo = useAction();
   const [p, setP] = useState<AnswerProposal>();
@@ -125,11 +126,19 @@ export function CustomerAnswerRow({ orderId, phone }: { orderId: string; phone?:
       <IconX size={16} />
     </ActionIcon>
   );
+  const lead = (icon: ReactNode) =>
+    small ? (
+      <span className="line-state-left" data-marked={marked || undefined}>
+        {icon}
+      </span>
+    ) : (
+      icon
+    );
   if (p.which)
     return (
       <>
         <ListRow
-          left={<IconMessageQuestion size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />}
+          left={lead(<IconMessageQuestion size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />)}
           title={
             <Text span inherit data-customer-answer="which" data-answer-by={p.by}>
               {marks} — {t('answer.which')}
@@ -168,24 +177,33 @@ export function CustomerAnswerRow({ orderId, phone }: { orderId: string; phone?:
         {sheet}
       </>
     );
+  const yes = (
+    <Button size="compact-md" variant="light" color={none ? 'red' : 'green'} disabled={busy} onClick={() => accept()}>
+      {none ? t('answer.refuse') : p.answer.kind === 'all' ? t('answer.agree') : t('answer.record', { what })}
+    </Button>
+  );
   return (
     <>
       <ListRow
-        left={<IconMessageCheck size={20} stroke={1.9} color="var(--mantine-color-green-6)" aria-hidden />}
+        left={lead(<IconMessageCheck size={20} stroke={1.9} color="var(--mantine-color-green-6)" aria-hidden />)}
         title={
           <Text span inherit data-customer-answer={p.answer.kind} data-answer-by={p.by}>
             {marks}
           </Text>
         }
         subtitle={`${time} · ${what}`}
+        // (v1.123, a phone: the button under the words, as in the row above — beside them it left the quote a third of the line)
         right={
-          <>
-            <Button size="compact-md" variant="light" color={none ? 'red' : 'green'} disabled={busy} onClick={() => accept()}>
-              {none ? t('answer.refuse') : p.answer.kind === 'all' ? t('answer.agree') : t('answer.record', { what })}
-            </Button>
-            {cross}
-          </>
+          small ? (
+            cross
+          ) : (
+            <>
+              {yes}
+              {cross}
+            </>
+          )
         }
+        below={small ? <div>{yes}</div> : undefined}
       />
       {sheet}
     </>

@@ -213,6 +213,79 @@ export function NotifyPage() {
     const d = dayShort(r.at);
     return `${d.word ? t(`common.${d.word}`) : d.text} · ${dubaiTime(r.at)}`;
   };
+  const whenGroup = (
+    <RowGroup title={t('notify.whenTitle')}>
+      <FormRow label={t('notify.all')}>
+        <Switch checked={s.on} onChange={(e) => save({ on: e.currentTarget.checked })} aria-label={t('notify.all')} data-notify-on />
+      </FormRow>
+      {s.on && (
+        <>
+          {/* A row each (a time field is as wide as the phone's own format makes it — «08:00 AM» does not fit two to a row). */}
+          <FormRow label={t('notify.from')}>
+            <TimeField value={clock(s.from)} onSave={(v) => setTime('from', v)} aria-label={t('notify.from')} data-notify-from />
+          </FormRow>
+          <FormRow label={t('notify.to')}>
+            <TimeField value={clock(s.to % 1440)} onSave={(v) => setTime('to', v)} aria-label={t('notify.to')} data-notify-to />
+          </FormRow>
+          <div className="ios-row notify-days" role="group" aria-label={t('notify.days')}>
+            {WEEK.map((d) => (
+              <button key={d} type="button" className="chip" data-active={s.days.includes(d)} aria-pressed={s.days.includes(d)} onClick={() => toggleDay(d)} data-day={d}>
+                {t(`notify.day.${d}`)}
+              </button>
+            ))}
+          </div>
+          <FormRow label={t('notify.digest')}>
+            <span className="notify-hours">
+              {s.digest.on && <TimeField value={clock(s.digest.at)} onSave={(v) => save({ digest: { ...s.digest, on: true, at: minutesOf(v)! } })} aria-label={t('notify.digest')} data-notify-digest-at />}
+              <Switch checked={s.digest.on} onChange={(e) => save({ digest: { ...s.digest, on: e.currentTarget.checked } })} aria-label={t('notify.digest')} data-notify-digest />
+            </span>
+          </FormRow>
+          {s.digest.on && (
+            <FormRow label={t('notify.again')}>
+              <span className="notify-hours">
+                {s.digest.again !== null && <TimeField value={clock(s.digest.again)} onSave={(v) => save({ digest: { ...s.digest, again: minutesOf(v)! } })} aria-label={t('notify.again')} data-notify-again-at />}
+                <Switch checked={s.digest.again !== null} onChange={(e) => save({ digest: { ...s.digest, again: e.currentTarget.checked ? 15 * 60 : null } })} aria-label={t('notify.again')} data-notify-again />
+              </span>
+            </FormRow>
+          )}
+        </>
+      )}
+    </RowGroup>
+  );
+  const reminders = (
+    <div className="notify-group">
+      <div className="group-title">{t('reminder.list')}</div>
+      <List animate>
+        {data.reminders.map((r) => (
+          <ListRow
+            key={r.id}
+            onClick={() => setReminder({ r })}
+            chevron
+            left={
+              <span className="row-icon" style={{ background: `var(--mantine-color-${r.at <= new Date().toISOString() ? 'red' : 'cobalt'}-6)` }} aria-hidden>
+                <IconAlarm size={18} stroke={2.2} />
+              </span>
+            }
+            title={r.text}
+            subtitle={[when(r), r.repeat ? t(`reminder.repeat.${r.repeat}`) : ''].filter(Boolean).join(' · ')}
+          />
+        ))}
+        <ListRow
+          onClick={() => setReminder({})}
+          left={
+            <span className="row-icon" style={{ background: 'var(--mantine-color-green-6)' }} aria-hidden>
+              <IconPlus size={18} stroke={2.4} />
+            </span>
+          }
+          title={
+            <Text span inherit c="cobalt.6" fw={600} data-reminder-new>
+              {t('reminder.add')}
+            </Text>
+          }
+        />
+      </List>
+    </div>
+  );
   return (
     <>
       {/* On a PC a section of the side menu: no «‹» (v1.20.3, design audit 01/12, П8). */}
@@ -222,43 +295,15 @@ export function NotifyPage() {
       </div>
 
       <div className="notify-layout">
-        <RowGroup title={t('notify.whenTitle')}>
-          <FormRow label={t('notify.all')}>
-            <Switch checked={s.on} onChange={(e) => save({ on: e.currentTarget.checked })} aria-label={t('notify.all')} data-notify-on />
-          </FormRow>
-          {s.on && (
-            <>
-              {/* A row each (a time field is as wide as the phone's own format makes it — «08:00 AM» does not fit two to a row). */}
-              <FormRow label={t('notify.from')}>
-                <TimeField value={clock(s.from)} onSave={(v) => setTime('from', v)} aria-label={t('notify.from')} data-notify-from />
-              </FormRow>
-              <FormRow label={t('notify.to')}>
-                <TimeField value={clock(s.to % 1440)} onSave={(v) => setTime('to', v)} aria-label={t('notify.to')} data-notify-to />
-              </FormRow>
-              <div className="ios-row notify-days" role="group" aria-label={t('notify.days')}>
-                {WEEK.map((d) => (
-                  <button key={d} type="button" className="chip" data-active={s.days.includes(d)} aria-pressed={s.days.includes(d)} onClick={() => toggleDay(d)} data-day={d}>
-                    {t(`notify.day.${d}`)}
-                  </button>
-                ))}
-              </div>
-              <FormRow label={t('notify.digest')}>
-                <span className="notify-hours">
-                  {s.digest.on && <TimeField value={clock(s.digest.at)} onSave={(v) => save({ digest: { ...s.digest, on: true, at: minutesOf(v)! } })} aria-label={t('notify.digest')} data-notify-digest-at />}
-                  <Switch checked={s.digest.on} onChange={(e) => save({ digest: { ...s.digest, on: e.currentTarget.checked } })} aria-label={t('notify.digest')} data-notify-digest />
-                </span>
-              </FormRow>
-              {s.digest.on && (
-                <FormRow label={t('notify.again')}>
-                  <span className="notify-hours">
-                    {s.digest.again !== null && <TimeField value={clock(s.digest.again)} onSave={(v) => save({ digest: { ...s.digest, again: minutesOf(v)! } })} aria-label={t('notify.again')} data-notify-again-at />}
-                    <Switch checked={s.digest.again !== null} onChange={(e) => save({ digest: { ...s.digest, again: e.currentTarget.checked ? 15 * 60 : null } })} aria-label={t('notify.again')} data-notify-again />
-                  </span>
-                </FormRow>
-              )}
-            </>
-          )}
-        </RowGroup>
+        {/* (a PC: his own reminders under «Когда» — the column stood empty there, they lay under everything, v1.123) */}
+        {phone ? (
+          whenGroup
+        ) : (
+          <div>
+            {whenGroup}
+            {reminders}
+          </div>
+        )}
 
         <div className="notify-events">
           {s.on && (
@@ -323,38 +368,7 @@ export function NotifyPage() {
 
         </div>
       </div>
-      <div className="notify-group">
-        <div className="group-title">{t('reminder.list')}</div>
-        <List animate>
-          {data.reminders.map((r) => (
-            <ListRow
-              key={r.id}
-              onClick={() => setReminder({ r })}
-              chevron
-              left={
-                <span className="row-icon" style={{ background: `var(--mantine-color-${r.at <= new Date().toISOString() ? 'red' : 'cobalt'}-6)` }} aria-hidden>
-                  <IconAlarm size={18} stroke={2.2} />
-                </span>
-              }
-              title={r.text}
-              subtitle={[when(r), r.repeat ? t(`reminder.repeat.${r.repeat}`) : ''].filter(Boolean).join(' · ')}
-            />
-          ))}
-          <ListRow
-            onClick={() => setReminder({})}
-            left={
-              <span className="row-icon" style={{ background: 'var(--mantine-color-green-6)' }} aria-hidden>
-                <IconPlus size={18} stroke={2.4} />
-              </span>
-            }
-            title={
-              <Text span inherit c="cobalt.6" fw={600} data-reminder-new>
-                {t('reminder.add')}
-              </Text>
-            }
-          />
-        </List>
-      </div>
+      {phone && reminders}
 
       <SheetFor value={rule}>{(k, o) => <RuleSheet kind={k} rule={s.rules[k]} opened={o} onClose={() => setRule(null)} onChange={(r) => save({ rules: { ...s.rules, [k]: r } })} />}</SheetFor>
       <SheetFor value={reminder} keyboard>{(v, o) => <ReminderSheet opened={o} onClose={() => setReminder(null)} reminder={v.r} />}</SheetFor>
