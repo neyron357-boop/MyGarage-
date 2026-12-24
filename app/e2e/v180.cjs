@@ -253,7 +253,7 @@ async function launch() {
       }
 
       // The settings: both switches are there.
-      await page.goto(BASE + '#/whatsapp/auto');
+      await page.goto(BASE + '#/whatsapp/auto?tab=read');
       await settle(1200);
       check((await page.locator('[data-wa-auto="work-photos"]').count()) === 1 && (await page.locator('[data-wa-auto="wash-read"]').count()) === 1, `${tag}: «WhatsApp сам» — the oil photos and the wash switches`);
       check((await page.locator('[data-wa-auto="wash-markup:10"][aria-pressed="true"]').count()) === 1, `${tag}: «Наценка на мойку» — +10 AED chosen by default`);

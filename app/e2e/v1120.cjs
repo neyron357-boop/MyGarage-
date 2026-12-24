@@ -160,7 +160,9 @@ async function run(browser, { name, phone, lang, scheme }) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--enable-unsafe-swiftshader'] });
+  const how = { ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--enable-unsafe-swiftshader'] };
+  // (the garage's PC has no browser of Playwright's own: its Chrome or Edge)
+  const browser = await chromium.launch(how).catch(() => chromium.launch({ ...how, channel: 'chrome' })).catch(() => chromium.launch({ ...how, channel: 'msedge' }));
   try {
     await Promise.all([run(browser, { name: 'phone', phone: true, lang: 'ru', scheme: 'light' }), run(browser, { name: 'pc', phone: false, lang: 'en', scheme: 'dark' })]);
   } finally {

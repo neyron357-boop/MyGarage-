@@ -1,4 +1,5 @@
 import { db } from '../db/db';
+import { quietNews } from '../db/syncHooks';
 import { dubaiDate } from '../domain/dates';
 import { noteBesides, type LedgerEntry, type Purse } from '../domain/ledger';
 import type { MoneyBookRow, MoneyWay } from '../domain/moneyBook';
@@ -259,7 +260,12 @@ const bankWayOf = (written: string, type: MoneyRow['type']): 'card' | 'transfer'
   /^(transfer|bank transfer|перевод)/i.test(written) ? 'transfer' : type === 'Income' && /^(cheque|check|чек)/i.test(written) ? 'cheque' : 'card';
 
 /** Add the plan's rows to the book (and its opening balances when the book has none). Returns how many. */
-export async function importMoneyPlan(plan: MoneyImportPlan): Promise<number> {
+export function importMoneyPlan(plan: MoneyImportPlan): Promise<number> {
+  // (v1.122: the sheet's rows are the book's past — the owner is not told of each)
+  return quietNews(() => putMoneyPlan(plan));
+}
+
+async function putMoneyPlan(plan: MoneyImportPlan): Promise<number> {
   const [cats, incomeCats] = await Promise.all([db.expenseCategories.toArray(), db.incomeCategories.toArray()]);
   const byCode = new Map(cats.map((c) => [c.code, c]));
   const other = byCode.get('other') ?? cats[0];

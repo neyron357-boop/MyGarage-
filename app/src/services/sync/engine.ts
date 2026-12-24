@@ -649,6 +649,18 @@ function syncFiles(): Promise<void> {
   return fileRun;
 }
 
+/**
+ * What the other devices changed, here (v1.122): before something heard late is written onto a record — a row goes to the server whole, and
+ * one not read since the morning would undo what was put right elsewhere. At once — with no server, or in step a moment ago. False — not
+ * known (no connection, a long sync): to be asked again.
+ */
+export async function recordsFresh(ms = 10_000): Promise<boolean> {
+  const s = syncState();
+  if (!syncConfig() || (s.lastAt && !s.busy && Date.now() - Date.parse(s.lastAt) < 20_000)) return true;
+  await Promise.race([syncRecords(), new Promise<void>((done) => setTimeout(done, ms))]);
+  return syncState().lastAt !== s.lastAt;
+}
+
 /** Everything: the records, then the files. */
 export async function syncNow(): Promise<void> {
   await syncRecords();

@@ -275,6 +275,8 @@ let current = null;
   await shot('phone-02-setup-off');
   await top().locator('[data-wa-link]').click();
   await top().locator('[data-wa-linking]').waitFor();
+  // (the number comes from the settings, a moment after the field)
+  for (let i = 0; i < 30 && !(await top().locator('[data-wa-code-phone]').inputValue()).trim(); i++) await page.waitForTimeout(100);
   check((await top().locator('[data-wa-code-phone]').inputValue()).replace(/\D/g, '') === '971500000001', "the garage's own number is offered for the code");
   await top().locator('[data-wa-code-get]').click();
   await top().locator('[data-wa-code]').waitFor();
@@ -1101,7 +1103,7 @@ let current = null;
       if (scheme === 'light') {
         check(await p.getByText(/затем перешлите файл на компьютер/).first().isVisible(), 'PC W3: the export says to send the file over to the PC');
         // W1: «Помнить „нет в наличии“» — whole words of days.
-        await p.goto(BASE + '#/whatsapp/auto');
+        await p.goto(BASE + '#/whatsapp/auto?tab=suppliers');
         await p.locator('[data-wa-auto="ask-no-days:3"]').waitFor();
         const noDays = [await p.locator('[data-wa-auto="ask-no-days:3"]').innerText(), await p.locator('[data-wa-auto="ask-no-days:14"]').innerText()];
         check(noDays[0] === '3 дня' && noDays[1] === '14 дней', `PC W1: «3 дня · 7 дней · 14 дней» (${noDays.join(' · ')})`);

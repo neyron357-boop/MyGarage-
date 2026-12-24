@@ -16,7 +16,9 @@ fs.mkdirSync(OUT, { recursive: true });
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Mobile/15E148 Safari/604.1';
 
 (async () => {
-  const browser = await chromium.launch({ ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+  const how = { ...(process.env.CHROME ? { executablePath: process.env.CHROME } : {}), args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] };
+  // (the garage's PC has no browser of Playwright's own: its Chrome or Edge)
+  const browser = await chromium.launch(how).catch(() => chromium.launch({ ...how, channel: 'chrome' })).catch(() => chromium.launch({ ...how, channel: 'msedge' }));
   const errors = [];
   const say = (ok, what) => {
     if (!ok) throw new Error('v1121 e2e: ' + what);

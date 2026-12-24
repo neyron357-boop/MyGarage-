@@ -199,7 +199,8 @@ describe('the garage’s location sent by itself', () => {
   });
 
   it('switched off, or the garage’s place not known — nothing; on by default', async () => {
-    for (const settings of [{ ...SETTINGS, waAuto: { chats: { place: false } } }, { id: 'main', name: 'G' }, undefined]) {
+    // (v1.122: the pause of everything that goes by itself — «Автоотправка» off — holds it too)
+    for (const settings of [{ ...SETTINGS, waAuto: { chats: { place: false } } }, { ...SETTINGS, waAuto: { self: { paused: true, ops: {} } } }, { id: 'main', name: 'G' }, undefined]) {
       const t = setup({ says: YES('location') });
       t.st.settings = settings;
       t.say('location');

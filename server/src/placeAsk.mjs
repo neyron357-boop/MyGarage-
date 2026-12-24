@@ -104,7 +104,8 @@ export function createPlaceAsk({ settings, messagesOf, hear, ask, put, waiting =
   let stopped = false;
 
   const auto = () => settings()?.waAuto ?? {};
-  const on = () => auto().chats?.place !== false;
+  // (v1.122: «Автоотправка» of the settings off — everything that goes by itself waits, this too)
+  const on = () => auto().chats?.place !== false && auto().self?.paused !== true;
   /** Private voice messages are heard only where the to-do reader hears them anyway (the same hearing serves both, v1.86). */
   const voices = () => auto().todo?.on !== false && auto().todo?.personal !== false;
 

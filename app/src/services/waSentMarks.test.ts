@@ -3,9 +3,9 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
-import './waAuto';
 import type { OutItem } from './waOutbox';
-import { holdMarks, notGone, resetMarks, settleMarks } from './waSentMarks';
+import { writeSentMarks } from './waAuto';
+import { heldMarks, holdMarks, notGone, resetMarks, setMarkWriter, settleMarks } from './waSentMarks';
 
 /* v1.18.7 — the stress audit of 30/11, Е2 / И3: handed to the server is not gone; a job's «отправлено» when it went. */
 
@@ -38,5 +38,34 @@ describe('what a message means is written when it went', () => {
     expect((await db.orders.get(o.id))!.waSent ?? []).toHaveLength(0);
     await settleMarks([{ key: item.key, state: 'queued' }]);
     expect(notGone(o.id)).toHaveLength(0);
+  });
+  it('gone, and its writing waits for the sync — kept till it is written; what needs no waiting is not held up, nor is another message', async () => {
+    let open!: () => void;
+    const shut = new Promise<void>((r) => (open = r));
+    const written: string[] = [];
+    setMarkWriter(async (items) => {
+      if (items.some((i) => i.note)) await shut;
+      written.push(...items.map((i) => i.key));
+    });
+    try {
+      const report: OutItem = { key: 'work:done:x', chat: 'g@g.us', parts: [{ text: 'DONE' }], note: { orderId: 'x', kind: 'work', trigger: 'done' } };
+      const order: OutItem = { key: 'buy:x', phone: '971500000002', parts: [{ text: 'PLS SEND' }], buy: { orderId: 'x' } as never };
+      await holdMarks([report, order]);
+      const all = settleMarks([{ key: report.key, state: 'sent' }, { key: order.key, state: 'sent' }]);
+      const other: OutItem = { key: 'client:hand:y', chat: 'c@g.us', parts: [{ text: 'VISIT' }], note: { orderId: 'y', kind: 'client' } };
+      await holdMarks([other], [{ key: other.key, state: 'queued' }]);
+      // (said of twice — written once)
+      void settleMarks([{ key: report.key, state: 'sent' }]);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(written).toEqual([order.key]);
+      expect(heldMarks().map((m) => m.item.key)).toEqual([report.key, other.key]);
+      open();
+      await all;
+      await new Promise((r) => setTimeout(r, 20));
+      expect(written).toEqual([order.key, report.key]);
+      expect(heldMarks().map((m) => m.item.key)).toEqual([other.key]);
+    } finally {
+      setMarkWriter(writeSentMarks);
+    }
   });
 });

@@ -26,11 +26,12 @@ import {
   type Icon,
 } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
-import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type HTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { formatAed, parseAed } from '../domain/money';
 import { keepNumbers, keepShort } from '../domain/nbsp';
+import { minutesOf } from '../domain/notify';
 import { normalizePlate, PLATE_NAME } from '../domain/plates';
 import type { Emirate, Plate, Stage } from '../domain/types';
 import { cachedCardUrl, cachedMediaUrl, cardUrl, mediaSrc, mediaUrl } from '../services/media';
@@ -620,6 +621,38 @@ export function RowGroup({ title, note, children, mt = 'lg' }: { title?: ReactNo
       {note && <div className="group-note">{note}</div>}
     </Box>
   );
+}
+
+/**
+ * A time of the day kept in the settings («22:00», v1.122): written once — on leaving the field, Enter, the page or the app left — not at
+ * each digit: the value comes back from the base a moment later, and typed on a PC «2330» became 15:00.
+ */
+export function TimeField({ value, onSave, ...rest }: { value: string; onSave: (v: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'type' | 'onChange'>) {
+  const [draft, setDraft] = useState<string>();
+  const field = useRef<HTMLInputElement>(null);
+  const now = useRef({ draft, value, onSave });
+  now.current = { draft, value, onSave };
+  const save = () => {
+    const x = now.current;
+    if (x.draft === undefined || x.draft === x.value) return;
+    if (minutesOf(x.draft) === undefined) return setDraft(undefined);
+    x.value = x.draft;
+    x.onSave(x.draft);
+  };
+  useEffect(() => {
+    if (document.activeElement !== field.current) setDraft(undefined);
+  }, [value]);
+  useEffect(() => {
+    const hide = () => document.visibilityState === 'hidden' && save();
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      document.removeEventListener('visibilitychange', hide);
+      const x = now.current;
+      if (x.draft !== undefined && x.draft !== x.value && minutesOf(x.draft) !== undefined) x.onSave(x.draft);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <input ref={field} type="time" className="time-input" value={draft ?? value} onChange={(e) => setDraft(e.currentTarget.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} {...rest} />;
 }
 
 /** A row of an iOS group: label on the left, value or field on the right. */

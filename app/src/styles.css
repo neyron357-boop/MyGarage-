@@ -8868,9 +8868,58 @@ html.desk .mark-layer-body {
 .wa-auto-stack .chip-row.wrap {
   justify-content: flex-start !important;
 }
+/* (a field under its name: from the name's own edge) */
+.wa-auto-stack .mantine-Input-input {
+  text-align: left;
+}
 .wa-queue-actions {
   display: inline-flex;
   gap: 6px;
+}
+.wa-queue-self {
+  margin-inline-end: 4px;
+  vertical-align: -2px;
+}
+/* v1.122: how an operation goes — a word at the row's end; «Авто» stands out, the rest is quiet. */
+.wa-op-mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--app-label-2);
+  white-space: nowrap;
+}
+.wa-op-mode[data-mode='self'] {
+  color: var(--mantine-color-text);
+  font-weight: 600;
+}
+.wa-op-mode[data-paused] {
+  color: var(--app-label-2);
+  font-weight: 400;
+}
+/* What a message looks like in the chat. */
+.wa-auto-sample {
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--app-fill);
+  font-size: 15px;
+  line-height: 1.4;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.wa-auto-sample b {
+  font-weight: 600;
+}
+.wa-auto-sample-file {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--app-label-2);
+  font-size: 14px;
+}
+.boss-goes {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
 }
 
 /* ---------- A chat's «＋» for its customer (v0.80, features/whatsapp/ChatQuick.tsx) ----------

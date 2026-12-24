@@ -2,22 +2,25 @@ import { Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { dubaiDate, dubaiTime, formatDate } from '../../domain/dates';
 import { formatPhone } from '../../domain/phone';
-import { IconBrandWhatsapp, IconClock, IconFileTypePdf, IconX } from '@tabler/icons-react';
+import { IconBolt, IconBrandWhatsapp, IconClock, IconFileTypePdf, IconX } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { fitsCaption, hasDocWays, isPdfPart, type DocWay } from '../../domain/docMessage';
+import { waAutoOf } from '../../domain/waAuto';
+import { mayGoSelf, modeOf, opOfKey } from '../../domain/waSelf';
 import { onOrdersStopped } from '../../services/buyOk';
 import { askToSend, editAsk, forgetAsks, setAskWay, useWaAsks, type WaAsk } from '../../services/waConfirm';
-import { sendAsked, sendAskedAt, unsendAsked } from '../../services/waAuto';
+import { sendAsked, sendAskedAt, setSelfMode, unsendAsked } from '../../services/waAuto';
 import type { OutItem, OutPart } from '../../services/waOutbox';
 import { remakeParts } from '../../services/waRemake';
 import { MediaImage, undoToast } from '../../ui/components';
 import { showPdf } from '../../ui/PdfViewer';
 import { haptic } from '../../ui/haptics';
-import { useAction, useErrorText } from '../../ui/hooks';
+import { useAction, useErrorText, useSettings } from '../../ui/hooks';
 import { DocWayChips } from '../../ui/DocWay';
 import { LazySheet } from '../../ui/lazy';
 import { SendLaterSheet } from '../job/SendLater';
+import { OP_LABEL } from './waOps';
 
 /** Asked from anywhere (the WhatsApp screens' «Ждут отправки»): the sheet opens. */
 export const OPEN_WA_ASKS = 'mg-wa-asks';
@@ -75,6 +78,22 @@ export function WaConfirm() {
       haptic('success');
     }, 'wa.confirm.sent');
 
+  // «Дальше — авто» (v1.122): this one goes now, the next ones of its operation — by themselves (their rules in «Автоматизация»).
+  const settings = useSettings();
+  const auto = waAutoOf(settings?.waAuto);
+  const selfOp = (a: WaAsk) => {
+    const op = a.auto ? opOfKey(a.item.key) : undefined;
+    return op && !auto.self.paused && modeOf(auto, op) === 'ask' && mayGoSelf(auto, op, { chat: a.item.chat, words: '', paper: false, groups: [] }) ? op : undefined;
+  };
+  const makeSelf = (a: WaAsk) =>
+    run(async () => {
+      const op = selfOp(a)!;
+      await sendAsked([a]);
+      await setSelfMode(op, 'self');
+      haptic('success');
+      undoToast(t('wa.confirm.selfOn', { what: t(OP_LABEL[op]) }), t('common.undo'), () => void setSelfMode(op, 'ask'));
+    });
+
   // «Позже» — at a time picked (v1.101.1); the sheet of times stays open until it is handed over.
   const [laterFor, setLaterFor] = useState<WaAsk[]>([]);
   const [laterOpen, setLaterOpen] = useState(false);
@@ -105,7 +124,7 @@ export function WaConfirm() {
   const freshAsks = asks.filter(isFresh);
   const older = asks.filter((a) => !isFresh(a));
   const oldestDay = older.reduce((m, a) => (!m || a.at < m ? a.at : m), '');
-  const card = (a: WaAsk) => <Ask key={a.id} ask={a} busy={busy} small={asks.length > 1} onSend={() => void send([a])} onLater={() => pickLater([a])} onDrop={() => drop([a])} />;
+  const card = (a: WaAsk) => <Ask key={a.id} ask={a} busy={busy} small={asks.length > 1} onSend={() => void send([a])} onLater={() => pickLater([a])} onDrop={() => drop([a])} onSelf={selfOp(a) ? () => void makeSelf(a) : undefined} />;
   return (
     <>
       {/* v0.99 (audit W24): while something waits, a capsule says so on every screen — a closed sheet was gone until something
@@ -178,7 +197,7 @@ function whomOf(item: OutItem, group: string): string {
 }
 
 /** One message: to whom, each of its parts as it will go; the words editable. */
-function Ask({ ask, busy, small, onSend, onLater, onDrop }: { ask: WaAsk; busy: boolean; /** Among several: its own button smaller (the sheet's «Отправить все» is the main one). */ small?: boolean; onSend: () => void; /** «Позже» — at a time picked (v1.101.1). */ onLater: () => void; onDrop: () => void }) {
+function Ask({ ask, busy, small, onSend, onLater, onDrop, onSelf }: { /** Its operation can go by itself from now on (v1.122). */ onSelf?: () => void; ask: WaAsk; busy: boolean; /** Among several: its own button smaller (the sheet's «Отправить все» is the main one). */ small?: boolean; onSend: () => void; /** «Позже» — at a time picked (v1.101.1). */ onLater: () => void; onDrop: () => void }) {
   const { t } = useTranslation();
   const item = ask.item;
   const setPart = (i: number, patch: Partial<OutPart>) => {
@@ -216,6 +235,11 @@ function Ask({ ask, busy, small, onSend, onLater, onDrop }: { ask: WaAsk; busy: 
           <IconX size={18} />
         </button>
       </Group>
+      {ask.why && (
+        <Text size="sm" c="red.7" fw={600} mt={6} data-wa-ask-why>
+          {t('wa.confirm.notWent', { why: ask.why })}
+        </Text>
+      )}
       <Stack gap={8} mt={8}>
         {ways && <DocWayChips way={way} onWay={(w) => setAskWay(ask.id, w)} />}
         {item.parts.map((p, i) =>
@@ -259,6 +283,11 @@ function Ask({ ask, busy, small, onSend, onLater, onDrop }: { ask: WaAsk; busy: 
           </Button>
         )}
       </Group>
+      {onSelf && (
+        <Button mt={6} size="compact-md" variant="subtle" color="gray" disabled={busy} leftSection={<IconBolt size={17} />} onClick={onSelf} data-wa-ask-self>
+          {t('wa.confirm.makeSelf')}
+        </Button>
+      )}
     </div>
   );
 }

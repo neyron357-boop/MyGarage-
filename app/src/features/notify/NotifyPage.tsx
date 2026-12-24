@@ -12,7 +12,7 @@ import { saveNotify } from '../../services/notify';
 import { disablePush, enablePush, testPush, usePush } from '../../services/push';
 import { openReminders } from '../../services/reminders';
 import { getSettings } from '../../services/settings';
-import { FormRow, List, ListRow, PageHeader, PageSkeleton, RowGroup } from '../../ui/components';
+import { FormRow, List, ListRow, PageHeader, PageSkeleton, RowGroup, TimeField } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
@@ -230,10 +230,10 @@ export function NotifyPage() {
             <>
               {/* A row each (a time field is as wide as the phone's own format makes it — «08:00 AM» does not fit two to a row). */}
               <FormRow label={t('notify.from')}>
-                <input type="time" className="time-input" value={clock(s.from)} onChange={(e) => setTime('from', e.currentTarget.value)} aria-label={t('notify.from')} data-notify-from />
+                <TimeField value={clock(s.from)} onSave={(v) => setTime('from', v)} aria-label={t('notify.from')} data-notify-from />
               </FormRow>
               <FormRow label={t('notify.to')}>
-                <input type="time" className="time-input" value={clock(s.to % 1440)} onChange={(e) => setTime('to', e.currentTarget.value)} aria-label={t('notify.to')} data-notify-to />
+                <TimeField value={clock(s.to % 1440)} onSave={(v) => setTime('to', v)} aria-label={t('notify.to')} data-notify-to />
               </FormRow>
               <div className="ios-row notify-days" role="group" aria-label={t('notify.days')}>
                 {WEEK.map((d) => (
@@ -244,14 +244,14 @@ export function NotifyPage() {
               </div>
               <FormRow label={t('notify.digest')}>
                 <span className="notify-hours">
-                  {s.digest.on && <input type="time" className="time-input" value={clock(s.digest.at)} onChange={(e) => minutesOf(e.currentTarget.value) !== undefined && save({ digest: { ...s.digest, on: true, at: minutesOf(e.currentTarget.value)! } })} aria-label={t('notify.digest')} data-notify-digest-at />}
+                  {s.digest.on && <TimeField value={clock(s.digest.at)} onSave={(v) => save({ digest: { ...s.digest, on: true, at: minutesOf(v)! } })} aria-label={t('notify.digest')} data-notify-digest-at />}
                   <Switch checked={s.digest.on} onChange={(e) => save({ digest: { ...s.digest, on: e.currentTarget.checked } })} aria-label={t('notify.digest')} data-notify-digest />
                 </span>
               </FormRow>
               {s.digest.on && (
                 <FormRow label={t('notify.again')}>
                   <span className="notify-hours">
-                    {s.digest.again !== null && <input type="time" className="time-input" value={clock(s.digest.again)} onChange={(e) => minutesOf(e.currentTarget.value) !== undefined && save({ digest: { ...s.digest, again: minutesOf(e.currentTarget.value)! } })} aria-label={t('notify.again')} data-notify-again-at />}
+                    {s.digest.again !== null && <TimeField value={clock(s.digest.again)} onSave={(v) => save({ digest: { ...s.digest, again: minutesOf(v)! } })} aria-label={t('notify.again')} data-notify-again-at />}
                     <Switch checked={s.digest.again !== null} onChange={(e) => save({ digest: { ...s.digest, again: e.currentTarget.checked ? 15 * 60 : null } })} aria-label={t('notify.again')} data-notify-again />
                   </span>
                 </FormRow>

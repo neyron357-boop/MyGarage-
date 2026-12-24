@@ -119,8 +119,9 @@ async function playServer(page) {
       const sheet = page.locator('[data-wa-confirm]');
       if (!(await sheet.isVisible().catch(() => false))) return;
       const all = sheet.getByRole('button', { name: /^Отправить все/ });
-      if (await all.isVisible().catch(() => false)) await all.click();
-      else await sheet.locator('.wa-ask').first().getByRole('button', { name: /^Отправить$/ }).click();
+      // (a sheet on its way out is still seen for a moment: `waitOut` looks again)
+      const go = (await all.isVisible().catch(() => false)) ? all : sheet.locator('.wa-ask').first().getByRole('button', { name: /^Отправить$/ });
+      await go.click({ timeout: 2500 }).catch(() => undefined);
       await settle(400);
     };
     const waitOut = async (prefix, n = 1) => {
@@ -155,10 +156,15 @@ async function playServer(page) {
     await settle(500);
     check((await top().locator('[data-wa-target="work"]').innerText()) === 'Garage team', 'the work group is picked');
     check((await top().locator('[data-wa-target="boss"]').innerText()) === 'Boss', 'the boss is picked');
-    await page.evaluate(() => document.querySelector('.screen[data-role="top"] [data-wa-auto="boss-pdf"]').click());
+    // v1.122: the PDF — in «Что в сообщении» of the owner; the suppliers — a page of their own.
+    await top().locator('[data-wa-content="boss"]').click();
+    await page.locator('[data-wa-content-sheet="boss"]').waitFor();
+    await page.evaluate(() => document.querySelector('[data-wa-content-sheet="boss"] [data-wa-auto="boss-pdf"]').click());
     await settle(300);
+    await page.keyboard.press('Escape');
+    await settle(500);
     await shot('phone-01-auto');
-    await page.evaluate(() => (document.querySelector('.screen[data-role="top"] .screen-scroll').scrollTop = 1400));
+    await top().locator('[data-tab="suppliers"]').click();
     await settle(300);
     await shot('phone-02-auto-suppliers');
 
@@ -474,7 +480,9 @@ async function playServer(page) {
     await p.waitForTimeout(600);
     await p.screenshot({ path: `${OUT}/pc-01-auto.png` });
     check(await p.evaluate(() => document.querySelector('.wa-auto').getBoundingClientRect().width <= 770), 'PC: the settings are a readable column');
-    // v1.14: the customers' chats into the notes — on by default
+    // v1.14: the customers' chats into the notes — on by default (v1.122: on the page «Чтение»)
+    await p.locator('[data-tab="read"]').click();
+    await p.locator('[data-wa-auto="chats-notes"]').waitFor({ state: 'attached' });
     check(await p.locator('[data-wa-auto="chats-notes"]').isChecked(), 'the customers’ chats — into the notes, on by default');
     await desk.close();
   } catch (e) {

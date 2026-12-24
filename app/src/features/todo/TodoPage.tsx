@@ -205,7 +205,7 @@ export function TodoPage() {
                 <Menu.Item leftSection={<IconBell size={20} stroke={1.9} />} onClick={() => navigate('/notify')} data-todo-notify>
                   {t('notify.title')}
                 </Menu.Item>
-                <Menu.Item leftSection={<IconSettings size={20} stroke={1.9} />} onClick={() => navigate('/whatsapp/auto')} data-todo-settings>
+                <Menu.Item leftSection={<IconSettings size={20} stroke={1.9} />} onClick={() => navigate('/whatsapp/auto?tab=read')} data-todo-settings>
                   {t('todo.settings')}
                 </Menu.Item>
               </Menu.Dropdown>

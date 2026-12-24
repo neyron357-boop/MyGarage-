@@ -3868,6 +3868,7 @@ async function launchBrowser() {
     await page.waitForTimeout(500);
     if (JSON.stringify((await notify())?.rules?.answer) !== JSON.stringify({ on: true, after: 30, every: 15, when: 'now' })) throw new Error('the kind’s own timing was not kept: ' + JSON.stringify(await notify()));
     await front('[data-notify-from]').first().fill('07:30');
+    await front('[data-notify-from]').first().blur();
     await front('[data-day="5"]').first().click();
     await page.waitForTimeout(400);
     const kept = await notify();
