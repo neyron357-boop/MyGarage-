@@ -1,0 +1,450 @@
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+
+/*
+ * v1.116 — the net profit made over (the owner, 24/12: «внутри инвойса есть расходы на запчасти… вот это разделить, оставить чистую прибыль из
+ * инвойса… то, что не касается расходов данного автомобиля, не нужно минусовать из чистой прибыли других автомобилей… показатели понятны одним
+ * взглядом»). An invented month typed through the app's own services on a clock set to its days. On a phone and on a PC:
+ * - a day: the invoices, what those very cars cost (a part bought the day before too), the profit; the garage's own expenses and the day's
+ *   result; what was bought for another car is said and taken off nothing; the month — the sum of its days;
+ * - every figure tapped opens its own list with the same sum: the invoices, the general expenses, the other cars;
+ * - «Отчёт» — the same card, each invoice with its own profit, the same as the job says; its filters; the PDF;
+ * - the days as bars: a tap says the day, another opens it; the cash card adds up; nothing past the edge, no errors.
+ * Shots — test-results/v1116/. `DARK=1` — the dark theme, `LANG_UI=en` — English, `W=320` — the phone's width, `WHERE=desk|phone` — one of the two.
+ *
+ * Usage: start the dev server afresh, then: BASE_URL=http://localhost:5173/ node e2e/v1116.cjs
+ */
+const BASE = process.env.BASE_URL || 'http://localhost:5173/';
+const EN = process.env.LANG_UI === 'en';
+const DARK = !!process.env.DARK;
+const W = Number(process.env.W || 390);
+const OUT = path.join(__dirname, '..', 'test-results', `v1116${EN ? '-en' : ''}${DARK ? '-dark' : ''}${W !== 390 ? `-${W}` : ''}`);
+fs.mkdirSync(OUT, { recursive: true });
+
+async function launch() {
+  for (const channel of [process.env.E2E_BROWSER, undefined, 'chrome', 'msedge'].filter((x, i) => x || i === 1)) {
+    try {
+      return await chromium.launch(channel ? { channel } : {});
+    } catch {
+      // next
+    }
+  }
+  throw new Error('no browser');
+}
+
+const TODAY = '2027-03-23';
+const at = (day, hhmm = '10:00') => new Date(`${day}T${hhmm}:00+04:00`);
+
+/** The invented month: what each day has, through the services, on its own day. */
+async function seed(page) {
+  const day = async (d, fn, arg) => {
+    await page.clock.setFixedTime(at(d));
+    return page.evaluate(fn, arg);
+  };
+  await day('2027-03-01', async () => {
+    const { ensureSeed } = await import('/src/services/seed.ts');
+    const { setOpeningBalances } = await import('/src/services/ledger.ts');
+    const { saveOwner } = await import('/src/services/finance.ts');
+    const { checkIn } = await import('/src/services/orders.ts');
+    const { addItem } = await import('/src/services/estimate.ts');
+    const { quickInvoice, addPayment, addExpense, closeUnpaid } = Object.assign({}, await import('/src/services/money.ts'), await import('/src/services/flow.ts'));
+    const { db } = await import('/src/db/db.ts');
+    await ensureSeed();
+    await setOpeningBalances(900_000, 0);
+    await saveOwner({ name: 'Emil', categories: ['emil'] });
+    const cat = async (code) => (await db.expenseCategories.where('code').equals(code).first()).id;
+    window.__p = {
+      cat,
+      car: (make, model, number, name) => checkIn({ plate: { emirate: 'DXB', code: 'K', number }, make, model, name, phone: '', docLanguage: 'en', complaint: '', arrivedNow: true }),
+      labour: (id, aed) => addItem(id, { kind: 'labor', block: 'A', titleEn: 'LABOUR CHARGE', qty: 1, unitPriceFils: aed * 100 }),
+      part: (id, titleEn, cost, price, qty = 1) => addItem(id, { kind: 'part', block: 'A', titleEn, qty, unitPriceFils: price * 100, ...(cost === null ? {} : { costPriceFils: cost * 100 }) }),
+      spend: async (date, code, aed, more = {}) => addExpense({ date, categoryId: await cat(code), amountFils: Math.round(aed * 100), vatFils: 0, method: 'cash', overLimitComment: 'test', ...more }),
+      addItem,
+      quickInvoice,
+      addPayment,
+      closeUnpaid,
+    };
+  });
+  const ids = {};
+  // A month of small jobs: labour, sometimes a part, sometimes rent and salaries — the shape of a garage's days.
+  const CARS = [
+    ['2027-03-02', 'Toyota', 'Camry', '11802', 'Omar Haddad', 900, 300, 480],
+    ['2027-03-03', 'Honda', 'Accord', '20415', 'Sami Noor', 450, 0, 0],
+    ['2027-03-05', 'Nissan', 'Sunny', '33077', 'Hala Yusuf', 700, 900, 1250],
+    ['2027-03-08', 'Ford', 'Explorer', '40711', 'Peak Transport LLC', 2400, 2100, 2900],
+    ['2027-03-09', 'Toyota', 'Hiace', '51820', 'Peak Transport LLC', 350, 0, 0],
+    ['2027-03-11', 'Kia', 'Sportage', '62203', 'Rashid Karim', 1200, 640, 890],
+    ['2027-03-15', 'Mitsubishi', 'Pajero', '73914', 'Lina Aziz', 1500, 1150, 1600],
+    ['2027-03-17', 'Hyundai', 'Tucson', '80226', 'Omar Haddad', 300, 0, 0],
+    ['2027-03-19', 'Lexus', 'ES', '91530', 'Nadia Faris', 2600, 1800, 2700],
+  ];
+  const carDay = async (c) => {
+    ids[c[2]] = await day(
+      c[0],
+      async ([d, make, model, plate, name, labour, cost, price]) => {
+        const p = window.__p;
+        const o = await p.car(make, model, plate, name);
+        await p.labour(o.id, labour);
+        if (price) await p.part(o.id, 'BRAKE PADS FRONT', cost, price);
+        const inv = await p.quickInvoice(o.id);
+        if (['Camry', 'Accord', 'Sportage', 'Tucson'].includes(model)) await p.addPayment(o.id, { kind: 'payment', method: 'cash', amountFils: inv.totalFils });
+        if (cost && model !== 'Explorer') await p.spend(d, 'parts', cost * 1.05, { orderId: o.id, vendor: 'Noor Spare Parts' });
+        return o.id;
+      },
+      c,
+    );
+  };
+  // (In the order of the days: an invoice is never of a day before the last one.)
+  const until = async (d) => {
+    while (CARS.length && CARS[0][0] < d) await carDay(CARS.shift());
+  };
+  await until('2027-03-04');
+  await day('2027-03-04', async () => {
+    const p = window.__p;
+    await p.spend('2027-03-04', 'rent', 2200, { note: 'Rent' });
+  });
+  await until('2027-03-10');
+  // Closed without payment; a part with no purchase price.
+  ids.letGo = await day('2027-03-10', async () => {
+    const p = window.__p;
+    const o = await p.car('Jeep', 'Cherokee', '26119', 'Tarek Said');
+    await p.labour(o.id, 300);
+    await p.part(o.id, 'OIL FILTER', 80, 120);
+    await p.quickInvoice(o.id);
+    await p.closeUnpaid(o.id);
+    return o.id;
+  });
+  await until('2027-03-12');
+  ids.noCost = await day('2027-03-12', async () => {
+    const p = window.__p;
+    const o = await p.car('Mazda', 'CX-5', '15008', 'Yasin Malik');
+    await p.labour(o.id, 200);
+    await p.part(o.id, 'DOOR MIRROR LEFT', null, 380);
+    await p.quickInvoice(o.id);
+    return o.id;
+  });
+  await day('2027-03-13', async () => {
+    const p = window.__p;
+    await p.spend('2027-03-13', 'salaries', 1500, { note: 'Salary' });
+    await p.spend('2027-03-13', 'parts', 185, { vendor: 'Gulf Bearings', note: 'Receipt with no car' });
+    await p.spend('2027-03-13', 'tools', 140, { note: 'Rags and gloves' });
+  });
+  await until('2027-03-16');
+  // Off the garage's own shelf (paid for when it was bought); a contractor's bill, and the line that says the same.
+  await day('2027-03-15', async (id) => {
+    const p = window.__p;
+    const { db } = await import('/src/db/db.ts');
+    const { editInvoice, quickInvoice } = await import('/src/services/flow.ts').then(async (f) => ({ ...f, ...(await import('/src/services/money.ts')) }));
+    await editInvoice(id);
+    const own = await p.part(id, 'WIPER BLADES', 40, 60);
+    await db.items.update(own.id, { fromStock: { id: 'st1116', qty: 1, at: new Date().toISOString() } });
+    await p.addItem(id, { kind: 'labor', block: 'A', titleEn: 'WHEEL ALIGNMENT', qty: 1, unitPriceFils: 15_000, costPriceFils: 10_000, outsource: { state: 'back' } });
+    await quickInvoice(id);
+    await p.spend('2027-03-15', 'subcontract', 105, { orderId: id, vendor: 'Star Alignment' });
+  }, ids.Pajero);
+  // An invoice from before the app, paid now.
+  await day('2027-03-16', async (id) => {
+    const { db } = await import('/src/db/db.ts');
+    const { addDebtPayment } = await import('/src/services/debts.ts');
+    const job = await db.orders.get(id);
+    await db.historyInvoices.put({ id: 'h1116', customerId: job.customerId, vehicleId: job.vehicleId, template: 'B', numberKind: 'job', number: 'H-1', date: '2026-10-02', plateRaw: 'K 80226', plate: 'K-80226', vehicleText: 'Hyundai Tucson', lines: [], netFils: 90_000, vatFils: 0, totalFils: 90_000, source: { file: 'x.pdf', sha256: 'x', page: 1 }, importedAt: '' });
+    await addDebtPayment({ customerId: job.customerId, amountFils: 90_000, method: 'cash' });
+  }, ids.Camry);
+  await until('2027-03-22');
+  // The day of the owner's words. The part of one of its cars was bought the day before.
+  ids.water = await day('2027-03-22', async () => {
+    const p = window.__p;
+    const o = await p.car('Toyota', 'Corolla', '37450', 'Omar Haddad');
+    await p.part(o.id, 'WATER PUMP', 200, 400);
+    await p.labour(o.id, 1000);
+    await p.spend('2027-03-22', 'parts', 210, { orderId: o.id, vendor: 'Noor Spare Parts' });
+    return o.id;
+  });
+  const last = await day(TODAY, async (water) => {
+    const p = window.__p;
+    const { addIncome } = await import('/src/services/ledger.ts');
+    const inv = await p.quickInvoice(water);
+    await p.addPayment(water, { kind: 'payment', method: 'cash', amountFils: inv.totalFils });
+    const k = await p.car('Kia', 'Sorento', '48861', 'Peak Transport LLC');
+    await p.labour(k.id, 600);
+    await p.quickInvoice(k.id);
+    const n = await p.car('Nissan', 'Patrol', '59972', 'Hala Yusuf');
+    await p.part(n.id, 'GEARBOX', 2800, 3600);
+    await p.spend('2027-03-23', 'parts', 2940, { orderId: n.id, vendor: 'Gearbox House' });
+    await p.spend('2027-03-23', 'utilities', 400, { note: 'Water and power' });
+    await addIncome({ category: 'sales', amountFils: 12_000, method: 'cash' });
+    await addIncome({ category: 'emil', amountFils: 200_000, method: 'cash' });
+    return { kia: k.id, patrol: n.id };
+  }, ids.water);
+  // (From here the clock runs: a fixed one would hold the screens' moves half-way.)
+  await page.clock.setSystemTime(at(TODAY, '18:00'));
+  return { ...ids, ...last };
+}
+
+(async () => {
+  const browser = await launch();
+  const errors = [];
+  const check = (ok, what, more) => {
+    console.log(`${ok ? 'ok' : 'FAIL'} ${what}${ok || more === undefined ? '' : ` ${JSON.stringify(more)}`}`);
+    if (!ok) errors.push(what);
+  };
+  const PHONE = { viewport: { width: W, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 };
+  const DESK = { viewport: { width: 1440, height: 900 } };
+
+  const run = async (name, opts) => {
+    const phone = name === 'phone';
+    const ctx = await browser.newContext({ locale: EN ? 'en-US' : 'ru-RU', timezoneId: 'Asia/Dubai', colorScheme: DARK ? 'dark' : 'light', ...opts });
+    await ctx.addInitScript(
+      ({ EN, DARK }) => {
+        localStorage.setItem('mygarage.feedback', '0');
+        localStorage.setItem('mygarage.zamVoice', '0');
+        localStorage.setItem('mygarage.zamSound', '0');
+        localStorage.setItem('mygarage.lang', EN ? 'en' : 'ru');
+        localStorage.setItem('mygarage.scheme', DARK ? 'dark' : 'light');
+      },
+      { EN, DARK },
+    );
+    const page = await ctx.newPage();
+    page.setDefaultTimeout(12_000);
+    page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
+    page.on('console', (m) => m.type() === 'error' && !/Failed to load resource|WebSocket/.test(m.text()) && errors.push(`${name}: ${m.text().slice(0, 200)}`));
+    await page.clock.install({ time: at('2027-03-01', '08:00') });
+    await page.goto(BASE, { timeout: 60_000 });
+    await page.waitForTimeout(800);
+    const ids = await seed(page);
+    const go = async (hash) => {
+      await page.goto(BASE + '#/');
+      await page.waitForTimeout(150);
+      await page.goto(BASE + hash);
+      await page.locator('[data-fin-profit]').locator('visible=true').first().waitFor();
+      await page.waitForTimeout(700);
+    };
+    const shot = async (n, full) => {
+      await page.screenshot({ path: path.join(OUT, `${name}-${n}.png`) });
+      if (!full) return;
+      // The whole screen, piece by piece.
+      for (let i = 1; i <= full; i++) {
+        const more = await page.evaluate((phone) => {
+          const el = phone ? document.querySelector('.screen[data-role="top"] .screen-scroll') : document.scrollingElement;
+          const was = el.scrollTop;
+          el.scrollTop += (phone ? el.clientHeight : innerHeight) - 140;
+          return el.scrollTop > was + 20;
+        }, phone);
+        if (!more) break;
+        await page.waitForTimeout(350);
+        await page.screenshot({ path: path.join(OUT, `${name}-${n}-${i + 1}.png`) });
+      }
+      await page.evaluate((phone) => ((phone ? document.querySelector('.screen[data-role="top"] .screen-scroll') : document.scrollingElement).scrollTop = 0), phone);
+    };
+    /** Words or figures past the screen's edge, cut in their own box, or laid on one another inside a line. */
+    const spills = () =>
+      page.evaluate(() => {
+        const W = document.documentElement.clientWidth;
+        const seen = (e) => e.offsetParent && !e.closest('.chip-row, .fade-row, .scroll-tabs, [inert], .screen[data-role="under"]');
+        const bad = [...document.querySelectorAll('button, p, span, b, li, a')]
+          .filter((e) => seen(e) && e.children.length === 0 && (e.textContent || '').trim())
+          .filter((e) => {
+            const r = e.getBoundingClientRect();
+            return r.width && (r.right > W + 1 || r.left < -1);
+          })
+          .map((e) => `edge ${e.textContent.slice(0, 40)}`);
+        for (const row of document.querySelectorAll('.fin-profit-row, .fin-pbar-says, .fin-bar-row, .fin-job, .fin-card-sum')) {
+          if (!seen(row)) continue;
+          const kids = [...row.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width);
+          for (let i = 1; i < kids.length; i++) if (kids[i].left < kids[i - 1].right - 1 && Math.abs(kids[i].top - kids[i - 1].top) < 20) bad.push(`over ${row.textContent.slice(0, 50)}`);
+          if (row.scrollWidth > row.clientWidth + 1) bad.push(`wide ${row.textContent.slice(0, 50)}`);
+        }
+        for (const e of document.querySelectorAll('.fin *')) if (seen(e) && !e.closest('.fin-stepper, .mantine-Button-root') && e.clientWidth && e.children.length === 0 && (e.textContent || '').trim() && e.scrollWidth > e.clientWidth + 1) bad.push(`cut ${e.textContent.slice(0, 40)}`);
+        return bad;
+      });
+    const card = () =>
+      page.evaluate(() => {
+        const c = [...document.querySelectorAll('[data-fin-profit]')].find((e) => e.offsetParent && !e.closest('.screen[data-role="under"]'));
+        return { net: Number(c.dataset.finProfit), result: Number(c.dataset.finResult), sum: c.querySelector('.fin-profit-sum').textContent, rows: Object.fromEntries([...c.querySelectorAll('[data-fin-profit-row]')].map((r) => [r.dataset.finProfitRow, Number(r.dataset.fils)])), checks: [...c.querySelectorAll('[data-fin-profit-check]')].map((x) => x.dataset.finProfitCheck) };
+      });
+    const total = async () => Math.round(Number((await page.locator('[data-fin-expenses] .fin-total b').innerText()).replace(/[^\d.]/g, '')) * 100);
+    const row = (key) => page.locator(`[data-fin-profit-row="${key}"]`).locator('visible=true').first();
+
+    try {
+      /* ---------- a day ---------- */
+      await go(`#/money/tracker?p=day&d=${TODAY}`);
+      const d = await card();
+      // 1,470 + 630 invoiced; the water pump 210; 120 of other money; 400 of the garage's own; 2,940 for the Patrol — off nothing.
+      check(d.rows.invoices === 210_000 && d.rows.costs === -21_000, `${name}: the invoices and what those very cars cost (a part of the day before too)`, d);
+      check(d.rows.fromInvoices === 189_000 && d.rows.other === 12_000 && d.net === 201_000, `${name}: the net profit — the invoices' and the other money in; the owner's 2,000 is not earned`, d);
+      check(d.rows.general === -40_000 && d.result === 161_000 && d.rows.result === 161_000, `${name}: the garage's own expenses, the day's result`, d);
+      check(d.rows.cars === 294_000, `${name}: the Patrol's gearbox — said, taken off nothing`, d);
+      await shot('1-day');
+      check((await spills()).length === 0, `${name}: a day — nothing past the edge`, await spills());
+      await row('cars').click();
+      await page.locator('[data-fin-expenses]').waitFor();
+      await page.waitForTimeout(500);
+      check((await total()) === 294_000, `${name}: «Куплено для других машин» — its list, the same sum`, await total());
+      await go(`#/money/tracker?p=day&d=${TODAY}`);
+      await row('general').click();
+      await page.locator('[data-fin-expenses]').waitFor();
+      await page.waitForTimeout(500);
+      check((await total()) === 40_000, `${name}: «Общие расходы» — their list, the same sum`, await total());
+      await page.locator('[data-fin-method="all"]').click();
+      await page.waitForTimeout(300);
+      check((await total()) === 334_000, `${name}: «Все» — all money out of the day`, await total());
+
+      /* ---------- the month ---------- */
+      await go('#/money/tracker?p=month&m=2027-03');
+      const m = await card();
+      await shot('2-month', 4);
+      check((await spills()).length === 0, `${name}: the month — nothing past the edge`, await spills());
+      const days = await page.evaluate(async () => {
+        const { loadReportRecords, reportFor } = await import('/src/services/report.ts');
+        const rec = await loadReportRecords();
+        const all = Array.from({ length: 23 }, (_, i) => `2027-03-${String(i + 1).padStart(2, '0')}`).map((x) => reportFor(rec, x, x));
+        return { net: all.reduce((s, x) => s + x.net, 0), result: all.reduce((s, x) => s + x.result, 0) };
+      });
+      check(days.net === m.net && days.result === m.result, `${name}: the days add up to the month`, [days, m]);
+      check(m.rows.waived < 0 && m.rows.old === 90_000 && m.checks.join() === 'noCost,loose', `${name}: let go, an old invoice paid (not in the profit), what makes it unsure`, m);
+      // The bars: a tap says the day, another opens it.
+      const bar = page.locator('[data-fin-bar="2027-03-13"]');
+      await bar.scrollIntoViewIfNeeded();
+      await bar.click();
+      const says = page.locator('[data-fin-bar-says="2027-03-13"]');
+      await says.waitFor();
+      check(/13\/03/.test(await says.innerText()) && /1,825\.00/.test(await says.innerText()), `${name}: a tap on a day — its figures`, await says.innerText());
+      await shot('3-bars');
+      await page.waitForTimeout(500);
+      await says.click();
+      await page.waitForTimeout(500);
+      const thirteenth = await card();
+      check(thirteenth.result === -182_500 && /d=2027-03-13/.test(page.url()), `${name}: …and the day itself`, thirteenth);
+      // The cash card adds up.
+      await go('#/money/tracker?p=month&m=2027-03');
+      const cash = await page.evaluate(() => {
+        const n = (e) => Math.round(Number(e.textContent.replace('−', '-').replace(/[^\d.-]/g, '')) * 100);
+        const c = document.querySelector('[data-fin-cash]');
+        return { closing: Number(c.dataset.finCash), cells: [...c.querySelectorAll('.fin-cash-fils')].map(n) };
+      });
+      check(cash.cells.reduce((a, b) => a + b, 0) === cash.closing, `${name}: the cash — was, came, went, there is`, cash);
+      const owed = await page.locator('[data-fin-tile="owed"] .fin-kpi-value').innerText();
+      check(/\d/.test(owed), `${name}: who owes the garage`, owed);
+      await page.locator('[data-fin-cash]').click();
+      await page.locator('[data-fin-days] [data-fin-waterfall]').waitFor();
+      await page.waitForTimeout(400);
+      await shot('4-days');
+      check((await spills()).length === 0, `${name}: «По дням» — nothing past the edge`, await spills());
+
+      /* ---------- the report ---------- */
+      await go('#/money/tracker?p=month&m=2027-03');
+      await page.locator('[data-fin-profit-report]').click();
+      await page.locator('[data-report]').waitFor();
+      await page.waitForTimeout(900);
+      const rep = await card();
+      check(rep.net === m.net && rep.result === m.result, `${name}: «Отчёт» — the same figures`, [rep, m]);
+      await shot('5-report', 4);
+      check((await spills()).length === 0, `${name}: «Отчёт» — nothing past the edge`, await spills());
+      if (await page.locator('[data-report-whole]').count()) await page.locator('[data-report-whole]').click();
+      await page.waitForTimeout(300);
+      const jobs = await page.evaluate(() => [...document.querySelectorAll('[data-report-job]')].map((r) => [r.dataset.reportJob, Number(r.dataset.fils)]));
+      const listed = Number(await page.locator('[data-report-sum]').getAttribute('data-report-sum'));
+      check(jobs.length === 13 && listed === m.rows.fromInvoices && jobs.reduce((s, [, f]) => s + f, 0) === listed, `${name}: each invoice with its profit — they add up`, [jobs.length, jobs.reduce((s, [, f]) => s + f, 0)]);
+      const same = await page.evaluate(async (jobs) => {
+        const { jobProfit } = await import('/src/domain/profit.ts');
+        const { loadOrderBundle } = await import('/src/services/orders.ts');
+        const { loadJobSpending } = await import('/src/services/jobSpending.ts');
+        const { loadReportRecords, reportFor } = await import('/src/services/report.ts');
+        const rows = new Map(reportFor(await loadReportRecords(), '2027-03-01', '2027-03-23').jobs.map((j) => [j.orderId, j]));
+        const out = [];
+        for (const [id, fils] of jobs) {
+          const b = await loadOrderBundle(id);
+          const p = jobProfit({ order: b.order, items: b.items, invoices: b.invoices, ...(await loadJobSpending(id)) });
+          // (The own shelf's part is said on the row: the job takes its cost off.)
+          if (p.profit !== fils - rows.get(id).stock) out.push([b.order.number, p.profit, fils, rows.get(id).stock]);
+        }
+        return out;
+      }, jobs);
+      check(!same.length, `${name}: the profit of an invoice is what its job says`, same);
+      const pajero = await page.locator(`[data-report-job="${ids.Pajero}"]`).innerText();
+      check(/42\.00/.test(pajero), `${name}: a part off the own shelf — said on the row`, pajero);
+      await page.locator('[data-report-only="noCost"]').click();
+      await page.waitForTimeout(300);
+      check((await page.locator('[data-report-job]').count()) === 1, `${name}: «Без закупки» — the one car`);
+      await shot('6-only');
+      await page.locator('[data-fin-profit-check="loose"]').locator('visible=true').first().click();
+      await page.locator('.mantine-Modal-content .list-row').first().waitFor();
+      await page.waitForTimeout(400);
+      check((await page.locator('.mantine-Modal-content .list-row').count()) === 1, `${name}: receipts with no car — their list`, await page.locator('.mantine-Modal-content .list-row').count());
+      await shot('7-loose');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(500);
+      await page.locator('[data-report-others]').click();
+      await page.waitForTimeout(500);
+      await page.locator('[data-report-others]').scrollIntoViewIfNeeded();
+      await shot('8-others');
+      check((await spills()).length === 0, `${name}: the other figures — nothing past the edge`, await spills());
+      const pdf = await page.evaluate(async () => {
+        const { loadReportRecords, reportFor } = await import('/src/services/report.ts');
+        const { renderReport } = await import('/src/pdf/documents.tsx');
+        const rec = await loadReportRecords();
+        const blob = await renderReport(reportFor(rec, '2027-03-01', '2027-03-23'), '2027-03-01', '2027-03-23', localStorage.getItem('mygarage.lang'), rec.cats, 'month');
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        let s = '';
+        for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+        return btoa(s);
+      });
+      fs.writeFileSync(path.join(OUT, `${name}-report.pdf`), Buffer.from(pdf, 'base64'));
+      check(pdf.length > 5000, `${name}: the PDF`);
+      // The money for invoices from before the app: its payments, on those days.
+      await go('#/money/tracker?p=month&m=2027-03');
+      await row('old').click();
+      await page.waitForTimeout(1200);
+      const paidOld = await page.locator(phone ? '.screen[data-role="top"]' : 'body').innerText();
+      check(/900\.00/.test(paidOld) && /16\/03|16 марта|16 March|March 16/.test(paidOld), `${name}: «Оплачены инвойсы до приложения» — the payment itself`, paidOld.slice(0, 300));
+      check(await page.locator('[data-pays-old]').locator('visible=true').count(), `${name}: only what was paid for them`);
+      await shot('6-old-paid');
+      // A tap on the invoices: their list, its title in sight under the bar — and once: the address does not ask again.
+      await go('#/money/tracker?p=month&m=2027-03');
+      await row('invoices').click();
+      await page.locator('[data-report-invoices]').waitFor();
+      await page.waitForTimeout(1500);
+      const sight = await page.evaluate(() => {
+        const t = document.querySelector('[data-report-invoices] .fin-card-title').getBoundingClientRect();
+        const e = document.elementFromPoint(t.left + 20, t.top + t.height / 2);
+        return { top: t.top, seen: !!e?.closest('[data-report-invoices]'), at: /[?&]at=/.test(location.hash) };
+      });
+      check(sight.seen && !sight.at, `${name}: «Инвойсы» — their list, its title in sight`, sight);
+      // From the figure on the overview straight to the car it is about.
+      await go('#/money/tracker?p=month&m=2027-03');
+      await page.locator('[data-fin-profit-check="noCost"]').locator('visible=true').first().click();
+      await page.locator('[data-report-only="noCost"][data-active="true"]').waitFor();
+      await page.waitForTimeout(700);
+      const seen = await page.evaluate(() => {
+        const b = document.querySelector('[data-report-job]').getBoundingClientRect();
+        return b.top > 0 && b.bottom < innerHeight;
+      });
+      check(seen, `${name}: «машина без закупки» on the overview — that car in sight on «Отчёт»`);
+      await page.locator('[data-report-job]').first().click();
+      await page.waitForTimeout(700);
+      check(page.url().includes(ids.noCost), `${name}: …and its job`, page.url());
+      if (!phone) {
+        // The PC steps through the months and back from the keyboardless picker.
+        await go('#/reports');
+        check(/^23\/03\/2027|01\/03\/2027/.test(await page.locator('.desk-bar').innerText().then((x) => x.split('\n').find((l) => /\d\d\/\d\d\/\d{4}/.test(l)) ?? '')), 'desk: «Отчёт» from the menu — this month');
+      }
+      // A month with nothing.
+      await page.goto(BASE + '#/reports?p=month&m=2027-01');
+      await page.waitForTimeout(900);
+      await shot('9-empty');
+      check((await page.locator('[data-report]').locator('visible=true').count()) === 0, `${name}: a month with nothing — said so`);
+    } catch (e) {
+      check(false, `${name}: ${e.message.split('\n')[0]}`);
+      await page.screenshot({ path: path.join(OUT, `${name}-failed.png`) });
+    }
+    await ctx.close();
+  };
+  await Promise.all([['phone', PHONE], ['desk', DESK]].filter(([n]) => !process.env.WHERE || process.env.WHERE === n).map(([n, o]) => run(n, o)));
+  await browser.close();
+  console.log(errors.length ? `FAILED ${errors.length}\n${errors.join('\n')}` : 'v1.116 e2e: all ok');
+  process.exit(errors.length ? 1 : 0);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

@@ -47,17 +47,20 @@ export function DebtPaymentsPage() {
       },
       { replace: true },
     );
-  const [kind, setKind] = useState<PeriodKind>(who ? 'all' : 'month');
+  // v1.116: opened from the net profit («Оплачены инвойсы до приложения») — the payments made in those very days.
+  const [asked] = useState(() => ({ from: params.get('from') ?? undefined, to: params.get('to') ?? undefined, by: params.get('by') === 'payment' ? ('payment' as PaidBy) : ('invoice' as PaidBy) }));
+  const [kind, setKind] = useState<PeriodKind>(who ? 'all' : asked.from && asked.to ? 'custom' : 'month');
   const [month, setMonth] = useState(monthKey());
-  const [custom, setCustom] = useState<{ from?: string; to?: string }>({});
+  const [custom, setCustom] = useState<{ from?: string; to?: string }>({ from: asked.from, to: asked.to });
   // v0.63 («оплата была сегодня»): the period's invoices and what paid them, whenever — or the payments made in it.
-  const [by, setBy] = useState<PaidBy>('invoice');
+  const [by, setBy] = useState<PaidBy>(asked.by);
+  const old = side === 'owed' && by === 'payment' && params.get('of') === 'old';
   const today = dubaiDate();
   const { from, to } = periodRange(kind, { month, ...custom }, today);
   const data = useScreenLiveQuery(async () => {
-    const [view, cats] = await Promise.all([loadDebtPayments(side, from, to, by), db.expenseCategories.toArray()]);
+    const [view, cats] = await Promise.all([loadDebtPayments(side, from, to, by, old), db.expenseCategories.toArray()]);
     return { ...view, cats };
-  }, [side, from, to, by]);
+  }, [side, from, to, by, old]);
   const label = useCategoryLabel(data?.cats);
   const [open, setOpen] = useState<LedgerEntry | null>(null);
   const owners = data?.owners ?? [];
@@ -99,6 +102,14 @@ export function DebtPaymentsPage() {
             { value: 'payment', label: t('debtPays.by.payment') },
           ]}
         />
+        {/* v1.116: opened from the net profit's «Оплачены инвойсы до приложения» — only those; a tap — every payment. */}
+        {old && (
+          <div className="chip-row">
+            <button type="button" className="chip" data-active="true" aria-pressed onClick={() => set({ of: '' })} data-pays-old>
+              {t('fin.profit.old')} ×
+            </button>
+          </div>
+        )}
         {kind === 'month' && (
           <Box mb="md">
             <MonthField value={month} onChange={setMonth} />

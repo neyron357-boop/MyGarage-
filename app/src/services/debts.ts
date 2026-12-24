@@ -306,6 +306,27 @@ export async function loadCreditors(): Promise<{ creditors: Creditor<CompanyDebt
   return groupCredits(credits, suppliers, lenders);
 }
 
+/** What the two sides owe now, each in one sum — the same as «Долги» says (the money's overview on a PC, the Money Tracker's). */
+export interface Owing {
+  owed: number;
+  owedWho: number;
+  owe: number;
+  oweWho: number;
+}
+
+/** The tables it is read from — for a screen that reads it calmly (ui/calmQuery.ts). */
+export const OWING_TABLES = ['orders', 'items', 'invoices', 'payments', 'customers', 'debts', 'historyInvoices', 'incomes', 'expenses', 'creditPayments', 'suppliers', 'lenders'];
+
+export async function loadOwing(): Promise<Owing> {
+  const [debtors, { creditors, loose }] = await Promise.all([loadDebtors(), loadCreditors()]);
+  return {
+    owed: debtors.reduce((s, d) => s + d.totalFils, 0),
+    owedWho: debtors.length,
+    owe: creditors.reduce((s, c) => s + c.leftFils, 0) + loose.reduce((s, d) => s + d.leftFils, 0),
+    oweWho: creditors.length + loose.length,
+  };
+}
+
 /** What is given towards credits: the sum, the way, the day; v1.61 — a note, and the signature of the one who got it. */
 export interface CreditPayInput {
   amountFils: number;

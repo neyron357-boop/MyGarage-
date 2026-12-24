@@ -732,7 +732,8 @@ export async function renderDebt(debtId: string): Promise<Blob> {
   ));
 }
 
-export async function renderReport(r: Report, from: string, to: string, lang: Lang, cats: ExpenseCategory[]): Promise<Blob> {
+/** The report as its screen says it (v1.116): the net profit from the invoices down to the result of the period, then what is not in it. */
+export async function renderReport(r: Report, from: string, to: string, lang: Lang, cats: ExpenseCategory[], kind: 'day' | 'week' | 'month' | 'custom' = 'custom'): Promise<Blob> {
   const settings = await getSettings();
   const t = tFor(lang);
   const row = (label: string, value: string, strong = false) => (
@@ -741,37 +742,44 @@ export async function renderReport(r: Report, from: string, to: string, lang: La
       <Text style={strong ? s.bold : undefined}>{value}</Text>
     </View>
   );
-  const a = (f: number) => formatAed(f, lang);
+  // (Never «−0.00».)
+  const a = (f: number) => formatAed(f || 0, lang);
   return render((fam) => (
     <Document title="report">
       <Page size="A4" style={[s.page, { fontFamily: fam }]}>
         <Header settings={settings} title={t('report.title')} ar={AR_TITLE.report} sub={`${formatDate(from)} – ${formatDate(to)}`} />
+        {/* Every sum with VAT, as on the screen (v0.22). */}
+        {row(`${t('fin.profit.invoices')} · ${r.jobs.length}`, a(r.revenueGross))}
+        {r.writtenOffGross > 0 && row(t('fin.profit.waived'), a(-r.writtenOffGross))}
+        {row(t('fin.profit.costs'), a(-r.jobCosts.total))}
+        {r.otherIncome !== 0 && row(t('fin.profit.fromInvoices'), a(r.invoicesProfit))}
+        {r.otherIncome !== 0 && row(t('fin.profit.other'), a(r.otherIncome))}
+        {row(t('fin.profit.title'), a(r.net), true)}
+        {row(t('fin.profit.general'), a(-r.general))}
+        {row(t(`fin.profit.result.${kind}`), a(r.result), true)}
+        {(r.otherCars.gross > 0 || r.oldInvoicesPaid > 0) && <Text style={s.h2}>{t('fin.profit.outside')}</Text>}
+        {r.otherCars.gross > 0 && row(`${t('fin.profit.cars')} (${t('fin.profit.carsWhy')})`, a(r.otherCars.gross))}
+        {r.oldInvoicesPaid > 0 && row(t('fin.profit.old'), a(r.oldInvoicesPaid))}
+        <Text style={s.h2}>{t('report.revenueSplit')}</Text>
+        {row(t('item.kind.labor'), a(r.laborGross))}
+        {row(t('item.kind.part'), a(r.partsGross))}
+        {row(t('report.other'), a(r.otherGross))}
+        {row(t('report.avgTicket'), a(r.averageTicketGross))}
         {row(t('report.received'), String(r.ordersReceived))}
         {row(t('report.delivered'), String(r.ordersDelivered))}
-        {/* Every sum with VAT, as on the screen (v0.22); the parts of the revenue indented by no-break spaces
-            (a plain space at the start of a block is eaten by the engine). */}
-        {row(t('report.revenueGross'), a(r.revenueGross), true)}
-        {row(`\u00a0\u00a0\u00a0${t('item.kind.labor')}`, a(r.laborGross))}
-        {row(`\u00a0\u00a0\u00a0${t('item.kind.part')}`, a(r.partsGross))}
-        {row(`\u00a0\u00a0\u00a0${t('report.other')}`, a(r.otherGross))}
-        {r.oldInvoicesPaid > 0 && row(t('report.oldInvoicesPaid'), a(r.oldInvoicesPaid))}
-        {r.otherIncome > 0 && row(t('report.otherIncome'), a(r.otherIncome))}
-        {r.writtenOffGross > 0 && row(t('report.writtenOff'), a(r.writtenOffGross))}
-        {row(t('report.partsCost'), a(r.partsCostGross))}
-        {row(t('report.expenses'), a(r.expensesGross))}
-        {row(t('report.grossProfit'), a(r.grossProfit), true)}
-        {row(t('report.avgTicket'), a(r.averageTicketGross))}
+        <Text style={s.h2}>{t('report.paymentsTitle')}</Text>
         {row(t('payment.method.cash'), a(r.payments.cash))}
         {row(t('payment.method.card'), a(r.payments.card))}
         {row(t('payment.method.transfer'), a(r.payments.transfer))}
         {r.payments.cheque !== 0 && row(t('payment.method.cheque'), a(r.payments.cheque))}
         {r.payments.outside !== 0 && row(t('payment.method.outside'), a(r.payments.outside))}
         {row(t('report.cashDiff'), a(r.cashDiffFils))}
-        <Text style={s.h2}>{t('expense.byCategory')}</Text>
-        {r.expensesByCategory.map((c) => {
+        {(r.generalByCategory.length > 0 || r.generalBack !== 0) && <Text style={s.h2}>{t('fin.profit.general')}</Text>}
+        {r.generalByCategory.map((c) => {
           const cat = cats.find((x) => x.id === c.categoryId);
           return <View key={c.categoryId}>{row(cat ? (lang === 'ru' ? cat.nameRu : cat.nameEn) : c.categoryId, a(c.gross))}</View>;
         })}
+        {r.generalBack !== 0 && row(t('report.back'), a(-r.generalBack))}
         <Text style={[s.muted, { marginTop: 8 }]}>{t('report.note')}</Text>
         <Footer settings={settings} lang={lang} />
       </Page>

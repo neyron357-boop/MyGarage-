@@ -105,9 +105,12 @@ async function launch() {
 
     // Ф7 — «Отчёты»
     await go('/reports', 2500);
+    // (The percentages stand under «Другие показатели», folded since v1.116.)
+    await page.locator('[data-report-others]').click();
+    await page.waitForTimeout(500);
     const rep = await page.locator('body').innerText();
-    check(/Прибыль/.test(rep) && !/Валовая прибыль/.test(rep), 'Ф7: «Прибыль», no «Валовая прибыль»');
-    check(!/\d%/.test(rep.replace(/\d+ %/g, '')), 'Г10: percents with a space («47 %»)');
+    check(/Чистая прибыль/.test(rep) && !/Валовая прибыль/.test(rep), 'Ф7: «Прибыль», no «Валовая прибыль»');
+    check(/\d+\s%/.test(rep) && !/\d%/.test(rep), 'Г10: percents with a space («47 %»)');
     await shot('04-reports');
 
     // К1, К3, К5

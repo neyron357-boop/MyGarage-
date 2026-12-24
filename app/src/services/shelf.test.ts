@@ -179,7 +179,7 @@ describe('v1.79: the report — the shelf\'s purchase is not a job\'s part to lo
     await restockShelf(oil.id, 16, { expenseId: forShelf.id });
     const stockExpenseIds = (await db.stockMoves.toArray()).map((m) => m.expenseId).filter((x): x is string => !!x);
     const r = computeReport({ from: day, to: day, orders: [], invoices: [], items: [], expenses: await db.expenses.toArray(), payments: [], closings: [], partsCategoryId: parts.id, stockExpenseIds });
-    expect(r.partsLoose.ids).toEqual([loose.id]);
+    expect(r.loose.ids).toEqual([loose.id]);
     expect(r.expensesGross).toBe(48300);
   });
 });

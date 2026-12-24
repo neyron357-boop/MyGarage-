@@ -54,8 +54,9 @@ describe('the net profit (№134)', () => {
     // «to Emil» only looks like money handed back to him: until a person says so, it is an expense.
     await setOpType(`expense:${back.id}`, 'cash_returned_to_owner');
     r = await net();
-    expect([r.expensesGross, r.grossProfit]).toEqual([30000, 105000 - 30000]);
-    expect((await net('2027-02-11', '2027-02-11')).grossProfit).toBe(-30000);
+    expect([r.expensesGross, r.net, r.result]).toEqual([30000, 105000, 105000 - 30000]);
+    const rentDay = await net('2027-02-11', '2027-02-11');
+    expect([rentDay.net, rentDay.result]).toEqual([0, -30000]);
   });
 });
 

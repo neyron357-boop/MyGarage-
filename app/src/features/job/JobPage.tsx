@@ -126,6 +126,7 @@ import { copyText } from '../../ui/clipboard';
 import { quickInvoice } from '../../services/money';
 import { bundleAmountDue, changeStage, toggleMechanic, updateOrder, type OrderBundle } from '../../services/orders';
 import { setProcurement } from '../../services/parts';
+import { loadJobSpending } from '../../services/jobSpending';
 import { ConfirmModal, EmptyState, List, ListRow, Money, MoneyInput, PageHeader, PageSkeleton, PlateText, ScrollTabs, StickyBar, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { celebrate } from '../../ui/motion';
@@ -1427,6 +1428,7 @@ export function JobPage() {
   // A scanner report (PDF) read into the job: codes, odometer, what the car card is missing.
   const obd = useObdImport(id ?? '');
   const expenses = useScreenLiveQuery(() => (id ? db.expenses.where('orderId').equals(id).toArray() : []), [id]);
+  const spending = useScreenLiveQuery(() => (id ? loadJobSpending(id) : undefined), [id]);
   // «Запчасти» in the money book: the job's expenses there bought its parts — counted once with them (v0.31).
   const partsCat = useScreenLiveQuery(async () => (await db.expenseCategories.where('code').equals('parts').first())?.id ?? '', []);
   // v1.05.1 → v1.06: a part with no cost yet — what the garage paid (a supplier's invoice) or was told for it for this car before,
@@ -1953,7 +1955,7 @@ export function JobPage() {
     />
   ) : null;
   // What the job earns (with VAT: the total less parts as bought, work outside, expenses) — once some cost is known.
-  const profit = jobProfit({ order: b.order, items: b.items, invoices: b.invoices, expenses: expenses ?? [], partsCategoryId: partsCat || undefined });
+  const profit = jobProfit({ order: b.order, items: b.items, invoices: b.invoices, expenses: [], ...spending });
   const profitRow = profit.known ? (
     <ListRow
       title={<Text span c="dimmed" inherit>{t('job.profit')}</Text>}

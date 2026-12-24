@@ -251,21 +251,25 @@ async function overflow(page, scope) {
     check(s.closingFils === 98_500 + 100_000 - 15_000 + 35, `${name}: remaining cash`, s.closingFils);
     check(s.outstandingCreditFils === 50_000 && s.ownerDirect.collectedFils === 120_000 && s.ownerDirect.paidFils === 50_000, `${name}: credit owed, owner direct`, [s.outstandingCreditFils, s.ownerDirect]);
     check(!s.fullyReconciled, `${name}: not fully reconciled (not counted after the last operation, a proposal waits)`, s.notReconciled);
-    const kpi = await page.locator('.fin-kpi .fin-kpi-value').allTextContents();
-    check(kpi.join('|') === ['120.00', '3,000.00', '450.00', '1,230.00', '500.00', '1,835.35', '500.00', '−5.00'].join('|'), `${name}: the eight figures on the screen (the last — the count's difference)`, kpi);
+    // v1.116: on the screen — the cash with what came and went, who owes whom, the owner's money (the eight figures stay in the files).
+    const cash = await page.locator('[data-fin-cash]').evaluate((e) => ({ fils: Number(e.dataset.finCash), text: e.textContent, cells: [...e.querySelectorAll('.fin-cash-fils')].map((x) => Math.round(Number(x.textContent.replace('−', '-').replace(/[^\d.-]/g, '')) * 100)) }));
+    check(cash.fils === s.closingFils && /1,835\.35/.test(cash.text) && cash.cells[0] === 12_000 && cash.cells.reduce((a, b) => a + b, 0) === cash.fils, `${name}: the cash — was, came, went, the count's difference, there is`, cash);
+    const tiles = Object.fromEntries(await page.locator('[data-fin-tile]').evaluateAll((els) => els.map((e) => [e.dataset.finTile, e.querySelector('.fin-kpi-value').textContent])));
+    check(tiles.owe === '500.00' && tiles.given === '3,000.00' && tiles.back === '500.00', `${name}: we owe, the owner's money given and handed back`, tiles);
     // The cash in one word on top; what waits for the manager under «Check before sending».
-    const status = (await page.locator('[data-fin-status]').textContent()).replace(/\s+/g, ' ');
+    // (v1.116: the word stands on the cash's own card.)
+    const status = (await page.locator('[data-fin-cash]').textContent()).replace(/\s+/g, ' ');
     // The count of the 16th was 5.00 short (explained); later days not counted — the period's word is the count's.
     check(RU ? /Недостача в кассе 5\.00/i.test(status) : /Cash short 5\.00/.test(status), `${name}: the cash's word on top`, status.slice(0, 120));
     check((await page.locator('[data-fin-checks] li').count()) > 0, `${name}: the manager's checks listed`);
-    check(!/reconciled|сверено/i.test(status), `${name}: no «reconciled» word`, status.slice(0, 120));
+    check(!/reconciled|сверено/i.test(await page.locator('.fin').textContent()), `${name}: no «reconciled» word`);
     await shot('1-overview');
     await look('overview');
     if (full) {
-      await scrollTo('[data-fin-story]');
-      await shot('2-overview-story');
-      await scrollTo('.fin-water');
-      await shot('3-overview-charts');
+      await scrollTo('[data-fin-bydays]');
+      await shot('2-overview-days');
+      await scrollTo('[data-fin-general]');
+      await shot('3-overview-general');
       await top();
     }
 

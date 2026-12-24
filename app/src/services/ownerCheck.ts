@@ -1,18 +1,18 @@
 import { db } from '../db/db';
 import { formatDate, nowIso } from '../domain/dates';
 import { liveLines } from '../domain/flow';
-import { itemCostPaid } from '../domain/items';
 import { formatAed } from '../domain/money';
 import { ownerCheckOf, type OwnerCheck } from '../domain/ownerCheck';
 import { formatPhone } from '../domain/phone';
 import { formatPlate } from '../domain/plates';
-import { jobProfit, partsPaid } from '../domain/profit';
+import { jobProfit } from '../domain/profit';
 import type { Lang } from '../domain/types';
 import { waAutoOf } from '../domain/waAuto';
 import { chatIdOf } from '../domain/whatsapp';
 import { tFor } from '../i18n';
 import { coverOf } from './cover';
 import type { PdfFile } from './documents';
+import { loadJobSpending } from './jobSpending';
 import { cardUrl } from './media';
 import { loadOrderBundle, type OrderBundle } from './orders';
 import { chatOfPhone, waCan, waPicture } from './whatsapp';
@@ -60,23 +60,23 @@ export async function ownerCheckFile(orderId: string, appLang: Lang): Promise<Ow
   if (!b) throw new Error('not found');
   const lang = ownerLang(b, appLang);
   const t = tFor(lang);
-  const expenses = await db.expenses.where('orderId').equals(orderId).toArray();
   const cats = await db.expenseCategories.toArray();
-  const partsCategoryId = cats.find((c) => c.code === 'parts')?.id;
-  const live = liveLines(b.items);
-  const p = jobProfit({ order: b.order, items: b.items, invoices: b.invoices, expenses, partsCategoryId });
-  const paidOutside = new Set(live.map((i) => (i.kind !== 'part' ? i.outsource?.expenseId : undefined)).filter(Boolean));
-  const beyond = partsPaid(expenses, partsCategoryId, paidOutside) - live.filter((i) => i.kind === 'part' && !i.customerSupplied).reduce((s, i) => s + itemCostPaid(i), 0);
+  const spending = await loadJobSpending(orderId);
+  // (Lines added since the invoice are in the table to be checked: then the whole of it is counted by its lines.)
+  const billed = liveLines(b.items).every((i) => i.approvalState === 'approved');
+  const p = jobProfit({ order: b.order, items: b.items, invoices: billed ? b.invoices : [], ...spending });
   const check = ownerCheckOf({
     items: b.items,
-    expenses,
-    partsCategoryId,
+    expenses: spending.expenses,
+    partsCategoryId: spending.partsCategoryId,
     categoryName: (id) => {
       const c = cats.find((x) => x.id === id);
       return c ? (lang === 'ru' ? c.nameRu : c.nameEn) : '';
     },
     profit: p.profit,
-    partsBeyond: Math.max(0, beyond),
+    partsBeyond: p.partsBeyond,
+    bills: p.bills,
+    covered: p.covered,
     docLang: b.order.docLanguage,
     beyondName: t('ownerCheck.partsBeyond'),
     vatRateBp: b.settings.vatRateBp,

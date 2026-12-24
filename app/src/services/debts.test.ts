@@ -6,6 +6,7 @@ import { moved } from '../domain/ledger';
 import { computeReport } from '../domain/reports';
 import { addDebtPayment, paysWhat, companyDebtOf, debtPaymentHistory, loadCompanyDebts, loadCreditors, loadCustomerMonths, loadDebtJobs, loadDebtors, loadHistoryDebts, payCredit, paySupplier } from './debts';
 import { customerAccount, customerStatement, loadDebtPayments } from './account';
+import { loadReportRecords, reportFor } from './report';
 import { statementOf } from '../domain/account';
 import { monthMoved } from '../domain/debts';
 import { removeEntry, restoreEntry } from './entries';
@@ -605,6 +606,19 @@ describe('the account, its statement and the payments of debts (v0.62.2, «та�
     expect((await loadDebtPayments('owed', '2026-04-01', '2026-04-30', 'payment')).rows).toEqual([]);
     // May by invoices: nothing paid of it yet, all of it left.
     expect((await loadDebtPayments('owed', '2026-05-01', '2026-05-31', 'invoice')).owners.find((o) => o.key === customerId)).toMatchObject({ paidFils: 0, leftFils: 30_000 });
+  });
+
+  it('v1.116: what was paid for the invoices from before the app — the net profit’s own line and the list it opens say one sum', async () => {
+    const { customerId } = await company();
+    // One payment over the old invoices and part of the job.
+    const all = await addDebtPayment({ amountFils: 90_000, method: 'transfer', customerId });
+    const before = all.historyParts.reduce((s, p) => s + p.amountFils, 0);
+    expect(before).toBeGreaterThan(0);
+    expect(before).toBeLessThan(90_000);
+    const list = await loadDebtPayments('owed', today(), today(), 'payment', true);
+    expect(list.rows.map((r) => [r.amountFils, r.wholeFils])).toEqual([[before, 90_000]]);
+    expect(list.owners.map((o) => [o.key, o.paidFils])).toEqual([[customerId, before]]);
+    expect(reportFor(await loadReportRecords(), today(), today()).oldInvoicesPaid).toBe(before);
   });
 
   it('«Платежи»: the debts paid in a period — not the one paid at the hand-over; what each paid and what was left after it; the operation to open', async () => {

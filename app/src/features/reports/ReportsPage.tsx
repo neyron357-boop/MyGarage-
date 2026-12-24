@@ -1,43 +1,46 @@
 import { Box, Button, Group, Modal, Stack, Text, Tooltip } from '@mantine/core';
-import { IconAlertTriangle, IconChartBar, IconDownload, IconFileTypePdf, IconShare } from '@tabler/icons-react';
-import { useMemo, useState } from 'react';
+import { IconChartBar, IconChevronDown, IconDownload, IconFileTypePdf, IconShare } from '@tabler/icons-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { expenseEntry } from '../../domain/ledger';
+import type { JobResult } from '../../domain/reports';
 import type { Expense, ExpenseCategory } from '../../domain/types';
 import { likelyJobsFor, type JobOption } from '../../services/receipts';
 import { SheetFor } from '../../ui/lazy';
 import { EntryDetails } from '../money/LedgerTab';
 import { useTranslation } from 'react-i18next';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { owedIndex, owedSupplierIds, owedToOf } from '../../domain/debts';
 import { invoiceBuyer } from '../../domain/invoice';
-import { addDays, dubaiDate, formatDate, nowIso } from '../../domain/dates';
+import { dubaiDate, formatDate } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
 import { expenseNoteLine } from '../../domain/paperLines';
 import { downloadBlob, toCsv } from '../../services/backup';
 import { openPdf } from '../../services/documents';
-import { loadReportRecords, reportFor } from '../../services/report';
-import { EmptyState, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, ScrollTabs, Section } from '../../ui/components';
-import { DateField } from '../../ui/DateFields';
+import { loadReportCars, loadReportRecords, REPORT_TABLES, reportFor, type ReportCar } from '../../services/report';
+import { useCalmQuery } from '../../ui/calmQuery';
+import { EmptyState, List, ListRow, Money, PageHeader, PageSkeleton } from '../../ui/components';
+import { Fold } from '../../ui/Fold';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
-import { SimpleGrid } from '../../ui/SimpleGrid';
+import { useMoreRows } from '../../ui/moreRows';
+import { CarThumb } from '../job/CarCover';
+import { useIncomeCategories, useIncomeLabel } from '../money/MoneyEntry';
+import { CategoryBars, GeneralBack } from '../money/tracker/charts';
+import { askedPeriod, PeriodPicker, periodQuery } from '../money/tracker/PeriodPicker';
+import { ProfitCard } from '../money/tracker/ProfitCard';
+import { plain, signedPlain } from '../money/tracker/sheets';
+import '../money/tracker/tracker.css';
 
-type Period = 'today' | 'week' | 'month' | 'custom';
-
-function range(p: Period, from: string, to: string): [string, string] {
-  const today = dubaiDate();
-  if (p === 'today') return [today, today];
-  if (p === 'week') return [dubaiDate(addDays(nowIso(), -6)), today];
-  if (p === 'month') return [today.slice(0, 8) + '01', today];
-  return [from || today, to || today];
-}
-
-/** A day given in the address — «2026-12-01»; anything else is none. */
-const dayParam = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+/*
+ * «Отчёт»: the net profit and what each figure of it is made of (made over in v1.116 with the profit itself — the owner, 24/12). On top the
+ * same card as on the Money Tracker, the same days; under it the invoices one by one — a car, its invoice, what it cost, what is left — then
+ * the garage's own expenses by category, what was bought for other cars, other money in. Everything else the page ever said (work and parts of
+ * the revenue, money by its ways, cars, the average ticket) is folded under «Другие показатели».
+ */
 
 const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : 0);
 /** «47 %» in Russian, as everywhere in the app (VAT «5 %»), «47%» in English (v1.69, PC audit Г10). */
-const pctWord = (n: number, lang: string) => `${String(n).replace('-', '−')}${lang === 'ru' ? ' %' : '%'}`;
+const pctWord = (n: number, lang: string) => `${String(n).replace('-', '−')}${lang === 'ru' ? ' %' : '%'}`;
 
 /** One whole split into parts (revenue by kind): segments with a 2px gap, details on hover and in the rows below. */
 function SegmentedBar({ parts }: { parts: { key: string; label: string; value: number; color: string }[] }) {
@@ -82,31 +85,6 @@ function SegmentedBar({ parts }: { parts: { key: string; label: string; value: n
   );
 }
 
-/** Single-series horizontal bars, sorted: the name and amount on one line, the bar under it (nothing is cut off). */
-function HBars({ rows }: { rows: { key: string; label: string; value: number; hint?: string }[] }) {
-  const lang = useLang();
-  const max = Math.max(1, ...rows.map((r) => r.value));
-  return (
-    <Stack gap={12}>
-      {rows.map((r) => (
-        <Tooltip key={r.key} label={r.hint ?? formatAed(r.value, lang)} position="top-start" openDelay={300}>
-          <Box tabIndex={0}>
-            <Group justify="space-between" wrap="nowrap" gap="sm" mb={5}>
-              <Text size="sm" style={{ minWidth: 0 }}>
-                {r.label}
-              </Text>
-              <Money fils={r.value} size="sm" />
-            </Group>
-            <Box style={{ height: 8, borderRadius: 4, background: 'var(--app-soft)', overflow: 'hidden' }}>
-              <Box className="bar-grow" style={{ height: '100%', width: `${Math.max(1.5, (r.value / max) * 100)}%`, background: 'var(--viz-1)', borderRadius: 4 }} />
-            </Box>
-          </Box>
-        </Tooltip>
-      ))}
-    </Stack>
-  );
-}
-
 /** A «Запчасти» expense with no job: its sheet (the job one tap among its likely ones), read live. */
 function LooseExpense({ id, suggest, cats, label, opened, onClose }: { id: string; suggest: JobOption[]; cats: ExpenseCategory[]; label: string; opened: boolean; onClose: () => void }) {
   const e = useScreenLiveQuery(() => db.expenses.get(id), [id]);
@@ -114,32 +92,178 @@ function LooseExpense({ id, suggest, cats, label, opened, onClose }: { id: strin
   return <EntryDetails entry={{ ...expenseEntry(e), cashAfter: 0, cardAfter: 0 }} label={label} cats={cats} opened={opened} onClose={onClose} suggest={e.orderId ? [] : suggest} />;
 }
 
+type Only = 'all' | 'noCost' | 'loss' | 'unpaid';
+const ONLY: Record<Only, (j: JobResult) => boolean> = {
+  all: () => true,
+  noCost: (j) => j.noCost > 0,
+  loss: (j) => j.profit < 0,
+  unpaid: (j) => j.unpaid > 0,
+};
+
+const dm = (day: string) => `${day.slice(8)}/${day.slice(5, 7)}`;
+
+/** One invoice: the car, «23/12 · INV-2026-319», what it came to less what the car cost — and what is left of it. */
+const JobLine = memo(function JobLine({ j, car, onOpen }: { j: JobResult; car?: ReportCar; onOpen: (orderId: string) => void }) {
+  const { t } = useTranslation();
+  const flags = [j.noCost ? t('report.flag.noCost') : '', j.waived ? t('report.flag.waived', { sum: plain(j.waived) }) : '', j.unpaid ? t('fin.profit.unpaid', { sum: plain(j.unpaid) }) : ''].filter(Boolean);
+  return (
+    <button type="button" className="fin-job tap" onClick={() => onOpen(j.orderId)} data-route={`/orders/${j.orderId}`} data-report-job={j.orderId} data-fils={j.profit}>
+      {car ? <CarThumb vehicleId={car.vehicleId} visit={car.visit} w={52} h={40} /> : <span className="car-thumb" style={{ width: 52, height: 40 }} />}
+      <span className="fin-job-what">
+        <span className="fin-job-line">
+          <span className="fin-job-title">{car?.title || j.number}</span>
+          <span className="fin-job-fils tnum" data-tone={j.profit < 0 ? 'bad' : 'good'}>
+            {signedPlain(j.profit)}
+          </span>
+        </span>
+        <span className="fin-job-line fin-job-sub tnum">
+          <span>{`${dm(j.day)} · ${j.number}`}</span>
+          <span>
+            {plain(j.invoiced - j.waived)} − {plain(j.spent)}
+          </span>
+        </span>
+        {j.stock ? <span className="fin-job-sub">{t('report.flag.stock', { sum: plain(j.stock) })}</span> : null}
+        {flags.length ? (
+          <span className="fin-job-sub" data-tone="warn">
+            {flags.join(' · ')}
+          </span>
+        ) : null}
+      </span>
+    </button>
+  );
+});
+
+function Invoices({ jobs, cars, only, onOnly, onOpen }: { jobs: JobResult[]; cars?: Map<string, ReportCar>; only: Only; onOnly: (o: Only) => void; onOpen: (orderId: string) => void }) {
+  const { t } = useTranslation();
+  const chips = (['noCost', 'loss', 'unpaid'] as const).map((k) => ({ k, n: jobs.filter(ONLY[k]).length })).filter((x) => x.n > 0);
+  // (A chip whose last car was put right is gone — and the list is whole again.)
+  const now: Only = only !== 'all' && !chips.some((x) => x.k === only) ? 'all' : only;
+  const shown = now === 'all' ? jobs : jobs.filter(ONLY[now]);
+  const [whole, setWhole] = useState(false);
+  const FEW = 8;
+  const { limit, more } = useMoreRows(shown.length, now, 24);
+  const open = whole || now !== 'all' || shown.length <= FEW + 2;
+  // The title is what its sum is: what the invoices left — of the unpaid ones, what is still owed; under it — how it comes out of the figures above.
+  const add = (f: (j: JobResult) => number) => shown.reduce((s, j) => s + f(j), 0);
+  const sum = add((j) => (now === 'unpaid' ? j.unpaid : j.profit));
+  const [invoiced, waived, spent] = [add((j) => j.invoiced), add((j) => j.waived), add((j) => j.spent)];
+  return (
+    <div className="fin-card fin-jobs" data-report-invoices>
+      <div className="fin-card-title fin-card-sum">
+        {`${t(now === 'unpaid' ? 'report.unpaidTitle' : 'fin.profit.fromInvoices')}\u00a0·\u00a0${shown.length}`}
+        <span className="tnum" data-tone={sum < 0 ? 'bad' : undefined} data-report-sum={sum}>
+          {plain(sum)}
+        </span>
+      </div>
+      <div className="fin-job-sub fin-jobs-how tnum" data-report-how>
+        {plain(invoiced)}
+        {waived ? ` − ${plain(waived)}` : ''} − {plain(spent)}
+        {now === 'unpaid' ? ` = ${plain(invoiced - waived - spent)}` : ''}
+      </div>
+      {chips.length > 0 && (
+        <div className="chip-row fade-row" data-own-swipe>
+          {[{ k: 'all' as Only, n: 0 }, ...chips].map(({ k, n }) => (
+            <button key={k} type="button" className="chip" data-active={now === k} aria-pressed={now === k} onClick={() => onOnly(k)} data-report-only={k}>
+              {t(`report.only.${k}`)}
+              {n ? ` · ${n}` : ''}
+            </button>
+          ))}
+        </div>
+      )}
+      {(open ? shown.slice(0, limit) : shown.slice(0, FEW)).map((j) => (
+        <JobLine key={j.orderId} j={j} car={cars?.get(j.orderId)} onOpen={onOpen} />
+      ))}
+      {open ? (
+        more()
+      ) : (
+        <button type="button" className="fin-more tap" onClick={() => setWhole(true)} data-report-whole>
+          {t('report.whole', { n: shown.length })}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function ReportsPage() {
   const phone = usePhone();
   const { t } = useTranslation();
   const lang = useLang();
   const { run, busy } = useAction();
-  // v1.115: opened from the Money Tracker's net profit — of the same days.
-  const [params] = useSearchParams();
-  const askedFrom = dayParam(params.get('from'));
-  const askedTo = dayParam(params.get('to'));
-  const [period, setPeriod] = useState<Period>(() => (askedFrom && askedTo && range('month', '', '').join() !== [askedFrom, askedTo].join() ? 'custom' : 'month'));
-  const [from, setFrom] = useState<string | undefined>(askedFrom);
-  const [to, setTo] = useState<string | undefined>(askedTo);
-  const [f, tt] = range(period, from ?? '', to ?? '');
+  const navigate = useNavigate();
+  // The days are in the address (v1.116: any day, week, month — as on the Money Tracker, which opens it on its own).
+  const [params, setParams] = useSearchParams();
+  const [fromTracker] = useState(() => params.has('p'));
+  const asked = askedPeriod(params);
+  const { from: f, to: tt } = asked.period;
+  const set = useCallback(
+    (patch: Record<string, string | undefined>) =>
+      setParams(
+        (p) => {
+          const n = new URLSearchParams(p);
+          n.delete('at');
+          for (const [k, v] of Object.entries(patch)) v ? n.set(k, v) : n.delete(k);
+          return n;
+        },
+        { replace: true },
+      ),
+    [setParams],
+  );
   // «Запчасти» with no job (v0.99, audit Ф26): their list, then one of them with its likely jobs.
   const [looseOpen, setLooseOpen] = useState(false);
   const [loose, setLoose] = useState<{ e: Expense; suggest: JobOption[] } | null>(null);
-  const data = useScreenLiveQuery(() => loadReportRecords(), []);
+  const [only, setOnly] = useState<Only>('all');
+  const [others, setOthers] = useState(false);
+  const data = useCalmQuery(REPORT_TABLES, loadReportRecords, [], 1000);
   const r = useMemo(() => (data ? reportFor(data, f, tt) : undefined), [data, f, tt]);
-  if (!data || !r) return <PageSkeleton />;
+  const ids = useMemo(() => (r ? [...r.jobs.map((j) => j.orderId), ...r.otherCars.jobs.map((c) => c.orderId)] : []), [r]);
+  const cars = useCalmQuery(['orders', 'vehicles'], () => loadReportCars(ids), [ids.join()], 1000);
+  const incomeLabel = useIncomeLabel(useIncomeCategories());
+  // (Its own cards: another tab of the computer may hold a report too.)
+  const body = useRef<HTMLDivElement>(null);
+  const show = useCallback((what: string) => {
+    // (Drawn first — a filter chosen in the same tap changes the list's height.)
+    requestAnimationFrame(() => body.current?.querySelector(`[data-report-${what}]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  }, []);
+  const onNoCost = useCallback(() => {
+    setOnly('noCost');
+    show('invoices');
+  }, [show]);
+  const openJob = useCallback((id: string) => navigate(`/orders/${id}`), [navigate]);
+  // Opened from a line of the Money Tracker's card: at that line's own list — once: coming back to the report later is not asking again.
+  const at = params.get('at');
+  const ready = !!r;
+  useEffect(() => {
+    if (!ready || !at) return;
+    const timer = window.setTimeout(() => {
+      set({});
+      if (at === 'noCost') onNoCost();
+      else if (at === 'loose') setLooseOpen(true);
+      else show(at);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [ready, at, onNoCost, show, set]);
+
+  const head = (
+    <>
+      {/* «‹» on a phone (v1.20.3, design audit 01/12, Р2): it is opened from «Ещё», not a tab of the bar. */}
+      <PageHeader back={fromTracker ? '/money/tracker' : phone ? '/more' : undefined} title={t('report.title')} subtitle={f === tt ? formatDate(f) : `${formatDate(f)} – ${formatDate(tt)}`} />
+      <PeriodPicker asked={asked} onSet={set} />
+    </>
+  );
+  if (!data || !r)
+    return (
+      <>
+        {head}
+        <PageSkeleton />
+      </>
+    );
   const catName = (id: string) => {
     const c = data.cats.find((x) => x.id === id);
     return c ? (lang === 'ru' ? c.nameRu : c.nameEn) : id;
   };
   const pdf = async () => {
     const { renderReport } = await import('../../pdf/documents');
-    return { blob: await renderReport(r, f, tt, lang, data.cats), filename: `report-${f}-${tt}.pdf` };
+    return { blob: await renderReport(r, f, tt, lang, data.cats, asked.kind), filename: `report-${f}-${tt}.pdf` };
   };
   const share = async () => {
     const file = await pdf();
@@ -186,100 +310,150 @@ export function ReportsPage() {
       `payments-${f}-${tt}.csv`,
     );
   };
-  const empty = [r.revenueGross, r.oldInvoicesPaid, r.otherIncome, r.writtenOffGross, r.partsCostGross, r.expensesGross, r.ordersReceived].every((x) => x === 0);
+  const empty = !r.jobs.length && [r.oldInvoicesPaid, r.otherIncome, r.expensesGross, r.general, r.ordersReceived, r.ordersDelivered, r.cashDiffFils, ...Object.values(r.payments)].every((x) => x === 0);
+  const tracker = (of: string, cat?: string) => navigate(`/money/tracker?${periodQuery(asked)}&tab=expenses&of=${of}${cat ? `&cat=${encodeURIComponent(cat)}` : ''}`);
+  const general = r.generalByCategory.filter((c) => c.gross > 0);
+  const card = (
+    <ProfitCard
+      r={r}
+      kind={asked.kind}
+      links={{ onInvoices: () => show('invoices'), onOther: () => show('other'), onGeneral: () => show('general'), onCars: () => show('cars'), onOld: () => navigate(`/money/payments?by=payment&of=old&from=${f}&to=${tt}`), onNoCost, onLoose: () => setLooseOpen(true) }}
+    />
+  );
+  const invoices = r.jobs.length > 0 && <Invoices jobs={r.jobs} cars={cars} only={only} onOnly={setOnly} onOpen={openJob} />;
+  const rest = (
+    <>
+      {(general.length > 0 || r.general !== 0) && (
+        <div className="fin-card" data-report-general>
+          <div className="fin-card-title fin-card-sum">
+            {t('fin.profit.general')}
+            <span className="tnum">{plain(r.general)}</span>
+          </div>
+          <CategoryBars bars={general.map((c) => ({ key: c.categoryId, label: catName(c.categoryId), fils: c.gross }))} onPick={(c) => tracker('general', c)} />
+          <GeneralBack fils={r.generalBack} />
+        </div>
+      )}
+      {r.otherCars.jobs.length > 0 && (
+        <div className="fin-card fin-jobs" data-report-cars>
+          <div className="fin-card-title fin-card-sum">
+            {t('fin.profit.cars')}
+            <span className="tnum">{plain(r.otherCars.gross)}</span>
+          </div>
+          {r.otherCars.jobs.map((c) => {
+            const car = cars?.get(c.orderId);
+            return (
+              <button key={c.orderId} type="button" className="fin-job tap" onClick={() => navigate(`/orders/${c.orderId}?tab=expenses`)} data-route={`/orders/${c.orderId}?tab=expenses`} data-report-car={c.orderId}>
+                {car ? <CarThumb vehicleId={car.vehicleId} visit={car.visit} w={52} h={40} /> : <span className="car-thumb" style={{ width: 52, height: 40 }} />}
+                <span className="fin-job-what">
+                  <span className="fin-job-line">
+                    <span className="fin-job-title">{car?.title || '—'}</span>
+                    <span className="fin-job-fils tnum">{plain(c.gross)}</span>
+                  </span>
+                  <span className="fin-job-sub">{c.invoiceDay ? t('report.invoiceOf', { date: formatDate(c.invoiceDay) }) : t('report.noInvoice')}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {r.otherIncomeBy.length > 0 && (
+        <div className="fin-card" data-report-other>
+          <div className="fin-card-title fin-card-sum">
+            {t('fin.profit.other')}
+            <span className="tnum">{plain(r.otherIncome)}</span>
+          </div>
+          <div className="fin-profit-rows" data-plain>
+            {r.otherIncomeBy.map((x) => (
+              <div key={x.category} className="fin-profit-row">
+                <span className="fin-profit-label">{x.category === 'kept' ? t('report.kept') : incomeLabel(x.category)}</span>
+                <span className="fin-profit-fils tnum">{plain(x.gross)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
+  const figure = (label: string, value: React.ReactNode) => (
+    <div className="fin-profit-row">
+      <span className="fin-profit-label">{label}</span>
+      <span className="fin-profit-fils tnum">{value}</span>
+    </div>
+  );
   return (
     <>
-      {/* «‹» on a phone (v1.20.3, design audit 01/12, Р2): it is opened from «Ещё», not a tab of the bar. */}
-      <PageHeader back={params.has('from') ? '/money/tracker' : phone ? '/more' : undefined} title={t('report.title')} subtitle={`${formatDate(f)} – ${formatDate(tt)}`} />
-      <ScrollTabs value={period} onChange={(v) => setPeriod(v as Period)} items={(['today', 'week', 'month', 'custom'] as const).map((p) => ({ value: p, label: t(`report.period.${p}`) }))} />
-      {period === 'custom' && (
-        <SimpleGrid cols={2} mb="md">
-          <DateField label={t('common.from')} value={from} onChange={setFrom} />
-          <DateField label={t('common.to')} value={to} onChange={setTo} />
-        </SimpleGrid>
-      )}
+      {head}
       {empty ? (
         <EmptyState icon={IconChartBar} title={t('report.emptyTitle')}>
           {t('report.emptyText')}
         </EmptyState>
       ) : (
-        <>
-          {/* One size for the row's sums (Ф7: «0.00» large beside «−1,655.00» small). */}
-          <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm" className="kpi-row" style={{ '--row-chars': Math.max(...[r.revenueGross, r.grossProfit, r.averageTicketGross].map((f) => formatAed(f, lang, false).length)) } as React.CSSProperties}>
-            <Kpi label={t('report.revenueGross')} value={<Money fils={r.revenueGross} display />} hint={t('report.invoicesInPeriod')} />
-            <Kpi label={t('report.grossProfit')} value={<Money fils={r.grossProfit} display />} color={r.grossProfit >= 0 ? 'green' : 'red'} hint={t('report.profitHint')} />
-            <Kpi label={t('report.avgTicket')} value={<Money fils={r.averageTicketGross} display />} />
-            <Kpi label={t('report.carsLabel')} value={`${r.ordersReceived} / ${r.ordersDelivered}`} hint={t('report.carsHint')} />
-          </SimpleGrid>
-          <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md" mt="xl">
-            <Section title={t('report.revenueSplit')} description={t('report.revenueSplitHint')} mt={0}>
-              <Box className="surface" p="md">
-                <SegmentedBar
-                  parts={[
-                    { key: 'labor', label: t('item.kind.labor'), value: r.laborGross, color: 'var(--viz-1)' },
-                    { key: 'parts', label: t('nav.parts'), value: r.partsGross, color: 'var(--viz-2)' },
-                    { key: 'other', label: t('report.other'), value: r.otherGross, color: 'var(--viz-3)' },
-                  ]}
-                />
-              </Box>
-            </Section>
-            <Section title={t('report.pnl')} description={t('report.pnlHint')} mt={0}>
-              <List>
-                <ListRow title={t('report.revenueGross')} right={<Money fils={r.revenueGross} size="sm" />} />
-                {r.oldInvoicesPaid > 0 && <ListRow title={`+ ${t('report.oldInvoicesPaid')}`} right={<Money fils={r.oldInvoicesPaid} size="sm" />} />}
-                {r.otherIncome > 0 && <ListRow title={`+ ${t('report.otherIncome')}`} right={<Money fils={r.otherIncome} size="sm" />} />}
-                {r.writtenOffGross > 0 && <ListRow title={`− ${t('report.writtenOff')}`} right={<Money fils={r.writtenOffGross} size="sm" />} />}
-                <ListRow title={`− ${t('report.partsCost')}`} right={<Money fils={r.partsCostGross} size="sm" />} />
-                <ListRow title={`− ${t('report.expenses')}`} right={<Money fils={r.expensesGross} size="sm" />} />
-                {r.partsLoose.ids.length > 0 && (
-                  <ListRow
-                    chevron
-                    onClick={() => setLooseOpen(true)}
-                    left={<IconAlertTriangle size={20} color="var(--mantine-color-orange-6)" aria-hidden />}
-                    title={
-                      <Text span inherit c="orange.7" fw={600} data-parts-loose>
-                        {t('report.partsLoose', { n: r.partsLoose.ids.length })}
-                      </Text>
-                    }
-                    right={<Money fils={r.partsLoose.gross} size="sm" c="orange.7" />}
-                  />
+        <div className="fin" data-report ref={body}>
+          {phone ? (
+            <Stack gap="lg">
+              {card}
+              {invoices}
+              {rest}
+            </Stack>
+          ) : (
+            <div className="fin-cols">
+              <div className="fin-col">
+                {card}
+                {rest}
+              </div>
+              <div className="fin-col">{invoices}</div>
+            </div>
+          )}
+          <div className="fin-status fin-others" data-open={others || undefined}>
+            <button type="button" className="fin-status-line tap" aria-expanded={others} onClick={() => setOthers((x) => !x)} data-report-others>
+              <span className="fin-status-cash">{t('report.others')}</span>
+              <IconChevronDown size={18} className="fin-status-chev" aria-hidden />
+            </button>
+            <Fold open={others} lazy>
+              <div className="fin-status-in fin-others-in" data-plain>
+                {r.jobs.length > 0 && (
+                  <div>
+                    <div className="fin-profit-outhead">{t('report.revenueSplit')}</div>
+                    <SegmentedBar
+                      parts={[
+                        { key: 'labor', label: t('item.kind.labor'), value: r.laborGross, color: 'var(--viz-1)' },
+                        { key: 'parts', label: t('nav.parts'), value: r.partsGross, color: 'var(--viz-2)' },
+                        { key: 'other', label: t('report.other'), value: r.otherGross, color: 'var(--viz-3)' },
+                      ]}
+                    />
+                  </div>
                 )}
-                <ListRow title={<Text fw={700} size="sm">{t('report.grossProfit')}</Text>} right={<Money fils={r.grossProfit} size="sm" fw={700} c={r.grossProfit >= 0 ? 'green' : 'red'} />} />
-              </List>
-            </Section>
-          </SimpleGrid>
-          <SimpleGrid cols={{ base: 1, md: 2 }} spacing="md" mt="xl">
-            <Section title={t('expense.byCategory')} description={t('report.expensesHint')} mt={0}>
-              <Box className="surface" p="md">
-                {r.expensesByCategory.length === 0 ? (
-                  <Text size="sm" c="dimmed">
-                    {t('report.noExpenses')}
-                  </Text>
-                ) : (
-                  <HBars rows={r.expensesByCategory.map((c) => ({ key: c.categoryId, label: catName(c.categoryId), value: c.gross }))} />
-                )}
-              </Box>
-            </Section>
-            <Section title={t('report.paymentsTitle')} mt={0}>
-              <List>
-                <ListRow title={t('payment.method.cash')} right={<Money fils={r.payments.cash} size="sm" />} />
-                <ListRow title={t('payment.method.card')} right={<Money fils={r.payments.card} size="sm" />} />
-                <ListRow title={t('payment.method.transfer')} right={<Money fils={r.payments.transfer} size="sm" />} />
-                {r.payments.cheque !== 0 && <ListRow title={t('payment.method.cheque')} right={<Money fils={r.payments.cheque} size="sm" />} />}
-                {r.payments.outside !== 0 && <ListRow title={t('payment.method.outside')} right={<Money fils={r.payments.outside} size="sm" />} />}
-                <ListRow title={t('report.cashDiff')} right={<Money fils={r.cashDiffFils} size="sm" c={r.cashDiffFils ? 'red' : undefined} />} />
-              </List>
-            </Section>
-          </SimpleGrid>
-        </>
+                <div>
+                  <div className="fin-profit-outhead">{t('report.paymentsTitle')}</div>
+                  {figure(t('payment.method.cash'), plain(r.payments.cash))}
+                  {figure(t('payment.method.card'), plain(r.payments.card))}
+                  {figure(t('payment.method.transfer'), plain(r.payments.transfer))}
+                  {r.payments.cheque !== 0 && figure(t('payment.method.cheque'), plain(r.payments.cheque))}
+                  {r.payments.outside !== 0 && figure(t('payment.method.outside'), plain(r.payments.outside))}
+                  {r.cashDiffFils !== 0 && figure(t('report.cashDiff'), signedPlain(r.cashDiffFils))}
+                </div>
+                <div>
+                  <div className="fin-profit-outhead">{t('report.garage')}</div>
+                  {figure(t('report.received'), r.ordersReceived)}
+                  {figure(t('report.delivered'), r.ordersDelivered)}
+                  {figure(t('report.avgTicket'), plain(r.averageTicketGross))}
+                  {figure(t('report.allSpent'), plain(r.expensesGross))}
+                </div>
+              </div>
+            </Fold>
+          </div>
+          <Text size="sm" c="dimmed" px={4} mt="xs">
+            {t('report.vat')}
+          </Text>
+        </div>
       )}
-      <Modal opened={looseOpen} onClose={() => setLooseOpen(false)} title={t('report.partsLooseTitle')}>
+      <Modal opened={looseOpen} onClose={() => setLooseOpen(false)} title={t('report.looseTitle')}>
         <Text size="sm" c="dimmed" mb="sm">
-          {t(phone ? 'report.partsLooseHint' : 'report.partsLooseHintDesk')}
+          {t(phone ? 'report.looseHint' : 'report.looseHintDesk')}
         </Text>
         <List>
           {data.expenses
-            .filter((e) => r.partsLoose.ids.includes(e.id))
+            .filter((e) => r.loose.ids.includes(e.id))
             .map((e) => (
               <ListRow
                 key={e.id}

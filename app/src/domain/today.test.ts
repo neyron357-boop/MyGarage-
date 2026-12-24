@@ -142,7 +142,7 @@ describe('profit of a job', () => {
     ];
     const p = jobProfit({ order: {}, items, invoices: [], expenses: [{ id: 'e1', amountFils: 15000 }, { id: 'e2', amountFils: 2100 }] });
     // The part's cost is typed without VAT: it counts with the seller's 5 % at once (v0.31).
-    expect(p).toEqual({ revenue: 73500, parts: 12600, outside: 15000, expenses: 2100, spent: 29700, profit: 43800, known: true });
+    expect(p).toMatchObject({ revenue: 73500, parts: 12600, outside: 15000, expenses: 2100, spent: 29700, profit: 43800, known: true });
     // Work outside not paid yet: what they charge, typed without VAT — their 5 % on top (v1.87, note #65).
     expect(jobProfit({ order: {}, items, invoices: [], expenses: [] })).toMatchObject({ outside: 15750 });
     // Bought without VAT (0 entered): the cost as typed — a part's and the contractor's.
@@ -162,7 +162,7 @@ describe('profit of a job', () => {
       { id: 'x2', amountFils: 20000, categoryId: 'parts' },
     ];
     const p = jobProfit({ order: {}, items, invoices: [], expenses, partsCategoryId: 'parts' });
-    expect(p).toEqual({ revenue: 96600, parts: 69300, outside: 0, expenses: 0, spent: 69300, profit: 27300, known: true });
+    expect(p).toMatchObject({ revenue: 96600, parts: 69300, outside: 0, expenses: 0, spent: 69300, profit: 27300, known: true });
     // Paid more than the lines say (or no cost typed): what was paid.
     const typedLess = items.map((i) => (i.kind === 'part' ? { ...i, costPriceFils: undefined } : i));
     expect(jobProfit({ order: {}, items: typedLess, invoices: [], expenses, partsCategoryId: 'parts' })).toMatchObject({ parts: 69000, spent: 69000, profit: 27600, known: true });

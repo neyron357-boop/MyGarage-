@@ -4,7 +4,7 @@ import { monthKey, monthRange, monthWord } from '../../domain/dates';
 import { periodTotals } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { keepTogether } from '../../domain/nbsp';
-import { loadCreditors, loadDebtors } from '../../services/debts';
+import { loadOwing, type Owing } from '../../services/debts';
 import { loadLedger } from '../../services/ledger';
 import { cashState } from '../../services/money';
 import { Money } from '../../ui/components';
@@ -18,21 +18,17 @@ import { useLang, useScreenLiveQuery } from '../../ui/hooks';
  * click on one is its tab. The phone keeps its own cash card on «Учёт» (the screen is narrow) — this band is the PC's.
  */
 
-export interface Glance {
+export interface Glance extends Owing {
   box: number;
   inFils: number;
   outFils: number;
   inWays: { cash: number; card: number; outside: number };
   outWays: { cash: number; card: number; outside: number };
   credit: number;
-  owed: number;
-  owedWho: number;
-  owe: number;
-  oweWho: number;
 }
 
 export async function loadGlance(month = monthKey()): Promise<Glance> {
-  const [cash, book, debtors, creditors] = await Promise.all([cashState(), loadLedger(), loadDebtors(), loadCreditors()]);
+  const [cash, book, owing] = await Promise.all([cashState(), loadLedger(), loadOwing()]);
   const [from, to] = monthRange(month);
   const t = periodTotals(book.entries, from, to);
   return {
@@ -42,10 +38,7 @@ export async function loadGlance(month = monthKey()): Promise<Glance> {
     inWays: { cash: t.cash.inFils, card: t.card.inFils, outside: t.outside.inFils },
     outWays: { cash: t.cash.outFils, card: t.card.outFils, outside: t.outside.outFils },
     credit: t.credit.outFils,
-    owed: debtors.reduce((s, d) => s + d.totalFils, 0),
-    owedWho: debtors.length,
-    owe: creditors.creditors.reduce((s, c) => s + c.leftFils, 0) + creditors.loose.reduce((s, d) => s + d.leftFils, 0),
-    oweWho: creditors.creditors.length + creditors.loose.length,
+    ...owing,
   };
 }
 

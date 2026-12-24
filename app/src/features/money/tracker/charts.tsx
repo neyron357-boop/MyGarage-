@@ -1,5 +1,10 @@
+import { IconChevronRight } from '@tabler/icons-react';
+import { useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
+import { shiftDay } from '../../../domain/dates';
 import { formatAed } from '../../../domain/money';
+import { shiftMonth } from '../../../domain/payroll';
+import type { ProfitStep } from '../../../domain/reports';
 
 /*
  * The Money Tracker's pictures (v1.96): the cash from opening to closing (a waterfall), the cash at the end of each day (a
@@ -11,6 +16,7 @@ import { formatAed } from '../../../domain/money';
 export type FinTone = 'in' | 'out' | 'move' | 'warn' | 'ink' | 'bad';
 
 const plain = (fils: number) => `${fils < 0 ? '−' : ''}${formatAed(Math.abs(fils), 'en', false)}`;
+const signed = (fils: number) => `${fils > 0 ? '+' : ''}${plain(fils)}`;
 
 export interface WaterStep {
   label: string;
@@ -119,21 +125,109 @@ export function BalanceLine({ points }: { points: { label: string; fils: number 
   );
 }
 
-/** What was spent on — a bar each, the longest the largest. */
-export function CategoryBars({ bars }: { bars: { label: string; fils: number }[] }) {
-  const max = Math.max(...bars.map((b) => b.fils), 1);
+/**
+ * The net profit day by day (v1.116; a long period — month by month): up from the line — what the cars and other money in brought, down —
+ * the garage's own expenses. A tap on a day says its three figures under the bars; a tap on them opens that day.
+ */
+export function ProfitBars({ steps, by, from, to, onDay }: { steps: ProfitStep[]; by: 'day' | 'month'; from: string; to: string; onDay: (at: string) => void }) {
+  const { t } = useTranslation();
+  const known = new Map(steps.map((s) => [s.at, s]));
+  const slots: ProfitStep[] = [];
+  // (Months begin with the first that has anything: «всё время» is not a dozen empty years.)
+  for (let at = by === 'day' ? from : steps[0].at, end = by === 'day' ? to : to.slice(0, 7); at <= end; at = by === 'day' ? shiftDay(at, 1) : shiftMonth(at, 1)) slots.push(known.get(at) ?? { at, net: 0, general: 0 });
+  const [picked, setPicked] = useState<string>();
+  const sel = slots.find((s) => s.at === picked) ?? steps[steps.length - 1];
+  const up = Math.max(...slots.map((s) => Math.max(0, s.net)), 0);
+  const down = Math.max(...slots.map((s) => Math.max(0, -s.net) + Math.max(0, s.general)), 0);
+  const span = up + down || 1;
+  const pct = (f: number) => `${(f / span) * 100}%`;
+  const word = (at: string) => (by === 'day' ? `${at.slice(8)}/${at.slice(5, 7)}` : `${at.slice(5, 7)}/${at.slice(0, 4)}`);
+  const says = (s: ProfitStep) => `${word(s.at)}: ${t('fin.profit.title')} ${plain(s.net)}, ${t('fin.profit.general')} ${plain(-s.general)}, ${t('fin.profit.total')} ${plain(s.net - s.general)}`;
+  // A few days named under the bars: the first, the last, every fifth or so between them — never one on another.
+  const every = Math.max(1, Math.ceil(slots.length / 6));
+  const named = (i: number) => i === slots.length - 1 || (i % every === 0 && slots.length - 1 - i >= Math.ceil(every / 2));
   return (
-    <div className="fin-bars" data-fin-categories>
-      {bars.map((b, i) => (
-        <div key={i} className="fin-bar-row">
-          <span className="fin-bar-label">{b.label}</span>
-          <span className="fin-bar-track" aria-hidden>
-            <span className="fin-bar-fill" style={{ width: `${Math.max(2, (b.fils / max) * 100)}%` }} />
+    <div data-fin-bars>
+      <div className="fin-bars-head">
+        <span className="fin-card-title">{t(by === 'day' ? 'fin.profit.byDays' : 'fin.profit.byMonths')}</span>
+        <span className="fin-legend">
+          <span>
+            <i data-of="net" aria-hidden /> {t('fin.profit.legendNet')}
           </span>
-          <span className="fin-bar-value tnum">{plain(b.fils)}</span>
-        </div>
-      ))}
+          <span>
+            <i data-of="general" aria-hidden /> {t('fin.profit.legendGeneral')}
+          </span>
+        </span>
+      </div>
+      <div className="fin-pbars" role="group" aria-label={t(by === 'day' ? 'fin.profit.byDays' : 'fin.profit.byMonths')} style={{ '--zero': pct(up) } as CSSProperties}>
+        {slots.map((s, i) => (
+          <button key={s.at} type="button" className="fin-pbar" aria-label={says(s)} aria-pressed={sel?.at === s.at} onClick={() => setPicked(s.at)} data-fin-bar={s.at}>
+            <span className="fin-pbar-in" aria-hidden>
+              {s.net > 0 ? <i data-of="net" style={{ bottom: pct(down), height: pct(s.net) }} /> : null}
+              {s.net < 0 ? <i data-of="loss" style={{ top: pct(up), height: pct(-s.net) }} /> : null}
+              {s.general > 0 ? <i data-of="general" style={{ top: pct(up + Math.max(0, -s.net)), height: pct(s.general) }} /> : null}
+            </span>
+            <span className="fin-pbar-day tnum" aria-hidden>
+              {named(i) ? (by === 'day' ? Number(s.at.slice(8)) : word(s.at).slice(0, 2)) : ''}
+            </span>
+          </button>
+        ))}
+      </div>
+      {sel ? (
+        <button type="button" className="fin-pbar-says tap" onClick={() => onDay(sel.at)} data-fin-bar-says={sel.at}>
+          <span className="fin-pbar-made">
+            <b className="tnum">{word(sel.at)}</b>
+            <span className="tnum">
+              {signed(sel.net)} {sel.general ? signed(-sel.general) : ''}
+            </span>
+          </span>
+          <span className="tnum fin-pbar-total" data-tone={sel.net - sel.general < 0 ? 'bad' : sel.net - sel.general > 0 ? 'good' : undefined}>
+            {plain(sel.net - sel.general)}
+          </span>
+          <IconChevronRight size={16} className="fin-profit-go" aria-hidden />
+        </button>
+      ) : null}
     </div>
   );
 }
 
+/** What was spent on — a bar each, the longest the largest; `onPick` — a tap opens what it is made of. */
+export function CategoryBars({ bars, onPick }: { bars: { key?: string; label: string; fils: number }[]; onPick?: (key: string) => void }) {
+  const max = Math.max(...bars.map((b) => b.fils), 1);
+  return (
+    <div className="fin-bars" data-fin-categories>
+      {bars.map((b, i) => {
+        const inside = (
+          <>
+            <span className="fin-bar-label">{b.label}</span>
+            <span className="fin-bar-track" aria-hidden>
+              <span className="fin-bar-fill" style={{ width: `${Math.max(2, (b.fils / max) * 100)}%` }} />
+            </span>
+            <span className="fin-bar-value tnum">{plain(b.fils)}</span>
+          </>
+        );
+        return onPick && b.key ? (
+          <button key={b.key} type="button" className="fin-bar-row tap" onClick={() => onPick(b.key!)} data-fin-bar-cat={b.key}>
+            {inside}
+          </button>
+        ) : (
+          <div key={i} className="fin-bar-row">
+            {inside}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Money sellers gave back for no car's invoice: off the garage's own expenses — said, so their list adds up to the figure. */
+export function GeneralBack({ fils }: { fils: number }) {
+  const { t } = useTranslation();
+  if (!fils) return null;
+  return (
+    <div className="fin-general-back" data-fin-general-back={fils}>
+      <span>{t('report.back')}</span>
+      <span className="tnum">{signed(-fils)}</span>
+    </div>
+  );
+}

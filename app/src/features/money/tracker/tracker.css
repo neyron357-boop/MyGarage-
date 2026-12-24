@@ -154,7 +154,7 @@ html.desk .fin-cols {
   gap: 4px 6px;
   align-items: center;
   width: 100%;
-  min-height: 36px;
+  min-height: 40px;
   padding: 6px 0;
   border: 0;
   border-top: 0.5px solid var(--app-hairline);
@@ -181,12 +181,401 @@ button.fin-profit-row {
 .fin-profit-go {
   color: var(--app-label-3);
 }
-.fin-profit-note {
-  padding-top: 8px;
+/* What was added is said a shade stronger: the invoices' profit, the result. */
+.fin-profit-row[data-strong] {
+  font-weight: 600;
+}
+.fin-profit-sub {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--app-label-2);
+}
+/* What of the invoices went on the cars, what was let go, what stayed. */
+.fin-split {
+  display: flex;
+  gap: 2px;
+  height: 10px;
+  margin-top: 10px;
+}
+.fin-split > span {
+  min-width: 0;
+  border-radius: 3px;
+  background: var(--app-label-3);
+}
+.fin-split > span[style*='width: 0%'] {
+  display: none;
+}
+.fin-split > [data-part='waived'] {
+  background: var(--fin-bad);
+}
+.fin-split > [data-part='profit'] {
+  background: var(--fin-good);
+}
+/* The result: the second figure of the card. */
+.fin-profit-result {
+  margin-top: 12px;
+  padding-top: 4px;
+  border-top: 1.5px solid var(--app-label-3);
+}
+.fin-profit-result .fin-profit-row:first-child {
+  border-top: 0;
+}
+.fin-profit-result .fin-profit-row[data-strong] {
+  font-size: 17px;
+  font-weight: 700;
+}
+.fin-profit-result .fin-profit-row[data-strong] .fin-profit-fils {
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+/* Not in it: said, small and grey. */
+.fin-profit-out {
+  margin-top: 14px;
+  padding: 10px 12px 2px;
+  border-radius: 14px;
+  background: var(--app-soft, rgba(120, 120, 128, 0.08));
+}
+.fin-profit-outhead {
+  padding-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.fin-profit-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: var(--fin-warn);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.fin-profit-check > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.fin-profit-check svg {
+  flex: none;
+}
+.fin-profit-rows + .fin-profit-check,
+.fin-profit-result + .fin-profit-check,
+.fin-profit-out + .fin-profit-check {
+  margin-top: 8px;
+}
+
+/* A card's title with its sum at the end of the line. */
+.fin-card-sum {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+/* The net profit day by day: up — what came, down — what the garage spent on itself. */
+.fin-bars-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-bottom: 8px;
+}
+.fin-bars-head .fin-card-title {
+  flex: 1 1 auto;
+  margin-bottom: 0;
+}
+.fin-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.fin-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.fin-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+}
+[data-of='net'] {
+  --bar: var(--fin-good);
+}
+[data-of='loss'] {
+  --bar: var(--fin-bad);
+}
+[data-of='general'] {
+  --bar: var(--app-label-3);
+}
+.fin-legend i,
+.fin-pbar-in i {
+  background: var(--bar);
+}
+.fin-pbars {
+  position: relative;
+  display: flex;
+  height: 148px;
+}
+.fin-pbar {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.fin-pbar[aria-pressed='true'] {
+  background: var(--app-soft, rgba(120, 120, 128, 0.12));
+}
+.fin-pbar-in {
+  position: relative;
+  flex: 1 1 auto;
+  margin: 6px 1px 0;
+}
+/* (The line both stand on — one across all the days.) */
+.fin-pbar-in::before {
+  content: '';
+  position: absolute;
+  top: var(--zero);
+  left: -1px;
+  right: -1px;
+  border-top: 1px solid var(--app-hairline);
+}
+.fin-pbar-in i {
+  position: absolute;
+  left: 0;
+  right: 0;
+  max-width: 24px;
+  min-height: 2px;
+  margin: 0 auto;
+}
+.fin-pbar-in i[data-of='net'] {
+  border-radius: 3px 3px 0 0;
+}
+.fin-pbar-in i:is([data-of='general'], [data-of='loss']) {
+  border-radius: 0 0 3px 3px;
+}
+.fin-pbar-day {
+  height: 18px;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--app-label-2);
+}
+.fin-pbar-says {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 4px;
+  padding: 6px 0 0;
+  border: 0;
   border-top: 0.5px solid var(--app-hairline);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.fin-pbar-made {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.fin-pbar-made > span {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.fin-pbar-total {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+/* The cash of the period. */
+.fin-cash {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fin-cash-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 10px;
+}
+.fin-cash-head .fin-card-title {
+  margin-bottom: 0;
+}
+.fin-cash-sum {
+  margin-top: 4px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.2;
+}
+.fin-cash-sum small {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.fin-cash-cells {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 8px;
+}
+.fin-cash-cell {
+  display: flex;
+  flex-direction: column;
+}
+.fin-cash-label,
+.fin-cash-why {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.fin-cash-why {
+  margin-top: 6px;
+}
+.fin-cash-fils {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* (Brought into sight by a tap above: under the bar that stands over the list, not behind it.) */
+[data-report] .fin-card {
+  scroll-margin-top: calc(env(safe-area-inset-top, 0px) + var(--app-nav-h, 52px) + var(--desk-tabs-h, 0px) + 8px);
+}
+.fin-jobs-how {
+  margin: -2px 0 8px;
+}
+.fin-general-back {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 15px;
+}
+.fin-total + .fin-general-back {
+  margin-top: -6px;
+  padding: 0 2px;
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+
+/* An invoice, a car: its photo, its name, what it left. */
+.fin-job {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 60px;
+  padding: 8px 0;
+  border: 0;
+  border-top: 0.5px solid var(--app-hairline);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fin-job .car-thumb {
+  border-radius: 8px;
+}
+.fin-job-what {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+/* The car and what it left; under them the invoice and «its sum − its costs» (where they do not fit side by side — one under the other). */
+.fin-job-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0 10px;
+}
+.fin-job-line.fin-job-sub {
+  flex-wrap: wrap;
+}
+.fin-job-line.fin-job-sub > span {
+  white-space: nowrap;
+}
+.fin-job-title {
+  min-width: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.fin-job-sub {
   font-size: 13px;
   line-height: 1.35;
   color: var(--app-label-2);
+}
+.fin-job-fils {
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fin-more {
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-top: 0.5px solid var(--app-hairline);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fin-jobs {
+  padding-bottom: 4px;
+}
+.fin-jobs .chip-row {
+  margin-bottom: 8px;
+}
+/* (No arrow at the end of the line: the sums stand at the card's own edge.) */
+[data-plain] .fin-profit-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.fin-others {
+  margin-top: 16px;
+}
+.fin-status-in {
+  padding: 0 14px 12px;
+  color: var(--fin-ink);
+}
+.fin-others-in {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px 28px;
 }
 @media (max-width: 359px) {
   .fin-profit-sum {
@@ -250,7 +639,7 @@ button.fin-status-line {
   font-size: 13px;
   font-weight: 500;
   line-height: 1.4;
-  color: var(--app-label);
+  color: var(--fin-ink);
 }
 .fin-status-why li + li {
   margin-top: 2px;
@@ -265,6 +654,10 @@ button.fin-status-line {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+/* (The last one alone in its line takes the whole of it.) */
+.fin-kpis > .fin-kpi:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 .fin-kpi {
   display: flex;
@@ -464,15 +857,16 @@ button.fin-status-line {
 }
 
 /* What was spent on. */
+/* (One grid for all the rows: every bar starts and ends at the same place whatever its sum.) */
 .fin-bars {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 8fr) auto;
   gap: 8px;
 }
 .fin-bar-row {
   display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 8fr) auto;
-  gap: 8px;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
   align-items: center;
   font-size: 13px;
 }
@@ -489,7 +883,22 @@ button.fin-status-line {
   display: block;
   height: 100%;
   border-radius: 4px;
-  background: var(--fin-out);
+  background: var(--fin-ink);
+}
+button.fin-bar-row {
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+button.fin-bar-row + button.fin-bar-row {
+  margin-top: -4px;
 }
 .fin-bar-value {
   font-weight: 700;

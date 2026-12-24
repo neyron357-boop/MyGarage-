@@ -1971,33 +1971,25 @@ async function launchBrowser() {
     await page.goto(BASE + '#/settings?tab=rules');
     await shot('28-settings', true);
   });
-  await step('v0.22: the report counts every sum with VAT — no VAT section, the profit from the totals', async () => {
+  await step('v0.22, v1.116: the report counts every sum with VAT — no VAT section, the profit from the invoices less their own cars’ costs', async () => {
     await page.goto(BASE + '#/reports');
     await page.getByText('Чистая прибыль', { exact: true }).first().waitFor();
     if (await page.getByText(/VAT с продаж|VAT в покупках|VAT к уплате|без VAT/).count()) throw new Error('the report still takes VAT apart');
-    // «1,234.50» in both languages (design/calm): the commas are thousands.
-    const fils = (s) => Math.round(Number(s.replace(/[^\d.−-]/g, '').replace('−', '-')) * 100);
-    const kpi = fils(await front('.kpi').filter({ hasText: 'Выручка с VAT' }).locator('.money').first().textContent());
-    const rows = await front('.list')
-      .filter({ hasText: 'Прибыль' })
-      .locator('.list-row')
-      .evaluateAll((els) => els.map((e) => [e.querySelector('.title')?.textContent ?? '', e.querySelector('.money')?.textContent ?? '']));
-    const val = (name) => {
-      const r = rows.find(([t]) => t.includes(name));
-      return r ? fils(r[1]) : 0;
-    };
-    // v0.84.1: a job closed «Без оплаты» in the month — what its invoice will not bring — is off the profit.
-    const [rev, other, waived, parts, spent, profit] = ['Выручка с VAT', 'Прочие приходы', 'Закрыто без оплаты', 'Себестоимость запчастей', 'Расходы', 'Чистая прибыль'].map(val);
-    if (rev !== kpi || profit !== rev + other - waived - parts - spent) throw new Error('report rows: ' + JSON.stringify(rows));
-    // The month's invoices with VAT, credit notes less — counted here on their own.
+    const said = await front('[data-fin-profit]').first().evaluate((c) => ({ net: Number(c.dataset.finProfit), result: Number(c.dataset.finResult), rows: Object.fromEntries([...c.querySelectorAll('[data-fin-profit-row]')].map((r) => [r.dataset.finProfitRow, Number(r.dataset.fils)])) }));
+    const v = (k) => said.rows[k] ?? 0;
+    // v0.84.1: a job closed «Без оплаты» — what its invoice will not bring — is off the profit.
+    if (said.net !== v('invoices') + v('waived') + v('costs') + v('other') || said.result !== said.net + v('general')) throw new Error('report rows: ' + JSON.stringify(said));
+    // The month's invoices in force with VAT (one a job; cancelled by a credit note — not one) — counted here on their own.
     const want = await page.evaluate(async () => {
       const { db } = await import('/src/db/db.ts');
       const { dubaiDate } = await import('/src/domain/dates.ts');
       const today = dubaiDate(new Date().toISOString());
       const from = today.slice(0, 8) + '01';
-      return (await db.invoices.toArray()).filter((i) => dubaiDate(i.issuedAt) >= from && dubaiDate(i.issuedAt) <= today).reduce((s, i) => s + (i.type === 'credit_note' ? -1 : 1) * i.totalFils, 0);
+      const inForce = new Map();
+      for (const i of (await db.invoices.toArray()).filter((x) => x.type !== 'credit_note' && x.status === 'issued').sort((a, b) => a.issuedAt.localeCompare(b.issuedAt))) inForce.set(i.orderId, i);
+      return [...inForce.values()].filter((i) => dubaiDate(i.issuedAt) >= from && dubaiDate(i.issuedAt) <= today).reduce((s, i) => s + i.totalFils, 0);
     });
-    if (kpi !== want) throw new Error(`revenue ${kpi}, the month's invoices ${want}`);
+    if (v('invoices') !== want) throw new Error(`revenue ${v('invoices')}, the month's invoices ${want}`);
   });
   await step('v0.22: «Удалить все данные» and «Убрать перенесённое» folded under «Сброс»', async () => {
     // A job as if carried over from Eaglecart: «Убрать перенесённое» has something to take.

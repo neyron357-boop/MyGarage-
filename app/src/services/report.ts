@@ -1,7 +1,8 @@
-import { db } from '../db/db';
+import { db, recordsOf } from '../db/db';
 import { ownerSetupOf, profitAside, type MoneyTagLike } from '../domain/finance';
-import { computeReport, type Report, type ReportInput } from '../domain/reports';
-import type { Expense, ExpenseCategory } from '../domain/types';
+import { costCategories } from '../domain/profit';
+import { profitBook, profitSteps, reportOf, type ProfitBook, type ProfitStep, type Report, type ReportInput } from '../domain/reports';
+import type { Expense, ExpenseCategory, Order } from '../domain/types';
 import { getSettings } from './settings';
 import { wholeTable } from './tableCache';
 
@@ -11,12 +12,12 @@ import { wholeTable } from './tableCache';
  */
 
 /** The tables it is read from — for a screen that reads it calmly (ui/calmQuery.ts). */
-export const REPORT_TABLES = ['orders', 'invoices', 'items', 'expenses', 'payments', 'cashClosings', 'expenseCategories', 'incomes', 'stockMoves', 'incomeCategories', 'moneyTags', 'settings'];
+export const REPORT_TABLES = ['orders', 'invoices', 'items', 'expenses', 'payments', 'cashClosings', 'expenseCategories', 'incomes', 'stockMoves', 'incomeCategories', 'moneyTags', 'settings', 'cashMovements'];
 
 export type ReportRecords = Omit<ReportInput, 'from' | 'to'> & { expenses: Expense[]; cats: ExpenseCategory[] };
 
 export async function loadReportRecords(): Promise<ReportRecords> {
-  const [orders, invoices, items, allExpenses, payments, closings, cats, incomes, moves, incomeCats, tags, settings] = await Promise.all([
+  const [orders, invoices, items, allExpenses, payments, closings, cats, incomes, moves, incomeCats, tags, settings, movements] = await Promise.all([
     wholeTable(db.orders),
     wholeTable(db.invoices),
     wholeTable(db.items),
@@ -29,6 +30,7 @@ export async function loadReportRecords(): Promise<ReportRecords> {
     wholeTable(db.incomeCategories),
     wholeTable(db.moneyTags),
     getSettings(),
+    wholeTable(db.cashMovements),
   ]);
   const expenses = allExpenses.filter((e) => !e.voidedAt);
   const owner = ownerSetupOf(settings, incomeCats);
@@ -50,9 +52,43 @@ export async function loadReportRecords(): Promise<ReportRecords> {
     incomes,
     cats,
     aside,
-    partsCategoryId: cats.find((c) => c.code === 'parts')?.id,
+    ...costCategories(cats),
     stockExpenseIds: moves.flatMap((m) => (m.expenseId ? [m.expenseId] : [])),
+    refunds: movements.filter((m) => m.reason === 'supplier_refund').map((m) => ({ orderId: m.orderId, at: m.at, amountFils: m.direction === 'in' ? m.amountFils : -m.amountFils })),
   };
 }
 
-export const reportFor = (records: ReportRecords, from: string, to: string): Report => computeReport({ ...records, from, to });
+/** A car of the report's rows: its name, its photo of that visit. */
+export interface ReportCar {
+  title: string;
+  vehicleId: string;
+  visit: Pick<Order, 'id' | 'vehicleId' | 'arrivedAt' | 'createdAt'>;
+}
+
+export async function loadReportCars(orderIds: string[]): Promise<Map<string, ReportCar>> {
+  const orders = (await recordsOf(db.orders, orderIds)).filter((o) => !!o);
+  const vehicles = new Map((await recordsOf(db.vehicles, [...new Set(orders.map((o) => o.vehicleId))])).flatMap((v) => (v ? [[v.id, v] as const] : [])));
+  return new Map(
+    orders.map((o) => {
+      const v = vehicles.get(o.vehicleId);
+      return [o.id, { title: [v?.make, v?.model].filter(Boolean).join(' '), vehicleId: o.vehicleId, visit: { id: o.id, vehicleId: o.vehicleId, arrivedAt: o.arrivedAt, createdAt: o.createdAt } }];
+    }),
+  );
+}
+
+// What the records say is worked out once, however many periods are asked of them.
+const books = new WeakMap<ReportRecords, ProfitBook>();
+function bookOf(records: ReportRecords): ProfitBook {
+  let b = books.get(records);
+  if (!b) books.set(records, (b = profitBook(records)));
+  return b;
+}
+
+export const reportFor = (records: ReportRecords, from: string, to: string): Report => reportOf(bookOf(records), from, to);
+
+/** The bars of the period: by its days, a long one (more than two months) — by months. */
+export function stepsFor(records: ReportRecords, from: string, to: string): { by: 'day' | 'month'; steps: ProfitStep[] } {
+  const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
+  const by = days > 62 ? 'month' : 'day';
+  return { by, steps: profitSteps(bookOf(records), from, to, by) };
+}
