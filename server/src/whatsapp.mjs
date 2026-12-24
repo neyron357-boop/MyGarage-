@@ -303,6 +303,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
       outbox: outbox.counts(),
       // v0.91.7: an item may wait for its time (`after`) — the app offers «send later» only to a server that keeps it.
       later: true,
+      // v1.124: …and not after another (`until`) — «tomorrow at ten» is not said the day after.
+      until: true,
       // v1.10: a queue's steps — held while a supplier before them speaks, changed by the app (`outbox-update`).
       turns: true,
       // v1.120: «скиньте локацию» answered by this server itself (placeAsk.mjs) — the app shows its switch.

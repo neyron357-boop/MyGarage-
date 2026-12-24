@@ -11,16 +11,16 @@ import type { Customer, Reminder, Todo } from '../../domain/types';
 import { chatPath } from '../../domain/whatsapp';
 import type { ZamStory } from '../../domain/zam';
 import { replyNeededAgain, replyNotNeeded } from '../../services/customerWaiting';
-import { carName, customerOf, vehicleOf, type Day } from '../../services/day';
+import { customerOf, type Day } from '../../services/day';
+import { writtenByHand } from '../../services/remindSelf';
 import { remindDebtors } from '../../services/debtRemind';
 import { versionPdf } from '../../services/documents';
 import { quoteAgain } from '../../services/estimate';
-import { quoteReminder, simpleMessage } from '../../services/messages';
+import { quoteReminder } from '../../services/messages';
 import { seeNews, unseeNews } from '../../services/news';
 import { askServiceNotice, noticeTo } from '../../services/regularService';
 import { doneReminder, restoreReminder } from '../../services/reminders';
-import { customerMessage } from '../../services/today';
-import { markCustomerDone, writeAllToday, type TodayMessage } from '../../services/todayBatch';
+import { customerWords, markCustomerDone, todayMessageOf, writeAllToday, type TodayMessage } from '../../services/todayBatch';
 import { doneTodo, dropTodo, restoreTodo } from '../../services/todos';
 import { waCan } from '../../services/whatsapp';
 import { UNDO_MS, undoToast } from '../../ui/components';
@@ -102,25 +102,20 @@ export function useDayActions(day: Day | undefined): DayActions {
   const [stating, setStating] = useState<{ task: Task; chat?: string } | null>(null);
   const [when, setWhen] = useState<ZamStory | null>(null);
 
-  const put = (keys: string[], how: SnoozeFor) => {
+  /** Out of the app's hands too (v1.124): put off, not needed — it does not write the customer meanwhile, from whichever device. */
+  const mine = (tasks: Task[]) => (day ? writtenByHand(day, tasks, true) : () => undefined);
+  const put = (s: ZamStory, how: SnoozeFor) => {
+    const keys = keysOf(s);
+    const back = mine(s.tasks);
     snooze(keys, how);
     haptic('light');
-    undoToast(t(`zam.laterDone.${how}`), t('common.undo'), () => unsnooze(keys));
+    undoToast(t(`zam.laterDone.${how}`), t('common.undo'), () => (back(), unsnooze(keys)));
   };
 
   /** A customer's message, ready (how is the car, a service due, what was declined, tomorrow's booking). */
   const prepare = (task: Task): { customer: Customer; request: SendRequest } | undefined => {
-    if (!day) return undefined;
-    const customer = customerOf(day, task);
-    const vehicle = vehicleOf(day, task);
-    const was = day.past.past.find((p) => p.order.id === task.orderId);
-    const order = day.byOrder.get(task.orderId ?? '')?.order ?? was?.order;
-    if (!customer || !vehicle || !order) return undefined;
-    const settings = day.bundles[0]?.settings;
-    const ctx = { customer, vehicle, order: order as never, garageName: settings?.name ?? '' };
-    const lang = customer.docLanguage;
-    const msg = customerMessage(task, lang, settings?.googleMapsUrl, was?.items ?? [], day.byOrder.get(task.orderId ?? '')?.order.bookedFor);
-    return { customer, request: { text: simpleMessage(msg.tpl, ctx, lang, msg.vars), template: msg.tpl, lang, orderId: task.orderId } };
+    const w = day && customerWords(day, task);
+    return w && { customer: w.customer, request: { text: w.text, template: w.template, lang: w.lang, orderId: task.orderId } };
   };
   const write = (task: Task) => {
     const ready = prepare(task);
@@ -131,16 +126,12 @@ export function useDayActions(day: Day | undefined): DayActions {
     waCan() && day
       ? tasks
           .filter((x) => isCustomer(x) && !fleetLine(x) && x.kind !== 'statement')
-          .flatMap((task) => {
-            const ready = prepare(task);
-            const phone = ready?.customer.whatsapp || ready?.customer.phone;
-            if (!ready || !phone) return [];
-            return [{ task, phone, text: ready.request.text, template: ready.request.template, lang: ready.request.lang, title: [ready.customer.name || ready.customer.companyName, carName(vehicleOf(day, task))].filter(Boolean).join(' · ') }];
-          })
+          .flatMap((task) => todayMessageOf(day, task) ?? [])
       : [];
   const writeAll = (tasks: Task[]) =>
     void run(async () => {
       const batch = messagesOf(tasks);
+      if (day) writtenByHand(day, batch.map((m) => m.task));
       if (batch.length) await writeAllToday(batch, dubaiDate());
       for (const x of fleetsOf(tasks)) await askServiceNotice(x.customerId, x.vehicleIds);
     });
@@ -203,6 +194,7 @@ export function useDayActions(day: Day | undefined): DayActions {
       return;
     }
     // out of sight at once, written after the toast is gone (v0.99, audit Д24: the mark on a closed job is not taken back)
+    const back = mine([task]);
     snooze(task.key, 'hour');
     const still = (on: boolean) =>
       setLeaving((was) => {
@@ -215,6 +207,7 @@ export function useDayActions(day: Day | undefined): DayActions {
     const timer = window.setTimeout(() => void tick(() => markCustomerDone(task)), UNDO_MS);
     undoToast(t('today.dismissed'), t('common.undo'), () => {
       window.clearTimeout(timer);
+      back();
       unsnooze(task.key);
       still(false);
     });
@@ -240,6 +233,7 @@ export function useDayActions(day: Day | undefined): DayActions {
       if (read.length) back.push(() => void unseeNews(read));
       const facts = s.tasks.filter((x) => !doable(x)).map((x) => x.key);
       if (facts.length) {
+        back.push(mine(s.tasks.filter((x) => !doable(x))));
         snooze(facts, 'tomorrow');
         back.push(() => unsnooze(facts));
       }
@@ -247,7 +241,7 @@ export function useDayActions(day: Day | undefined): DayActions {
       undoToast(t('zam.doneToast'), t('common.undo'), () => back.forEach((f) => f()));
     });
   const keysOf = (s: ZamStory) => [...s.tasks.map((x) => x.key), ...s.news.map((n) => newsKey(n.key))];
-  const later = (s: ZamStory) => put(keysOf(s), laterOf());
+  const later = (s: ZamStory) => put(s, laterOf());
 
   /** The quote's short reminder with its PDF (v0.99, audit С7) — looked at and sent from its sheet; sent — quiet till the morning. */
   const remindQuote = (s: ZamStory): (() => void) | undefined => {
@@ -320,7 +314,7 @@ export function useDayActions(day: Day | undefined): DayActions {
           <Modal opened={o} onClose={() => setWhen(null)} title={t('today.snooze')}>
             <div className="chip-row wrap" data-today-snooze-sheet>
               {(['hour', 'evening', 'tomorrow'] as const).map((how) => (
-                <button key={how} type="button" className="chip" onClick={() => (setWhen(null), put(keysOf(s), how))} data-snooze={how}>
+                <button key={how} type="button" className="chip" onClick={() => (setWhen(null), put(s, how))} data-snooze={how}>
                   {t(`today.snoozeFor.${how}`)}
                 </button>
               ))}

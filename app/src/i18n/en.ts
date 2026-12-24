@@ -4188,6 +4188,23 @@ export const en: typeof ru = {
       chatsNotes: 'Into the job’s notes (AI)',
       customers: 'Customers',
       chatsPlace: 'Location when asked (AI)',
+      // v1.124: the customers' reminders — each on «Auto» by itself
+      remind: {
+        booking: 'Booked for tomorrow',
+        service: 'Service due',
+        mulkiya: 'Mulkiya expiring',
+        follow: 'How is the car?',
+        hint: { ask: 'Waits in “Zam” — you write', self: 'New ones go without a check' },
+        left: 'waiting in “Zam”: {{n}}',
+        company: 'To companies too',
+        eve: 'the day before, after 17:00',
+        server: 'Will work once the garage’s server is updated',
+        noRoom: 'no time — customers’ hours end earlier',
+        hours: 'When to write to customers',
+        from: 'From',
+        to: 'Until',
+        max: 'At most a day',
+      },
       // v1.64: the day's things to do from any chat
       todo: 'To do from messages',
       todoNote: 'The AI reads the new messages of every chat — work and personal, in any language — and writes into “To do” what you are asked to do and what you promised. The chats stay in WhatsApp.',
@@ -4247,7 +4264,7 @@ export const en: typeof ru = {
       queueEmpty: 'Empty',
       later: 'goes at {{time}}',
       state: { queued: 'Waiting', sending: 'Sending', sent: 'Sent', failed: 'Not sent', dropped: 'Removed', held: 'Paused', none: '—' },
-      kind: { place: 'Location asked for', boss: 'Owner', work: 'Work group', client: 'Customer’s group', wash: 'Wash', ask: 'Parts request', buy: 'Order to a shop', buyok: 'Question to the owner', owner: 'Owner', debt: 'Debt', today: 'To the customer', service: 'Service', still: 'Question to the owner', doc: 'Document', list: 'List', later: 'Message' },
+      kind: { remind: 'To a customer', place: 'Location asked for', boss: 'Owner', work: 'Work group', client: 'Customer’s group', wash: 'Wash', ask: 'Parts request', buy: 'Order to a shop', buyok: 'Question to the owner', owner: 'Owner', debt: 'Debt', today: 'To the customer', service: 'Service', still: 'Question to the owner', doc: 'Document', list: 'List', later: 'Message' },
     },
     ask: {
       pick: 'WhatsApp',

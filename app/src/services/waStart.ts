@@ -14,6 +14,7 @@ import { startSentMarks } from './waSentMarks';
 import { startWaRequests } from './waRequest';
 import { startPlaceAsk } from './placeAsk';
 import { startDailySummary } from './dailySummary';
+import { startRemindSelf } from './remindSelf';
 import { startNewsWatch } from './newsWatch';
 import { startStockNews } from './stockNews';
 
@@ -34,6 +35,8 @@ export function startWaAutomation() {
   startPlaceAsk();
   // The owner's summary of the day in the evening (audit 27/11) — on the main device, through «Проверить и отправить».
   startDailySummary();
+  // v1.124: the customers' reminders put on «Авто».
+  startRemindSelf();
   // v0.97: what happened, told at once — a customer's answer to the quote, a payment's proof (services/newsWatch.ts).
   startNewsWatch();
   // v1.24: a job needs a part the garage's own stock has — told (services/stockNews.ts).

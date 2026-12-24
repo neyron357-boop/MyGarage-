@@ -35,6 +35,8 @@ export interface WaStatus {
   unread: number;
   /** v0.91.7: the server keeps a message until its time («Отправить позже»). */
   later?: boolean;
+  /** v1.124: …and not after another (`OutItem.until`): a reminder of tomorrow is not said the day after. */
+  until?: boolean;
   /** v1.10: a suppliers' queue — a step held while a supplier before it speaks, changed by the app. */
   turns?: boolean;
   /** v1.120: the server answers «send location» itself (its AI is on). */

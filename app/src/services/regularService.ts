@@ -9,6 +9,7 @@ import { waDigits } from '../domain/whatsapp';
 import { mileageOfJob } from './mileage';
 import { getSettings } from './settings';
 import { queueWa, type OutItem } from './waOutbox';
+import { byHand } from './waSelf';
 
 /*
  * The regular services of the garage's cars (v1.16, the owner: «постоянные клиенты — компании… если они меняют что-то, мы
@@ -163,21 +164,27 @@ export function serviceChecks(keys: ServiceKey[], lang: Lang): string {
  * really went, the cars' services are told (`markServiceTold`, through `keepSentToday`). False — the customer has no WhatsApp.
  */
 export async function askServiceNotice(customerId: string, vehicleIds?: string[]): Promise<boolean> {
+  const item = await serviceNoticeItem(customerId, vehicleIds);
+  // (v1.124: written by hand — the app does not write it too)
+  if (item) void byHand(customerId, 'remind.service').catch(() => undefined);
+  if (item) await queueWa([item]);
+  return !!item;
+}
+/** …itself, as it is to be sent. */
+export async function serviceNoticeItem(customerId: string, vehicleIds?: string[]): Promise<OutItem | undefined> {
   const cars = (await loadServicePlan({ customerId })).filter((c) => !c.hereJob && c.due.length && (!vehicleIds || vehicleIds.includes(c.vehicle.id)));
   const customer = cars[0]?.customer ?? (await db.customers.get(customerId));
   const to = customer ? noticeTo(customer) : undefined;
-  if (!customer || !to || !cars.length) return false;
+  if (!customer || !to || !cars.length) return undefined;
   const settings = await getSettings();
   const lang = customer.docLanguage;
-  const item: OutItem = {
+  return {
     key: `service:${customerId}:${dubaiDate()}`,
     ...to,
     title: [(customer.type === 'company' && customer.companyName) || customer.name, tFor('ru')('service.title')].filter(Boolean).join(' · '),
     parts: [{ text: serviceNoticeText(customer, cars, lang, settings.name ?? '') }],
-    today: { kind: 'service', vehicleId: cars[0].vehicle.id, vehicleIds: cars.map((c) => c.vehicle.id), customerId, template: 'serviceNotice', lang },
+    today: { kind: 'service', vehicleId: cars[0].vehicle.id, vehicleIds: cars.map((c) => c.vehicle.id), customerId, template: 'serviceNotice', lang, said: Object.fromEntries(cars.map((c) => [c.vehicle.id, c.due.map((d) => d.key)])) },
   };
-  await queueWa([item]);
-  return true;
 }
 
 /** All the customers with cars due and not told — each its message, all of them in «Проверить и отправить». */
@@ -190,16 +197,18 @@ export async function askAllServiceNotices(): Promise<number> {
 
 /**
  * Told (the message went), or not needed: the cars' services due now are not said again until they are done again. A customer's
- * cars, or these.
+ * cars, or these; `said` (v1.124) — what the message named of each car: come due after it went, it is not told.
  */
-export async function markServiceTold(customerId: string | undefined, vehicleIds?: string[]): Promise<void> {
+export async function markServiceTold(customerId: string | undefined, vehicleIds?: string[], said?: Record<string, string[]>): Promise<void> {
   const cars = vehicleIds?.length === 1 && !customerId ? await loadServicePlan({ vehicleId: vehicleIds[0] }) : await loadServicePlan(customerId ? { customerId } : {});
   const at = nowIso();
   for (const c of cars) {
     if (vehicleIds && !vehicleIds.includes(c.vehicle.id)) continue;
-    if (!c.due.length) continue;
+    const due = said ? c.due.filter((d) => said[c.vehicle.id]?.includes(d.key)) : c.due;
+    if (!due.length) continue;
     const told = { ...c.vehicle.serviceTold };
-    for (const d of c.due) told[d.key] = at;
-    await db.vehicles.update(c.vehicle.id, { serviceTold: told, serviceRemindedAt: at });
+    for (const d of due) told[d.key] = at;
+    // (v1.124: `serviceRemindedAt` is the oil's — of the brakes only, the oil is still to be said)
+    await db.vehicles.update(c.vehicle.id, { serviceTold: told, ...(due.some((d) => d.key === 'oil') ? { serviceRemindedAt: at } : {}) });
   }
 }

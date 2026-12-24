@@ -11,7 +11,7 @@ import { itemTitle } from '../domain/items';
 import { isFirstQuote, shownQuote } from '../domain/wholeQuote';
 import type { Customer, Expense, Income, Invoice, ItemDecision, Media, Order, OrderItem, Payment, EstimateVersion, Settings, ToldBoss } from '../domain/types';
 import { ASK_V, bossText, clientText, isWash, waAutoOf, washText, workText, type BossEvent, type CarFace, type LineFace, type MoneySince, type WaAuto, type WaTarget, type WorkTrigger } from '../domain/waAuto';
-import { goesSelf, modeOf, ruleOf, SCAN_WAIT, withMode, type SelfMode, type SelfOp, type SelfRule } from '../domain/waSelf';
+import { fromNow, goesSelf, isRemind, modeOf, REMIND_OPS, ruleOf, SCAN_WAIT, withMode, type SelfGroup, type SelfMode, type SelfOp, type SelfRule } from '../domain/waSelf';
 import { COVER_SLOTS, coverOf } from './cover';
 import { expenseFilePdf, invoicePdf, quotationPdf, versionPdf } from './documents';
 import { AppError } from './errors';
@@ -30,7 +30,7 @@ import { keepSentAsks } from './waAsk';
 import { askToSend, editAsk, forgetAsks, putBackAsks, waAsks, type WaAsk } from './waConfirm';
 import { blobBase64, goNowWa, outboxStatus, pullBackWa, queueWa, retryOutbox, takeBackWa, type OutItem, type OutPart } from './waOutbox';
 import { forgetMark, heldMarks, holdMarks, setMarkWriter } from './waSentMarks';
-import { clearUnsure, doTodo, dropTodo, goingSelf, inChain, keepTodo, onTodo, reviewWaiting, say, SELF_SIGN, settingsChanged, startSelf, stopSelf, stopSoon, todoOf, todoOfKey, unsureKeys, waitingThere } from './waSelf';
+import { clearUnsure, doTodo, dropTodo, goingSelf, inChain, keepTodo, onTodo, reviewWaiting, say, remindSoon, SELF_SIGN, settingsChanged, startSelf, stopSelf, stopSoon, todoOf, todoOfKey, unsureKeys, waitingThere } from './waSelf';
 import { waStore } from './whatsapp';
 import { catSettled } from './expenseCats';
 import { remakeParts } from './waRemake';
@@ -68,23 +68,35 @@ function changeWaAuto(make: (kept: NonNullable<Settings['waAuto']>) => Settings[
 export function saveWaAuto<K extends keyof WaAuto>(section: K, patch: Partial<WaAuto[K]>): Promise<void> {
   // The suppliers' section kept with its version (v0.86): a choice made now is not set again.
   const stamp = section === 'ask' ? { v: ASK_V } : {};
-  return changeWaAuto((kept) => ({ ...kept, [section]: { ...(kept[section] ?? {}), ...patch, ...stamp } }));
+  return changeWaAuto((kept) => {
+    const next = { ...(kept[section] ?? {}), ...patch, ...stamp } as Partial<WaAuto['self']>;
+    return { ...kept, [section]: section === 'self' && kept.self?.paused && !next.paused ? fromNow(next) : next };
+  });
 }
 
 /** How an operation goes (v1.122): not at all, after a look, by itself. */
 export function setSelfMode(op: SelfOp, mode: SelfMode): Promise<void> {
-  const g = op.split('.')[0] as 'boss' | 'work' | 'client' | 'wash';
+  const g = op.split('.')[0] as SelfGroup;
   return changeWaAuto((kept) => {
     const x = withMode(waAutoOf(kept), op, mode);
-    return { ...kept, [g]: { ...(kept[g] ?? {}), ...x.section }, self: { ...kept.self, ...x.self } };
+    // (the customers' reminders have no section of their own)
+    // (an operation only a newer version knows keeps its settings)
+    const self = { ...kept.self, ...x.self, ops: { ...kept.self?.ops, ...x.self.ops } };
+    if (g === 'remind') return { ...kept, self };
+    return { ...kept, [g]: { ...(kept[g] ?? {}), ...x.section }, self };
   });
 }
 /** …and its own rule: how long it waits, at night too, over what sum it is looked at. */
 export function setSelfRule(op: SelfOp, patch: Partial<SelfRule>): Promise<void> {
   return changeWaAuto((kept) => {
     const s = waAutoOf(kept);
-    return { ...kept, self: { ...kept.self, ops: { ...s.self.ops, [op]: { on: false, ...s.self.ops[op], ...patch } } } };
+    const self = { ...kept.self, ops: { ...kept.self?.ops, ...s.self.ops, [op]: { on: false, ...s.self.ops[op], ...patch } } };
+    return { ...kept, self: isRemind(op) && patch.company && !ruleOf(s, op).company ? fromNow(self, undefined, [op]) : self };
   });
+}
+/** When customers are written to, and how many a day — one of them (two changed one right after another are both kept). */
+export function setClients(patch: Partial<WaAuto['self']['clients']>): Promise<void> {
+  return changeWaAuto((kept) => ({ ...kept, self: { ...kept.self, clients: { ...waAutoOf(kept).self.clients, ...patch } } }));
 }
 
 /** A company's own group (none — taken off). */
@@ -241,7 +253,7 @@ setMarkWriter(writeSentMarks);
 /** What really went (v0.85: tapped «Отправить» after seeing it): kept on its job — not what was only prepared. */
 export async function rememberSent(items: OutItem[]): Promise<void> {
   // (v1.122: heard hours later — the phone was closed — the record is read again first: put right on the PC meanwhile, it is not undone)
-  if (items.some((it) => it.boss || it.told || it.note) && !(await recordsFresh())) throw new SyncError(0, 'not in step with the garage yet');
+  if (items.some((it) => it.boss || it.told || it.note || (it.self && it.today)) && !(await recordsFresh())) throw new SyncError(0, 'not in step with the garage yet');
   for (const it of items) {
     if (it.note) await remember(it.note.orderId, { kind: it.note.kind, at: nowIso(), key: it.key, trigger: it.note.trigger });
     // The agreed lines the work group heard of (v1.18.7, Е10: written when prepared — a report dropped in the review left them «told»).
@@ -1116,7 +1128,7 @@ function later(map: Map<string, ReturnType<typeof setTimeout>>, id: string, ms: 
 }
 
 /** What a transaction kept, read for news. Many records at once is not news (an import that was not muted). */
-const HEARD = new Set(['invoices', 'versions', 'payments', 'incomes', 'expenses', 'decisions', 'orders', 'media', 'items']);
+const HEARD = new Set(['invoices', 'versions', 'payments', 'incomes', 'expenses', 'decisions', 'orders', 'media', 'items', 'customers', 'vehicles']);
 async function heard(writes: LocalWrite[], quiet = false) {
   // (most writes are none of these: nothing read for them)
   if (!writes.some((w) => HEARD.has(w.table))) return;
@@ -1125,6 +1137,7 @@ async function heard(writes: LocalWrite[], quiet = false) {
   const many = writes.filter((w) => w.kind === 'create').length > 60;
   comeBack(writes, s, many);
   if (many) return;
+  remindsHeard(writes, s);
   /** Said by itself — kept until it is. */
   const kept = (id: string, ...ops: SelfOp[]) => (ops.some((op) => goesSelf(s, op)) && keepTodo(id), id);
   /** When the record itself was made: put back with its job weeks later (a deletion undone), it is not news. */
@@ -1200,6 +1213,27 @@ async function heard(writes: LocalWrite[], quiet = false) {
       soon(checkins, `wash:${it.orderId}`, DELAY.wash, `wash:${it.orderId}`, w.kind === 'create' ? born(it.createdAt) : undefined, 'wash.on');
     }
   }
+}
+
+const REMIND_ORDER = ['stage', 'outcome', 'bookedFor', 'archivedAt', 'notifyOff', 'customerId', 'vehicleId', 'closedAt', 'backdated', 'followedUpAt', 'bookingRemindedAt'];
+const REMIND_CUSTOMER = ['archivedAt', 'preferredChannel', 'waGroup', 'type'];
+const REMIND_CAR = ['customerId', 'regExpires', 'regRemindedFor', 'serviceTold', 'serviceRemindedAt'];
+/**
+ * A customer's reminder may wait to go (v1.124) — here or from another device: the booking moved, the car has come, the message written by
+ * hand, another number. All that waits is looked at again (services/remindSelf.ts `checkWaiting`), tried again until the server is reached.
+ */
+function remindsHeard(writes: LocalWrite[], s: WaAuto) {
+  if (!everSelf(s, ...REMIND_OPS)) return;
+  const other = (w: LocalWrite, fields: string[]) => w.kind !== 'update' || !w.was || fields.some((f) => JSON.stringify(w.was![f]) !== JSON.stringify(w.obj[f]));
+  // What the words name, whom they go to: the server does not say it of what waits — all of theirs off it, and made anew (a booking's lies
+  // there from the morning).
+  for (const w of writes) {
+    if (w.kind !== 'update') continue;
+    if (w.table === 'customers' && other(w, ['phone', 'whatsapp', 'name', 'companyName', 'docLanguage'])) remindSoon(`new:${w.key}`, 0);
+    if (w.table === 'vehicles' && other(w, ['make', 'model', 'plate'])) remindSoon(`new:${String(w.obj.customerId)}`, 0);
+    if (w.table === 'orders' && other(w, ['vehicleId', 'customerId'])) for (const id of new Set([w.was?.customerId, w.obj.customerId])) if (id) remindSoon(`new:${String(id)}`, 0);
+  }
+  if (writes.some((w) => (w.table === 'orders' && other(w, REMIND_ORDER)) || (w.table === 'customers' && other(w, REMIND_CUSTOMER)) || (w.table === 'vehicles' && other(w, REMIND_CAR)))) remindSoon();
 }
 
 /** The invoices in force of these jobs whose message waits to go: their paper is stamped with what is paid. */
@@ -1292,13 +1326,13 @@ function dropJobReports(orderId: string) {
   agreeing.delete(orderId);
   const asks = waAsks().filter((a) => a.item.note?.orderId === orderId);
   forgetAsks(asks.map((a) => a.id));
-  // …nor on its way (v1.122)
-  const going = [...goingSelf(() => true).filter((m) => m.item.note?.orderId === orderId).map((m) => m.item.key), ...unsureKeys((key) => key.split(':').includes(orderId) && !key.startsWith('boss:'))];
+  // …nor on its way (v1.122; a customer's reminder about it — v1.124)
+  const going = [...goingSelf(() => true).filter((m) => m.item.note?.orderId === orderId || m.item.today?.orderId === orderId).map((m) => m.item.key), ...unsureKeys((key) => key.split(':').includes(orderId) && !key.startsWith('boss:'))];
   putAside(`order:${orderId}`, asks, going);
   void stopSoon(going);
   // …from another device
   void waAutoSettings().then((s) => {
-    if (!everSelf(s, 'work.checkin', 'work.agreed', 'work.done', 'client.done', 'wash.on')) return;
+    if (!everSelf(s, 'work.checkin', 'work.agreed', 'work.done', 'client.done', 'wash.on', ...REMIND_OPS)) return;
     keepTodo(`off:${orderId}`);
     void doTodo(`off:${orderId}`);
   });

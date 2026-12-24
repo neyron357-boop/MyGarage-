@@ -35,6 +35,10 @@ import path from 'node:path';
  * word; «has» (a price, «available»): held for the manager; nothing about the parts: its time as it was. No AI — «not
  * available» in so many words (`NA_WORDS`) still lets it go. The app's own decision, when it comes, changes it as before.
  *
+ * Not after (v1.124, the customers' reminders put on «Авто»): `until` — «tomorrow at ten» handed over at five and this computer switched
+ * off till the morning is not said on the very day: past it the item is `expired`, WhatsApp here or not. Its time changed by a person —
+ * no such end any more.
+ *
  * An answer (v1.120, placeAsk.mjs: the garage's location a person asked for): `reply` — before whatever else waits, and the chat
  * stays unread (his other words are still the manager's to read). A part may be a place: `{ place: { lat, lng, name, address, url } }`.
  */
@@ -121,8 +125,10 @@ export function cleanItem(x) {
   const title = typeof x.title === 'string' ? x.title.slice(0, 120) : '';
   const after = Number(x.after) || 0;
   if (after && (!Number.isFinite(after) || after > Date.now() + 7 * DAY)) throw httpError(400, 'bad time');
+  const until = Number(x.until) || 0;
+  if (until && !Number.isFinite(until)) throw httpError(400, 'bad time');
   const gate = cleanGate(x.gate);
-  return { key, chat, phone, parts, gap, title, ...(after > Date.now() ? { after } : {}), ...(gate ? { gate } : {}), ...(x.reply ? { reply: true } : {}) };
+  return { key, chat, phone, parts, gap, title, ...(after > Date.now() ? { after } : {}), ...(until ? { until } : {}), ...(gate ? { gate } : {}), ...(x.reply ? { reply: true } : {}) };
 }
 
 export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log = () => {}, now = () => Date.now(), pace = { message: [1200, 2200], chats: [4000, 8000] }, waitMedia = 2 * 60 * 60_000, think = null }) {
@@ -156,7 +162,7 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
       .sort((a, b) => a.at - b.at);
 
   /** What an item is now, for the app (no message's words beyond its title). */
-  const face = (it) => ({ key: it.key, state: it.state, at: it.at, after: it.after || undefined, title: it.title, chat: it.chat || undefined, error: it.error || undefined, tries: it.tries || 0, parts: it.parts.length, done: it.done || 0, ...(it.heard ? { heard: it.heard } : {}), ...(it.heardFrom ? { heardFrom: it.heardFrom } : {}), ...(it.gate ? { gated: true } : {}) });
+  const face = (it) => ({ key: it.key, state: it.state, at: it.at, after: it.after || undefined, ...(it.until ? { until: it.until } : {}), title: it.title, chat: it.chat || undefined, error: it.error || undefined, tries: it.tries || 0, parts: it.parts.length, done: it.done || 0, ...(it.heard ? { heard: it.heard } : {}), ...(it.heardFrom ? { heardFrom: it.heardFrom } : {}), ...(it.gate ? { gated: true } : {}) });
 
   function put(raw, by) {
     const x = cleanItem(raw);
@@ -187,6 +193,8 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
   function retry(key) {
     const it = read(fileOf(String(key)));
     if (!it) throw httpError(404, 'no such item');
+    // («tomorrow at ten» whose day has passed is not sent, whoever taps)
+    if (it.until && now() > it.until) return face(it);
     Object.assign(it, { state: 'queued', tries: 0, next: it.after && it.after > now() ? it.after : 0, error: '' });
     save(it);
     tell({ t: 'outbox', item: face(it) });
@@ -368,6 +376,8 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     const next = { ...it, parts: x.parts, title: x.title, after: x.after, gate: x.gate, state: held ? 'held' : 'queued', next: x.after || 0, error: '', tries: 0, decided: held ? 'manager' : undefined };
     if (!held) delete next.decided;
     if (!next.after) delete next.after;
+    // («Отправить сейчас» keeps its end — this computer may be off for the night; a time picked past it is the person's own)
+    if (next.until && next.after > next.until) delete next.until;
     if (!next.gate) delete next.gate;
     if (held) next.heard ||= now();
     else {
@@ -457,7 +467,9 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
   }
 
   async function tick() {
-    if (busy || !ready() || now() < calm) return;
+    if (busy) return;
+    for (const it of items()) if (it.state === 'queued' && it.until && now() > it.until) fail(it, 'expired', { final: true });
+    if (!ready() || now() < calm) return;
     const due = items().filter((it) => it.state === 'queued' && (it.next || 0) <= now());
     // Waited three days and still not gone (WhatsApp unlinked meanwhile): said so, not sent late.
     for (const it of due) if (now() - Math.max(it.at, it.after || 0) > (it.reply ? REPLY_LIFE : 3 * DAY)) fail(it, 'expired', { final: true });

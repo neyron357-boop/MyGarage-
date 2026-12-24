@@ -13,6 +13,7 @@ import { syncConfig } from './sync/config';
 import { onDataChanged } from './sync/engine';
 import { subscribeWaiting } from './customerWaiting';
 import { chatPath } from '../domain/whatsapp';
+import { leftToApp } from './remindSelf';
 import { tasksFor } from './today';
 import { digestOf, peopleOf } from './zam';
 
@@ -39,7 +40,12 @@ export async function makePlan(at?: string, lang: Lang = i18n.language === 'en' 
   const { bundles, byOrder, past, reminders, todos } = day;
   // A job told to keep quiet («…» → «Не напоминать»): none of its own things are said; a reminder set on it still is.
   const loud = bundles.filter((b) => !b.order.notifyOff);
-  const plan = buildPlan({ settings: s, now, tasksAt: (when) => tasksFor(loud, past, when, reminders, 0, undefined, todos), words: wordsFor(lang, byOrder, past.vehicles) });
+  const plan = buildPlan({ settings: s, now, tasksAt: (when) => {
+      const all = tasksFor(loud, past, when, reminders, 0, undefined, todos);
+      // (v1.124: what the app writes to a customer itself is not a line of the manager's day)
+      const own = leftToApp(day, all, when);
+      return own.size ? all.filter((x) => !own.has(x.key)) : all;
+    }, words: wordsFor(lang, byOrder, past.vehicles) });
   if (plan.digest) {
     const says = await digestSays({ ...day, bundles: loud }, s, now, lang);
     if (Object.keys(says).length) plan.digest.says = says;

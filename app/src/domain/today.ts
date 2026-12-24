@@ -80,7 +80,7 @@ export function todoTask(x: Todo, now: string): Task {
 }
 
 export interface OpenJob {
-  order: Pick<Order, 'id' | 'vehicleId' | 'customerId' | 'promisedReadyAt' | 'stageChangedAt' | 'bookedFor'> & Partial<Pick<Order, 'bookingRemindedAt' | 'stage'>>;
+  order: Pick<Order, 'id' | 'vehicleId' | 'customerId' | 'promisedReadyAt' | 'stageChangedAt' | 'bookedFor'> & Partial<Pick<Order, 'bookingRemindedAt' | 'bookingRemindedFor' | 'stage'>>;
   phase: Phase;
   /** The customer can be written to (a booking reminded the evening before). */
   hasPhone?: boolean;
@@ -96,7 +96,7 @@ export interface OpenJob {
 }
 
 export interface PastJob {
-  order: Pick<Order, 'id' | 'vehicleId' | 'customerId' | 'closedAt' | 'outcome' | 'followedUpAt' | 'imported'> & Partial<Pick<Order, 'declinedOfferedAt'>>;
+  order: Pick<Order, 'id' | 'vehicleId' | 'customerId' | 'closedAt' | 'outcome' | 'followedUpAt' | 'imported'> & Partial<Pick<Order, 'declinedOfferedAt' | 'copyOf' | 'notifyOff' | 'createdAt' | 'backdated'>>;
   items: Pick<OrderItem, 'titleEn' | 'titleRu' | 'kind' | 'approvalState'>[];
   /** The customer can be written to. */
   hasPhone: boolean;
@@ -232,7 +232,7 @@ export function todayTasks(input: TodayInput): Task[] {
     const base = { orderId: o.id, vehicleId: o.vehicleId, customerId: o.customerId };
     const since = (at: string) => hoursBetween(at, now);
     // A booking tomorrow (audit 27/11): the customer reminded the day before — a message ready, from 17:00 Dubai.
-    if (j.phase === 'booked' && o.bookedFor && j.hasPhone && !o.bookingRemindedAt && dubaiDate(o.bookedFor) === shiftDay(today, 1))
+    if (j.phase === 'booked' && o.bookedFor && j.hasPhone && !(o.bookingRemindedAt && (o.bookingRemindedFor ?? o.bookedFor) === o.bookedFor) && dubaiDate(o.bookedFor) === shiftDay(today, 1))
       tasks.push({ ...base, kind: 'bookedTomorrow', key: `bookedTomorrow:${o.id}`, at: `${today}${BOOKED_EVE_UTC}`, late: false });
     // A car booked for today (v0.74): due at its time; its time gone and the car not here — late.
     if (j.phase === 'booked' && o.bookedFor && dubaiDate(o.bookedFor) <= today) tasks.push({ ...base, kind: 'booked', key: `booked:${o.id}`, at: o.bookedFor, late: o.bookedFor < now });

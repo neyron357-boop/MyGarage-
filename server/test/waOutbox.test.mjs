@@ -74,6 +74,51 @@ describe('whatsapp outbox', () => {
     }
   });
 
+  it('v1.124: not after its time — «tomorrow at ten» is not said the day after, WhatsApp here or not; a person’s own time has no end', async () => {
+    const t = setup();
+    const late = (key) => {
+      for (const f of fs.readdirSync(t.dir).filter((x) => x.endsWith('.json') && x !== 'sent.json')) {
+        const it = JSON.parse(fs.readFileSync(path.join(t.dir, f), 'utf8'));
+        if (it.key === key) fs.writeFileSync(path.join(t.dir, f), JSON.stringify({ ...it, next: 0, after: undefined, until: Date.now() - 1000 }));
+      }
+    };
+    try {
+      const put = (key) => t.box.put({ key, phone: '971500000001', parts: [{ text: 'We expect you tomorrow at 10:00' }], after: Date.now() + 900_000, until: Date.now() + 3 * 3600_000 });
+      put('remind:booking:c1:o1:1');
+      t.setUp(false);
+      late('remind:booking:c1:o1:1');
+      await t.box.tick();
+      const it1 = t.box.list(['remind:booking:c1:o1:1'])[0];
+      assert.deepEqual([it1.state, it1.error], ['failed', 'expired']);
+      t.setUp(true);
+      await t.box.tick();
+      assert.deepEqual(t.said, []);
+      // a tap on «Повторить» the next morning does not send it either
+      assert.equal(t.box.retry('remind:booking:c1:o1:1').state, 'failed');
+      t.due();
+      await t.box.tick();
+      assert.deepEqual(t.said, []);
+      // asked again with a new end — it goes
+      put('remind:booking:c1:o1:1');
+      t.due();
+      await t.box.tick();
+      assert.deepEqual(t.said.map((x) => x.p), ['/number?phone=971500000001', '/send']);
+      // «Отправить сейчас» — now, and not tomorrow either; a time past its end picked by hand — no end any more
+      const ends = () => fs.readdirSync(t.dir).filter((f) => f !== 'sent.json' && JSON.parse(fs.readFileSync(path.join(t.dir, f), 'utf8')).until).length;
+      for (const [key, change, end] of [['remind:follow:c1:o2', (k) => t.box.update(k, { after: 0 }), 1], ['remind:follow:c1:o3', (k) => t.box.update(k, { after: Date.now() + 20 * 3600_000 }), 0]]) {
+        put(key);
+        change(key);
+        assert.equal(ends(), end);
+        t.due();
+        await t.box.tick();
+        assert.equal(t.box.list([key])[0].state, 'sent');
+      }
+      assert.throws(() => cleanItem({ key: 'ask:1', chat: '971500000001@c.us', parts: [{ text: 'hi' }], until: Infinity }), /bad time/);
+    } finally {
+      t.done();
+    }
+  });
+
   it('sent once, in order, and never again under the same key — over a restart too', async () => {
     const t = setup();
     try {

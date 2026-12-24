@@ -15,7 +15,7 @@ describe('what goes by itself (v1.122)', () => {
     expect(SELF_OPS.filter((o) => goesSelf(s, o))).toEqual([]);
     expect(modeOf(s, 'boss.expense')).toBe('ask');
     expect(modeOf(s, 'work.checkin')).toBe('off');
-    expect(WA_AUTO.self).toEqual({ paused: false, ops: {}, from: 1320, to: 480 });
+    expect(WA_AUTO.self).toEqual({ paused: false, ops: {}, from: 1320, to: 480, clients: { from: 600, to: 1200, max: 10 } });
   });
 
   it('one picked — that one alone; paused — none, what was picked is kept; no chat — none', () => {
@@ -77,7 +77,7 @@ describe('what goes by itself (v1.122)', () => {
   });
 
   it('kept badly — read safely; put back from a copy — paused', () => {
-    expect(waSelfOf({ from: 'x' as never, to: 9999, ops: { 'boss.expense': { on: 'yes' as never, wait: -5, over: -1 }, nothing: { on: true } } as never })).toEqual({ paused: false, from: 1320, to: 0, ops: { 'boss.expense': { on: false, wait: 2 } } });
+    expect(waSelfOf({ from: 'x' as never, to: 9999, ops: { 'boss.expense': { on: 'yes' as never, wait: -5, over: -1 }, nothing: { on: true } } as never })).toEqual({ paused: false, from: 1320, to: 0, clients: { from: 600, to: 1200, max: 10 }, ops: { 'boss.expense': { on: false, wait: 2 } } });
     expect(waSelfOf(null)).toEqual(WA_AUTO.self);
     expect(pausedCopy({ ops: { 'boss.expense': { on: true } } })).toMatchObject({ paused: true });
     expect(pausedCopy({ ops: { 'boss.expense': { on: false } } })).not.toHaveProperty('paused');

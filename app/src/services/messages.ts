@@ -62,6 +62,8 @@ export interface MsgContext {
  */
 export function tidy(text: string): string {
   return text
+    // (a car with no plate: «your Kia Sportage ()»)
+    .replace(/[ \t]*\([ \t]*\)/g, '')
     .replace(/,?[ \t]+!/g, '!')
     .replace(/,!/g, '!')
     .replace(/(^|\n),\s*/g, '$1')

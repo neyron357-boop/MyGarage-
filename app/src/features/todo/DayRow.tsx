@@ -1,4 +1,4 @@
-import { IconBell, IconCheck, IconChecklist, IconChevronDown, IconChevronRight, IconCircle, IconClockPause, IconTrash } from '@tabler/icons-react';
+import { IconBell, IconBolt, IconCheck, IconChecklist, IconChevronDown, IconChevronRight, IconCircle, IconClockPause, IconTrash } from '@tabler/icons-react';
 import { useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -8,6 +8,7 @@ import { CUSTOMER_KINDS, type Task } from '../../domain/today';
 import type { Lang } from '../../domain/types';
 import type { ZamStory } from '../../domain/zam';
 import { carName, customerOf, itemOf, vehicleOf, whoName, type Day } from '../../services/day';
+import { leftToApp } from '../../services/remindSelf';
 import { taskText } from '../../services/taskText';
 import { waStore } from '../../services/whatsapp';
 import { wordsOf } from '../../services/zam';
@@ -46,6 +47,8 @@ interface When {
   late?: boolean;
   /** Put off («Потом»): when it comes back. */
   off?: boolean;
+  /** v1.124: a customer's message the app is about to send itself («Авто»). */
+  self?: boolean;
 }
 /** When a thing is: how long it waits, its time or day, when it comes back; nothing — it is simply of today. */
 function whenOf(x: Task, day: Day, now: string, lang: Lang, t: TFunction): When | undefined {
@@ -57,6 +60,7 @@ function whenOf(x: Task, day: Day, now: string, lang: Lang, t: TFunction): When 
     const iso = new Date(back).toISOString();
     return { text: dubaiDate(iso) === today ? dubaiTime(iso) : t('todo.tomorrowShort'), off: true };
   }
+  if (leftToApp(day, [x], now).size) return { text: t('wa.auto.mode.self'), self: true };
   switch (x.kind) {
     case 'todo': {
       const own = day.todos.find((y) => y.id === x.todoId);
@@ -95,8 +99,9 @@ function Tick({ label, onTick }: { label: string; onTick: () => void }) {
 }
 
 const WhenWord = ({ when }: { when: When }) => (
-  <span className="day-when tnum" data-late={when.late || undefined} data-off={when.off || undefined}>
+  <span className="day-when tnum" data-late={when.late || undefined} data-off={when.off || when.self || undefined}>
     {when.off && <IconClockPause size={13} stroke={2} aria-hidden />}
+    {when.self && <IconBolt size={13} stroke={2} aria-hidden />}
     {when.text}
   </span>
 );
@@ -196,7 +201,9 @@ export function DayRow({ s, day, now, open, onOpen, act, onMenu, hide }: DayRowP
   const wanted = pile ? (!several ? factWords(top, day, t, lang) : whom.length ? whom.slice(0, 3).join(', ') + (whom.length > 3 ? ` +${whom.length - 3}` : '') : said!.head) : s.news[0] ? [s.news[0].title, s.news[0].body].filter(Boolean).join(' · ') : said?.ai ? said.head : (things[0]?.text ?? '');
   // (unfolded, its things say it all: the line keeps its place with how many they are)
   const sub = own ? s.news[0]?.body : several && open ? t('todo.things', { count: things.length }) : [wanted, who && top?.kind !== 'reply' ? who : ''].filter(Boolean).join(' · ');
-  const when = top && !several ? whenOf(top, day, now, lang, t) : s.tasks.map((x) => whenOf(x, day, now, lang, t)).find((w) => w?.late) ?? (top && whenOf(top, day, now, lang, t));
+  const whens = s.tasks.map((x) => whenOf(x, day, now, lang, t));
+  // (what goes by itself — said of several only when it is all of them)
+  const when = several ? whens.find((w) => w?.late) ?? (whens[0]?.self && !whens.every((w) => w?.self) ? undefined : whens[0]) : whens[0];
   const tick = several ? undefined : s.news.length ? () => act.finish(s) : top && tickOf(top, act);
   const drop = !several && top?.kind === 'todo' && !s.news.length;
   const off = s.tasks.length > 0 && s.tasks.every((x) => !!backAt(x.key, Date.parse(now)));

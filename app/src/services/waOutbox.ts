@@ -79,6 +79,8 @@ export interface OutItem {
   gap?: number;
   /** v0.91.7 (#76): not before this moment (ms) — the server keeps it until then. */
   after?: number;
+  /** v1.124: not after this moment (ms) — «tomorrow at ten» is not said the day after (a server that knows it: `status.until`). */
+  until?: number;
   /** v1.10: a queue's step — held while one of the suppliers before it (their keys, numbers) speaks since then. */
   gate?: { keys: string[]; phones: string[]; since: number; min?: number };
 }

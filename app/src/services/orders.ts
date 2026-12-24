@@ -653,7 +653,8 @@ export async function updateOrder(orderId: string, patch: Partial<Pick<Order, 'c
     const was = await db.orders.get(orderId);
     const moved: Partial<Record<'promisedReadyAt' | 'bookedFor', [string | null, string | null]>> = {};
     for (const f of ['promisedReadyAt', 'bookedFor'] as const) if (f in patch && was?.[f] !== patch[f]) moved[f] = [was?.[f] ?? null, patch[f] ?? null];
-    await db.orders.update(orderId, { ...patch, updatedAt: nowIso() });
+    // (v1.124: moved to another time — the customer was reminded of the one before: `bookingRemindedFor`)
+    await db.orders.update(orderId, { ...patch, ...(moved.bookedFor && was?.bookingRemindedAt && !was.bookingRemindedFor ? { bookingRemindedFor: was.bookedFor } : {}), updatedAt: nowIso() });
     await logEvent(orderId, 'updated', { fields: Object.keys(patch), ...(Object.keys(moved).length ? { moved } : {}) });
   });
 }

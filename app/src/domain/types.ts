@@ -529,6 +529,8 @@ export interface Order {
   declinedOfferedAt?: string;
   /** Audit 27/11: the customer reminded of this booking the day before (or not needed). */
   bookingRemindedAt?: string;
+  /** v1.124: the time that was said — moved to another one, the customer is reminded of that; moved back, not again. */
+  bookingRemindedFor?: string;
   /** Audit 27/11: the customer's WhatsApp message last proposed as their answer to the quote (taken or ×) — not again. */
   answerSeen?: string;
   /** Audit 27/11: the customer's WhatsApp picture last proposed as a payment (recorded or ×) — not proposed again. */
