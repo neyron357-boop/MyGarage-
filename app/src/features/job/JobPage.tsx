@@ -76,7 +76,7 @@ import { IconArchive,
   IconFolder,
   type Icon,
 } from '@tabler/icons-react';
-import { Children, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, Children, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -168,7 +168,7 @@ import { ReminderSheet } from '../notify/ReminderSheet';
 import { OwnerCheckSheet } from './OwnerCheck';
 import { QuoteOptionsSheet } from './QuoteOptions';
 import { draftGross, GroupAddSheet, GroupMoveSheet, GroupSheet, GroupTabs } from './LineGroups';
-import { chosenGroup, groupGross, groupOf, groupsAwaiting, groupsChoice, groupsOf, groupsToSend, groupTitle, isAdvice, isDraftGroup, isWork, switchOf, unpricedIn } from '../../domain/lineGroups';
+import { asOnJob, chosenGroup, draftLines, groupGross, groupOf, groupsAwaiting, groupsChoice, groupsOf, groupsToSend, groupTitle, isAdvice, isDraftGroup, isWork, switchOf, unpricedIn } from '../../domain/lineGroups';
 import { lineTwins } from '../../domain/lineTwins';
 import { addLineGroup, chooseLineGroup, draftBack, draftToJob, markGroupsSent, removeLineGroup, restoreLineGroup, setGroupsAre } from '../../services/lineGroups';
 import { quotationGroupsPdf } from '../../services/documents';
@@ -1282,8 +1282,13 @@ export function JobPage() {
   const asked = params.get('tab');
   const tab = asked === 'notes' || asked === 'expenses' || (asked === 'car' && phone) ? asked : 'main';
   // v1.45 (#40): the group of lines open on the job's tab — in the address too, without a step in the history; none — the job's own.
-  const askedGroup = params.get('group');
-  const pickGroup = (g: string) =>
+  // v1.118: picked from a sheet over the job (a yes to the draft's parts takes them into the job), the address waits until the sheet and its
+  // own step of the history are gone — written on that step, «Назад» came back to this job on the other tab. The tab itself changes at once.
+  const [groupNow, setGroupNow] = useState<string>();
+  const groupInUrl = params.get('group');
+  const askedGroup = groupNow ?? groupInUrl;
+  const urlGroup = useRef<(g: string) => void>(() => undefined);
+  urlGroup.current = (g) =>
     setParams(
       (p) => {
         const next = new URLSearchParams(p);
@@ -1292,6 +1297,21 @@ export function JobPage() {
       },
       { replace: true },
     );
+  const here = useRef(true);
+  useEffect(() => ((here.current = true), () => void (here.current = false)), []);
+  // (an «Отменить» tapped when this job is not on the screen any more changes nothing on the screen that is)
+  const inUrl = useCallback(() => here.current && !(window.history.state as { mgSheet?: boolean } | null)?.mgSheet && screen?.front() !== false, [screen]);
+  const pickGroup = useCallback((g: string) => (inUrl() ? (setGroupNow(undefined), urlGroup.current(g)) : setGroupNow(g)), [inUrl]);
+  useEffect(() => {
+    if (!groupNow) return;
+    if (groupNow === groupInUrl) return setGroupNow(undefined);
+    const wait = window.setInterval(() => {
+      if (!inUrl()) return;
+      window.clearInterval(wait);
+      urlGroup.current(groupNow);
+    }, 120);
+    return () => window.clearInterval(wait);
+  }, [groupNow, groupInUrl, inUrl]);
   const openCustomerChat = useOpenChat();
   // v1.108 (note №116): a greeting waits in the message field — their name, who writes, about which car.
   const openChat = () => b && openCustomerChat(b.customer.whatsapp || b.customer.phone, chatGreeting({ customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name }));
@@ -1356,8 +1376,11 @@ export function JobPage() {
   // «+ Цена» on a draft line (v0.81, PriceSheet.tsx): its row's price — a tap; its name — its card.
   const [priceFor, setPriceFor] = useState<OrderItem | null>(null);
   // «Поставщики» (v0.82): the parts to the suppliers that fit, picked in one sheet.
-  const [askOpen, setAskOpen] = useState(false);
-  const [buyOpen, setBuyOpen] = useState(false);
+  // «Поставщики» and «Заказать»: of the job, or of the manager's draft (v1.118, №137) — a sheet each, what is picked in one is not the other's.
+  const [askOpen, setAskOpen] = useState<'job' | 'draft' | null>(null);
+  const [buyOpen, setBuyOpen] = useState<'job' | 'draft' | null>(null);
+  // (the draft's parts as the sheet opened on them: with the first yes they are the job's, and the sheet stays on them)
+  const [draftBuy, setDraftBuy] = useState<string[]>([]);
   const lastPrice = useRef<OrderItem | null>(null);
   if (priceFor) lastPrice.current = b?.items.find((x) => x.id === priceFor.id) ?? priceFor;
   const openPrice = (i: OrderItem) => {
@@ -1464,15 +1487,20 @@ export function JobPage() {
   const shelfJs = useJobShelf(id, b?.items);
   // v1.111 (№128): the purchase the owner was asked about or confirmed, not ordered yet.
   const held = useHeldMarks();
-  const buying = useMemo(() => {
+  // v1.118 (№137): the draft's parts as they would be on the job — what can be ordered from its own tab; its purchase is its own.
+  const draftParts = useMemo(() => (b ? asOnJob(b.order, b.items, draftLines(b.order, b.items).filter((i) => i.kind === 'part').map((i) => i.id)) : []), [b]);
+  const buyings = useMemo(() => {
     if (!b) return undefined;
-    const open = openBuyOf(b);
-    if (open) return { state: open.state, at: open.at };
-    // (handed over and not gone yet — «Позже», WhatsApp away: said so, not offered again)
-    const going = buysGoing();
-    return b.items.some((i) => toBuy(i) && going.has(i.id)) ? { state: 'going' as const, at: undefined } : undefined;
+    const of = (items: OrderItem[]) => {
+      const open = openBuyOf({ events: b.events, items });
+      if (open) return { state: open.state, at: open.at };
+      // (handed over and not gone yet — «Позже», WhatsApp away: said so, not offered again)
+      const going = buysGoing();
+      return items.some((i) => toBuy(i) && going.has(i.id)) ? { state: 'going' as const, at: undefined } : undefined;
+    };
+    return { job: of(b.items), draft: draftParts.length ? of(draftParts) : undefined };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [b, held]);
+  }, [b, draftParts, held]);
   const coming = useMemo(() => comingOf(b?.items ?? [], nowIso()), [b]);
   const shelfByLine = useMemo(() => {
     const m = new Map<string, PlannedUse[]>();
@@ -1789,6 +1817,11 @@ export function JobPage() {
   // The whole list of lines as text, one tap: to paste to a supplier, the customer, anywhere.
   // The parts by name only, without prices — the car and its VIN on top: pasted to a parts seller as they are.
   const parts = lines.filter((i) => i.kind === 'part');
+  const buying = onDraft ? buyings?.draft : buyings?.job;
+  const openBuy = () => {
+    if (onDraft) setDraftBuy(draftParts.map((i) => i.id));
+    setBuyOpen(onDraft ? 'draft' : 'job');
+  };
   const copyLines = () =>
     run(async () => {
       if (!(await copyText(partNamesText(parts, docLang, b.vehicle)))) throw new AppError('err.copy');
@@ -2256,8 +2289,9 @@ export function JobPage() {
             {t('common.save')} · {formatAed(sum.gross)}
           </Button>
         ) : (
-          <Button loading={busy} leftSection={<IconSend size={18} />} onClick={toClient} style={{ flex: 1, minWidth: 0 }} data-to-client>
-            {optionsFirst ? t('qo.toClientN', { n: toChoose.length }) : `${t('job.toClient')} · ${formatAed(sum.gross)}`}
+          // (v1.118: beside «Готово» on a phone — no icon and no «AED»: «Клиенту · 1,690.50 A» was cut)
+          <Button loading={busy} leftSection={phone && hasAgreed ? undefined : <IconSend size={18} />} onClick={toClient} style={{ flex: 1, minWidth: 0 }} data-to-client>
+            {optionsFirst ? t('qo.toClientN', { n: toChoose.length }) : `${t('job.toClient')} · ${formatAed(sum.gross, lang, !(phone && hasAgreed))}`}
           </Button>
         )}
       </Group>
@@ -2782,7 +2816,7 @@ export function JobPage() {
             {/* v0.98: a request's autopilot — its one next step (ask the suppliers, the quote ready). */}
             {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && b.order.fromChat && <AutopilotRow b={b} onSend={toClient} />}
             {/* v1.10: suppliers asked in turn — whom it waits for, the next one and when, «Следующему сейчас» / «Стоп». */}
-            {onChosen && !!b.order.askTurns?.length && <AskTurnsRow b={b} />}
+            {(onChosen || onDraft) && !!b.order.askTurns?.length && <AskTurnsRow b={b} draft={onDraft} />}
             {/* v1.06 (the owner's dream): every part priced from what the garage paid for it for this car — the quote without waiting. */}
             {onChosen && editable && fromHistory > 0 && (
               <ListRow
@@ -2889,9 +2923,9 @@ export function JobPage() {
             )}
             {/* v1.111 (№128): the parts about to be bought — the owner asked and not answered yet, or he confirmed and they are not ordered:
                 since when, a tap — the sheet «Заказать» as it was. Ordered — it is gone by itself. */}
-            {onChosen && editable && phase !== 'booked' && buying && (
+            {(onChosen || onDraft) && editable && phase !== 'booked' && buying && (
               <ListRow
-                onClick={() => setBuyOpen(true)}
+                onClick={openBuy}
                 left={stateLeft(buying.state === 'going' ? <IconClock size={20} stroke={1.9} color="var(--app-label-2)" aria-hidden /> : buying.state === 'ok' ? <IconShieldCheck size={20} stroke={1.9} color="var(--mantine-color-green-6)" aria-hidden /> : <IconHourglassHigh size={20} stroke={1.9} color="var(--mantine-color-orange-6)" aria-hidden />)}
                 title={t('buyOk.buying')}
                 subtitle={
@@ -2937,9 +2971,10 @@ export function JobPage() {
           <AddBar onAdd={openQuick} flush={!lines.length}>
             {onChosen && !onAdvice && lines.length > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
             {/* v0.82 (#22, in «Копия»'s place — the copy is in its sheet): the parts to the suppliers that fit, by WhatsApp. */}
-            {onChosen && parts.length > 0 && <AddExtra icon={IconTruck} label={t('ask.title')} word={t('ask.title')} onClick={() => setAskOpen(true)} />}
+            {(onChosen || onDraft) && parts.length > 0 && <AddExtra icon={IconTruck} label={t('ask.title')} word={t('ask.title')} onClick={() => setAskOpen(onDraft ? 'draft' : 'job')} />}
             {/* Audit 27/11, v1.108 (№118): the parts still to buy — any of them, from whom is picked there («Заказать»). */}
-            {onChosen && !onAdvice && parts.some(toBuy) && <AddExtra icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} onClick={() => setBuyOpen(true)} />}
+            {/* v1.118 (№137): from the draft too — its own parts. */}
+            {((onChosen && !onAdvice && parts.some(toBuy)) || (onDraft && draftParts.some(toBuy))) && <AddExtra icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} onClick={openBuy} />}
             {onChosen && !onAdvice && parts.length > 0 && <AddExtra icon={IconUserCheck} label={t('job.more.owner')} word={t('job.more.owner')} onClick={() => setOwnerOpen(true)} />}
             {/* v0.90 (#72) «Варианты» — the job's groups of lines since v1.45 (#40: «убрать кнопку «Варианты», вместо этого это группы»). */}
           </AddBar>
@@ -2965,7 +3000,7 @@ export function JobPage() {
           </div>
         )}
         {/* What did not go in WhatsApp (v1.18.7, Е2): red, with why and «Повторить». */}
-        {onChosen && <NotGoneRows orderId={b.order.id} />}
+        {(onChosen || onDraft) && <NotGoneRows orderId={b.order.id} />}
         {onChosen && copies?.map((c) => {
           const also = live.filter((i) => c.copyOf?.itemIds?.includes(i.id));
           return also.length ? (
@@ -3209,8 +3244,10 @@ export function JobPage() {
       <LazySheet opened={!!quickKind} warm={editable}>
         {(o) => <QuickAddSheet b={b} kind={quickKind ?? lastQuick.current} opened={o} onClose={() => setQuick(null)} suggestions={suggestions} group={multi ? openG : undefined} />}
       </LazySheet>
-      <LazySheet opened={askOpen}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(false)} />}</LazySheet>
-      <LazySheet opened={buyOpen}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(false)} />}</LazySheet>
+      <LazySheet opened={askOpen === 'job'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} />}</LazySheet>
+      <LazySheet opened={askOpen === 'draft'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} draft />}</LazySheet>
+      <LazySheet opened={buyOpen === 'job'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} />}</LazySheet>
+      <LazySheet opened={buyOpen === 'draft'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} only={draftBuy} onTab={pickGroup} />}</LazySheet>
       <LazySheet opened={!!priceFor}>
         {(o) => <PriceSheet b={b} item={lastPrice.current} opened={o} onClose={() => setPriceFor(null)} serviceOf={(x) => sheetKind(x) === 'service'} seq={priceSeq} />}
       </LazySheet>

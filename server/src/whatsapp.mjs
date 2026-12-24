@@ -119,7 +119,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
 
   /* ----- Asking the bridge ----- */
 
-  async function call(pathname, { method = 'GET', body, timeout = 100_000 } = {}) {
+  /** `unsure` — once asked, it may have been done though no answer came (a forward): said so (504), not «starting», which is asked again. */
+  async function call(pathname, { method = 'GET', body, timeout = 100_000, unsure = false } = {}) {
     let res;
     try {
       res = await fetch(base + pathname, {
@@ -128,7 +129,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: AbortSignal.timeout(timeout),
       });
-    } catch {
+    } catch (e) {
+      if (unsure && e?.cause?.code !== 'ECONNREFUSED') throw httpError(504, 'not known');
       // Not up yet (it starts in a second or two), or ended: the app asks again.
       throw httpError(503, 'whatsapp is starting');
     }
@@ -481,7 +483,7 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
     }
     if (req.method === 'POST' && what === 'forward') {
       const body = await readJson(req, 4096);
-      send(res, 200, await call('/forward', { method: 'POST', body: { id: body.id, to: body.to }, timeout: 90_000 }));
+      send(res, 200, await call('/forward', { method: 'POST', body: { id: body.id, to: body.to }, timeout: 85_000, unsure: true }));
       return true;
     }
     if (req.method === 'POST' && what === 'delete') {

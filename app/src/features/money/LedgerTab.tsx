@@ -22,6 +22,7 @@ import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PlateLine, 
 import { DayPill, MonthField } from '../../ui/DateFields';
 import { haptic } from '../../ui/haptics';
 import { Fold } from '../../ui/Fold';
+import { afterStep } from '../../ui/historyLayer';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { DataTable, type Column } from '../../ui/DataTable';
 import { useMoreRows } from '../../ui/moreRows';
@@ -245,7 +246,10 @@ export function EntryDetails({
   cats,
   opened = true,
   suggest,
+  onReport,
 }: {
+  /** What «В отчёте» closes, when it is more than this sheet (v1.118): the sheet it was opened from too. */
+  onReport?: () => void;
   entry: LedgerEntry;
   label: string;
   onClose: () => void;
@@ -258,6 +262,7 @@ export function EntryDetails({
   const lang = useLang();
   const navigate = useNavigate();
   const { run, busy } = useAction();
+  const phone = usePhone();
   // The note saves on its own (on leaving the field): «Удалить» tapped right after it is not held up by that save.
   const noteSave = useAction();
   const [pricing, setPricing] = useState(false);
@@ -462,8 +467,11 @@ export function EntryDetails({
             variant="subtle"
             color="gray"
             onClick={() => {
-              onClose();
-              navigate(`/money/tracker?p=day&d=${entry.date}&tab=days&op=${encodeURIComponent(`${entry.source}:${entry.id}`)}`);
+              const go = () => navigate(`/money/tracker?p=day&d=${entry.date}&tab=days&op=${encodeURIComponent(`${entry.source}:${entry.id}`)}`);
+              // (a phone: the sheets' own steps of the history first — left under the new screen, one «Назад» later did nothing)
+              if (phone) return afterStep(onReport ?? onClose, go);
+              (onReport ?? onClose)();
+              go();
             }}
             data-fin-from-entry
           >

@@ -388,9 +388,9 @@ async function run(dir, tables) {
       await go('#/service');
       await shown('/service', '.list-row, .empty');
     });
-    await measure('reports', async () => {
-      await go('#/reports');
-      await shown('/reports', '[data-fin-profit]');
+    await measure('money tracker: invoices', async () => {
+      await go('#/money/tracker?tab=invoices');
+      await shown('/money/tracker', '[data-fin-lists], .empty');
     });
     await measure('Zam', async () => {
       await go('#/todo');
@@ -465,7 +465,7 @@ async function deskSteps({ measure, go, shown, scroll, back, page, at }) {
   await open('stock', '#/parts?tab=stock', '.list-row, .empty, table tbody tr');
   await open('suppliers’ invoices', '#/money/papers', '.list-row, .paper-row, .paper-card, table tbody tr');
   await open('diagnostics', '#/diagnostics', '.list-row, .diag-row, table tbody tr');
-  await open('reports', '#/reports', '[data-fin-profit]');
+  await open('money tracker: invoices', '#/money/tracker?tab=invoices', '[data-fin-lists], .empty');
   await open('Zam', '#/todo', '.zam-page, .zam-stage, .zam-card, [data-zam-face]');
   await open('all to do', '#/todo/all', '[data-day-row], .list-row, .day-row');
   await open('new job', '#/orders/new', 'input[aria-label="Номер"]');

@@ -1,6 +1,6 @@
 import { Box, Image, Text } from '@mantine/core';
 import { IconBattery2, IconFolder,
-  IconStethoscope, IconBell, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChartBar, IconChevronDown, IconChevronRight, IconCloudDownload, IconDevices, IconLayoutList, IconPackage, IconPalette, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
+  IconStethoscope, IconBell, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChevronDown, IconChevronRight, IconCloudDownload, IconDevices, IconLayoutList, IconPackage, IconPalette, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
 import { BoardViewSheet } from '../board/BoardViewSheet';
 import { Fold } from '../../ui/Fold';
@@ -42,7 +42,6 @@ const LINKS: { to: string; icon: Icon; label: string; color: string }[] = [
   { to: '/parts', icon: IconPackage, label: 'nav.parts', color: 'orange' },
   { to: '/parts?tab=suppliers', icon: IconTruck, label: 'nav.suppliers', color: 'cyan' },
   { to: '/money', icon: IconCash, label: 'nav.money', color: 'green' },
-  { to: '/reports', icon: IconChartBar, label: 'nav.reports', color: 'indigo' },
   // What the phone is notified of, and the manager's own reminders (v0.74) — red, as the iPhone's Notifications.
   { to: '/notify', icon: IconBell, label: 'notify.title', color: 'red' },
   { to: '/settings', icon: IconSettings, label: 'nav.settings', color: 'gray' },

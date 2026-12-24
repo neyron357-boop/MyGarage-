@@ -169,13 +169,6 @@ button.kpi-tab[data-active] {
   background: #3a3a3c;
   color: #ffffff;
 }
-/* Charts: one series is drawn in the ink (the report's category bars were iOS blue); the second and third keep their colours. */
-:root:root[data-accent='graphite'] {
-  --viz-1: #1c1c1e;
-}
-:root:root[data-accent='graphite'][data-mantine-color-scheme='dark'] {
-  --viz-1: #e5e5ea;
-}
 
 /* ---------- 7. Package 2a: the compact header (phone) ---------- */
 /* One bar: back, the screen's name at the left in 20 pt, its buttons at the right (calibration 4, pair 3 — 3.6 s, one
@@ -1469,14 +1462,6 @@ html:not(.desk) .section-head:not(:has(+ :is(.ios-group, .list, .surface, .manti
 .kpi-row :is(.kpi, .amount-cell) .money {
   font-size: min(1em, calc(100cqi / (var(--row-chars, var(--chars, 6)) * 0.6 + 1.7))) !important;
 }
-/* Ф7 — the report's buttons: the main one across the screen, PDF and CSV in a row under it. */
-html:not(.desk) .report-actions {
-  display: grid;
-  grid-template-columns: auto 1fr;
-}
-html:not(.desk) .report-actions > :first-child {
-  grid-column: 1 / -1;
-}
 /* Р2 — a field written right to left (the garage's name and address in Arabic, the documents' Arabic footer) starts at the
    right: its `dir` was there, a `text-align: left` beat it. */
 .mantine-Input-input[dir='rtl'],
@@ -2227,7 +2212,6 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
 @media (max-width: 374px) {
   html:not(.desk) .suppliers-actions > button:nth-of-type(2) { flex: 0 0 auto !important; padding-inline: 10px; }
   html:not(.desk) .suppliers-actions > button:first-child { padding-inline: 6px; }
-  html:not(.desk) .report-actions { grid-template-columns: minmax(0, 1fr); }
   html:not(.desk) .last-km { font-size: 20px; }
   .screen[data-path^='/orders/'] .sticky-bar .mantine-Button-root { padding-inline: 6px; }
   .screen[data-path^='/orders/'] .sticky-bar .mantine-Button-label {

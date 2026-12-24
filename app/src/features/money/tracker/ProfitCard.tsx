@@ -13,14 +13,14 @@ import './tracker.css';
  * считать»: money that came in only). Read from top to bottom, one line a step: the net profit large; what it is made of — paid on invoices, what
  * these very cars cost;
  * then the garage's own expenses and what the day, the week, the month came to. What is not in it is said under it, small, with why.
- * One card on the Money Tracker and on «Отчёт»; the figures — domain/reports.ts. On the screen only: the files for the garage's owner say
- * where the money went, not what was earned (the rule of v1.90).
+ * Every figure that opens has its own list on the tracker's tabs, the same sum (v1.118, №138: a page of its own, «Отчёт», had them). The
+ * figures — domain/reports.ts. On the screen only: the files for the garage's owner say where the money went, not what was earned (the
+ * rule of v1.90).
  */
 
 export interface ProfitLinks {
-  onReport?: () => void;
   onInvoices: () => void;
-  onOther?: () => void;
+  onOther: () => void;
   onGeneral: () => void;
   onCars: () => void;
   onOld: () => void;
@@ -101,15 +101,7 @@ export function ProfitCard({ r, kind, links }: { r?: Report; kind: PeriodKind; l
   const share = (f: number) => `${(Math.max(0, f) / whole) * 100}%`;
   return (
     <div className="fin-card fin-profit" data-fin-profit={r.net} data-fin-result={r.result}>
-      <div className="fin-profit-head">
-        <span className="fin-card-title">{t('fin.profit.title')}</span>
-        {links.onReport ? (
-          <button type="button" className="fin-profit-more tap" onClick={links.onReport} data-fin-profit-report>
-            {t('fin.profit.more')}
-            <IconChevronRight size={16} aria-hidden />
-          </button>
-        ) : null}
-      </div>
+      <div className="fin-card-title">{t('fin.profit.title')}</div>
       <div className="fin-profit-sum tnum" data-tone={toneOf(r.net)}>
         {plain(r.net)} <small>AED</small>
       </div>

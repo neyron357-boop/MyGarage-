@@ -208,9 +208,10 @@ async function launchBrowser() {
     await settle(700);
     await shot(`${prefix}-06d-cash-entry`);
     await closeSheet();
-    await go('#/reports');
-    await shot(`${prefix}-06f-reports`);
-    await shot(`${prefix}-06g-reports-scrolled`, { scroll: 600 });
+    await go('#/money/tracker');
+    await shot(`${prefix}-06f-tracker`);
+    await go('#/money/tracker?tab=invoices');
+    await shot(`${prefix}-06g-tracker-invoices`);
     await go('#/more');
     await shot(`${prefix}-07-more`);
     // v0.22: the workshop's own notes (one written in the first tour).
@@ -280,9 +281,9 @@ async function launchBrowser() {
   await dp.goto(BASE + '#/money');
   await dp.waitForTimeout(900);
   await dp.screenshot({ path: `${OUT}/desktop-02-money.png` });
-  await dp.goto(BASE + '#/reports');
+  await dp.goto(BASE + '#/money/tracker?tab=invoices');
   await dp.waitForTimeout(900);
-  await dp.screenshot({ path: `${OUT}/desktop-06-reports.png` });
+  await dp.screenshot({ path: `${OUT}/desktop-06-tracker-invoices.png` });
   await dp.evaluate(async () => {
     const { addNote, GARAGE_NOTES } = await import('/src/services/notes.ts');
     await addNote(GARAGE_NOTES, { text: 'Купить бумагу для принтера' });

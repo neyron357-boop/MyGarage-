@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
  *   131 the order to a shop asks nothing;
  *   132 an expense on credit: its invoice on the debt's sheet, whole screen by a tap;
  *   133 the scanner's mileage on the job by itself, nothing asked;
- *   134 the net profit on the Money Tracker, the same as «Отчёт» says;
+ *   134 the net profit on the Money Tracker, its invoices — their list, the same sum (v1.118: a page of their own, «Отчёт», before);
  *   135 what to check before sending — folded under one quiet line;
  *   136 when an operation was written down, whatever day it is of.
  * Every name, plate, VIN and sum made up. Shots — test-results/v1115/. `DARK=1` — the dark theme, `LANG_UI=en` — English, `W=320` — the phone's
@@ -332,11 +332,12 @@ async function seed(page) {
         check(said.top && said.rows.some(([k]) => k === 'invoices') && said.rows.some(([k]) => k === 'general') && !said.rows.some(([k]) => k === 'other'), `${name} №134: first on the page, what it is made of`, said);
         await shot('134-1-tracker');
         check((await spills()).length === 0, `${name} №134: nothing past the edge`, await spills());
-        await page.locator('[data-fin-profit-report]').click();
-        await page.waitForTimeout(900);
-        const report = await page.evaluate(() => document.querySelector('[data-report] .fin-profit-sum')?.textContent);
-        check(report === said.sum, `${name} №134: «Отчёт» says the same figure`, [report, said.sum]);
-        await shot('134-2-report');
+        await page.locator('[data-fin-profit-row="invoices"]').click();
+        await page.locator('[data-fin-invoices]').waitFor();
+        await page.waitForTimeout(500);
+        const listed0 = Number(await page.locator('[data-fin-invoices-sum]').getAttribute('data-fin-invoices-sum'));
+        check(listed0 === said.fils, `${name} №134: «Инвойсы» — their list, the same figure`, [listed0, said.fils]);
+        await shot('134-2-invoices');
         await go('#/money/tracker');
         await page.locator('[data-fin-profit-row="general"]').click();
         await page.locator('[data-fin-expenses]').waitFor();

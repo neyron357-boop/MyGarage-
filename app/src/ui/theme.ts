@@ -362,9 +362,6 @@ export const cssResolver: CSSVariablesResolver = () => ({
     '--glass-edge': 'rgba(0, 0, 0, 0.07)',
     '--glass-shadow': '0 8px 28px rgba(0, 0, 0, 0.12), 0 1px 4px rgba(0, 0, 0, 0.06)',
     '--glass-lens': 'rgba(118, 118, 128, 0.16)',
-    '--viz-1': '#007aff',
-    '--viz-2': '#ff9500',
-    '--viz-3': '#34c759',
     // In daylight (the light theme is the day in Dubai) green and orange buttons take the deeper shade
     // ("Increase contrast" of iOS): white words on them, and green or orange words on a pale tint, stay
     // readable in the sun.
@@ -438,8 +435,5 @@ export const cssResolver: CSSVariablesResolver = () => ({
     '--glass-edge': 'rgba(255, 255, 255, 0.08)',
     '--glass-shadow': '0 8px 28px rgba(0, 0, 0, 0.5), 0 1px 4px rgba(0, 0, 0, 0.3)',
     '--glass-lens': 'rgba(255, 255, 255, 0.14)',
-    '--viz-1': '#0a84ff',
-    '--viz-2': '#ff9f0a',
-    '--viz-3': '#30d158',
   },
 });

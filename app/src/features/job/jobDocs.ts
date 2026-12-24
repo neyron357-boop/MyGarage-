@@ -1,4 +1,4 @@
-import { isFirstQuote } from '../../domain/wholeQuote';
+import { isFirstQuote, toldNow, unsaidIn } from '../../domain/wholeQuote';
 import { freeLine, isToSend, liveLines } from '../../domain/flow';
 import { activeInvoice } from '../../domain/invoice';
 import { isAwaitingClient, itemAmounts } from '../../domain/items';
@@ -38,7 +38,7 @@ export function jobDocs(b: OrderBundle): JobDocs {
   const docLang = b.order.docLanguage;
   const oid = b.order.id;
   // Sent again: a quote from before v1.51 with the whole job as told now (`quoteAgain`), its PDF the same (`versionPdf`).
-  const sent = (v: EstimateVersion, photos: string[]): SendRequest => ({ text: versionMessage(ctx, quoteAgain(v, b.items)), template: 'estimate', lang: v.language, orderId: oid, pdf: () => versionPdf(v.id), photos });
+  const sent = (v: EstimateVersion, photos: string[]): SendRequest => ({ text: versionMessage(ctx, quoteAgain(v, b.items, b)), template: 'estimate', lang: v.language, orderId: oid, pdf: () => versionPdf(v.id), photos });
 
   let estimate: JobDocs['estimate'];
   if (!inv && phase === 'price' && lines.length && !unpriced.length)
@@ -64,7 +64,11 @@ export function jobDocs(b: OrderBundle): JobDocs {
       },
     };
   else {
-    const v = waiting.length ? b.versions.filter((x) => waiting.some((i) => i.lastVersionId === x.id)).pop() : b.versions[b.versions.length - 1];
+    // (v1.118: not one taken back — a yes undone, its parts in the manager's draft again: the customer would get them with their prices)
+    // (one taken back in part goes as the job is agreed now, `quoteAgain` — while there is anything agreed)
+    const some = toldNow(b.items).some((i) => i.kind !== 'discount');
+    const told = b.versions.filter((x) => x.status !== 'withdrawn' && (some || !unsaidIn(x, b.order, b.items, b.events).size));
+    const v = waiting.length ? told.filter((x) => waiting.some((i) => i.lastVersionId === x.id)).pop() : told[told.length - 1];
     if (v) estimate = { fresh: false, again: { number: v.number, at: v.sentAt }, make: async () => sent(v, waiting.flatMap((i) => i.mediaIds ?? [])) };
   }
 

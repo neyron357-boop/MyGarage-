@@ -4,8 +4,10 @@
  * right in the tap (iOS refuses it after a wait): have the file ready before the button is pressed.
  */
 
+export const canShareFiles = (files: File[]): boolean => typeof navigator.canShare === 'function' && navigator.canShare({ files });
+
 export function canShareFile(file: File | undefined): boolean {
-  return !!file && typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] });
+  return !!file && canShareFiles([file]);
 }
 
 export function downloadFile(file: File): void {

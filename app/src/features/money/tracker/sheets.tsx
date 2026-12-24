@@ -1,5 +1,5 @@
 import { ActionIcon, Button, Group, Modal, Skeleton, Stack, Text, Textarea, TextInput } from '@mantine/core';
-import { IconBrandWhatsapp, IconCheck, IconCopy, IconFileSpreadsheet, IconFileTypePdf, IconShare } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconCheck, IconCopy, IconFileSpreadsheet, IconFileTypeCsv, IconFileTypePdf, IconShare } from '@tabler/icons-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -9,6 +9,8 @@ import type { Period } from '../../../domain/financeReport';
 import { formatAed } from '../../../domain/money';
 import type { IncomeCategory } from '../../../domain/types';
 import { waAutoOf, type WaTarget } from '../../../domain/waAuto';
+import { accountantFiles } from '../../../services/accountantCsv';
+import { downloadBlob } from '../../../services/backup';
 import { openPdf } from '../../../services/documents';
 import { removeEntry } from '../../../services/entries';
 import { addOwnerFunds, explainCount, restoreOwner, restoreTag, saveOwner, setOpType, type FinanceData, type OwnerFundsMethod } from '../../../services/finance';
@@ -21,8 +23,8 @@ import { MoneyInput, ScrollTabs, undoToast } from '../../../ui/components';
 import { DayPill } from '../../../ui/DateFields';
 import { Fold } from '../../../ui/Fold';
 import { haptic } from '../../../ui/haptics';
-import { useAction, useLang } from '../../../ui/hooks';
-import { downloadFile, shareOrDownload } from '../../../ui/share';
+import { useAction, useLang, usePhone } from '../../../ui/hooks';
+import { canShareFiles, downloadFile, shareOrDownload } from '../../../ui/share';
 import { useWaSel } from '../../../ui/waSel';
 import { ChatPicker } from '../../whatsapp/ChatPicker';
 import { WrittenAt } from '../WrittenAt';
@@ -404,7 +406,8 @@ const langNow = (): DocLang => {
 
 /**
  * The report in its three forms: the PDF (for WhatsApp), the workbook, the short text. English unless Russian is picked (the
- * choice kept on this device). The files are made as the sheet opens — an iPhone shares only right in the tap.
+ * choice kept on this device). The files are made as the sheet opens — an iPhone shares only right in the tap. Beside them, quiet — the
+ * accountant's (v1.118): the only ones with VAT and TRN.
  */
 export function ExportSheet({ opened, onClose, period, data }: { opened: boolean; onClose: () => void; period: Period & { advance?: string }; data: FinanceData }) {
   const { t } = useTranslation();
@@ -412,16 +415,23 @@ export function ExportSheet({ opened, onClose, period, data }: { opened: boolean
   const [files, setFiles] = useState<ReportFiles>();
   const [pdf, setPdf] = useState<File | null>();
   const [excel, setExcel] = useState<File>();
+  const [csv, setCsv] = useState<File[]>();
   const [text, setText] = useState('');
+  const phone = usePhone();
   const ready = useWaSel(waReady);
   const [picking, setPicking] = useState(false);
   const { run, busy } = useAction({ exclusive: true });
+  // (its own: the report on its way to the owner does not keep the accountant's files from being saved)
+  const { run: runCsv } = useAction();
   useEffect(() => {
     if (!opened) return;
     let alive = true;
     setFiles(undefined);
     setPdf(undefined);
     setExcel(undefined);
+    setCsv(undefined);
+    // (not made — said, the tile stays grey)
+    void runCsv(() => accountantFiles(period.from, period.to, lang)).then((f) => alive && f && setCsv(f));
     void reportFiles(period, lang, data).then(async (f) => {
       if (!alive) return;
       setFiles(f);
@@ -465,6 +475,15 @@ export function ExportSheet({ opened, onClose, period, data }: { opened: boolean
     if (typeof navigator.share === 'function') void navigator.share(shared).catch(() => undefined);
     else void copyText(text.trim());
   };
+  // The accountant's three: a phone hands them over at once, a PC saves them.
+  const toAccountant = () => {
+    if (!csv) return;
+    const save = async () => {
+      for (const f of csv) await downloadBlob(f, f.name);
+    };
+    if (phone && canShareFiles(csv)) void navigator.share({ files: csv }).catch((e: unknown) => ((e as Error)?.name === 'AbortError' ? undefined : runCsv(save)));
+    else void runCsv(save);
+  };
   const shareAll = () => {
     if (!pdf) return;
     const shared = { files: [pdf], text: text.trim() };
@@ -501,10 +520,15 @@ export function ExportSheet({ opened, onClose, period, data }: { opened: boolean
             <IconFileSpreadsheet size={26} stroke={1.7} style={{ color: 'var(--mantine-color-green-7)' }} aria-hidden />
             <span>{t('fin.ui.excel')}</span>
           </button>
+          <button type="button" className="action-tile" disabled={!csv} onClick={toAccountant} data-fin-csv>
+            <IconFileTypeCsv size={26} stroke={1.7} style={{ color: 'var(--app-label-2)' }} aria-hidden />
+            <span>{t('report.accountant')}</span>
+          </button>
         </div>
         {pdf === undefined && <Skeleton height={8} radius="xl" />}
         <Textarea label={t('fin.ui.text')} value={text} onChange={(e) => setText(e.currentTarget.value)} autosize minRows={6} maxRows={14} className="fin-text" disabled={!files} data-fin-text />
-        <Group gap={8} grow>
+        {/* (As wide as their words: halves cut «Поделиться текстом» on a phone.) */}
+        <Group gap={8} grow preventGrowOverflow={false}>
           <Button
             variant="default"
             leftSection={<IconCopy size={18} />}

@@ -1,6 +1,5 @@
 ---
 paths:
-  - "app/src/features/reports/**"
   - "app/src/features/money/tracker/**"
   - "app/src/client/trust.ts"
   - "app/src/db/moneyLog.ts"
@@ -17,6 +16,7 @@ paths:
   - "app/src/pdf/dayReport.tsx"
   - "app/src/pdf/finance.tsx"
   - "app/src/pdf/ownerCheck.tsx"
+  - "app/src/services/accountantCsv.ts"
   - "app/src/services/dailySummary.ts"
   - "app/src/services/dayReport.ts"
   - "app/src/services/finance.ts"

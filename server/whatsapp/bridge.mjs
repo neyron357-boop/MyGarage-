@@ -42,6 +42,7 @@ import wweb from 'whatsapp-web.js';
 import { findBrowser } from './browser.mjs';
 import { createHearing, MARK_TIED, PAGE_HEARS, TOLD_KINDS } from './hearing.mjs';
 import { createAskLimit, GONE_MS, PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS, phoneAsksSaid } from './phoneAsks.mjs';
+import { FORWARD_PARTS, forwardMark, NOT_FORWARDED, PAGE_FORWARD } from './forward.mjs';
 import { flatVideo } from './mp4.mjs';
 import { createOnce } from './once.mjs';
 import { CHAT_ID, chatRow, lastRow, mentionIds, mentionName, MESSAGE_ID, messageRow, phoneOf, sortChats } from './rows.mjs';
@@ -1363,7 +1364,12 @@ async function oneMessage(what, body) {
   return { ok: true };
 }
 
-/** A message of a chat forwarded to another (v0.80.3): WhatsApp's own forwarding — its file goes with it, marked so. */
+/**
+ * A message of a chat forwarded to another (v0.80.3): WhatsApp's own forwarding — its file goes with it, marked «Пересланное»
+ * (№140: the library asks for a module WhatsApp Web has not fetched — forward.mjs fetches it). Not to be had, or refused — the same
+ * content anew, with the same mark. Not known what became of it — an error: never a second copy of what may have gone. Still on its way
+ * (`late`) — said so: the chat's own ticks show the rest.
+ */
 async function forwardMessage(body) {
   const c = need();
   const id = String(body.id ?? '');
@@ -1372,43 +1378,74 @@ async function forwardMessage(body) {
   allow();
   const m = await within(c.getMessageById(id), 20_000, 'message');
   if (!m) throw httpError(404, 'no message');
-  try {
-    await within(m.forward(to), 60_000, 'forward');
-    return { ok: true, how: 'forward' };
-  } catch (e) {
-    // The library's own forwarding does not find WhatsApp Web's (2.3000.105606…, «forwardMessages» of undefined): the
-    // same content sent anew — its words, its file with its caption — only WhatsApp's «Пересланное» is not on it.
-    log(`forward: ${String(e?.message || e).slice(0, 120)} — sent anew`);
+  if (NOT_FORWARDED.has(m.type)) throw httpError(422, 'nothing to forward');
+  // (a file WhatsApp has no more may be asked of the phone: no more often than the guard lets it)
+  await within(c.pupPage.evaluate(PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS), 10_000, 'phone guard');
+  // (the page's own errors come as its answer: one that throws here — the page is gone, and what became of the message is not known)
+  const r = await within(c.pupPage.evaluate(PAGE_FORWARD, to, id, FORWARD_PARTS, 8_000, 30_000), 60_000, 'forward').catch((e) => ({ how: 'unsure', why: String(e?.message ?? e).slice(0, 120) }));
+  if (r?.how === 'gone') return { ok: true, how: 'forward' };
+  if (r?.how === 'late') {
+    log('forward: still on its way');
+    return { ok: true, how: 'forward', late: true };
   }
+  if (r?.how === 'unsure') {
+    // (its own status: the app says «посмотрите в чате», not «Не отправлено» — sent again, it might be there twice)
+    log(`forward: not known (${r.why ?? 'no word'})`);
+    throw httpError(504, 'not known');
+  }
+  log(`forward: ${r?.how ?? '?'}${r?.why ? ` (${r.why})` : ''} — sent anew`);
+  if (r?.how === 'refused' && r.id) {
+    // (the copy WhatsApp did not take: only on this computer)
+    await within(c.getMessageById(r.id).then((x) => x?.delete(false)), 30_000, 'delete').catch(() => {});
+  }
+  const extra = forwardMark(m);
+  const mark = extra.isForwarded ? { extra } : {};
+  // (WhatsApp has just refused it: the same chat may refuse the copy too — waited for, and what did not go is an error, not «Переслано»)
+  let late = {};
+  // (no answer in time: it may stand in that chat and go yet — as above, not «not sent»)
+  const noAnswer = (e) => {
+    throw /no answer in/.test(String(e?.message)) ? httpError(504, 'not known') : e;
+  };
+  const anew = async (content, opts, ms) => {
+    const x = await within(c.sendMessage(to, content, { ...opts, ...mark, ...(r?.how === 'refused' ? { waitUntilMsgSent: true } : {}) }), ms, 'send').catch(noAnswer);
+    if (x?._data && !(Number(x._data.ack) < 0) && !x._data.isSendFailure) {
+      if (!(Number(x._data.ack) >= 1)) late = { late: true };
+      return;
+    }
+    await within(Promise.resolve(x?.delete(false)), 30_000, 'delete').catch(() => {});
+    throw httpError(502, 'not sent');
+  };
   // v1.93 («ошибки отправки и пересылки геолокации»): a place is no file and its body is its picture — it went as letters of that
   // picture, or not at all. Sent anew as a place; a contact — as a contact (its vCard).
   const place = placeOf(m);
   if (place) {
-    await within(c.sendMessage(to, pin(place)), 60_000, 'send');
-    return { ok: true, how: 'anew' };
+    await anew(pin(place), {}, 60_000);
+    return { ok: true, how: 'anew', ...late };
   }
   if (m.type === 'vcard' || m.type === 'multi_vcard') {
     const cards = m.type === 'vcard' ? [String(m.body || '')] : (m.vCards ?? []).map(String);
-    for (const card of cards.filter((x) => /BEGIN:VCARD/i.test(x))) await within(c.sendMessage(to, card), 60_000, 'send');
-    return { ok: true, how: 'anew' };
+    const real = cards.filter((x) => /BEGIN:VCARD/i.test(x));
+    if (!real.length) throw httpError(422, 'nothing to forward');
+    for (const card of real) await anew(card, {}, 60_000);
+    return { ok: true, how: 'anew', ...late };
   }
   if (m.hasMedia) {
-    await within(c.pupPage.evaluate(PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS), 10_000, 'phone guard');
     const media = await within(m.downloadMedia(), 120_000, 'media');
     if (!media) throw httpError(410, 'the file is no longer on WhatsApp');
     const caption = String(m.body || '').slice(0, 4000);
     // A circle forwarded anew — a circle again (20/12, #83): WhatsApp's round video; refused — an ordinary video.
-    const round = m.type === 'ptv' && /^video\/mp4/.test(String(media.mimetype)) ? await sendRound(c, to, media, null) : null;
+    const round = m.type === 'ptv' && /^video\/mp4/.test(String(media.mimetype)) ? await sendRound(c, to, media, null, extra).catch(noAnswer) : null;
+    if (round && !(Number(round._data.ack) >= 1)) late = { late: true };
     if (!round) {
       if (m.type === 'ptv') allow();
-      await within(c.sendMessage(to, media, { ...(caption ? { caption } : {}), ...(m.type === 'document' ? { sendMediaAsDocument: true } : {}) }), 300_000, 'send');
+      await anew(media, { ...(caption ? { caption } : {}), ...(m.type === 'document' ? { sendMediaAsDocument: true } : {}) }, 300_000);
     }
   } else {
     const text = String(m.body || '').trim();
     if (!text) throw httpError(422, 'nothing to forward');
-    await within(c.sendMessage(to, text), 60_000, 'send');
+    await anew(text, {}, 60_000);
   }
-  return { ok: true, how: 'anew' };
+  return { ok: true, how: 'anew', ...late };
 }
 
 /** A message's place (a location — WhatsApp's own or live), or none. */
@@ -1516,7 +1553,7 @@ async function sendFileNow(url, bytes, type) {
  * taken back from this computer) — `null`, it goes as an ordinary video. No answer in time, no message back — as any file (an
  * error): never a second copy of what may have gone. Gone, but not as a circle — said in the log (not sent again).
  */
-async function sendRound(c, chat, media, quote) {
+async function sendRound(c, chat, media, quote, extra = {}) {
   const name = roundName(crypto.randomBytes(8).toString('hex'));
   const marked = await within(c.pupPage.evaluate(PAGE_ROUND, name), 10_000, 'round').catch(() => false);
   if (!marked) {
@@ -1526,7 +1563,7 @@ async function sendRound(c, chat, media, quote) {
   const circle = new MessageMedia('video/mp4', media.data, name, media.filesize);
   let m;
   try {
-    m = await within(c.sendMessage(chat, circle, { waitUntilMsgSent: true, extra: { type: 'ptv' }, ...quoteOpt(quote) }), 300_000, 'send');
+    m = await within(c.sendMessage(chat, circle, { waitUntilMsgSent: true, extra: { ...extra, type: 'ptv' }, ...quoteOpt(quote) }), 300_000, 'send');
   } catch (e) {
     if (/no answer in/.test(String(e?.message))) throw e;
     log('round: sent as a video —', e?.message ?? e);
@@ -1536,7 +1573,7 @@ async function sendRound(c, chat, media, quote) {
     if (said !== 'made') log(`round: the file was not made a circle (${said})`);
   }
   if (!m?._data) throw httpError(502, 'not sent');
-  if (Number(m._data.ack) < 0) {
+  if (Number(m._data.ack) < 0 || m._data.isSendFailure) {
     log('round: not taken by WhatsApp — sent as a video');
     try {
       await within(m.delete(false), 30_000, 'delete');

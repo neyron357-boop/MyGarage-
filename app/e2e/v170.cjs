@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
  * - Ф2: «Деньги одним взглядом» — «Пришло за <месяц>», «Ушло» with no minus;
  * - Ф3, Ф4: «Учёт» — the columns «Способ» and «Остаток в кассе», every day of this year by its weekday;
  * - Ф5: the cash box — «Остаток при закрытии DD/MM» or «Начальный остаток», not «После закрытия»;
- * - Ф7: «Отчёты» — «Прибыль», percents «47 %»;
+ * - Ф7: the Money Tracker (v1.118: «Отчёты» before) — «Чистая прибыль»;
  * - Д1, Д2: the board's list — «Статус», «Нужна цена · N строк»;
  * - К1, К3, К5: «Последний визит», the car's colour in the interface's words, «Новый поставщик», «Запчасти»;
  * - О1: the board is «Доска»;
@@ -103,15 +103,11 @@ async function launch() {
     check(/Остаток при закрытии \d{2}\/\d{2}|Начальный остаток/.test(cash) && !/После закрытия/.test(cash), `Ф5: «${cash.split('\n')[0]}»`);
     await shot('03-cash');
 
-    // Ф7 — «Отчёты»
-    await go('/reports', 2500);
-    // (The percentages stand under «Другие показатели», folded since v1.116.)
-    await page.locator('[data-report-others]').click();
-    await page.waitForTimeout(500);
+    // Ф7 — the Money Tracker
+    await go('/money/tracker', 2500);
     const rep = await page.locator('body').innerText();
     check(/Чистая прибыль/.test(rep) && !/Валовая прибыль/.test(rep), 'Ф7: «Прибыль», no «Валовая прибыль»');
-    check(/\d+\s%/.test(rep) && !/\d%/.test(rep), 'Г10: percents with a space («47 %»)');
-    await shot('04-reports');
+    await shot('04-tracker');
 
     // К1, К3, К5
     await go('/customers', 2000);

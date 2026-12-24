@@ -52,6 +52,21 @@ async function check(browser, width) {
         .every(([dx, dy]) => el.contains(document.elementFromPoint(x + dx, y + dy)));
     }), true);
   };
+  // The Money Tracker's export (v1.118: the buttons of «Отчёты» before): every button's words inside it, the accountant's CSV too.
+  const exportFits = async name => {
+    await go('money/tracker');
+    await root.locator('[data-fin-export-open]').click();
+    const sheet = page.locator('[data-fin-export]');
+    await sheet.locator('[data-fin-csv]:not([disabled])').waitFor();
+    await wait();
+    await sheet.locator('[data-fin-csv]').scrollIntoViewIfNeeded();
+    await fitsButton(sheet.locator('.mantine-Button-label'));
+    await fits(sheet.locator('.action-tile > span'));
+    if (name) await shot(name);
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+    await wait();
+  };
   await page.goto(base);
   const ids = await page.evaluate(async () => {
     await (await import('/src/services/demo.ts')).loadDemoData();
@@ -79,10 +94,7 @@ async function check(browser, width) {
     await fitsButton(root.locator('.suppliers-actions .mantine-Button-label'));
     await hit44(root.locator('.scroll-tabs > button[aria-selected=true]').first());
     await shot('narrow-suppliers');
-    await go('reports');
-    await root.locator('.report-actions').scrollIntoViewIfNeeded();
-    await fitsButton(root.locator('.report-actions .mantine-Button-label'));
-    await shot('narrow-export');
+    await exportFits('narrow-export');
     for (const w of [375, 320]) {
       await page.setViewportSize({ width: w, height: 844 });
       await go('parts?tab=suppliers');
@@ -90,9 +102,7 @@ async function check(browser, width) {
       await page.evaluate(async () => (await import('/src/i18n/index.ts')).setLang('en'));
       await wait();
       await fitsButton(root.locator('.suppliers-actions .mantine-Button-label'));
-      await go('reports');
-      await root.locator('.report-actions').scrollIntoViewIfNeeded();
-      await fitsButton(root.locator('.report-actions .mantine-Button-label'));
+      await exportFits();
       await page.evaluate(async () => (await import('/src/i18n/index.ts')).setLang('ru'));
       await wait();
     }

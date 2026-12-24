@@ -2,6 +2,7 @@ import { db } from '../db/db';
 import { whenParts } from '../domain/dates';
 import { formatAed } from '../domain/money';
 import { itemAmounts, itemTitle } from '../domain/items';
+import { notDraft } from '../domain/lineGroups';
 import type { Customer, Lang, Order, OrderItem, PartAsk, Vehicle } from '../domain/types';
 import { kindOf, type WaMessage } from '../domain/whatsapp';
 import i18n, { tFor } from '../i18n';
@@ -143,7 +144,8 @@ export async function quoteNews(orderId: string): Promise<boolean> {
   const t = tFor(l);
   const car = carLine(await db.vehicles.get(order.vehicleId));
   // Once for each priced state of the job (more lines later, priced again — said again).
-  const lines = (await db.items.where('orderId').equals(orderId).count()).toString();
+  // (not the manager's draft: a part put or priced there says nothing new of the quote)
+  const lines = notDraft(order, await db.items.where('orderId').equals(orderId).toArray()).length.toString();
   return tellNews('prices', { key: `quote:${orderId}:${lines}`, title: t('autopilot.newsQuote', { car, sum: formatAed(v.totalFils, l) }), body: t('autopilot.newsQuoteBody'), about: 'quote', url: `#/orders/${orderId}` });
 }
 

@@ -100,7 +100,7 @@ const names = (text: string, a: Asked): boolean => titles(a).some((n) => namesLi
 /** The message is about something this order or question does not have: another car, another part. */
 export const aboutOther = (text: string, a: Asked): boolean => !!vinIn(text) || strayWords(text, titles(a)).length > 0;
 /** Our words after the order that are about something else: another request, a car's VIN, a part the order does not have. */
-const elsewhere = (text: string, open: Asked[]): boolean => /\bprice only\b|\bvin\b|^\s*1\.\s/im.test(text) || open.every((a) => aboutOther(text, a));
+const elsewhere = (text: string, open: Asked[]): boolean => /\bprice (?:only|and availability)\b|\bwe bought it from you before\b|\bvin\b|^\s*1\.\s/im.test(text) || open.every((a) => aboutOther(text, a));
 /** Our words that ask for nothing new: «hello?», «ok bro», «?». */
 const NUDGE = /^(?:[^\p{L}\p{N}]|\b(?:hello|hi|hey|ok(?:ay)?|yes|bro|brother|boss|sir|dear|habibi|please|pls|plz|thanks?|thank|you|good|morning|afternoon|evening|reply|answer|waiting|there)\b)+$/iu;
 /** A bare small number: to «how many days», not a price. */

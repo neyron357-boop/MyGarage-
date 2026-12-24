@@ -225,7 +225,7 @@ async function launch() {
     await press(review.getByRole('button', { name: T.send }).first());
     await review.waitFor({ state: 'detached', timeout: 10000 });
     const q = await sentText(-1);
-    check(/JOB \d+ — is your price still the same\?\n1\. WATER PUMP \(original\) — 210\.00 AED \+ VAT\n\nPRICE ONLY — not an order yet\./.test(q), `the question: ${JSON.stringify(q)}`);
+    check(/JOB \d+ — is your price still the same\?\n1\. WATER PUMP \(original\) — 210\.00 AED \+ VAT/.test(q) && !/price only/i.test(q), `the question: ${JSON.stringify(q)}`);
     await wait(600);
     await open();
     check(T.asked.test(await text(line(0))), `the row says it was asked: ${await text(line(0))}`);

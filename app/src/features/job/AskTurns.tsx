@@ -3,7 +3,8 @@ import { IconListNumbers, IconPlayerPause } from '@tabler/icons-react';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dubaiTime } from '../../domain/dates';
-import { stepFace, turnView, type StepFace } from '../../domain/askTurns';
+import { stepFace, turnView, type AskTurns, type StepFace } from '../../domain/askTurns';
+import { draftLines } from '../../domain/lineGroups';
 import { shortSupplier } from '../../domain/suppliers';
 import type { OrderItem, Supplier } from '../../domain/types';
 import { db } from '../../db/db';
@@ -20,11 +21,13 @@ import { useWaSel } from '../../ui/waSel';
  * when («если молчит или нет в наличии»), how many parts still have no price; «Следующему сейчас» and «Стоп» (with «Отменить»).
  * Over because every part got a price: «Цены есть — 2 не спрошены» for a while, so it is seen that nobody else was bothered.
  */
-export function AskTurnsRow({ b }: { b: OrderBundle }) {
+export function AskTurnsRow({ b, draft }: { b: OrderBundle; /** The manager's draft is open (v1.118): the queues of its parts — and only there. */ draft?: boolean }) {
   const { t } = useTranslation();
   const { run, busy } = useAction({ exclusive: true });
-  const all = b.order.askTurns ?? [];
-  const q = activeTurns(b.order).at(-1) ?? all.filter((x) => x.done?.why === 'priced' && Date.now() - Date.parse(x.done.at) < 6 * 3600_000).at(-1);
+  const aside = new Set(draftLines(b.order, b.items).map((i) => i.id));
+  const ofTab = (x: AskTurns) => (draft ? x.parts.some((id) => aside.has(id)) : !x.parts.length || x.parts.some((id) => !aside.has(id)));
+  const all = (b.order.askTurns ?? []).filter(ofTab);
+  const q = activeTurns({ askTurns: all }).at(-1) ?? all.filter((x) => x.done?.why === 'priced' && Date.now() - Date.parse(x.done.at) < 6 * 3600_000).at(-1);
   const keys = q ? q.steps.map((s) => s.key) : [];
   useOutboxKeys(keys);
   const faceKey = useWaSel((st) => keys.map((k) => `${st.outbox[k]?.state ?? ''}|${st.outbox[k]?.after ?? ''}|${st.outbox[k]?.at ?? ''}|${st.outbox[k]?.heard ?? ''}|${st.outbox[k]?.done ?? ''}`).join(','));

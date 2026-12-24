@@ -4,18 +4,23 @@ import { db, GarageDB, setDb, uid } from '../db/db';
 import { buyWords, clientStep, ownerStep, type BuyPay } from '../domain/buyOk';
 import { buildHistory } from '../domain/jobHistory';
 import { jobGallery } from '../domain/jobGallery';
-import { agreeByClient, askOwner, buyGate, buyKey, buysGoing, confirmByOwner, onOrdersStopped, openBuyOf, ownerAskOnWay, startBuyWatch, takeBackClient, takeBackOk } from './buyOk';
+import { agreeByClient, askOwner, backToDraft, buyGate, buyKey, buysGoing, confirmByOwner, onOrdersStopped, openBuyOf, ownerAskOnWay, startBuyWatch, takeBackClient, takeBackOk, takeOutOfDraft } from './buyOk';
 import { createCustomer } from './customers';
-import { addItem, sendVersion } from './estimate';
+import { nowIso } from '../domain/dates';
+import { addItem, recordDecisions, sendVersion } from './estimate';
+import { jobDocs } from '../features/job/jobDocs';
 import { quickInvoice } from './money';
-import { dropLine, repriceLine } from './flow';
+import { dropLine, repriceLine, reviseLine, syncStage, takeBack } from './flow';
 import { versionMessage } from './messages';
 import { lockOrder } from './orderLock';
 import { SyncError } from './sync/api';
 import { checkIn, deleteJob, loadOrderBundle, restoreJob } from './orders';
 import { ensureSeed } from './seed';
 import { madeJob, undoMade } from './aiJobUndo';
-import { addLineGroup, markGroupsSent } from './lineGroups';
+import { draftGroup, draftLines, asOnJob } from '../domain/lineGroups';
+import { liveLines } from '../domain/flow';
+import { ensureLink, pageForSheet } from './clientPage';
+import { addLineGroup, markGroupsSent, moveToGroup } from './lineGroups';
 import { orderedByHand, orderFromSupplier } from './supplierOrder';
 import { retrySend, saveWaAuto, sendAsked } from './waAuto';
 import { resetWaAsks, waAsks } from './waConfirm';
@@ -525,6 +530,304 @@ describe('the owner’s yes', () => {
   });
 });
 
+/* v1.118 (№137, the owner: «сделай так чтобы из черновика тоже было отправлят заказы и тд»). */
+describe('ordered from the manager’s draft', () => {
+  /** The job of `buy` with a draft: a radiator and a hose of the same shop. */
+  async function withDraft(type: 'individual' | 'company' = 'individual') {
+    const j = await buy(type);
+    const d = (await addLineGroup(j.o.id, 'draft')).id;
+    const rad = await addItem(j.o.id, { kind: 'part', block: 'A', titleEn: 'SECRET RADIATOR', qty: 1, unitPriceFils: 50000, group: d });
+    const hose = await addItem(j.o.id, { kind: 'part', block: 'A', titleEn: 'SECRET HOSE', qty: 1, unitPriceFils: 7000, group: d });
+    const ask = [{ itemId: rad.id, costFils: 30000, supplierId: j.shop }];
+    const order = () => orderFromSupplier(j.o.id, j.shop, [{ itemId: rad.id, costFils: 30000 }], { by: 'deliver' }, 'cash');
+    const draft = async () => draftLines((await db.orders.get(j.o.id))!, await db.items.where('orderId').equals(j.o.id).toArray()).map((i) => i.titleEn);
+    const counted = async () => liveLines(await db.items.where('orderId').equals(j.o.id).toArray()).map((i) => i.titleEn);
+    const page = async () => JSON.stringify(await pageForSheet((await ensureLink((await db.orders.get(j.o.id))!.vehicleId)).id));
+    return { ...j, d, rad, hose, ask, order, draft, counted, page };
+  }
+
+  it('a line still in the draft is never ordered; the customer’s yes takes these parts — and only them — into the job, agreed to', async () => {
+    const { o, d, rad, ask, order, draft, counted, orders } = await withDraft();
+    await expect(order()).rejects.toMatchObject(code('buyOk.err.gone'));
+    await expect(confirmByOwner(o.id, { by: 'spoken' }, ask, 'cash')).rejects.toMatchObject(code('buyOk.err.client'));
+    expect(await draft()).toEqual(['SECRET RADIATOR', 'SECRET HOSE']);
+    const yes = await agreeByClient(o.id, [rad.id], { by: 'shot', files: [shot()] });
+    expect([yes.itemIds, yes.moved?.draft.id]).toEqual([[rad.id], d]);
+    expect([await state(rad.id), (await db.items.get(rad.id))!.unconfirmed, (await db.items.get(rad.id))!.group === d]).toEqual(['approved', undefined, false]);
+    expect(await draft()).toEqual(['SECRET HOSE']);
+    expect(await counted()).toEqual(expect.arrayContaining(['WATER PUMP', 'THERMOSTAT', 'SECRET RADIATOR']));
+    expect(await counted()).not.toContain('SECRET HOSE');
+    // then as any purchase: the owner, the shop
+    await expect(order()).rejects.toMatchObject(code('buyOk.err.owner', 'SECRET RADIATOR'));
+    expect((await confirmByOwner(o.id, { by: 'spoken' }, ask, 'cash')).moved).toBeUndefined();
+    await order();
+    expect(orders()).toHaveLength(1);
+  });
+
+  it('«Отменить» — back in the draft as they were, the tab too; the customer’s page has no trace of them', async () => {
+    const { o, d, rad, hose, draft, counted, page } = await withDraft();
+    const was = await db.items.get(rad.id);
+    expect(await page()).not.toContain('SECRET');
+    const yes = await agreeByClient(o.id, [rad.id, hose.id], { by: 'spoken' });
+    expect(draftGroup((await db.orders.get(o.id))!)).toBeUndefined();
+    expect(await page()).toContain('SECRET RADIATOR');
+    await yes.undo();
+    expect(draftGroup((await db.orders.get(o.id))!)?.id).toBe(d);
+    expect(await draft()).toEqual(['SECRET RADIATOR', 'SECRET HOSE']);
+    expect((await counted()).some((x) => x?.includes('SECRET'))).toBe(false);
+    const now = await db.items.get(rad.id);
+    expect([now!.approvalState, now!.unconfirmed, now!.group, now!.lastVersionId, now!.introducedInVersionId]).toEqual(['draft', 'group', d, was!.lastVersionId, was!.introducedInVersionId]);
+    expect(await page()).not.toContain('SECRET');
+    expect((await db.versions.where('orderId').equals(o.id).toArray()).map((v) => v.status)).toEqual(['withdrawn']);
+    // …and agreed to again
+    await agreeByClient(o.id, [rad.id], { by: 'spoken' });
+    expect(await state(rad.id)).toBe('approved');
+  });
+
+  it('a yes to nothing is not a yes: a part gone from the job meanwhile — said, nothing kept, nothing moved', async () => {
+    const { o, rad, draft } = await withDraft();
+    await db.items.update(rad.id, { unconfirmed: true });
+    await expect(agreeByClient(o.id, [rad.id], { by: 'shot', files: [shot()] })).rejects.toMatchObject(code('buyOk.err.gone'));
+    expect(await types(o.id)).toEqual([]);
+    expect((await loadOrderBundle(o.id))!.media.filter((m) => m.slot === 'buyClientOk')).toEqual([]);
+    expect(await draft()).toEqual(['SECRET HOSE']);
+  });
+
+  it('a company is not asked: asking the owner leaves the parts in the draft, his yes takes them; «Отменить» — back', async () => {
+    const { o, d, rad, ask, order, draft, orders } = await withDraft('company');
+    await saveWaAuto('boss', { to: { chat: '971501119999@c.us', name: 'Owner' } } as never);
+    expect((await askOwner(o.id, ask, 'cash')).state).toBe('confirm');
+    expect(await draft()).toEqual(['SECRET RADIATOR', 'SECRET HOSE']);
+    await sendAsked(waAsks().filter((a) => a.item.ownerBuy));
+    const b = (await loadOrderBundle(o.id))!;
+    // the job's own tab knows nothing of it, the draft's does
+    expect(openBuyOf(b)).toBeUndefined();
+    expect(openBuyOf({ events: b.events, items: asOnJob(b.order, b.items, [rad.id]) })?.state).toBe('asked');
+    const ok = await confirmByOwner(o.id, { by: 'spoken' }, ask, 'cash');
+    expect(ok.moved?.were.lines.map((l) => l.id)).toEqual([rad.id]);
+    expect(await draft()).toEqual(['SECRET HOSE']);
+    await ok.undo();
+    expect(await draft()).toEqual(['SECRET RADIATOR', 'SECRET HOSE']);
+    expect((await db.items.get(rad.id))!.group).toBe(d);
+    // his word given and the part put back by hand: into the job again before it is ordered
+    await confirmByOwner(o.id, { by: 'spoken' }, ask, 'cash');
+    const moved = (await db.items.get(rad.id))!;
+    await db.items.update(rad.id, { group: d, unconfirmed: 'group' });
+    await expect(order()).rejects.toMatchObject(code('buyOk.err.gone'));
+    const took = (await takeOutOfDraft(o.id, [rad.id]))!;
+    expect((await db.items.get(rad.id))!.group).toBe(moved.group);
+    await order();
+    expect(orders()).toHaveLength(1);
+    startBuyWatch();
+    await backToDraft(took);
+    expect(await draft()).toEqual(['SECRET RADIATOR', 'SECRET HOSE']);
+    // its order, not sent yet, goes with it
+    expect(orders()).toHaveLength(0);
+  });
+
+  it('the yes taken back leaves nothing of the draft for the customer: not on his page though a part was once in a quote he got, nor in the quote the chat sends again', async () => {
+    const { o, rad, hose, pump, d, draft, page } = await withDraft();
+    // the radiator was in a quote that went, was taken back and put in the draft; the hose he never heard of
+    await moveToGroup([rad.id], (await db.orders.get(o.id))!.lineGroups![0].id);
+    await sendVersion(o.id, { via: 'whatsapp' });
+    await agreeByClient(o.id, [pump.id], { by: 'spoken' });
+    await takeBack([rad.id]);
+    await moveToGroup([rad.id], d);
+    expect((await draft()).sort()).toEqual(['SECRET HOSE', 'SECRET RADIATOR']);
+    const before = (await db.versions.where('orderId').equals(o.id).toArray()).map((v) => [v.number, v.status]);
+    const yes = await agreeByClient(o.id, [rad.id, hose.id], { by: 'spoken' });
+    expect(await page()).toContain('SECRET HOSE');
+    await yes.undo();
+    expect((await draft()).sort()).toEqual(['SECRET HOSE', 'SECRET RADIATOR']);
+    expect(await page()).not.toContain('SECRET HOSE');
+    const after = (await db.versions.where('orderId').equals(o.id).toArray()).sort((a, b) => a.number - b.number);
+    expect(after.slice(0, before.length).map((v) => [v.number, v.status])).toEqual(before);
+    expect(after.at(-1)!.status).toBe('withdrawn');
+    // «＋» → «Смета» in the chat: the last one he has, not the one taken back
+    const again = jobDocs((await loadOrderBundle(o.id))!).estimate;
+    if (again && !again.fresh) expect((await again.make()).text).not.toContain('SECRET HOSE');
+    expect(again?.again?.number).not.toBe(after.at(-1)!.number);
+  });
+
+  it('the yes was what started the work: undone — the job is where it was, the page does not say it is being worked on', async () => {
+    const { o, d, page } = await withDraft();
+    await db.items.where('orderId').equals(o.id).delete();
+    // (a battery is fitted for nothing: with a price of the work still to say, the job stands)
+    const rad = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'CAR BATTERY', qty: 1, unitPriceFils: 45000, group: d });
+    const was = (await db.orders.get(o.id))!;
+    const yes = await agreeByClient(o.id, [rad.id], { by: 'spoken' });
+    expect((await db.orders.get(o.id))!.stage).toBe('in_progress');
+    await yes.undo();
+    const now = (await db.orders.get(o.id))!;
+    expect([now.stage, now.stageChangedAt]).toEqual([was.stage, was.stageChangedAt]);
+    expect((await db.events.where('orderId').equals(o.id).toArray()).map((e) => e.type)).toContain('answer_undone');
+    expect(await page()).not.toMatch(/"(state|type|kind)":"work"/);
+    // × in the sheet of a yes said before it was opened (no «Отменить» at hand) — the same
+    await agreeByClient(o.id, [rad.id], { by: 'spoken' });
+    await takeBackClient(o.id, [rad.id]);
+    expect((await db.orders.get(o.id))!.stage).toBe(was.stage);
+    // moved on since by hand — as it is
+    const again = await agreeByClient(o.id, [rad.id], { by: 'spoken' });
+    await db.orders.update(o.id, { stage: 'ready', stageChangedAt: '2026-12-24T12:00:00.000Z' });
+    await again.undo();
+    expect((await db.orders.get(o.id))!.stage).toBe('ready');
+  });
+
+  it('× of some of the parts of one yes: those are back in the draft, the others keep it — and can be taken back later', async () => {
+    const { o, rad, hose, draft } = await withDraft();
+    const yes = await agreeByClient(o.id, [rad.id, hose.id], { by: 'spoken' });
+    await yes.undo([hose.id]);
+    expect(await draft()).toEqual(['SECRET HOSE']);
+    expect([await state(rad.id), (await db.items.get(rad.id))!.unconfirmed]).toEqual(['approved', undefined]);
+    // the first of them ordered meanwhile: its yes and its place stay
+    await db.items.update(rad.id, { procurementStatus: 'ordered' });
+    await yes.undo([hose.id]);
+    expect([await state(rad.id), await draft()]).toEqual(['approved', ['SECRET HOSE']]);
+    await db.items.update(rad.id, { procurementStatus: 'needed' });
+    await yes.undo([rad.id]);
+    expect((await draft()).sort()).toEqual(['SECRET HOSE', 'SECRET RADIATOR']);
+  });
+
+  it('× of a part of a yes: the customer has no trace of it — his page, its PDF, «Смета» of the chat; the rest of the yes is there', async () => {
+    const { o, rad, hose, page } = await withDraft();
+    const yes = await agreeByClient(o.id, [rad.id, hose.id], { by: 'spoken' });
+    const v = (await db.versions.where('orderId').equals(o.id).toArray())[0];
+    await db.media.add({ id: uid(), ownerType: 'version', ownerId: v.id, kind: 'pdf', slot: 'document_pdf', createdAt: nowIso(), mimeType: 'application/pdf' } as never);
+    const file = async () => (JSON.parse(await page()) as { page: { visits: { quotes?: { lines: { name: string }[]; total: number; file?: string }[] }[] } }).page.visits.flatMap((x) => x.quotes ?? []);
+    expect((await file()).map((q) => [q.lines.length, !!q.file])).toEqual([[2, true]]);
+    const all = (await file())[0].total;
+    await yes.undo([hose.id]);
+    expect(await page()).not.toContain('SECRET HOSE');
+    expect((await file()).map((q) => [q.lines.map((l) => l.name), q.total < all, q.file])).toEqual([[['SECRET RADIATOR'], true, undefined]]);
+    const again = jobDocs((await loadOrderBundle(o.id))!).estimate!;
+    if (!again.fresh) {
+      const text = (await again.make()).text;
+      expect(text).toContain('SECRET RADIATOR');
+      expect(text).not.toContain('SECRET HOSE');
+    }
+    // (the record itself is as it was)
+    expect(await db.versions.get(v.id)).toMatchObject({ status: 'answered', items: v.items });
+    // agreed to again — on the page again
+    await agreeByClient(o.id, [hose.id], { by: 'spoken' });
+    expect(await page()).toContain('SECRET HOSE');
+  });
+
+  it('two yeses one after the other, × of the first: the second one’s record showed both — «Смета» of the chat shows what is agreed now', async () => {
+    const { o, rad, hose, page } = await withDraft();
+    // (nothing else on the job: a price still to say would make a new quote of it)
+    await db.items.bulkDelete((await db.items.where('orderId').equals(o.id).toArray()).filter((i) => ![rad.id, hose.id].includes(i.id)).map((i) => i.id));
+    const first = await agreeByClient(o.id, [rad.id], { by: 'spoken' });
+    await agreeByClient(o.id, [hose.id], { by: 'spoken' });
+    const labour = (await db.items.where('orderId').equals(o.id).toArray()).filter((i) => i.approvalState !== 'approved' && i.kind !== 'discount');
+    await db.items.bulkDelete(labour.map((i) => i.id));
+    const whole = (await db.versions.where('orderId').equals(o.id).sortBy('number')).at(-1)!;
+    expect(whole.whole?.items.map((i) => i.itemId)).toContain(rad.id);
+    await first.undo();
+    expect(await page()).not.toContain('SECRET RADIATOR');
+    const again = jobDocs((await loadOrderBundle(o.id))!).estimate!;
+    expect(again.fresh).toBe(false);
+    const text = (await again.make()).text;
+    expect(text).toContain('SECRET HOSE');
+    expect(text).not.toContain('SECRET RADIATOR');
+  });
+
+  it('an ordinary job, × of one of two parts he agreed to at once: the page says only the other', async () => {
+    const { o, pump, thermo, page } = await withDraft();
+    await agreeByClient(o.id, [pump.id, thermo.id], { by: 'spoken' });
+    expect(await page()).toContain('THERMOSTAT');
+    await takeBackClient(o.id, [thermo.id]);
+    const p = JSON.parse(await page()) as { page: { visits: { quotes?: { lines: { name: string }[] }[] }[] } };
+    expect(p.page.visits.flatMap((x) => x.quotes ?? []).map((q) => q.lines.map((l) => l.name))).toEqual([['WATER PUMP']]);
+  });
+
+  it('the stage goes back only by the yes that moved it — not by one that moved nothing, and also when the work began later than he said yes', async () => {
+    const { o } = await withDraft();
+    await db.items.where('orderId').equals(o.id).delete();
+    const a = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'CAR BATTERY', qty: 1, unitPriceFils: 45000 });
+    const start = (await db.orders.get(o.id))!.stage;
+    const v = await sendVersion(o.id, { via: 'whatsapp' });
+    await recordDecisions(v.id, [{ itemId: a.id, decision: 'approve' }], 'messenger');
+    await syncStage(o.id);
+    const { stage } = (await db.orders.get(o.id))!;
+    expect(stage).not.toBe(start);
+    // «Изменить» of what he agreed to by the quote; a yes to another part by mistake — «Отменить»: the work he started is as it was
+    await reviseLine(a.id);
+    const b = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'WIPER BLADES', qty: 1, unitPriceFils: 5000 });
+    const yes = await agreeByClient(o.id, [b.id], { by: 'spoken' });
+    await yes.undo();
+    expect((await db.orders.get(o.id))!.stage).toBe(stage);
+    // …the same line agreed to aloud after his answer to the quote, taken back: it was his answer that began the work
+    const same = await agreeByClient(o.id, [a.id], { by: 'spoken' });
+    await same.undo();
+    expect((await db.orders.get(o.id))!.stage).toBe(stage);
+  });
+
+  it('a line only printed beside the yes and put among the recommendations since: the quote keeps its PDF on the page', async () => {
+    const { o, pump, thermo, page } = await withDraft();
+    await agreeByClient(o.id, [pump.id], { by: 'spoken' });
+    const v = (await db.versions.where('orderId').equals(o.id).toArray())[0];
+    expect(v.whole?.items.map((i) => i.itemId)).toContain(thermo.id);
+    await db.media.add({ id: uid(), ownerType: 'version', ownerId: v.id, kind: 'pdf', slot: 'document_pdf', createdAt: nowIso(), mimeType: 'application/pdf' } as never);
+    const files = async () => (JSON.parse(await page()) as { page: { visits: { quotes?: { file?: string }[] }[] } }).page.visits.flatMap((x) => x.quotes ?? []).map((q) => !!q.file);
+    expect(await files()).toEqual([true]);
+    const advice = await addLineGroup(o.id, 'advice');
+    await moveToGroup([thermo.id], advice.id);
+    expect(await files()).toEqual([true]);
+    // in the manager's draft it is not to be seen anywhere
+    const d = draftGroup((await db.orders.get(o.id))!)!.id;
+    await moveToGroup([thermo.id], d);
+    expect(await files()).toEqual([false]);
+  });
+
+  it('a yes taken back in part, the rest off the job since: «Смета» of the chat is not an empty quote', async () => {
+    const { o, rad, hose } = await withDraft();
+    await db.items.bulkDelete((await db.items.where('orderId').equals(o.id).toArray()).filter((i) => ![rad.id, hose.id].includes(i.id)).map((i) => i.id));
+    const yes = await agreeByClient(o.id, [rad.id, hose.id], { by: 'spoken' });
+    await yes.undo([hose.id]);
+    await db.items.update(rad.id, { approvalState: 'cancelled' });
+    await db.items.bulkDelete((await db.items.where('orderId').equals(o.id).toArray()).filter((i) => ![rad.id, hose.id].includes(i.id)).map((i) => i.id));
+    expect(jobDocs((await loadOrderBundle(o.id))!).estimate).toBeUndefined();
+  });
+
+  it('the work began half a minute after the yes (the price of the work was missing): taken back — the job is where it was', async () => {
+    const { o } = await withDraft();
+    await db.items.where('orderId').equals(o.id).delete();
+    const a = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'CAR BATTERY', qty: 1, unitPriceFils: 45000 });
+    const work = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'SOMETHING TO PRICE', qty: 1, unitPriceFils: 0 });
+    const was = (await db.orders.get(o.id))!.stage;
+    await agreeByClient(o.id, [a.id], { by: 'spoken' });
+    expect((await db.orders.get(o.id))!.stage).toBe(was);
+    // (as if said earlier)
+    const d = (await db.decisions.where('orderId').equals(o.id).toArray())[0];
+    await db.items.delete(work.id);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse(d.decidedAt) + 30_000 });
+    try {
+      await syncStage(o.id);
+      expect((await db.orders.get(o.id))!.stage).toBe('in_progress');
+      await takeBackClient(o.id, [a.id]);
+      expect((await db.orders.get(o.id))!.stage).toBe(was);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('an order on its way to the shop cannot be stopped: the part stays the job’s, not in the draft', async () => {
+    const { o, d, rad, ask, order, draft, orders } = await withDraft('company');
+    await confirmByOwner(o.id, { by: 'spoken' }, ask, 'cash');
+    await db.items.update(rad.id, { group: d, unconfirmed: 'group' });
+    const took = (await takeOutOfDraft(o.id, [rad.id]))!;
+    await order();
+    says = 'queued';
+    await sendAsked(orders());
+    busy = true;
+    await expect(backToDraft(took)).rejects.toMatchObject(code('wa.confirm.notBack'));
+    expect(await draft()).toEqual(['SECRET HOSE']);
+    expect((await db.items.get(rad.id))!.unconfirmed).toBeUndefined();
+    busy = false;
+    says = 'sent';
+  });
+});
+
 describe('the customer’s yes', () => {
   it('only these parts: a draft by a version of only it — answered, not «sent»; one waiting — by its own quote', async () => {
     const { o, pump, thermo, ids } = await buy();
@@ -550,6 +853,8 @@ describe('the customer’s yes', () => {
     await yes.undo();
     expect([await state(pump.id), await state(later.id)]).toEqual(['draft', 'draft']);
     expect(await db.decisions.where('orderId').equals(o.id).count()).toBe(2);
+    // (v1.118: the record of a yes taken back whole says nothing on the customer's page; the quote he got stays as it was)
+    expect((await db.versions.where('orderId').equals(o.id).toArray()).sort((a, b) => a.number - b.number).map((v) => v.status)).toEqual(['sent', 'withdrawn']);
   });
 
   it('taken back later — the order of the parts not sent yet is dropped, and the shop waits for the customer again', async () => {

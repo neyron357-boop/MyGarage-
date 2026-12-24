@@ -359,7 +359,7 @@ function ours(line: string): boolean {
   const l = line.trim();
   if (!l) return true;
   if (/^(vin\b|made in\b|price and availability|diagrams in the photos|photos of the (?:car|parts)|used parts|part no\b|part:|tyres: size, year\b)/i.test(l)) return true;
-  // v1.113: our order, our question about an old price, «PRICE ONLY» (domain/shopTalk.ts)
+  // v1.113: our order, our question about an old price, «PRICE ONLY» of the requests before v1.118 (domain/shopTalk.ts)
   if (isShopWord(l)) return true;
   if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(l)) return true;
   // v1.19: our signature under the request, pasted back with it

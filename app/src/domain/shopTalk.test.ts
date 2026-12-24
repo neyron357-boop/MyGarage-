@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dubaiAt } from './dates';
 import { priceSaidAt } from './offerSource';
-import { isShopHead, isShopTotal, isShopWord, orderHead, priceOldDays, PRICE_ONLY, RETURN_ASK, RETURN_ASK_USED, shopWord, stillHead, stillSaid, termsSaid, WHEN_HERE } from './shopTalk';
+import { isShopHead, isShopTotal, isShopWord, orderHead, priceOldDays, RETURN_ASK, RETURN_ASK_USED, shopWord, stillHead, stillSaid, termsSaid, WHEN_HERE } from './shopTalk';
 
 /* v1.113 (the calm-decisions audit, release 2): the garage's words to a shop, and what is read out of its answers — nothing guessed. */
 
@@ -9,7 +9,7 @@ const noon = dubaiAt('2026-12-23', 12);
 
 describe('our own words to a shop', () => {
   it('are known when sent back', () => {
-    for (const l of [orderHead(512, 'deliver'), orderHead(512, 'pickup'), orderHead(undefined, 'deliver'), stillHead(7), stillHead(undefined), PRICE_ONLY, WHEN_HERE, RETURN_ASK, RETURN_ASK_USED, 'Total with VAT: 1,260.00 AED', 'Total: 385.00 AED, no VAT', 'We will collect today at 17:00.', 'Please deliver to the garage.', 'Please keep for us:']) expect(isShopWord(l) || isShopHead(l) || isShopTotal(l), l).toBe(true);
+    for (const l of [orderHead(512, 'deliver'), orderHead(512, 'pickup'), orderHead(undefined, 'deliver'), stillHead(7), stillHead(undefined), 'PRICE ONLY — not an order yet.', WHEN_HERE, RETURN_ASK, RETURN_ASK_USED, 'Total with VAT: 1,260.00 AED', 'Total: 385.00 AED, no VAT', 'We will collect today at 17:00.', 'Please deliver to the garage.', 'Please keep for us:']) expect(isShopWord(l) || isShopHead(l) || isShopTotal(l), l).toBe(true);
     for (const l of ['TOTAL 1260 + VAT', 'order 1 hour', 'price only 180', '7 days return', 'ORDER 512 ready', 'total 385', 'Total: 450.00 AED']) expect(isShopWord(l), l).toBe(false);
   });
   it('an order and a price question are told apart, with the job’s number', () => {

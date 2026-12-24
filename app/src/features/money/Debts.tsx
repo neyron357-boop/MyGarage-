@@ -785,7 +785,7 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
           </Group>
         </Stack>
       )}
-      <SheetFor value={entry}>{(e, o) => <EntryDetails opened={o} entry={e} label={t('cashReason.credit_payment')} cats={data?.cats} onClose={() => setShown(null)} />}</SheetFor>
+      <SheetFor value={entry}>{(e, o) => <EntryDetails opened={o} entry={e} label={t('cashReason.credit_payment')} cats={data?.cats} onClose={() => setShown(null)} onReport={() => (setShown(null), onClose())} />}</SheetFor>
     </Modal>
   );
 }

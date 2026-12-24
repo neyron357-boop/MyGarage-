@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
  * Usage: BASE_URL=http://localhost:5191/ node e2e/overflow.cjs
  */
 const BASE = process.env.BASE_URL || 'http://localhost:5173/';
-const ROUTES = ['#/', '#/money?tab=book', '#/money?tab=cash', '#/money?tab=expenses', '#/money?tab=salaries', '#/money?tab=debts', '#/money?tab=debts&side=owe', '#/money/payments', '#/customers', '#/parts', '#/parts?tab=suppliers', '#/reports', '#/service', '#/more', '#/notes', '#/settings', '#/notify'];
+const ROUTES = ['#/', '#/money?tab=book', '#/money?tab=cash', '#/money?tab=expenses', '#/money?tab=salaries', '#/money?tab=debts', '#/money?tab=debts&side=owe', '#/money/payments', '#/customers', '#/parts', '#/parts?tab=suppliers', '#/money/tracker', '#/money/tracker?tab=invoices', '#/service', '#/more', '#/notes', '#/settings', '#/notify'];
 
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome' });

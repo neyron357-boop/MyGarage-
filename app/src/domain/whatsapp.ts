@@ -436,6 +436,9 @@ export const unreadTotal = (chats: WaChat[]): number => chats.reduce((n, c) => (
 
 /* ---------- A message, in a few words ---------- */
 
+/** «Переслать»: not a deleted message nor a call — WhatsApp has nothing of them to pass on (v1.118). */
+export const canForward = (m: { type: string; pending?: boolean; failed?: boolean }) => !m.pending && !m.failed && !['gone', 'call'].includes(kindOf(m.type));
+
 export type WaKind = 'text' | 'photo' | 'video' | 'voice' | 'audio' | 'file' | 'sticker' | 'place' | 'card' | 'call' | 'gone' | 'poll' | 'other';
 
 export function kindOf(type: string): WaKind {

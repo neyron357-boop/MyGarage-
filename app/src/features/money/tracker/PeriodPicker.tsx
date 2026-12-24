@@ -10,9 +10,8 @@ import { SimpleGrid } from '../../../ui/SimpleGrid';
 import './tracker.css';
 
 /*
- * The days a money screen is of — a day, a week, a month, any days — with the step to the one before and after it. One picker for the
- * Money Tracker and «Отчёт» (v1.116: the report had only today, the last 7 days and this month — no way to look at last month or
- * yesterday but by typing two dates). It lives in the address, so a figure tapped on one opens the other on the same days.
+ * The days a money screen is of — a day, a week, a month, any days — with the step to the one before and after it. They live in the
+ * address: every tab of the Money Tracker is of the same days, and so is an old address of «Отчёт» (v1.118).
  */
 
 export type PeriodKind = 'day' | 'week' | 'month' | 'custom';
@@ -60,12 +59,6 @@ export function askedPeriod(params: URLSearchParams): AskedPeriod {
   const kind = (KINDS as string[]).includes(params.get('p') ?? '') ? (params.get('p') as PeriodKind) : 'month';
   const month = monthParam(params.get('m')) ?? monthKey();
   return { kind, month, today, period: periodFor(kind, { day: dayParam(params.get('d')) ?? today, month, from: dayParam(params.get('from')), to: dayParam(params.get('to')) }, today) };
-}
-
-/** The same period in the address of another money screen. */
-export function periodQuery({ kind, month, period }: Pick<AskedPeriod, 'kind' | 'month' | 'period'>): string {
-  const q: Record<string, string> = kind === 'month' ? { p: kind, m: month } : kind === 'custom' ? { p: kind, from: period.from, to: period.to } : { p: kind, d: period.from };
-  return new URLSearchParams(q).toString();
 }
 
 export function PeriodPicker({ asked, onSet }: { asked: AskedPeriod; onSet: (patch: Record<string, string | undefined>) => void }) {

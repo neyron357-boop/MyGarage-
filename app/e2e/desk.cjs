@@ -368,8 +368,8 @@ async function launchBrowser() {
       await shot('08-parts');
       await go('#/parts?tab=suppliers', 900);
       await shot('08b-suppliers');
-      await go('#/reports', 900);
-      await shot('09-reports');
+      await go('#/money/tracker?tab=invoices', 900);
+      await shot('09-tracker-invoices');
       await go('#/notes', 900);
       await shot('10-notes');
       await go('#/settings', 900);

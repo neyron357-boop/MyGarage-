@@ -134,7 +134,7 @@ async function drawn(page, list, file) {
       ['service', '#/service'],
       ['notes', '#/notes'],
       ['notify', '#/notify'],
-      ['reports', '#/reports'],
+      ['money-tracker', '#/money/tracker'],
       ['more', '#/more'],
       ['settings', '#/settings'],
     ])

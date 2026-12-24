@@ -15,7 +15,7 @@ import { loadReportRecords, reportFor } from './report';
 import { ensureSeed } from './seed';
 
 /*
- * v1.116: a car's profit is one figure — «Прибыль» on the job, its row in «Отчёт», the owner's check — whatever its costs were written as.
+ * v1.116: a car's profit is one figure — «Прибыль» on the job, its row on «Инвойсы», the owner's check — whatever its costs were written as.
  * Invented jobs through the app's own services.
  */
 const at = (day: string, hhmm = '10:00') => vi.setSystemTime(new Date(`${day}T${hhmm}:00+04:00`));

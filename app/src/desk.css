@@ -355,7 +355,7 @@ html.desk .page-shell[data-page='board'] {
 }
 /* A job (its lines and the car beside them) and the lists (their tables): wide, still read in one sweep — and as wide
    as a 1920 window gives, so on the garage's screen they end where the toolbar's buttons do. */
-html.desk .page-shell:is([data-page='job'], [data-page='customers'], [data-page='parts'], [data-page='money'], [data-page='search'], [data-page='reports'], [data-page='customers-one'], [data-page='vehicles-one']) {
+html.desk .page-shell:is([data-page='job'], [data-page='customers'], [data-page='parts'], [data-page='money'], [data-page='search'], [data-page='customers-one'], [data-page='vehicles-one']) {
   --page-max: 1600px;
 }
 /* The notes, a single screen of a job: a readable column. A new job is a form. */

@@ -86,13 +86,14 @@ function firstOf<T>(list: T[], n: number, fit: (x: T) => boolean): T[] {
   return out;
 }
 
-export function SupplierAskSheet({ b, opened, onClose }: { b: OrderBundle; opened: boolean; onClose: () => void }) {
+/** `draft` (v1.118, №137) — opened on the manager's draft: only its parts are asked about; else the job's, never the draft's. */
+export function SupplierAskSheet({ b, opened, onClose, draft = false }: { b: OrderBundle; opened: boolean; onClose: () => void; draft?: boolean }) {
   const { t } = useTranslation();
   const lang = useLang();
   const errorText = useErrorText();
   // (v1.108: calm, from the tables as they are kept — the WhatsApp of eight of them is looked up while the list is scrolled, each word of it
   // put a thousand suppliers in order anew)
-  const data = useCalmQuery(JOB_SUPPLIER_TABLES, () => (opened ? suppliersForJob(b.order.id, lang, wholeTable) : Promise.resolve(undefined)), [b.order.id, lang, opened], 1000);
+  const data = useCalmQuery(JOB_SUPPLIER_TABLES, () => (opened ? suppliersForJob(b.order.id, lang, wholeTable, draft) : Promise.resolve(undefined)), [b.order.id, lang, opened, draft], 1000);
   // v1.24: the parts the garage's own shelf has — not picked at first (not to ask for what is here), said on their row
   const shelf = useCalmQuery(['stock', 'items'], () => (opened ? stockForJob(b.order.id) : Promise.resolve(undefined)), [b.order.id, opened], 800);
   const canSend = useWaSel(waReady);

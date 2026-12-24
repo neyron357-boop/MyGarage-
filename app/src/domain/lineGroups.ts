@@ -45,7 +45,12 @@ export function adviceLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[]
   return items.filter((i) => i.group === g.id && i.kind !== 'discount' && i.approvalState === 'draft').sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.createdAt.localeCompare(b.createdAt));
 }
 
-/** v1.108 (№122): the manager's own draft — a group of the job that nobody else ever sees. At most one a job, after the work's tabs. */
+/**
+ * v1.108 (№122): the manager's own draft — a group of the job the customer never sees, in no document and no total. At most one a job,
+ * after the work's tabs. v1.118 (№137, the owner: «сделай так чтобы из черновика тоже было отправлят заказы и тд»): the shops are asked
+ * prices from it, its lines stay in it; the first yes to a purchase (the customer's; of one who is not asked — the garage owner's) takes
+ * those parts into the job (services/buyOk.ts). A yes is never kept on a line still in the draft: it would count and could not leave.
+ */
 export const isDraftGroup = (order: Pick<Order, 'lineGroups'>, id: string | undefined): boolean => !!id && !!order.lineGroups?.some((g) => g.id === id && g.draft);
 export const draftGroup = (order: Pick<Order, 'lineGroups'>): LineGroup | undefined => order.lineGroups?.find((g) => g.draft);
 /** A group of the job's work — neither its recommendations nor the draft. */
@@ -58,9 +63,15 @@ export function draftLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[])
   if (!g) return [];
   return items.filter((i) => i.group === g.id && i.kind !== 'discount' && i.approvalState === 'draft' && i.unconfirmed !== true).sort((a, b) => (a.position ?? 0) - (b.position ?? 0) || a.createdAt.localeCompare(b.createdAt));
 }
+/**
+ * The lines a purchase is made of (v1.118, №137), by their ids — those of the draft as they would be on the job, without its mark: to
+ * show and count what can be ordered from it. A view only: nothing is written, and `orderable` itself stays strict.
+ */
+export const asOnJob = (order: Pick<Order, 'lineGroups'>, items: OrderItem[], ids: readonly string[]): OrderItem[] =>
+  items.filter((i) => ids.includes(i.id)).map((i) => (i.unconfirmed === 'group' && isDraftGroup(order, i.group) ? { ...i, unconfirmed: undefined } : i));
 /** A line of the draft (v1.108): its name goes nowhere — not on a round video's title either. */
 export const inDraft = (order: Pick<Order, 'lineGroups'>, items: readonly OrderItem[], lineId: string | undefined): boolean => !!lineId && !!draftGroup(order) && isDraftGroup(order, items.find((i) => i.id === lineId)?.group);
-/** A job's lines without the draft's: what any list that can leave the garage is made of. */
+/** A job's lines without the draft's: what any list that can leave the garage is made of (a request for prices made on the draft's own tab — its lines only). */
 export const notDraft = (order: Pick<Order, 'lineGroups'>, items: OrderItem[]): OrderItem[] => (draftGroup(order) ? items.filter((i) => !isDraftGroup(order, i.group)) : items);
 
 /** Two groups or more: the job's lines are in groups, a tab each. */

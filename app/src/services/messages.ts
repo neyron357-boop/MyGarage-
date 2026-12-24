@@ -9,7 +9,6 @@ import { sumAmounts } from '../domain/vat';
 import { builtIn } from '../domain/vin';
 import { signed, type SignFrom } from '../domain/signature';
 import { isTyre } from '../domain/supplierReply';
-import { PRICE_ONLY } from '../domain/shopTalk';
 import { bothSides } from '../domain/sides';
 import { tFor } from '../i18n';
 import { detailCaps, tidyDetail } from '../domain/lineDetail';
@@ -217,7 +216,7 @@ export function partRequestText(vehicle: Pick<Vehicle, 'make' | 'model' | 'year'
   if (vehicle.vin) out.push(`VIN: ${vehicle.vin}`);
   out.push('', `Part: ${item.titleEn || item.titleRu || ''}${item.qty > 1 ? ` × ${item.qty}` : ''}`);
   if (item.partNumber) out.push(`Part No: ${item.partNumber}`);
-  out.push('', PRICE_ONLY, 'Price and availability, please: original / aftermarket?');
+  out.push('', 'Price and availability, please: original / aftermarket?');
   return out.join('\n');
 }
 
@@ -260,8 +259,8 @@ export function partsRequestText(
   // v1.110 (the calm-decisions audit, Н2): a tyre is priced by its size, year and country — asked at once
   const tyres = items.some((i) => isTyre(i.titleEn || i.titleRu || '')) ? ['Tyres: size, year (DOT), country?'] : [];
   const end = opts.used
-    ? ['Photos of the car and the parts attached.', ...tyres, PRICE_ONLY, 'Used parts — price and availability, please?']
-    : [...(opts.diagrams ? ['Diagrams in the photos — the same numbers.'] : []), ...(opts.photos ? [PHOTOS_LINE] : []), ...tyres, PRICE_ONLY, 'Price and availability, please: original / aftermarket?'];
+    ? ['Photos of the car and the parts attached.', ...tyres, 'Used parts — price and availability, please?']
+    : [...(opts.diagrams ? ['Diagrams in the photos — the same numbers.'] : []), ...(opts.photos ? [PHOTOS_LINE] : []), ...tyres, 'Price and availability, please: original / aftermarket?'];
   return signed([...head, ...(head.length ? [''] : []), ...parts, '', ...end].join('\n'), opts.from);
 }
 

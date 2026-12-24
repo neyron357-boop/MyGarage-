@@ -4,7 +4,9 @@ import type { OrderItem } from './types';
 /*
  * What the garage says to a shop besides the price request, and what the shop answers to it (v1.113, the calm-decisions audit,
  * release 2: «Честный заказ магазину»). Three messages that cannot be taken for one another:
- *   - the price request ends «PRICE ONLY — not an order yet.» (services/messages.ts);
+ *   - the price request ends «Price and availability, please: …» (services/messages.ts). Until v1.118 «PRICE ONLY — not an order yet.» stood
+ *     above it (and under the old price asked again) — taken out: the owner's note №139, «убрать слова price only not order yet». Known as our
+ *     own words still — the chats have them;
  *   - an old price asked again — «JOB 512 — is your price still the same?», the parts with that price;
  *   - the order — «ORDER 512 — please send:», each price «+ VAT», the total with VAT. (Until v1.115 it also asked when it comes and how many
  *     days to return it — taken out: the owner's note №131, «убрать вопросы по умолчанию». The questions are still known as our own words —
@@ -12,8 +14,6 @@ import type { OrderItem } from './types';
  * Read on the garage's own chats (23/12/2026, 1,053 messages of shops): how soon — all the time («1 HOUR ORDER», «TOMORROW»); returns —
  * never, nobody asked them; the price of a delivery — never (so none is counted). Nothing is guessed: words that may be either — nothing.
  */
-
-export const PRICE_ONLY = 'PRICE ONLY — not an order yet.';
 
 export const orderHead = (number: number | undefined, by: 'pickup' | 'deliver'): string => `ORDER${number ? ` ${number}` : ''} — please ${by === 'deliver' ? 'send' : 'prepare'}:`;
 export const stillHead = (number: number | undefined): string => `${number ? `JOB ${number} — is` : 'Is'} your price still the same?`;
