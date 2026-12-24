@@ -234,6 +234,14 @@ export async function closeReturn(id: string, cashRefund: boolean): Promise<void
   });
 }
 
+/** Money a supplier gave back for this job's parts, into the cash (v1.116: taken off what the car cost, on the job as in the report). */
+export async function supplierRefunds(orderId: string): Promise<number> {
+  const back = await db.supplierReturns.where('orderId').equals(orderId).toArray();
+  if (!back.some((r) => r.status === 'closed' && r.refundType === 'money')) return 0;
+  const moved = await db.cashMovements.filter((m) => m.orderId === orderId && m.reason === 'supplier_refund').toArray();
+  return moved.reduce((s, m) => s + (m.direction === 'in' ? m.amountFils : -m.amountFils), 0);
+}
+
 /**
  * Several parts at once (v0.29 — picked on the job): one supplier for all of them, and/or where they stand (to find,
  * ordered, here). Lines that are no part, or the customer's own, are left as they are. Returns how many took it.

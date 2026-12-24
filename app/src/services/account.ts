@@ -227,9 +227,9 @@ export interface DebtPayments {
  * «Оплата долга» and a job paid after its car left (paid at the hand-over is not a debt paid); the garage: the payments of
  * its credits. Each row carries its operation of the money book (a tap opens it, as in «Учёт»).
  */
-export async function loadDebtPayments(side: DebtSide, from: string, to: string, by: PaidBy = 'payment'): Promise<DebtPayments> {
+export async function loadDebtPayments(side: DebtSide, from: string, to: string, by: PaidBy = 'payment', old = false): Promise<DebtPayments> {
   if (side === 'owe') return by === 'invoice' ? creditorsFor(from, to) : creditorsPaid(from, to);
-  return by === 'invoice' ? customersFor(from, to) : customersPaid(from, to);
+  return by === 'invoice' ? customersFor(from, to) : customersPaid(from, to, old);
 }
 
 const ownerOf = (c: Customer, paidFils: number, count: number, leftFils: number): PayOwner => ({
@@ -248,7 +248,8 @@ const periodLeft = (lines: OwedLine[], payments: AccountPayment[], from: string,
   return lines.reduce((a, l) => a + (l.date >= from && l.date <= to ? l.totalFils - (applied.get(l.key) ?? 0) : 0), 0);
 };
 
-async function customersPaid(from: string, to: string): Promise<DebtPayments> {
+/** `old` (v1.116) — only what was paid for invoices from before the app, of each payment its part for them: the net profit's own line. */
+async function customersPaid(from: string, to: string, old = false): Promise<DebtPayments> {
   // Who paid a debt in the period: «Оплата долга» of that period; a job's payment of it, taken after its car left.
   const [incomes, pays, debtors] = await Promise.all([
     db.incomes.where('date').between(from, to, true, true).toArray(),
@@ -264,7 +265,13 @@ async function customersPaid(from: string, to: string): Promise<DebtPayments> {
     if (o?.deliveredAt && p.receivedAt > o.deliveredAt) who.add(o.customerId);
   }
   const accounts = (await Promise.all([...who].map((id) => customerAccount(id)))).filter((a): a is CustomerAccount => !!a);
-  const rows = accounts.flatMap((a) => paymentRows(a.lines, a.payments, from, to, (p) => p.debt)).sort(latest);
+  const every = accounts.flatMap((a) => paymentRows(a.lines, a.payments, from, to, (p) => p.debt)).sort(latest);
+  const rows = old
+    ? every.flatMap((r) => {
+        const part = r.parts.reduce((a, x) => a + (x.key.startsWith('h:') ? x.amountFils : 0), 0);
+        return part ? [{ ...r, amountFils: part, wholeFils: r.wholeFils ?? r.amountFils }] : [];
+      })
+    : every;
   const customers = new Map<string, Customer>([...accounts.map((a) => [a.customer.id, a.customer] as const), ...debtors.map((d) => [d.customer.id, d.customer] as const)]);
   const left = new Map(debtors.map((d) => [d.customer.id, d.totalFils]));
   const owners = new Map<string, PayOwner>();
@@ -274,6 +281,7 @@ async function customersPaid(from: string, to: string): Promise<DebtPayments> {
     o.paidFils += r.amountFils;
     o.count++;
   }
+  if (old) for (const [id, o] of owners) if (!o.count) owners.delete(id);
   return { rows: await withCustomerEntries(rows), owners: rankOwners(owners) };
 }
 

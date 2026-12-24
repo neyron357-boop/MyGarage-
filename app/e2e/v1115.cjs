@@ -322,31 +322,32 @@ async function seed(page) {
         await page.waitForTimeout(500);
         const said = await page.evaluate(() => ({
           fils: Number(document.querySelector('[data-fin-profit]').dataset.finProfit),
+          result: Number(document.querySelector('[data-fin-profit]').dataset.finResult),
           sum: document.querySelector('.fin-profit-sum').textContent,
           rows: [...document.querySelectorAll('[data-fin-profit-row]')].map((r) => [r.dataset.finProfitRow, r.querySelector('.fin-profit-fils').textContent]),
           top: document.querySelector('[data-fin-profit]').getBoundingClientRect().top < document.querySelector('[data-fin-kpis]').getBoundingClientRect().top,
         }));
-        // 4,200 invoiced − 1,500 rent − 315 on credit − 75 taxi; the owner's 8,000 is not earned.
-        check(said.fils === 420_000 - 150_000 - 31_500 - 7_500, `${name} №134: invoices less every expense, without the owner's money`, said);
-        check(said.top && said.rows.some(([k]) => k === 'invoices') && said.rows.some(([k]) => k === 'expenses') && !said.rows.some(([k]) => k === 'other'), `${name} №134: first on the page, what it is made of`, said);
+        // 4,200 invoiced; 1,500 rent, 315 on credit, 75 taxi — the garage's own (v1.116: off the result, not off the profit); the owner's 8,000 is not earned.
+        check(said.fils === 420_000 && said.result === 420_000 - 150_000 - 31_500 - 7_500, `${name} №134: the invoice, less every expense in the result, without the owner's money`, said);
+        check(said.top && said.rows.some(([k]) => k === 'invoices') && said.rows.some(([k]) => k === 'general') && !said.rows.some(([k]) => k === 'other'), `${name} №134: first on the page, what it is made of`, said);
         await shot('134-1-tracker');
         check((await spills()).length === 0, `${name} №134: nothing past the edge`, await spills());
         await page.locator('[data-fin-profit-report]').click();
         await page.waitForTimeout(900);
-        const report = await page.evaluate(() => [...document.querySelectorAll('.list-row')].map((r) => r.textContent).filter((x) => /Чистая прибыль|Net profit/.test(x)).at(-1));
-        check((report || '').includes(said.sum.replace(/\s*AED/, '').trim()), `${name} №134: «Отчёт» says the same figure`, [report, said.sum]);
+        const report = await page.evaluate(() => document.querySelector('[data-report] .fin-profit-sum')?.textContent);
+        check(report === said.sum, `${name} №134: «Отчёт» says the same figure`, [report, said.sum]);
         await shot('134-2-report');
         await go('#/money/tracker');
-        await page.locator('[data-fin-profit-row="expenses"]').click();
+        await page.locator('[data-fin-profit-row="general"]').click();
         await page.locator('[data-fin-expenses]').waitFor();
         await page.waitForTimeout(300);
         const listed = await page.locator('[data-fin-expenses] .fin-total b').innerText();
-        const row = said.rows.find(([k]) => k === 'expenses')[1];
-        check(listed.replace(/[^\d.,]/g, '') === row.replace(/[^\d.,]/g, ''), `${name} №134: «Все расходы» — their list, the same figure`, [listed, row]);
+        const row = said.rows.find(([k]) => k === 'general')[1];
+        check(listed.replace(/[^\d.,]/g, '') === row.replace(/[^\d.,]/g, ''), `${name} №134: «Общие расходы» — their list, the same figure`, [listed, row]);
         await shot('134-3-expenses');
         await page.locator('[data-fin-method="all"]').click();
         await page.waitForTimeout(300);
-        check((await page.locator('[data-fin-expenses] .fin-total b').innerText()) !== listed && (await page.locator('[data-fin-spent]').getAttribute('data-active')) === 'false', `${name} №134: «Все» — all money out`);
+        check((await page.locator('[data-fin-expenses] .fin-total b').innerText()) !== listed && (await page.locator('[data-fin-of][data-active="true"]').count()) === 0, `${name} №134: «Все» — all money out`);
       },
       /* ---------- what to check — folded ---------- */
       async 135() {

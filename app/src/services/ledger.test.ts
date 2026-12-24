@@ -112,7 +112,7 @@ describe('money book', () => {
     const r = computeReport({ from: '2026-07-01', to: '2026-07-31', orders: [], invoices: [], items: [], expenses: await db.expenses.toArray(), payments: [], closings: [], incomes: [i] });
     expect(r.otherIncome).toBe(1000);
     expect(r.expensesGross).toBe(0);
-    expect(r.grossProfit).toBe(1000);
+    expect([r.net, r.result]).toEqual([1000, 1000]);
   });
 });
 

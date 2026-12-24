@@ -617,10 +617,12 @@ describe('reports', () => {
     expect(r.partsGross).toBe(10500);
     expect(r.laborGross + r.partsGross + r.otherGross).toBe(r.revenueGross);
     // The part as bought (with the seller's VAT), the rent as on its receipt.
-    expect(r.partsCostGross).toBe(6000 + 300);
+    expect(r.jobCosts).toEqual({ parts: 6000 + 300, outside: 0, other: 0, total: 6300 });
     expect(r.expensesGross).toBe(10500);
-    expect(r.expensesByCategory).toEqual([{ categoryId: 'rent', gross: 10500 }]);
-    expect(r.grossProfit).toBe(31500 - 6300 - 10500);
+    expect([r.invoicesProfit, r.net]).toEqual([31500 - 6300, 31500 - 6300]);
+    // The rent is no car's: off the period's result, not off the invoice's profit (v1.116).
+    expect(r.generalByCategory).toEqual([{ categoryId: 'rent', gross: 10500, expenseIds: ['e'] }]);
+    expect([r.general, r.result]).toEqual([10500, 31500 - 6300 - 10500]);
     // The job's parts bought as its «Запчасти» expense (v0.31): that expense is their cost — not counted twice.
     const paid = computeReport({
       from: '2026-11-01',
@@ -634,9 +636,9 @@ describe('reports', () => {
       partsCategoryId: 'parts',
     });
     expect(paid.expensesGross).toBe(5000);
-    expect(paid.partsCostGross).toBe(6300 - 5000);
-    expect(paid.grossProfit).toBe(31500 - 6300);
-    expect(paid.partsLoose).toEqual({ ids: [], gross: 0 });
+    expect(paid.jobCosts.parts).toBe(6300);
+    expect([paid.net, paid.general, paid.result]).toEqual([31500 - 6300, 0, 31500 - 6300]);
+    expect(paid.loose).toEqual({ ids: [], gross: 0 });
     // v0.99 (audit Ф26): the same receipt not put on its job — said, so it can be put on it.
     const loose = computeReport({
       from: '2026-11-01',
@@ -653,7 +655,7 @@ describe('reports', () => {
       closings: [],
       partsCategoryId: 'parts',
     });
-    expect(loose.partsLoose).toEqual({ ids: ['p'], gross: 5000 });
+    expect(loose.loose).toEqual({ ids: ['p'], gross: 5000 });
     expect(r.payments.card).toBe(31500);
     expect(r.cashDiffFils).toBe(-500);
     expect(r.averageTicketGross).toBe(31500);
@@ -674,17 +676,17 @@ describe('reports', () => {
     });
     expect(again.revenueGross).toBe(30000);
     expect(again.averageTicketGross).toBe(30000);
-    // Closed «Без оплаты» (audit 25/11): the invoice stays in the revenue, what was let go is off the profit — in the
-    // period it was let go; «Оплата у главного» is the garage's money; a job never invoiced added nothing to take off.
+    // Closed «Без оплаты» (audit 25/11): the invoice stays in the revenue, what was let go is off its profit — with the invoice itself,
+    // whenever it was let go (v1.116); «Оплата у главного» is the garage's money; a job never invoiced added nothing to take off.
     const base = { from: '2026-11-01', to: '2026-11-30', items: [], expenses: [], payments: [], closings: [] };
     const waived = (w: Order['waived'], invoices = [inv]) => computeReport({ ...base, orders: [order({ waived: w })], invoices });
     const let_go = waived({ at: '2026-11-07T10:00:00.000Z', fils: 31500 });
     expect(let_go.revenueGross).toBe(31500);
     expect(let_go.writtenOffGross).toBe(31500);
-    expect(let_go.grossProfit).toBe(0);
-    expect(waived({ at: '2026-11-07T10:00:00.000Z', fils: 10000 }).grossProfit).toBe(21500);
+    expect(let_go.net).toBe(0);
+    expect(waived({ at: '2026-11-07T10:00:00.000Z', fils: 10000 }).net).toBe(21500);
     expect(waived({ at: '2026-11-07T10:00:00.000Z', fils: 31500, via: 'owner' }).writtenOffGross).toBe(0);
-    expect(waived({ at: '2026-12-02T10:00:00.000Z', fils: 31500 }).writtenOffGross).toBe(0);
+    expect(waived({ at: '2026-12-02T10:00:00.000Z', fils: 31500 }).writtenOffGross).toBe(31500);
     expect(waived({ at: '2026-11-07T10:00:00.000Z', fils: 31500 }, []).writtenOffGross).toBe(0);
     // v1.115 (№134, the net profit): the owner's own money given and handed back is neither earned nor spent; an invoice from before the
     // app paid now is said apart from other money in — and counts once.
@@ -701,8 +703,9 @@ describe('reports', () => {
       aside: { incomes: new Set(['emil']), expenses: new Set(['back']) },
     });
     expect([net.oldInvoicesPaid, net.otherIncome, net.expensesGross]).toEqual([60000, 5000 + (100000 - 31500 - 60000), 10000]);
-    expect(net.expensesByCategory).toEqual([{ categoryId: 'rent', gross: 10000 }]);
-    expect(net.grossProfit).toBe(31500 + 60000 + 13500 - 10000);
+    expect(net.generalByCategory).toEqual([{ categoryId: 'rent', gross: 10000, expenseIds: ['rent'] }]);
+    // v1.116: the old invoice's money was earned before the app — said, in no figure of the profit.
+    expect([net.net, net.result]).toEqual([31500 + 13500, 31500 + 13500 - 10000]);
   });
 });
 

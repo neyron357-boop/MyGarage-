@@ -1,4 +1,5 @@
 import { liveLines } from './flow';
+import { boughtOutside, type Bill } from './profit';
 import { amountsBeforeOff, buyTakesVat, itemAmounts, itemOff, itemTitle } from './items';
 import { isLabourCharge } from './linePrices';
 import { roundFils } from './money';
@@ -88,6 +89,9 @@ export function ownerCheckOf(input: {
   profit: number;
   /** What was paid for parts beyond their lines' costs (as `jobProfit` counts it), with VAT. */
   partsBeyond: number;
+  /** v1.116: the bills met with their lines of work outside, the expenses counted so (`jobProfit`): a line's cost is its bill, no row of its own. */
+  bills?: Map<string, Bill>;
+  covered?: Set<string>;
   docLang: Lang;
   beyondName: string;
   /** The garage's VAT rate: the VAT in what was paid beyond the lines (an expense of the book, VAT in it). */
@@ -95,12 +99,14 @@ export function ownerCheckOf(input: {
 }): OwnerCheck {
   const live = liveLines(input.items);
   const lines = live.filter((i) => i.kind !== 'discount');
-  const expenseOf = (id?: string) => (id ? input.expenses.find((e) => e.id === id && !e.voidedAt) : undefined);
+  // Work outside whose bill is in the book: what it says, its VAT as written on it.
+  const billed = (b: Bill): Amounts => ({ net: b.amountFils - b.vatFils, vat: b.vatFils, gross: b.amountFils });
   const line = (i: OrderItem): OwnerLine => {
-    const outside = i.kind !== 'part' && !!i.outsource;
+    const outside = boughtOutside(i);
     // Work outside already paid: what the expense that paid it says.
-    const paid = outside ? expenseOf(i.outsource?.expenseId) : undefined;
-    const buy = i.customerSupplied ? undefined : paid ? { net: paid.amountFils - paid.vatFils, vat: paid.vatFils, gross: paid.amountFils } : i.kind === 'part' || outside ? buyOf(i) : undefined;
+    const bill = outside ? input.bills?.get(i.id) : undefined;
+    const paid = bill ? billed(bill) : undefined;
+    const buy = i.customerSupplied ? undefined : (paid ?? (i.kind === 'part' || outside ? buyOf(i) : undefined));
     const each = i.qty !== 1 && !i.customerSupplied ? { ...(buy && i.costPriceFils !== undefined && !paid ? { buy: i.costPriceFils } : {}), ...(amountsBeforeOff(i).gross ? { sale: amountsBeforeOff({ ...i, qty: 1 }).net } : {}) } : undefined;
     return {
       name: itemTitle(i, input.docLang) || '—',
@@ -117,9 +123,8 @@ export function ownerCheckOf(input: {
   };
   const parts = lines.filter((i) => i.kind === 'part').map(line);
   const work = lines.filter((i) => i.kind !== 'part').map(line);
-  const paidOutside = new Set(lines.map((i) => (i.kind !== 'part' ? i.outsource?.expenseId : undefined)).filter(Boolean));
   const extra: OwnerExtra[] = input.expenses
-    .filter((e) => !e.voidedAt && !paidOutside.has(e.id) && !(input.partsCategoryId && e.categoryId === input.partsCategoryId))
+    .filter((e) => !e.voidedAt && !input.covered?.has(e.id) && !(input.partsCategoryId && e.categoryId === input.partsCategoryId))
     .map((e) => ({ name: [input.categoryName(e.categoryId), e.vendor || e.note].filter(Boolean).join(' · ') || '—', buy: { net: e.amountFils - e.vatFils, vat: e.vatFils, gross: e.amountFils } }));
   if (input.partsBeyond > 0) {
     const net = roundFils((input.partsBeyond * 10000) / (10000 + input.vatRateBp));
