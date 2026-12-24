@@ -238,7 +238,6 @@ export function useScreenTitle() {
         [/^\/whatsapp$/, 'WhatsApp'],
         [/^\/customers$/, t('nav.customers')],
         [/^\/parts$/, t('nav.parts')],
-        [/^\/reports$/, t('nav.reports')],
         [/^\/settings$/, t('nav.settings')],
         [/^\/orders\/[^/]+$/, t('order.title')],
         [/^\/customers\/[^/]+$/, t('nav.customers')],

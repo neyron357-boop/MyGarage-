@@ -2,7 +2,7 @@ import type { Table } from 'dexie';
 import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { byPosition, itemTitle, lineName } from '../domain/items';
-import { notDraft } from '../domain/lineGroups';
+import { draftLines, notDraft } from '../domain/lineGroups';
 import { partOfLine } from '../domain/papers';
 import { partName } from '../domain/partMatch';
 import { rateSeen, seenOf } from '../domain/chatStudy';
@@ -216,8 +216,11 @@ export async function suppliersRanked(from: ReadTable = anew): Promise<{ list: S
 /** The tables the suppliers for a job are read from (`useCalmQuery`). */
 export const JOB_SUPPLIER_TABLES = [...TOP_TABLES, 'orders', 'vehicles', 'drivers'];
 
-/** The suppliers for a job (its parts sellers; its contractors when it has work done outside), best fit first. */
-export async function suppliersForJob(orderId: string, lang: Lang, read: ReadTable = anew): Promise<{ parts: Ranked[]; contractors: Ranked[]; off: Supplier[]; partLines: OrderItem[]; vehicle?: Vehicle; notFor: Ranked[] } | null> {
+/**
+ * The suppliers for a job (its parts sellers; its contractors when it has work done outside), best fit first. v1.118 (№137): `draft` —
+ * for the parts of the manager's draft, and only them (asked from its own tab); not said — the job's, never the draft's.
+ */
+export async function suppliersForJob(orderId: string, lang: Lang, read: ReadTable = anew, draft = false): Promise<{ parts: Ranked[]; contractors: Ranked[]; off: Supplier[]; partLines: OrderItem[]; vehicle?: Vehicle; notFor: Ranked[] } | null> {
   // (each table once — v1.108)
   const [jobs, suppliers, customers, returns, facts] = await Promise.all([readJobs(read), read(db.suppliers), read(db.customers), read(db.supplierReturns), read(db.chatFacts)]);
   const order = jobs.orders.find((o) => o.id === orderId);
@@ -237,8 +240,8 @@ export async function suppliersForJob(orderId: string, lang: Lang, read: ReadTab
   }
   const onJob = new Set(items.flatMap((i) => [i.supplierId, i.outsource?.supplierId, ...(i.offers ?? []).map((o) => o.supplierId)]).filter((x): x is string => !!x));
   // In the job's order (v0.59: the list sent and the diagrams' sheets are numbered alike).
-  // (Not the manager's draft — v1.108: nothing of it leaves the garage.)
-  const partLines = notDraft(order, items).filter((i) => i.kind === 'part' && !i.customerSupplied && i.approvalState !== 'declined').sort(byPosition);
+  // (Not the manager's draft — v1.108; asked from the draft's own tab — only its parts.)
+  const partLines = (draft ? draftLines(order, items) : notDraft(order, items)).filter((i) => i.kind === 'part' && !i.customerSupplied && i.approvalState !== 'declined').sort(byPosition);
   const handed = items.filter((i) => !!i.outsource);
   const named = (i: OrderItem) => ({ name: lineName(itemTitle(i, lang), i.kind), title: titleOf(i), ...(i.partNumber?.trim() ? { pn: i.partNumber.trim() } : {}) });
   // What this job's own lines say is not history of it.

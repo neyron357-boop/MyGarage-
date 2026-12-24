@@ -14,7 +14,7 @@ import { saveWaAuto } from '../../services/waAuto';
 import { sendWaFile, waReady } from '../../services/whatsapp';
 import { DayPill } from '../../ui/DateFields';
 import { haptic } from '../../ui/haptics';
-import { LazySheet } from '../../ui/lazy';
+import { LazySheet, SheetFor } from '../../ui/lazy';
 import { useAction, useLang } from '../../ui/hooks';
 import { downloadFile } from '../../ui/share';
 import { useWaSel } from '../../ui/waSel';
@@ -214,17 +214,21 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
           </Button>
         )}
       </Stack>
-      {fixing && (
-        <EntryDetails
-          entry={fixing}
-          label={label(fixing)}
-          cats={data?.cats}
-          onClose={() => {
-            setFixing(null);
-            setRound((n) => n + 1);
-          }}
-        />
-      )}
+      <SheetFor value={fixing}>
+        {(e, o) => (
+          <EntryDetails
+            opened={o}
+            entry={e}
+            label={label(e)}
+            cats={data?.cats}
+            onReport={() => (setFixing(null), onClose())}
+            onClose={() => {
+              setFixing(null);
+              setRound((n) => n + 1);
+            }}
+          />
+        )}
+      </SheetFor>
       {ready && <ChatPicker opened={picking} onClose={() => setPicking(false)} onPick={pickOwner} kind="person" title={t('dayReport.pickOwner')} confirmLabel={t('wa.pickThis')} />}
     </Modal>
   );

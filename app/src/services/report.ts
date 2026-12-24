@@ -7,8 +7,8 @@ import { getSettings } from './settings';
 import { wholeTable } from './tableCache';
 
 /*
- * The owner's report of any days (domain/reports.ts) from what the app has: read once, counted for as many periods as are asked. The
- * «Отчёт» page and the net profit of the Money Tracker (v1.115, the owner's note №134) are this one reading — one figure on both.
+ * The net profit of any days (domain/reports.ts) from what the app has: read once, counted for as many periods as are asked — the
+ * Money Tracker's card, its bars and the lists under its figures (v1.115, the owner's note №134; v1.118 — №138).
  */
 
 /** The tables it is read from — for a screen that reads it calmly (ui/calmQuery.ts). */
@@ -58,7 +58,7 @@ export async function loadReportRecords(): Promise<ReportRecords> {
   };
 }
 
-/** A car of the report's rows: its name, its photo of that visit. */
+/** A car of the lists' rows: its name, its photo of that visit. */
 export interface ReportCar {
   title: string;
   vehicleId: string;

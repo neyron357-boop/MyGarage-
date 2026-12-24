@@ -6,13 +6,13 @@ import type { Period } from '../../../domain/financeReport';
 import { dmy } from '../../../services/financeDocs';
 import { DateField, DayPill, MonthField } from '../../../ui/DateFields';
 import { ScrollTabs } from '../../../ui/components';
+import { usePhone } from '../../../ui/hooks';
 import { SimpleGrid } from '../../../ui/SimpleGrid';
 import './tracker.css';
 
 /*
- * The days a money screen is of — a day, a week, a month, any days — with the step to the one before and after it. One picker for the
- * Money Tracker and «Отчёт» (v1.116: the report had only today, the last 7 days and this month — no way to look at last month or
- * yesterday but by typing two dates). It lives in the address, so a figure tapped on one opens the other on the same days.
+ * The days a money screen is of — a day, a week, a month, any days — with the step to the one before and after it. They live in the
+ * address: every tab of the Money Tracker is of the same days, and so is an old address of «Отчёт» (v1.118).
  */
 
 export type PeriodKind = 'day' | 'week' | 'month' | 'custom';
@@ -62,12 +62,6 @@ export function askedPeriod(params: URLSearchParams): AskedPeriod {
   return { kind, month, today, period: periodFor(kind, { day: dayParam(params.get('d')) ?? today, month, from: dayParam(params.get('from')), to: dayParam(params.get('to')) }, today) };
 }
 
-/** The same period in the address of another money screen. */
-export function periodQuery({ kind, month, period }: Pick<AskedPeriod, 'kind' | 'month' | 'period'>): string {
-  const q: Record<string, string> = kind === 'month' ? { p: kind, m: month } : kind === 'custom' ? { p: kind, from: period.from, to: period.to } : { p: kind, d: period.from };
-  return new URLSearchParams(q).toString();
-}
-
 export function PeriodPicker({ asked, onSet }: { asked: AskedPeriod; onSet: (patch: Record<string, string | undefined>) => void }) {
   const { t } = useTranslation();
   const { kind, month, period, today } = asked;
@@ -101,14 +95,18 @@ export function PeriodPicker({ asked, onSet }: { asked: AskedPeriod; onSet: (pat
 
 function Stepper({ onPrev, onNext, children }: { onPrev: () => void; onNext?: () => void; children: React.ReactNode }) {
   const { t } = useTranslation();
+  // (a phone: the arrows of the month's field, at both edges — v1.123)
+  const phone = usePhone();
+  const variant = phone ? 'subtle' : 'default';
+  const icon = phone ? { size: 22, stroke: 2.2 } : { size: 18 };
   return (
     <Group gap={6} wrap="nowrap" className="fin-stepper">
-      <ActionIcon variant="default" radius="xl" size={40} aria-label={t('fin.ui.prev')} onClick={onPrev}>
-        <IconChevronLeft size={18} />
+      <ActionIcon variant={variant} radius="xl" size={40} aria-label={t('fin.ui.prev')} onClick={onPrev}>
+        <IconChevronLeft {...icon} />
       </ActionIcon>
       {children}
-      <ActionIcon variant="default" radius="xl" size={40} aria-label={t('fin.ui.next')} onClick={onNext} disabled={!onNext}>
-        <IconChevronRight size={18} />
+      <ActionIcon variant={variant} radius="xl" size={40} aria-label={t('fin.ui.next')} onClick={onNext} disabled={!onNext}>
+        <IconChevronRight {...icon} />
       </ActionIcon>
     </Group>
   );

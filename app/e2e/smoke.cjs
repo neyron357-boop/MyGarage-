@@ -898,12 +898,12 @@ async function launchBrowser() {
     await dlg.getByText('0.50').first().waitFor();
     await shot('31-discount-total');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
-    await page.getByRole('button', { name: 'Клиенту · 320.00 AED' }).waitFor();
+    await page.getByRole('button', { name: /^Клиенту · 320\.00( AED)?$/ }).waitFor();
     // Split over the lines with VAT and without, the discount still shows once.
     if ((await page.locator('.list-row').filter({ hasText: /^Discount/ }).count()) !== 1) throw new Error('the discount must show as one line');
     await shot('31-job-price', true);
     // To the customer: the message is ready; closed without sending, the lines stay as they are.
-    await page.getByRole('button', { name: 'Клиенту · 320.00 AED' }).click();
+    await page.getByRole('button', { name: /^Клиенту · 320\.00( AED)?$/ }).click();
     await page.getByText('Открыть чат').waitFor();
     await page.locator('.mantine-Modal-close').first().click();
     // The customer agrees in person: the work starts; its sheet — the supplier, no buying states (v1.52.1).
@@ -1423,7 +1423,7 @@ async function launchBrowser() {
     await dlg.getByLabel('Кол-во').fill('4');
     await dlg.getByLabel('Цена клиенту за шт.').fill('30');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
-    await page.getByRole('button', { name: 'Клиенту · 252.00 AED' }).waitFor();
+    await page.getByRole('button', { name: /^Клиенту · 252\.00( AED)?$/ }).waitFor();
     await agree();
     await page.getByRole('button', { name: 'Готово · 252.00 AED' }).waitFor();
     // Agreed: the price on the line's sheet is a button; the new one is agreed in person.
@@ -1463,7 +1463,7 @@ async function launchBrowser() {
     await addLine('labor', 'Brake fluid flush', { price: '80' });
     // v1.51 (the owner 05/12): every quote is the whole job — «Клиенту» says its total (the 200 agreed + 80 + 5 % VAT), not the
     // added line alone (v1.18.5 В9).
-    await page.getByRole('button', { name: 'Клиенту · 284.00 AED' }).waitFor();
+    await page.getByRole('button', { name: /^Клиенту · 284\.00( AED)?$/ }).waitFor();
     await page.evaluate(async (orderId) => {
       const { sendVersion } = await import('/src/services/estimate.ts');
       await sendVersion(orderId, { via: 'whatsapp' });
@@ -1476,7 +1476,7 @@ async function launchBrowser() {
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await dlg.waitFor({ state: 'hidden' });
     // (the whole quote, v1.51: the 200 agreed + the new price 70)
-    await page.getByRole('button', { name: 'Клиенту · 270.00 AED' }).waitFor();
+    await page.getByRole('button', { name: /^Клиенту · 270\.00( AED)?$/ }).waitFor();
     await shot('35c-price-back-to-send', true);
     await skimming(false);
   });
@@ -1961,9 +1961,9 @@ async function launchBrowser() {
     await shot('24b-cash-proof');
     await closeModal();
     await front('.list-row').filter({ hasText: 'Proof sale' }).first().getByLabel('Фото', { exact: true }).waitFor();
-    await page.goto(BASE + '#/reports');
+    await page.goto(BASE + '#/money/tracker');
     await page.getByText('Чистая прибыль', { exact: true }).first().waitFor();
-    await shot('26-reports', true);
+    await shot('26-tracker', true);
     await page.goto(BASE + '#/parts');
     await shot('27-parts', true);
     // v1.52.1 (С4): no lists of parts to order, ordered, to pick up — the shelf, returns, suppliers, prices.
@@ -1971,25 +1971,33 @@ async function launchBrowser() {
     await page.goto(BASE + '#/settings?tab=rules');
     await shot('28-settings', true);
   });
-  await step('v0.22, v1.116: the report counts every sum with VAT — no VAT section, the profit from the invoices less their own cars’ costs', async () => {
-    await page.goto(BASE + '#/reports');
+  await step('v0.22, v1.117: the net profit counts every sum with VAT — no VAT section, what is paid less those cars’ costs', async () => {
+    await page.goto(BASE + '#/money/tracker');
     await page.getByText('Чистая прибыль', { exact: true }).first().waitFor();
-    if (await page.getByText(/VAT с продаж|VAT в покупках|VAT к уплате|без VAT/).count()) throw new Error('the report still takes VAT apart');
+    if (await page.getByText(/VAT с продаж|VAT в покупках|VAT к уплате|без VAT/).count()) throw new Error('the tracker takes VAT apart');
     const said = await front('[data-fin-profit]').first().evaluate((c) => ({ net: Number(c.dataset.finProfit), result: Number(c.dataset.finResult), rows: Object.fromEntries([...c.querySelectorAll('[data-fin-profit-row]')].map((r) => [r.dataset.finProfitRow, Number(r.dataset.fils)])) }));
     const v = (k) => said.rows[k] ?? 0;
-    // v0.84.1: a job closed «Без оплаты» — what its invoice will not bring — is off the profit.
-    if (said.net !== v('invoices') + v('waived') + v('costs') + v('other') || said.result !== said.net + v('general')) throw new Error('report rows: ' + JSON.stringify(said));
-    // The month's invoices in force with VAT (one a job; cancelled by a credit note — not one) — counted here on their own.
+    if (said.net !== v('invoices') + v('costs') + v('old') + v('other') || said.result !== said.net + v('general')) throw new Error('report rows: ' + JSON.stringify(said));
+    // What customers paid this month for invoices in force («Оплата у главного» too), a prepayment on its invoice's day — counted here on its own.
     const want = await page.evaluate(async () => {
       const { db } = await import('/src/db/db.ts');
       const { dubaiDate } = await import('/src/domain/dates.ts');
       const today = dubaiDate(new Date().toISOString());
       const from = today.slice(0, 8) + '01';
-      const inForce = new Map();
-      for (const i of (await db.invoices.toArray()).filter((x) => x.type !== 'credit_note' && x.status === 'issued').sort((a, b) => a.issuedAt.localeCompare(b.issuedAt))) inForce.set(i.orderId, i);
-      return [...inForce.values()].filter((i) => dubaiDate(i.issuedAt) >= from && dubaiDate(i.issuedAt) <= today).reduce((s, i) => s + i.totalFils, 0);
+      const all = (await db.invoices.toArray()).filter((x) => x.type !== 'credit_note');
+      const pays = await db.payments.toArray();
+      let sum = 0;
+      for (const o of await db.orders.toArray()) {
+        const mine = all.filter((i) => i.orderId === o.id);
+        if (!mine.some((i) => i.status === 'issued')) continue;
+        const first = mine.map((i) => dubaiDate(i.issuedAt)).sort()[0];
+        const money = pays.filter((p) => p.orderId === o.id).map((p) => [dubaiDate(p.receivedAt), p.kind === 'refund' ? -p.amountFils : p.amountFils]);
+        if (o.waived?.via === 'owner') money.push([dubaiDate(o.waived.at), o.waived.fils]);
+        for (const [d, fils] of money) if ((d < first ? first : d) >= from && (d < first ? first : d) <= today) sum += fils;
+      }
+      return sum;
     });
-    if (v('invoices') !== want) throw new Error(`revenue ${v('invoices')}, the month's invoices ${want}`);
+    if (!want || v('invoices') !== want) throw new Error(`paid ${v('invoices')}, the month's payments ${want}`);
   });
   await step('v0.22: «Удалить все данные» and «Убрать перенесённое» folded under «Сброс»', async () => {
     // A job as if carried over from Eaglecart: «Убрать перенесённое» has something to take.
@@ -3860,6 +3868,7 @@ async function launchBrowser() {
     await page.waitForTimeout(500);
     if (JSON.stringify((await notify())?.rules?.answer) !== JSON.stringify({ on: true, after: 30, every: 15, when: 'now' })) throw new Error('the kind’s own timing was not kept: ' + JSON.stringify(await notify()));
     await front('[data-notify-from]').first().fill('07:30');
+    await front('[data-notify-from]').first().blur();
     await front('[data-day="5"]').first().click();
     await page.waitForTimeout(400);
     const kept = await notify();

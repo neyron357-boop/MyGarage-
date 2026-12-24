@@ -76,7 +76,7 @@
 /* Cards. */
 .fin-card {
   background: var(--app-card);
-  border-radius: 18px;
+  border-radius: var(--radius-group);
   padding: 14px 16px;
   min-width: 0;
 }
@@ -105,34 +105,6 @@ html.desk .fin-cols {
 }
 
 /* The net profit (v1.115, №134): the figure, then what it is made of — a line each, the sums in one column. */
-.fin-profit-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
-}
-.fin-profit-head .fin-card-title {
-  margin-bottom: 0;
-}
-.fin-profit-more {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  min-height: 32px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--app-label-2);
-  font: inherit;
-  font-size: 15px;
-  cursor: pointer;
-}
-.fin-profit-more::after {
-  content: '';
-  position: absolute;
-  inset: -6px -10px;
-}
 .fin-profit-sum {
   font-size: 34px;
   font-weight: 700;
@@ -205,9 +177,6 @@ button.fin-profit-row {
 }
 .fin-split > span[style*='width: 0%'] {
   display: none;
-}
-.fin-split > [data-part='waived'] {
-  background: var(--fin-bad);
 }
 .fin-split > [data-part='profit'] {
   background: var(--fin-good);
@@ -412,6 +381,7 @@ button.fin-profit-row {
 }
 
 /* The cash of the period. */
+.fin-old,
 .fin-cash {
   display: flex;
   flex-direction: column;
@@ -421,6 +391,9 @@ button.fin-profit-row {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+.fin-old .fin-card-title {
+  margin-bottom: 0;
 }
 .fin-cash-head {
   display: flex;
@@ -468,7 +441,7 @@ button.fin-profit-row {
 }
 
 /* (Brought into sight by a tap above: under the bar that stands over the list, not behind it.) */
-[data-report] .fin-card {
+.fin-lists .fin-card {
   scroll-margin-top: calc(env(safe-area-inset-top, 0px) + var(--app-nav-h, 52px) + var(--desk-tabs-h, 0px) + 8px);
 }
 .fin-jobs-how {
@@ -543,18 +516,6 @@ button.fin-profit-row {
   font-weight: 600;
   white-space: nowrap;
 }
-.fin-more {
-  width: 100%;
-  min-height: 44px;
-  border: 0;
-  border-top: 0.5px solid var(--app-hairline);
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-size: 15px;
-  font-weight: 600;
-  cursor: pointer;
-}
 .fin-jobs {
   padding-bottom: 4px;
 }
@@ -565,17 +526,15 @@ button.fin-profit-row {
 [data-plain] .fin-profit-row {
   grid-template-columns: minmax(0, 1fr) auto;
 }
-.fin-others {
-  margin-top: 16px;
-}
 .fin-status-in {
   padding: 0 14px 12px;
   color: var(--fin-ink);
 }
-.fin-others-in {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 16px 28px;
+/* «Инвойсы»: its lists one under another on a phone, beside each other on a PC. */
+html:not(.desk) .fin-lists {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 @media (max-width: 359px) {
   .fin-profit-sum {
@@ -668,7 +627,7 @@ button.fin-status-line {
   min-height: 76px;
   padding: 12px 14px;
   border: 0;
-  border-radius: 16px;
+  border-radius: var(--radius-group);
   background: var(--app-card);
   color: inherit;
   text-align: left;
@@ -1273,6 +1232,7 @@ button.fin-bar-row + button.fin-bar-row {
 }
 .fin-more {
   align-self: flex-start;
+  width: 100%;
   min-height: 44px;
   padding: 0 2px;
   border: 0;
@@ -1304,4 +1264,31 @@ button.fin-bar-row + button.fin-bar-row {
   [data-fin-export-open] {
     margin-left: -4px;
   }
+}
+
+/* v1.123 — the app's own geometry on a phone: its corners and its 16, the period's arrows at both edges, one line over the result. */
+html:not(.desk) .fin-status {
+  border-radius: var(--radius-group);
+}
+html:not(.desk) .fin-kpi,
+html:not(.desk) :is(.fin-status-line, .fin-status-head, .fin-status-in) {
+  padding-inline: 16px;
+}
+html:not(.desk) .fin-profit-result {
+  margin-top: 0;
+  padding-top: 0;
+}
+html:not(.desk) .fin-split + .fin-profit-rows > .fin-profit-row:first-child {
+  border-top: 0;
+}
+html:not(.desk) .fin-period-pick > :is(.month-field, .fin-stepper) {
+  flex: 1 1 auto;
+}
+html:not(.desk) .fin-stepper {
+  justify-content: space-between;
+  margin-inline: -6px;
+}
+html:not(.desk) .fin-stepper > .mantine-ActionIcon-root:disabled {
+  background: transparent;
+  opacity: 0.28;
 }

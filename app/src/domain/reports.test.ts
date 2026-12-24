@@ -16,7 +16,9 @@ const spent = (date: string, categoryId: string, aed: number, orderId?: string):
 const paid = (orderId: string, date: string, aed: number, more: Partial<Payment> = {}): Payment => ({ id: `p${++n}`, orderId, customerId: 'c', kind: 'payment', method: 'cash', amountFils: aed * 100, receiptNumber: '', receivedAt: `${date}T08:00:00.000Z`, ...more }) as Payment;
 const income = (date: string, category: string, aed: number, more: Partial<Income> = {}): Income => ({ id: `n${++n}`, date, category, amountFils: aed * 100, method: 'cash', createdAt: '', ...more }) as Income;
 
-const garage = (more: Partial<ReportInput> = {}): Omit<ReportInput, 'from' | 'to'> => ({ orders: [], invoices: [], items: [], expenses: [], payments: [], closings: [], incomes: [], partsCategoryId: 'parts', ...more });
+/** Every invoice in force paid whole on its own day — unless the test says who paid what. */
+const allPaid = (invoices: Invoice[] = []) => invoices.filter((i) => i.type !== 'credit_note' && i.status === 'issued').map((i) => paid(i.orderId, i.issuedAt.slice(0, 10), i.totalFils / 100));
+const garage = (more: Partial<ReportInput> = {}): Omit<ReportInput, 'from' | 'to'> => ({ orders: [], invoices: [], items: [], expenses: [], payments: allPaid(more.invoices), closings: [], incomes: [], partsCategoryId: 'parts', ...more });
 const aed = (fils: number) => fils / 100;
 
 describe('the net profit (v1.116)', () => {
@@ -34,13 +36,13 @@ describe('the net profit (v1.116)', () => {
       incomes: [income('2027-03-23', 'sales', 120)],
     });
     const r = computeReport({ ...data, from: '2027-03-23', to: '2027-03-23' });
-    expect(r.jobs.map((j) => [j.orderId, aed(j.invoiced), aed(j.spent), aed(j.profit)])).toEqual([
+    expect(r.jobs.map((j) => [j.orderId, aed(j.received), aed(j.spent), aed(j.profit)])).toEqual([
       ['2', 630, 0, 630],
       ['1', 1470, 210, 1260],
     ]);
-    expect([r.revenueGross, r.jobCosts.total, r.invoicesProfit, r.otherIncome, r.net].map(aed)).toEqual([2100, 210, 1890, 120, 2010]);
+    expect([r.received, r.jobCosts.total, r.invoicesProfit, r.otherIncome, r.net].map(aed)).toEqual([2100, 210, 1890, 120, 2010]);
     expect([r.general, r.result].map(aed)).toEqual([400, 1610]);
-    expect(r.otherCars.jobs.map((c) => [c.orderId, aed(c.gross), c.invoiceDay])).toEqual([
+    expect(r.otherCars.jobs.map((c) => [c.orderId, aed(c.gross), c.paidOn])).toEqual([
       ['3', 2940, undefined],
       ['4', 60, '2027-03-20'],
     ]);
@@ -50,6 +52,76 @@ describe('the net profit (v1.116)', () => {
     expect([before.net, before.result, before.otherCars.gross].map(aed)).toEqual([0, 0, 210]);
     // And the 20th carries the towing paid later.
     expect(aed(computeReport({ ...data, from: '2027-03-20', to: '2027-03-20' }).net)).toBe(840);
+  });
+
+  it('only money that came in: an invoice not paid is nowhere in the profit, its car’s cost is said apart; paid — it counts that day, with its cost', () => {
+    const data = garage({
+      orders: [order('1'), order('2')],
+      invoices: [invoice('1', '2027-03-10', 1000), invoice('2', '2027-03-10', 777)],
+      items: [part('1', 400)],
+      expenses: [spent('2027-03-10', 'parts', 400, '1')],
+      payments: [paid('1', '2027-04-05', 1000)],
+    });
+    const march = computeReport({ ...data, from: '2027-03-01', to: '2027-03-31' });
+    expect([march.received, march.net, march.result, march.jobs.length].map((x, i) => (i < 3 ? aed(x) : x))).toEqual([0, 0, 0, 0]);
+    expect(march.otherCars).toEqual({ gross: 40_000, jobs: [{ orderId: '1', gross: 40_000, expenseIds: [data.expenses[0].id], invoiced: true, paidOn: '2027-04-05' }] });
+    const april = computeReport({ ...data, from: '2027-04-01', to: '2027-04-30' });
+    expect(april.jobs.map((j) => [j.orderId, j.day, aed(j.received), aed(j.spent), aed(j.profit), j.part])).toEqual([['1', '2027-04-05', 1000, 400, 600, undefined]]);
+    expect([april.net, april.otherCars.gross].map(aed)).toEqual([600, 0]);
+    // Paid in part, given back, let go — in another month: never called paid.
+    const later = (payments: Payment[], w?: Order['waived']) => computeReport({ ...garage({ orders: [order('1', w ? { waived: w } : {})], invoices: [invoice('1', '2027-02-10', 1000)], expenses: [spent('2027-03-10', 'parts', 400, '1')], payments }), from: '2027-03-01', to: '2027-03-31' }).otherCars.jobs.map(({ paidOn, part, free }) => ({ paidOn, part, free }))[0];
+    expect([later([paid('1', '2027-02-11', 100)]), later([paid('1', '2027-02-11', 200), paid('1', '2027-02-12', 200, { kind: 'refund' })]), later([], { at: '2027-02-20T08:00:00.000Z', fils: 100_000 })]).toEqual([{ part: { paid: 10_000, invoiced: 100_000 } }, {}, { free: true }]);
+    // Nobody paid the second: in neither month, and never a word of its sum.
+    expect(JSON.stringify([march, april])).not.toContain('77700');
+  });
+
+  it('paid in parts: the money covers what the car cost first, the rest is profit; a prepayment waits for the invoice’s day', () => {
+    const data = garage({
+      orders: [order('1')],
+      invoices: [invoice('1', '2027-03-10', 1000)],
+      items: [part('1', 400)],
+      payments: [paid('1', '2027-03-05', 100), paid('1', '2027-03-12', 200), paid('1', '2027-03-20', 300), paid('1', '2027-04-02', 400)],
+    });
+    const on = (from: string, to = from) => {
+      const r = computeReport({ ...data, from, to });
+      return [r.received, r.jobCosts.total, r.net, r.prepaid.gross].map(aed);
+    };
+    expect([on('2027-03-05'), on('2027-03-10'), on('2027-03-12'), on('2027-03-20'), on('2027-04-02')]).toEqual([
+      [0, 0, 0, 100],
+      [100, 100, 0, 0],
+      [200, 200, 0, 0],
+      [300, 100, 200, 0],
+      [400, 0, 400, 0],
+    ]);
+    expect(on('2027-03-01', '2027-04-30')).toEqual([1000, 400, 600, 0]);
+    expect(computeReport({ ...data, from: '2027-03-01', to: '2027-03-31' }).jobs[0].part).toEqual({ paid: 60_000, invoiced: 100_000, spent: 40_000 });
+  });
+
+  it('an invoice changed later, its day too: the money stays where it came; a cost written after the money covered it is said, not lost', () => {
+    const changed = garage({ orders: [order('1')], invoices: [invoice('1', '2027-03-03', 1050, { edits: [{ at: 'x', was: { issuedAt: '2027-02-26T08:00:00.000Z' } }] as never })], payments: [paid('1', '2027-02-26', 1000)] });
+    expect(['2027-02', '2027-03'].map((m) => computeReport({ ...changed, from: `${m}-01`, to: `${m}-28` })).map((r) => [r.received, r.prepaid.gross].map(aed))).toEqual([[1000, 0], [0, 0]]);
+    const late = garage({ orders: [order('1')], invoices: [invoice('1', '2027-03-30', 1000)], items: [part('1', 300)], expenses: [spent('2027-03-29', 'parts', 300, '1'), spent('2027-04-05', 'towing', 200, '1')], payments: [paid('1', '2027-03-30', 900), paid('1', '2027-04-05', 100)] });
+    const [march, april] = [computeReport({ ...late, from: '2027-03-01', to: '2027-03-31' }), computeReport({ ...late, from: '2027-04-01', to: '2027-04-30' })];
+    expect([march.net, april.net, april.otherCars.gross, april.expensesGross].map(aed)).toEqual([400, 100, 200, 200]);
+    expect(march.otherCars.gross).toBe(0);
+    // The day its cost counted, not the day of the last hundred.
+    expect(april.otherCars.jobs[0].paidOn).toBe('2027-03-30');
+  });
+
+  it('a loss is a loss once it is paid whole; money given back; paid to the owner; a job closed with no invoice, the money with the owner', () => {
+    const one = (more: Partial<ReportInput>, w?: Order['waived']) => computeReport({ ...garage({ orders: [order('1', w ? { waived: w } : {})], invoices: [invoice('1', '2027-03-10', 300)], items: [part('1', 400)], ...more }), from: '2027-03-01', to: '2027-03-31' });
+    // Half paid: nothing to say of a loss yet. Whole: 100 lost.
+    expect([one({ payments: [paid('1', '2027-03-11', 150)] }), one({ payments: [paid('1', '2027-03-11', 300)] })].map((r) => aed(r.net))).toEqual([0, -100]);
+    // Given back later: the parts are on the car all the same.
+    const back = one({ payments: [paid('1', '2027-03-11', 300), paid('1', '2027-03-15', 50, { kind: 'refund' })] });
+    expect([back.received, back.net].map(aed)).toEqual([250, -150]);
+    const owner = one({ payments: [], items: [part('1', 100)] }, { at: '2027-03-12T08:00:00.000Z', fils: 30_000, via: 'owner' });
+    expect([owner.received, owner.net].map(aed)).toEqual([300, 200]);
+    expect([owner.jobs[0].toOwner, owner.jobs[0].part, owner.jobs[0].day]).toEqual([true, undefined, '2027-03-12']);
+    const bare = one({ invoices: [], payments: [], items: [], orders: [order('1', { stage: 'closed', waived: { at: '2027-03-12T08:00:00.000Z', fils: 30_000, via: 'owner' } })] });
+    expect([bare.net, bare.otherIncome].map(aed)).toEqual([300, 300]);
+    // A free job (nothing to pay): its cost counts on the invoice's day.
+    expect(aed(one({ invoices: [invoice('1', '2027-03-10', 0)], payments: [] }).net)).toBe(-400);
   });
 
   it('a car gone with no invoice: what it cost is the garage’s own expense, what it left — other money in', () => {
@@ -64,7 +136,7 @@ describe('the net profit (v1.116)', () => {
     expect(r.loose.ids).toEqual([]);
   });
 
-  it('an invoice cancelled and given again counts once, on the day of the one in force; one open for changes — as it was', () => {
+  it('an invoice cancelled and given again counts once, on the day it was paid; one open for changes — as it was', () => {
     const data = garage({
       orders: [order('1')],
       invoices: [
@@ -75,25 +147,30 @@ describe('the net profit (v1.116)', () => {
     });
     expect(aed(computeReport({ ...data, from: '2027-02-01', to: '2027-02-28' }).net)).toBe(0);
     const r = computeReport({ ...data, from: '2027-03-01', to: '2027-03-31' });
-    expect([r.jobs.length, aed(r.revenueGross), aed(r.net)]).toEqual([1, 950, 950]);
+    expect([r.jobs.length, aed(r.received), aed(r.net)]).toEqual([1, 950, 950]);
+    // Paid for the first one, in February: put right later, the money stays where it came.
+    const early = { ...data, payments: [paid('1', '2027-02-27', 950)] };
+    expect(['2027-02', '2027-03'].map((m) => aed(computeReport({ ...early, from: `${m}-01`, to: `${m}-28` }).net))).toEqual([950, 0]);
   });
 
-  it('let go, not paid yet, no purchase price, an own stock part, money back from a seller', () => {
+  it('let go, paid in part, no purchase price, an own stock part, money back from a seller', () => {
     const r = computeReport({
       ...garage({
         orders: [order('1', { waived: { at: '2027-04-02T08:00:00.000Z', fils: 40_000 } }), order('2'), order('3'), order('4')],
         invoices: [invoice('1', '2027-03-10', 400), invoice('2', '2027-03-11', 800), invoice('3', '2027-03-12', 500), invoice('4', '2027-03-13', 700)],
         items: [part('1', 100), part('2', undefined), part('3', 250, { fromStock: { id: 's1', qty: 1, at: '' } }), part('4', 0, { approvalState: 'declined' })],
         expenses: [spent('2027-03-12', 'parts', 300, '4')],
-        payments: [paid('2', '2027-03-11', 300)],
+        payments: [paid('2', '2027-03-11', 300), paid('3', '2027-03-12', 500), paid('4', '2027-03-13', 700)],
         refunds: [{ orderId: '4', at: '2027-03-15T08:00:00.000Z', amountFils: 28_000 }],
       }),
       from: '2027-03-01',
-      to: '2027-03-31',
+      to: '2027-04-30',
     });
-    const by = Object.fromEntries(r.jobs.map((j) => [j.orderId, [aed(j.waived), aed(j.spent), aed(j.profit), j.noCost, aed(j.unpaid)]]));
-    expect(by).toEqual({ 1: [400, 100, -100, 0, 0], 2: [0, 0, 800, 1, 500], 3: [0, 0, 500, 0, 500], 4: [0, 20, 680, 0, 700] });
-    expect([r.writtenOffGross, r.unpaid, r.net].map(aed)).toEqual([400, 1700, -100 + 800 + 500 + 680]);
+    const by = Object.fromEntries(r.jobs.map((j) => [j.orderId, [aed(j.received), aed(j.spent), aed(j.profit), j.noCost, j.day]]));
+    // The one let go: its parts are a loss on the day it was closed.
+    expect(by).toEqual({ 1: [0, 100, -100, 0, '2027-04-02'], 2: [300, 0, 300, 1, '2027-03-11'], 3: [500, 0, 500, 0, '2027-03-12'], 4: [700, 20, 680, 0, '2027-03-13'] });
+    expect([r.received, r.net].map(aed)).toEqual([1500, -100 + 300 + 500 + 680]);
+    expect(r.jobs.map((j) => [j.orderId, j.free, j.part && [aed(j.part.paid), aed(j.part.invoiced)]]).filter((x) => x[1] || x[2])).toEqual([['1', true, undefined], ['2', undefined, [300, 800]]]);
   });
 
   it('work done outside: the expense that paid for it is its car’s, whatever is written on it — and counts once', () => {
@@ -177,6 +254,22 @@ describe('the net profit (v1.116)', () => {
     expect(Object.fromEntries(r.jobs.map((j) => [j.orderId, [aed(j.parts), aed(j.profit)]]))).toEqual({ 1: [100, 400], 2: [210, 290] });
     // The receipt says less than both: nothing to move.
     expect(aed(split([spent('2027-03-09', 'parts', 100, '1')]).net)).toBe(1000 - 310);
+    // Not said twice: the receipt's part of it is in the copy's cost.
+    expect(r.otherCars.gross).toBe(0);
+    // One half paid: the shared receipt is not said twice, the unpaid half's own expense is not lost.
+    const half = (paidOne: string) =>
+      computeReport({
+        ...garage({
+          orders: [order('1'), order('2', { copyOf: { id: '1', number: 1 } as never })],
+          invoices: [invoice('1', '2027-03-10', 500), invoice('2', '2027-03-11', 500)],
+          items: [part('1', 100), part('2', 210)],
+          expenses: [spent('2027-03-09', 'parts', 310, '1'), spent('2027-03-12', 'towing', 50, paidOne === '1' ? '2' : '1')],
+          payments: [paid(paidOne, '2027-03-12', 500)],
+        }),
+        from: '2027-03-01',
+        to: '2027-03-31',
+      });
+    expect(['1', '2'].map(half).map((x) => [x.net, x.otherCars.gross].map(aed))).toEqual([[400, 50], [290, 50]]);
     // The copy not invoiced yet: its part waits for its own invoice.
     expect(aed(split([spent('2027-03-09', 'parts', 310, '1')], false).net)).toBe(400);
   });
@@ -231,11 +324,13 @@ describe('the net profit (v1.116)', () => {
     const refused = [order('1', { stage: 'cancelled' }), order('2', { copyOf: { id: '1', number: 1 } as never })];
     const pre = job({ orders: refused, invoices: [invoice('2', '2027-03-10', 1050)], payments: [paid('1', '2027-03-05', 500), paid('2', '2027-03-11', 550)] });
     expect([pre.net, pre.otherIncome].map(aed)).toEqual([1050, 0]);
-    // More than the invoice asks for — kept.
+    // More than the invoice asks for — money in all the same.
     const over = job({ orders: refused, invoices: [invoice('2', '2027-03-10', 1050)], payments: [paid('1', '2027-03-05', 500), paid('2', '2027-03-11', 1050)] });
-    expect([over.net, over.otherIncome].map(aed)).toEqual([1550, 500]);
+    expect([over.net, over.otherIncome].map(aed)).toEqual([1550, 0]);
     // No invoice yet — it waits with its job.
-    expect(aed(job({ orders: refused, payments: [paid('1', '2027-03-05', 500)] }).otherIncome)).toBe(0);
+    const waits = job({ orders: refused, payments: [paid('1', '2027-03-05', 500)] });
+    expect([waits.net, waits.prepaid.gross].map(aed)).toEqual([0, 500]);
+    expect(waits.prepaid.jobs).toEqual([{ orderId: '2', fils: 50_000 }]);
   });
 
   it('one seller: paid in parts — the line’s price; more than agreed — what was paid; another seller’s bill is another matter', () => {
@@ -251,14 +346,14 @@ describe('the net profit (v1.116)', () => {
     expect(r([line('a', 300), line('b', 200)], [spent('2027-03-11', 'sub', 500, '1')])).toBe(500);
   });
 
-  it('invoices from before the app paid now: said, in no figure of the profit; a debt payment for the app’s own job is not income again', () => {
+  it('invoices from before the app paid now are money in, on a line of their own; a debt payment for the app’s own job is not income again', () => {
     const debt = income('2027-03-15', 'debt', 1000, { historyParts: [{ invoiceId: 'h', amountFils: 60_000 }] as never });
     const r = computeReport({
       ...garage({ orders: [order('1')], invoices: [invoice('1', '2027-03-02', 300)], incomes: [debt], payments: [paid('1', '2027-03-15', 300, { incomeId: debt.id })] }),
       from: '2027-03-01',
       to: '2027-03-31',
     });
-    expect([r.oldInvoicesPaid, r.otherIncome, r.net].map(aed)).toEqual([600, 100, 400]);
+    expect([r.received, r.oldInvoicesPaid, r.otherIncome, r.net].map(aed)).toEqual([300, 600, 100, 1000]);
   });
 
   it('any days add up to their month, every expense has one place, the bars say what the report says', () => {
@@ -278,11 +373,23 @@ describe('the net profit (v1.116)', () => {
       for (let k = rnd(3); k > 0; k--) expenses.push(spent(date(), ['parts', 'towing', 'rent'][rnd(3)], 10 + rnd(500), id));
       if (i % 4 === 0) expenses.push(spent(date(), ['rent', 'parts', 'salaries'][rnd(3)], 10 + rnd(900)));
     }
-    const book = profitBook(garage({ orders, invoices, items, expenses, incomes: [income('2027-03-09', 'sales', 70), income('2027-03-20', 'other', 35)] }));
+    // Paid whole, in two parts on two days, in part, not at all; before the invoice; on a job with none.
+    const payments = invoices.flatMap((i, k) => {
+      const [a, b] = [Math.floor(i.totalFils / 100 / 3), i.totalFils / 100 - Math.floor(i.totalFils / 100 / 3)];
+      return k % 4 === 0 ? [paid(i.orderId, date(), i.totalFils / 100)] : k % 4 === 1 ? [paid(i.orderId, date(), a), paid(i.orderId, date(), b)] : k % 4 === 2 ? [paid(i.orderId, date(), a)] : [];
+    });
+    payments.push(paid('7', '2027-03-04', 80), paid('11', '2027-03-06', 40));
+    const debt = income('2027-03-18', 'debt', 90, { historyParts: [{ invoiceId: 'h', amountFils: 9_000 }] as never });
+    const book = profitBook(garage({ orders, invoices, items, expenses, payments, incomes: [income('2027-03-09', 'sales', 70), income('2027-03-20', 'other', 35), debt] }));
     const month = reportOf(book, '2027-03-01', '2027-03-31');
     const days = Array.from({ length: 31 }, (_, i) => reportOf(book, `2027-03-${String(i + 1).padStart(2, '0')}`, `2027-03-${String(i + 1).padStart(2, '0')}`));
-    for (const k of ['revenueGross', 'writtenOffGross', 'invoicesProfit', 'otherIncome', 'net', 'general', 'result', 'expensesGross', 'unpaid'] as const) expect(days.reduce((s, d) => s + d[k], 0)).toBe(month[k]);
-    expect(month.net).toBe(month.revenueGross - month.writtenOffGross - month.jobCosts.total + month.otherIncome);
+    for (const k of ['received', 'invoicesProfit', 'oldInvoicesPaid', 'otherIncome', 'net', 'general', 'result', 'expensesGross'] as const) expect(days.reduce((s, d) => s + d[k], 0)).toBe(month[k]);
+    expect(month.net).toBe(month.received - month.jobCosts.total + month.oldInvoicesPaid + month.otherIncome);
+    // Every payment of the month: for an invoice, waiting for one, or kept on a car that is gone.
+    expect(month.received + month.prepaid.gross + month.otherIncomeBy.find((x) => x.category === 'kept')!.gross).toBe(payments.reduce((s, p) => s + p.amountFils, 0));
+    expect(month.laborGross + month.partsGross + month.otherGross).toBe(month.received);
+    // An invoice nobody paid is not in it.
+    expect(month.jobs.every((j) => payments.some((p) => p.orderId === j.orderId))).toBe(true);
     // Every expense once: in its invoice's cost, on another car, or the garage's own.
     const own = new Set(month.jobs.map((j) => j.orderId));
     const placed = [...month.generalByCategory.flatMap((c) => c.expenseIds), ...month.otherCars.jobs.flatMap((c) => c.expenseIds), ...expenses.filter((e) => e.orderId && own.has(e.orderId)).map((e) => e.id)];

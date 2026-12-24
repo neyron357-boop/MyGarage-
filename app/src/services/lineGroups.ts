@@ -231,22 +231,30 @@ export async function chooseLineGroup(orderId: string, to: string): Promise<{ fr
   return { from, told: back.length + revise.length > 0 };
 }
 
-/** Where the draft's lines were before they became the job's (its «Отменить»): the tabs then, the lines moved. */
+/** Where the draft's lines were before they became the job's (its «Отменить»): its tab then, the lines moved. */
 export interface DraftMoved {
   to: string;
-  groups: LineGroup[] | undefined;
+  draft: LineGroup;
   were: LinesWere;
+  /** Those marked ordered or here while still in the draft: they go back as they were. */
+  bought: string[];
 }
+
+/** Of these moved lines — only those (× on a part of them). */
+export const onlyMoved = (u: DraftMoved, only?: readonly string[]): DraftMoved => (only ? { ...u, were: { ...u.were, lines: u.were.lines.filter((l) => only.includes(l.id)) } } : u);
+
+const isBought = (i: Pick<OrderItem, 'procurementStatus'>) => !!i.procurementStatus && i.procurementStatus !== 'needed';
 
 /**
  * «В заказ» of the draft (v1.108, the owner's note №122): every line of it into the job's group — from now they count, and the parts
  * bring what a part added by hand brings (the labour charge, the services: `ensureLabourLine`). The tab goes with its last line (an
- * archive in it keeps it). None — nothing in it.
+ * archive in it keeps it). None — nothing in it. v1.118 (№137): `itemIds` — only these of them (the parts being ordered); the rest stay
+ * in the draft.
  */
-export async function draftToJob(orderId: string): Promise<DraftMoved | null> {
+export async function draftToJob(orderId: string, itemIds?: readonly string[]): Promise<DraftMoved | null> {
   const { order, items } = await changeable(orderId);
   const g = draftGroup(order);
-  const lines = draftLines(order, items);
+  const lines = draftLines(order, items).filter((i) => !itemIds || itemIds.includes(i.id));
   if (!g || !lines.length) return null;
   const to = chosenGroup(order);
   const were = await moveToGroup(lines.map((i) => i.id), to);
@@ -255,13 +263,30 @@ export async function draftToJob(orderId: string): Promise<DraftMoved | null> {
   const now = (await db.orders.get(orderId)) ?? order;
   await ensureLabourLine(orderId, hasGroups(now) ? to : undefined);
   await syncStage(orderId);
-  return { to, groups: order.lineGroups, were };
+  return { to, draft: g, were, bought: lines.filter(isBought).map((i) => i.id) };
 }
 
-/** «Отменить» of «В заказ»: the draft's tab and its lines back in it (what the parts brought goes by itself, untouched). */
+/** Which of the lines moved go back: not agreed to since, nor ordered. */
+export async function linesBack(u: DraftMoved): Promise<string[]> {
+  return (await db.items.bulkGet(u.were.lines.map((l) => l.id))).flatMap((i) => (i?.approvalState === 'draft' && (!isBought(i) || u.bought.includes(i.id)) ? [i.id] : []));
+}
+
+/**
+ * «Отменить» of «В заказ»: the draft's tab and its lines back in it (what the parts brought goes by itself, untouched). v1.118: only its
+ * own tab — a group made meanwhile stays; a line agreed to or ordered since stays the job's (in the draft it would count and could not
+ * leave it).
+ */
 export async function draftBack(u: DraftMoved): Promise<void> {
-  await db.orders.update(u.were.orderId, { lineGroups: u.groups });
-  await putLinesBack(u.were);
+  const order = await db.orders.get(u.were.orderId);
+  if (!order) return;
+  const back = await linesBack(u);
+  const lines = u.were.lines.filter((l) => back.includes(l.id));
+  if (!lines.length) return;
+  const groups = groupsOf(order);
+  const had = draftGroup(order);
+  if (!had) await db.orders.update(order.id, { lineGroups: [...groups.filter((g) => !g.advice), u.draft, ...groups.filter((g) => g.advice)] });
+  // (another draft made since — one a job — is theirs)
+  await putLinesBack({ orderId: order.id, lines: lines.map((l) => ({ ...l, group: (had ?? u.draft).id })) });
 }
 
 /**

@@ -1,6 +1,8 @@
 import { muteLocalWrites } from '../db/syncHooks';
 import { db, GarageDB } from '../db/db';
 import { nowIso } from '../domain/dates';
+import type { Settings } from '../domain/types';
+import { pausedCopy } from '../domain/waSelf';
 import { AppError } from './errors';
 import { dataUrlToBlob } from './media';
 import { forgetSync } from './sync/engine';
@@ -132,6 +134,12 @@ export function importBackup(file: Blob, onProgress?: (done: number, total: numb
 }
 async function restoreBackup(file: Blob, onProgress?: (done: number, total: number) => void): Promise<RestoreResult> {
   const data = await readBackup(file);
+  // Messages that went by themselves then (v1.122): not until it is switched on again; what was left to be said — of the base before.
+  data.tables.settings = (data.tables.settings ?? []).map((r) => {
+    const row = r as Settings;
+    return row.waAuto?.self ? { ...row, waAuto: { ...row.waAuto, self: pausedCopy(row.waAuto.self) } } : r;
+  });
+  globalThis.localStorage?.removeItem('mygarage.wa.self.todo');
   const name = db.name;
   db.close();
   await GarageDB.delete(name);
@@ -180,6 +188,7 @@ export async function wipeAll(): Promise<void> {
   db.close();
   await GarageDB.delete(name);
   forgetBackup();
+  globalThis.localStorage?.removeItem('mygarage.wa.self.todo');
   // Everything here is gone: this device is no longer paired with the garage's server (its data there stays).
   forgetSync();
 }

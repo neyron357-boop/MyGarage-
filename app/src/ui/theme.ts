@@ -362,9 +362,6 @@ export const cssResolver: CSSVariablesResolver = () => ({
     '--glass-edge': 'rgba(0, 0, 0, 0.07)',
     '--glass-shadow': '0 8px 28px rgba(0, 0, 0, 0.12), 0 1px 4px rgba(0, 0, 0, 0.06)',
     '--glass-lens': 'rgba(118, 118, 128, 0.16)',
-    '--viz-1': '#007aff',
-    '--viz-2': '#ff9500',
-    '--viz-3': '#34c759',
     // In daylight (the light theme is the day in Dubai) green and orange buttons take the deeper shade
     // ("Increase contrast" of iOS): white words on them, and green or orange words on a pale tint, stay
     // readable in the sun.
@@ -411,6 +408,10 @@ export const cssResolver: CSSVariablesResolver = () => ({
     // Tinted words in the dark (text buttons, tinted buttons, badges) are the saturated system colours
     // of iOS, not Mantine's near-white shades.
     '--mantine-color-cobalt-light-color': 'var(--mantine-color-cobalt-4)',
+    // v1.123: the word shades (`c="green.7"`) are the same bright ones: «Мы должны» and the debts under it were two oranges.
+    '--mantine-color-orange-7': 'var(--mantine-color-orange-4)',
+    '--mantine-color-green-7': 'var(--mantine-color-green-4)',
+    '--mantine-color-red-7': 'var(--mantine-color-red-4)',
     '--mantine-color-green-light-color': 'var(--mantine-color-green-5)',
     '--mantine-color-red-light-color': 'var(--mantine-color-red-4)',
     '--mantine-color-gray-light-color': '#f2f2f7',
@@ -438,8 +439,5 @@ export const cssResolver: CSSVariablesResolver = () => ({
     '--glass-edge': 'rgba(255, 255, 255, 0.08)',
     '--glass-shadow': '0 8px 28px rgba(0, 0, 0, 0.5), 0 1px 4px rgba(0, 0, 0, 0.3)',
     '--glass-lens': 'rgba(255, 255, 255, 0.14)',
-    '--viz-1': '#0a84ff',
-    '--viz-2': '#ff9f0a',
-    '--viz-3': '#30d158',
   },
 });

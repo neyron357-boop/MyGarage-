@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { BuyPay } from '../domain/buyOk';
+import type { SelfOp } from '../domain/waSelf';
 import type { PartAsk } from '../domain/types';
 import type { OwnerBuyNote } from './buyOk';
 import type { StillNote } from './shopAnswers';
@@ -56,7 +57,11 @@ export interface OutItem {
   /** An order to a supplier (audit 27/11): its lines «заказано» once it really went (`keepSentBuys`), never sent to the server. */
   buy?: { orderId: string; supplierId: string; lines: { itemId: string; costFils?: number; again?: true }[]; expectedAt?: string; pay?: BuyPay };
   /** v1.18.7 (Е10): an expense to the boss — `Expense.toBoss` once it went, never sent to the server. */
-  boss?: { expenseId: string; orderId?: string; fils?: number; said?: string };
+  boss?: { expenseId: string; orderId?: string; fils?: number; said?: string; v?: number };
+  /** v1.122: a payment or other money in, to the boss — its `toBoss` once it went, never sent to the server. */
+  told?: { table: 'payments' | 'incomes'; id: string; fils: number; said: string; v?: number };
+  /** v1.122: it goes by itself (services/waSelf.ts) — of which operation; never sent to the server. */
+  self?: SelfOp;
   /**
    * v1.111 (№128): the owner is asked to confirm a purchase and its payment — `buy_asked` in the job's journal once it went
    * (`keepSentOwnerAsks`), never sent to the server.
@@ -116,7 +121,7 @@ export async function blobBase64(blob: Blob): Promise<string> {
  * Handed to the server: each item queued there (or sent already — its key known). Not reached: kept here to be handed
  * over again (`flushWaOutbox`) — the result says «local».
  */
-export async function queueWa(raw: OutItem[], { confirmed = false, auto = false }: { confirmed?: boolean; /** Prepared by itself, not by a tap (Е9). */ auto?: boolean } = {}): Promise<{ key: string; state: OutboxFace['state'] | 'local' | 'confirm' }[]> {
+export async function queueWa(raw: OutItem[], { confirmed = false, auto = false, strict = false }: { confirmed?: boolean; /** Prepared by itself, not by a tap (Е9). */ auto?: boolean; /** v1.122: the server not reached — thrown, not kept here: made again later, as things are then. */ strict?: boolean } = {}): Promise<{ key: string; state: OutboxFace['state'] | 'local' | 'confirm' }[]> {
   if (!raw.length) return [];
   if (!waCan()) return raw.map((it) => ({ key: it.key, state: 'none' as const }));
   // Seen first (v0.85, the owner: «все автоотправки — с подтверждением и предварительным просмотром»): what the app
@@ -125,8 +130,11 @@ export async function queueWa(raw: OutItem[], { confirmed = false, auto = false 
     askToSend(raw, { auto });
     return raw.map((it) => ({ key: it.key, state: 'confirm' as const }));
   }
-  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ownerBuy: _ownerBuy, still: _still, ...item }) => item);
+  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ownerBuy: _ownerBuy, still: _still, told: _told, self: _self, ...item }) => item);
   try {
+    // One of these keys taken back with no connection: that copy off the server first — else this one is taken off instead (v1.122).
+    const stop = readStop().filter((k) => items.some((it) => it.key === k));
+    if (stop.length) await stopLate(stop);
     const out: OutboxFace[] = [];
     // A few at a time: a request's sheets of diagrams make each item large.
     for (let i = 0; i < items.length; i += 8) {
@@ -138,6 +146,7 @@ export async function queueWa(raw: OutItem[], { confirmed = false, auto = false 
   } catch (e) {
     // The server said no to the item itself (bad, too large): not kept to fail again.
     if (e instanceof SyncError && e.status >= 400 && e.status < 500 && e.status !== 401 && e.status !== 409) throw e;
+    if (strict) throw e;
     const have = readPending();
     const keys = new Set(have.map((x) => x.key));
     writePending([...have, ...items.filter((x) => !keys.has(x.key))]);
@@ -145,10 +154,56 @@ export async function queueWa(raw: OutItem[], { confirmed = false, auto = false 
   }
 }
 
+const STOP = 'mygarage.wa.stop';
+const readStop = (): string[] => {
+  try {
+    return JSON.parse(globalThis.localStorage?.getItem(STOP) ?? '[]') as string[];
+  } catch {
+    return [];
+  }
+};
+const writeStop = (keys: string[]) => {
+  try {
+    globalThis.localStorage?.setItem(STOP, JSON.stringify(keys.slice(-100)));
+  } catch {
+    // nothing more to do
+  }
+};
+/** To be taken off the server's queue once it answers. */
+export const stopLater = (key: string) => writeStop([...readStop().filter((k) => k !== key), key]);
+/**
+ * Taken back with no connection (v1.122): a hand-over whose answer was lost may have reached the server all the same — taken off its
+ * queue first of all once it answers.
+ */
+let stopping: Promise<void> = Promise.resolve();
+function stopLate(only?: string[]): Promise<void> {
+  const run = stopping
+    .catch(() => undefined)
+    .then(async () => {
+      for (const key of readStop().filter((k) => !only || only.includes(k))) {
+        try {
+          await dropOutbox(key);
+        } catch (e) {
+          if (!(e instanceof SyncError && (e.status === 404 || e.status === 409))) throw e;
+        }
+        writeStop(readStop().filter((k) => k !== key));
+      }
+    });
+  stopping = run;
+  return run;
+}
+
 let flushing = false;
 /** What was kept here handed over again. */
 export async function flushWaOutbox(): Promise<number> {
   if (flushing || !waCan()) return 0;
+  if (readStop().length) {
+    try {
+      await stopLate();
+    } catch {
+      return 0;
+    }
+  }
   const list = readPending();
   if (!list.length) return 0;
   flushing = true;
@@ -202,15 +257,58 @@ export async function takeBackWa(keys: string[]): Promise<string[]> {
   }
   const left: string[] = [];
   for (const key of keys) {
-    if (here.has(key)) continue;
     try {
       await dropOutbox(key);
     } catch (e) {
-      // Not on the server (never reached it, or gone already) — nothing waits to go.
-      if (!(e instanceof SyncError && e.status === 404)) left.push(key);
+      const status = e instanceof SyncError ? e.status : 0;
+      // Not on the server: it never reached it — or it went (v1.122: «taken back» was said of a message already sent).
+      if (status === 404) {
+        if (!here.has(key) && (await wentAlready(key))) left.push(key);
+      } else if (here.has(key) && status !== 409) stopLater(key);
+      else left.push(key);
     }
   }
   return left;
+}
+
+const wentAlready = (key: string): Promise<boolean> =>
+  outboxStatus([key]).then(
+    (r) => r.items.some((x) => x.key === key && x.state === 'sent'),
+    () => false,
+  );
+
+/**
+ * One message that goes by itself, stopped before its time (v1.122): `back` — nothing of it went, and nothing will (`none` — it was not
+ * there at all); `sent` — it went, or
+ * is going this moment, or a part of it did. The server is asked first — it may have been handed over from another device. Not
+ * reached — thrown: the caller asks again later.
+ */
+export async function pullBackWa(key: string): Promise<'back' | 'sent' | 'none'> {
+  const look = async () => (await outboxStatus([key])).items.find((x) => x.key === key);
+  const f = await look();
+  if (!f || f.state === 'none' || f.state === 'dropped') return 'none';
+  if (f.state === 'sent' || f.state === 'sending' || (f.done ?? 0) > 0) return 'sent';
+  try {
+    await dropOutbox(key);
+    return 'back';
+  } catch (e) {
+    const status = e instanceof SyncError ? e.status : 0;
+    if (status === 409) return 'sent';
+    if (status === 404) return (await look())?.state === 'sent' ? 'sent' : 'back';
+    throw e;
+  }
+}
+
+/** Kept on the server and not sent (v1.122: a pause, and another device's message) — until sent now, or taken off. */
+export async function holdWa(key: string): Promise<void> {
+  const r = await waCall<{ item: OutboxFace }>('outbox-update', { method: 'POST', body: { key, patch: { hold: true } } });
+  keepOutbox([r.item]);
+}
+
+/** Now, not at its time (v1.122: «Отправить сейчас») — its words and files stay as they are on the server. */
+export async function goNowWa(key: string): Promise<void> {
+  const r = await waCall<{ item: OutboxFace }>('outbox-update', { method: 'POST', body: { key, patch: { after: 0 } } });
+  keepOutbox([r.item]);
 }
 
 let timer: ReturnType<typeof setInterval> | undefined;

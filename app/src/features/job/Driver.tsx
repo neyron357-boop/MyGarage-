@@ -77,14 +77,14 @@ export function DriverFields({
   return (
     <>
       {/* The customer's form and the driver's are one form (Л3): the phone first, then the name. */}
-      <RowGroup mt={0}>
+      <div className="ios-group">
         <FormRow label={t('driver.phone')}>
           <TextInput aria-label={`${t('driver.title')}: ${t('driver.phone')}`} type="tel" inputMode="tel" placeholder="050 123 4567" value={value.phone} onChange={(e) => onChange({ ...value, phone: e.currentTarget.value })} autoComplete="off" w="100%" />
         </FormRow>
         <FormRow label={t('driver.name')}>
           <TextInput aria-label={`${t('driver.title')}: ${t('driver.name')}`} placeholder={t('driver.namePlaceholder')} value={value.name} onChange={(e) => onChange({ ...value, name: e.currentTarget.value })} autoComplete="off" autoCapitalize="words" w="100%" />
         </FormRow>
-      </RowGroup>
+      </div>
       {found.length > 0 && (
         <Stack gap={8} mt={10} aria-label={t('driver.list')}>
           {found.map(({ driver: d, car }) => (

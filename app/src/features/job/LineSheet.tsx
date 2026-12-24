@@ -454,7 +454,7 @@ export function LineSheet({
     const entered = fromCost(o.costFils) ?? 0;
     return itemAmounts({ kind: 'part', qty: qty || 1, ...priceFromEntered(entered, taxRate, mode), vatRateBp: rateFor(mode, taxRate) } as OrderItem).gross;
   };
-  /** A line of the manager's draft (v1.108): nothing of it leaves the garage. */
+  /** A line of the manager's draft (v1.108): nothing of it goes to the customer (the shops are asked its price — v1.118, №137). */
   const inHand = isDraftGroup(b.order, live?.group ?? item?.group ?? group);
   const showOptions = () =>
     setOptionsSend({
@@ -803,8 +803,8 @@ export function LineSheet({
         {(() => {
           const tools: React.ReactNode[] = [];
           if (kind === 'part' && !own) {
-            // Ask the sellers (car, VIN, part, photos), and keep what each offered. (Not from the draft — v1.108: nothing of it leaves.)
-            if (!inHand) tools.push(<RequestButton key="ask" tile vehicle={b.vehicle} item={{ titleEn: picked?.titleEn || item?.titleEn || lineName(title.trim()), titleRu: undefined, partNumber: partNumber.trim() || undefined, qty: qty || 1 }} supplierId={supplierId} photoIds={kept} />);
+            // Ask the sellers (car, VIN, part, photos), and keep what each offered. (From the draft too — v1.118, №137.)
+            tools.push(<RequestButton key="ask" tile vehicle={b.vehicle} item={{ titleEn: picked?.titleEn || item?.titleEn || lineName(title.trim()), titleRu: undefined, partNumber: partNumber.trim() || undefined, qty: qty || 1 }} supplierId={supplierId} photoIds={kept} />);
             tools.push(<ToolTile key="offers" icon={IconListDetails} label={t('offer.title')} aria={offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')} badge={offers.length || undefined} on={offersOpen} onClick={() => (haptic('selection'), setOffersTab('chats'), setOffersOpen((o) => !o))} data-line-tool="offers" />);
           }
           // The catalogues by this car's VIN (v0.66): links — the likeliest two, the rest a tap away.

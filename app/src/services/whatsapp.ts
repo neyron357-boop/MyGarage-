@@ -1118,13 +1118,19 @@ export function dropFailed(chat: string, id: string) {
 /**
  * A message forwarded to another chat (v0.80.3, the owner: «пересылка в каждом сообщении; если это клиент — короткое
  * примечание, от какого клиента»): WhatsApp's own forwarding (the file goes with it); `note` — a line sent just before it.
+ * True — gone; false — standing in that chat, still on its way (a weak network, a large file).
  */
-export async function forwardWa(message: Pick<WaMessage, 'id'>, to: string, note?: string): Promise<void> {
+export async function forwardWa(message: Pick<WaMessage, 'id'>, to: string, note?: string): Promise<boolean> {
   if (!waReady()) throw new AppError('wa.err.notReady');
   if (note?.trim()) await sendWaText(to, note);
+  const asked = Date.now();
   try {
-    await call('forward', { method: 'POST', body: { id: message.id, to }, timeout: 90_000 });
+    const r = await call<{ late?: boolean } | undefined>('forward', { method: 'POST', body: { id: message.id, to }, timeout: 90_000 });
+    return !r?.late;
   } catch (e) {
+    // (what became of it is not known — no answer in time, the connection lost while it went: «Не отправлено» would have it forwarded again,
+    // and it might be there twice; no connection from the start — nothing went)
+    if (e instanceof SyncError && (e.status === 504 || e.status === 524 || (e.status === 0 && Date.now() - asked > 3000))) throw new AppError('wa.err.unsure');
     throw failure(e);
   }
 }
@@ -1536,6 +1542,8 @@ export interface OutboxFace {
   tries?: number;
   parts?: number;
   done?: number;
+  /** v1.120: an answer the server sent by itself — its messages' ids («Отменить» takes them back). */
+  msgs?: string[];
 }
 export type OutboxEvent = { t: 'outbox'; item: OutboxFace };
 

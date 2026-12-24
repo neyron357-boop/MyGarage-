@@ -38,7 +38,7 @@ import {
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayHeading, dubaiTime } from '../../domain/dates';
-import { albumRows, clock, emojiOnly, firstUnread, groupDays, kindOf, msgKey, plainWords, sendKind, type WaMessage, type Who } from '../../domain/whatsapp';
+import { albumRows, canForward, clock, emojiOnly, firstUnread, groupDays, kindOf, msgKey, plainWords, sendKind, type WaMessage, type Who } from '../../domain/whatsapp';
 import {
   canRetryWa,
   canEditWa,
@@ -2161,7 +2161,7 @@ export function ChatThread({
       ...(m.text && m.text.trim().length > 3 ? [{ key: 'pickText', label: t('wa.pickText'), icon: IconCursorText, onClick: () => setPicking(m.text) }] : []),
       ...(desk && !m.pending && !m.failed && kindOf(m.type) !== 'gone' ? [{ key: 'react', label: t('wa.react'), icon: IconMoodSmile, onClick: () => menu?.at && setReactAt({ m, at: menu.at }) }] : []),
       ...(canEditWa(m) ? [{ key: 'edit', label: t('wa.edit.action'), icon: IconPencil, onClick: () => setEditing(m) }] : []),
-      ...(!m.pending && !m.failed ? [{ key: 'forward', label: t('wa.forward'), icon: IconArrowForwardUp, onClick: () => setForwarding([m]) }] : []),
+      ...(canForward(m) ? [{ key: 'forward', label: t('wa.forward'), icon: IconArrowForwardUp, onClick: () => setForwarding([m]) }] : []),
       ...(!m.pending ? [{ key: 'select', label: t('wa.select.action'), icon: IconSquareCheck, onClick: () => setPickedIds(new Set([m.id])) }] : []),
       // v1.101 (note №99): a customer's photo or PDF — into their documents (whose: the chat's customer), looked over before it is kept.
       ...(hasFile && quick?.customerId && (kindOf(m.type) === 'photo' || kindOf(m.type) === 'file')
@@ -2296,7 +2296,7 @@ export function ChatThread({
         <IconCopy size={20} stroke={1.9} aria-hidden />
         <span>{t('wa.copy')}</span>
       </button>
-      <button type="button" className="wa-select-act tap" onClick={() => setForwarding(pickedList.filter((m) => !m.failed))} data-wa-select-forward>
+      <button type="button" className="wa-select-act tap" disabled={!pickedList.some(canForward)} onClick={() => setForwarding(pickedList.filter(canForward))} data-wa-select-forward>
         <IconArrowForwardUp size={20} stroke={1.9} aria-hidden />
         <span>{t('wa.forward')}</span>
       </button>
@@ -2483,11 +2483,13 @@ export function ChatThread({
             void forwardNote(from?.kind === 'customer' ? { name: from.name, phone: toSupplier ? undefined : fromPhone } : undefined)
               .then(async (note) => {
                 // Several (v1.58.2, П5): one after another, in the chat's order; the note before the first.
-                for (const [i, x] of ms.entries()) await forwardWa(x, to.chat, i === 0 ? note : undefined);
+                let gone = true;
+                for (const [i, x] of ms.entries()) gone = (await forwardWa(x, to.chat, i === 0 ? note : undefined)) && gone;
+                return gone;
               })
-              .then(() => {
+              .then((gone) => {
                 haptic('success');
-                notifications.show({ color: 'green', message: t('wa.forwarded2', { name: to.name }) });
+                notifications.show(gone ? { color: 'green', message: t('wa.forwarded2', { name: to.name }) } : { color: 'gray', message: t('wa.forwarding', { name: to.name }) });
               })
               .catch((e) => notifications.show({ color: 'red', message: errorText(e) }));
           }}

@@ -22,13 +22,14 @@ import type {
   DecisionVia,
   EstimateVersion,
   Order,
+  OrderEvent,
   OrderItem,
   SendVia,
   SnapshotItem,
   VersionKind,
   WholeQuote,
 } from '../domain/types';
-import { toldLines, neverSent, wholeLines } from '../domain/wholeQuote';
+import { toldLines, toldNow, neverSent, unsaidIn, wholeLines } from '../domain/wholeQuote';
 import type { LinePrice } from '../domain/vat';
 import { syncDiscount } from './discount';
 import { AppError } from './errors';
@@ -330,9 +331,11 @@ export function wholeQuote(lines: OrderItem[], lang: 'ru' | 'en', sections: Retu
 
 /**
  * A quote as it goes again (the reminder, «Смета» from a chat — v1.51): one sent before v1.51 with only its own lines carries the
- * whole job as the customer has been told it now (`toldLines`); the others — as they are.
+ * whole job as the customer has been told it now (`toldLines`); the others — as they are. A yes said in the app of which something was taken
+ * back (v1.118, `unsaidIn` — by the job's journal) — as told now too: what is in the draft again does not go.
  */
-export function quoteAgain(v: EstimateVersion, items: OrderItem[]): EstimateVersion {
+export function quoteAgain(v: EstimateVersion, items: OrderItem[], job?: { order: Order; events: OrderEvent[] }): EstimateVersion {
+  if (job && unsaidIn(v, job.order, items, job.events).size) return { ...v, whole: wholeQuote(toldNow(items), v.language, sectionsOf(job.order, items)) };
   const told = toldLines(v, items);
   return told ? { ...v, whole: wholeQuote(told, v.language) } : v;
 }

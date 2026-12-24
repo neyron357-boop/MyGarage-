@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, type ChangeEvent, type CSSProperties } fro
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { watchCamButton } from '../../services/camButton';
 import { liveCameraAvailable } from '../../ui/camera';
+import { clientLocked } from '../../ui/clientLock';
 import { haptic, slideTicksAvailable, useHaptics } from '../../ui/haptics';
 import { LiveCamera } from '../../ui/LiveCamera';
 import { PlateScan, type ScanTally } from './PlateScan';
@@ -216,6 +218,13 @@ export function QuickPlus() {
   const onJob = barOf(useLocation()) === 'plus';
   const jobKind = useJobPlusKind();
   const quick = useQuickActions(true);
+  // v1.121: the iPhone's Lock Screen button (services/camButton.ts) — the car's camera by itself, as by a tap here. Not over another
+  // camera, not on a job shown to its customer, not where the app has no camera of its own (the phone's opens only by a tap).
+  const photo = useRef(quick.run);
+  photo.current = quick.run;
+  useEffect(() => watchCamButton(() => {
+    if (liveCameraAvailable() && !clientLocked() && !document.querySelector('.cam')) photo.current('photo');
+  }), []);
   const [open, setOpen] = useState<null | 'drag' | 'sticky'>(null);
   /** On a job's screen (v0.85): that job's actions instead of the app's. */
   const [jobItems, setJobItems] = useState<JobQuick[] | null>(null);

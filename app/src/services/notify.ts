@@ -171,10 +171,17 @@ export function startNotifyPlan() {
 }
 
 /** The manager's settings of notifications changed: kept with the garage's settings (the plan follows by itself). */
-export async function saveNotify(patch: Partial<NotifySettings>): Promise<void> {
-  const cur = notifyOf((await getSettings()).notify);
-  await saveSettings({ notify: { ...cur, ...patch, digest: { ...cur.digest, ...(patch.digest ?? {}) }, rules: { ...cur.rules, ...(patch.rules ?? {}) } } });
+export function saveNotify(patch: Partial<NotifySettings>): Promise<void> {
+  // One after another (v1.122): a time left for a day's button saves both at once — the second was written over the first.
+  saving = saving
+    .catch(() => undefined)
+    .then(async () => {
+      const cur = notifyOf((await getSettings()).notify);
+      await saveSettings({ notify: { ...cur, ...patch, digest: { ...cur.digest, ...(patch.digest ?? {}) }, rules: { ...cur.rules, ...(patch.rules ?? {}) } } });
+    });
+  return saving;
 }
+let saving: Promise<void> = Promise.resolve();
 
 /** A job kept quiet, or heard again («…» → «Не напоминать»). */
 export async function setJobQuiet(orderId: string, quiet: boolean): Promise<void> {

@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from 'react';
-import { isPendingWa, outboxStatus, type OutItem } from './waOutbox';
+import { askToSend } from './waConfirm';
+import { SyncError } from './sync/api';
+import { dropOutbox, isPendingWa, outboxStatus, type OutItem } from './waOutbox';
+import { lightPart } from './waRemakeLight';
 import { onOutboxFaces, type OutboxFace } from './whatsapp';
 
 /*
@@ -13,8 +16,10 @@ import { onOutboxFaces, type OutboxFace } from './whatsapp';
  */
 
 export interface HeldMark {
-  item: Pick<OutItem, 'key' | 'note' | 'ask' | 'buy' | 'today' | 'boss' | 'ownerBuy' | 'still' | 'title' | 'chat' | 'phone' | 'parts' | 'after'>;
+  item: Pick<OutItem, 'key' | 'note' | 'ask' | 'buy' | 'today' | 'boss' | 'ownerBuy' | 'still' | 'told' | 'self' | 'title' | 'chat' | 'phone' | 'parts' | 'after'>;
   at: number;
+  /** When the server took this very copy (its clock, v1.122): what it says of an earlier one under the same key is not of this one. */
+  took?: number;
   /** The server could not send it: why. */
   failed?: string;
 }
@@ -43,7 +48,7 @@ function keep() {
 }
 
 // (A supplier's request is kept at hand-over — its failure read by `askedOnJob`, the queue's steps need it at once.)
-const means = (it: OutItem) => !!(it.note || it.buy || it.today || it.boss || it.ownerBuy || it.still);
+const means = (it: OutItem) => !!(it.note || it.buy || it.today || it.boss || it.ownerBuy || it.still || it.told || it.self);
 
 /** What writes the marks of a message gone (services/waAuto.ts gives it — no import cycle). */
 export function setMarkWriter(w: Writer) {
@@ -56,24 +61,93 @@ export async function holdMarks(items: OutItem[], states: { key: string; state: 
   if (!keep1.length) return;
   const at = Date.now();
   const byKey = new Set(keep1.map((i) => i.key));
-  list = [...list.filter((m) => !byKey.has(m.item.key)), ...keep1.map((i) => ({ item: { key: i.key, note: i.note, ask: i.ask, buy: i.buy, today: i.today, boss: i.boss, ownerBuy: i.ownerBuy, still: i.still, title: i.title, chat: i.chat, phone: i.phone, ...(i.after ? { after: i.after } : {}), parts: i.parts.filter((p) => p.text || p.caption).map((p) => ({ text: p.text, caption: p.caption })) }, at }))];
+  list = [...list.filter((m) => !byKey.has(m.item.key)), ...keep1.map((i) => ({ item: { key: i.key, note: i.note, ask: i.ask, buy: i.buy, today: i.today, boss: i.boss, ownerBuy: i.ownerBuy, still: i.still, ...(i.told ? { told: i.told } : {}), ...(i.self ? { self: i.self } : {}), title: i.title, chat: i.chat, phone: i.phone, ...(i.after ? { after: i.after } : {}), parts: i.self ? i.parts.map(lightPart) : i.parts.filter((p) => p.text || p.caption).map((p) => ({ text: p.text, caption: p.caption })) }, at }))];
   keep();
   await settleMarks(states.map((s) => ({ key: s.key, state: s.state as OutboxFace['state'] })));
 }
 
+/** Being handed over this moment (v1.122): the server does not know it yet, or speaks of the copy it is put instead of. */
+const handing = new Map<string, Promise<void>>();
+export function handOver<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  let over!: () => void;
+  const mine = new Promise<void>((done) => (over = done));
+  handing.set(key, mine);
+  return fn().finally(() => {
+    if (handing.get(key) === mine) handing.delete(key);
+    over();
+  });
+}
+/** Once nothing of this key is being handed over: asked meanwhile, the server says «no such message» — and gets it a second later. */
+export async function handedOver(key: string): Promise<void> {
+  while (handing.has(key)) await handing.get(key);
+}
+/** The server has it, since then. */
+export function markTook(key: string, took: number | undefined) {
+  if (!took || !list.some((m) => m.item.key === key)) return;
+  list = list.map((m) => (m.item.key === key ? { ...m, took } : m));
+  keep();
+}
+/** Not a word of this copy: said while it was being handed over, or of the one before it. */
+const notOfIt = (m: HeldMark, f: Pick<OutboxFace, 'state' | 'at'>) => !!m.item.self && f.state !== 'sent' && (handing.has(m.item.key) || (!!m.took && !!f.at && f.at < m.took));
+/** The server has no such message any more — is it so? An answer may be late, of the copy taken off to put this one: asked about this one. */
+async function lookFor(m: HeldMark) {
+  const { key } = m.item;
+  const f = await outboxStatus([key]).then((r) => r.items.find((x) => x.key === key), () => undefined);
+  const now = list.find((x) => x.item.key === key);
+  if (f && now?.at === m.at && now.took === m.took && !handing.has(key)) await settleMarks([f], true);
+}
+
+const same = (a: HeldMark, b: HeldMark) => a.item.key === b.item.key && a.at === b.at;
+/** What is written onto a record of the garage: only once the record is read again (`recordsFresh`) — it may take seconds. */
+const onRecord = (m: HeldMark) => !!(m.item.note || m.item.boss || m.item.told);
+const writes = { quick: Promise.resolve(), slow: Promise.resolve() };
+/**
+ * What these mean, written — and only then off the list (v1.122): taken off first, a part just ordered was to be ordered again for as long
+ * as the writing waited for the sync, and the app closed meanwhile never wrote it.
+ */
+function writeGone(gone: HeldMark[], how: keyof typeof writes): Promise<void> {
+  if (!gone.length) return Promise.resolve();
+  writes[how] = writes[how].then(async () => {
+    // (said by the stream and by the asking at once: written once)
+    const now = gone.filter((m) => list.some((x) => same(x, m)));
+    if (!now.length) return;
+    let left: HeldMark[] = [];
+    try {
+      const w = writer ?? (await import('./waAuto')).writeSentMarks;
+      await w(now.map((m) => ({ ...m.item, parts: m.item.parts ?? [] }) as OutItem));
+    } catch (e) {
+      // a record gone meanwhile — nothing to mark. Not in step with the garage's server yet (v1.122), or one that went by itself (nobody
+      // else will say it did: the phone's base lost on return) — kept, asked again.
+      left = now.filter((m) => e instanceof SyncError || m.item.self);
+    }
+    list = list.filter((x) => !now.some((m) => same(x, m)) || left.some((m) => same(x, m)));
+    keep();
+  });
+  return writes[how];
+}
+
 let settling = Promise.resolve();
 /** What the server says of these keys: sent — written; failed or dropped — kept as not gone. */
-export function settleMarks(faces: Pick<OutboxFace, 'key' | 'state' | 'error'>[]): Promise<void> {
+export async function settleMarks(faces: (Pick<OutboxFace, 'key' | 'state' | 'error'> & { at?: number })[], sure = false): Promise<void> {
+  const gone: HeldMark[] = [];
   settling = settling.then(async () => {
     const by = new Map(faces.map((f) => [f.key, f]));
-    const gone: HeldMark[] = [];
+    const back: { m: HeldMark; why?: string }[] = [];
+    const off = new Set<string>();
     let changed = false;
     // (a changed mark is a new one in a new list: the screens compare the list by itself — changed in place, none was drawn again)
     const next = list.map((m): HeldMark => {
       const f = by.get(m.item.key);
-      if (!f) return m;
+      if (!f || notOfIt(m, f)) return m;
       if (f.state === 'sent') gone.push(m);
-      else if ((f.state === 'failed' || f.state === 'dropped') && m.failed !== (f.error || f.state)) {
+      else if (m.item.self && !sure && (f.state === 'dropped' || f.state === 'none')) void lookFor(m);
+      // v1.122: one that was to go by itself — taken off (its expense was, here or on another device): nothing to say; it could not go —
+      // back into «Проверить и отправить», with why: nobody was looking at it.
+      // (`held` — stopped by a pause on another device, which could not make it anew)
+      else if (m.item.self && (f.state === 'failed' || f.state === 'dropped' || f.state === 'held' || (f.state === 'none' && !isPendingWa(m.item.key)))) {
+        off.add(m.item.key);
+        if (f.state === 'failed' || f.state === 'held') back.push({ m, why: f.state === 'failed' ? f.error || f.state : undefined });
+      } else if ((f.state === 'failed' || f.state === 'dropped') && m.failed !== (f.error || f.state)) {
         changed = true;
         return { ...m, failed: f.error || f.state };
       } else if (f.state === 'none' && !m.failed && !isPendingWa(m.item.key)) {
@@ -87,20 +161,19 @@ export function settleMarks(faces: Pick<OutboxFace, 'key' | 'state' | 'error'>[]
       return m;
     });
     if (changed) list = next;
-    if (gone.length) {
-      const keys = new Set(gone.map((m) => m.item.key));
-      list = list.filter((m) => !keys.has(m.item.key));
+    if (off.size) {
+      list = list.filter((m) => !off.has(m.item.key));
       changed = true;
-      try {
-        const w = writer ?? (await import('./waAuto')).writeSentMarks;
-        await w(gone.map((m) => ({ ...m.item, parts: m.item.parts ?? [] }) as OutItem));
-      } catch {
-        // a record gone meanwhile — nothing to mark
+      for (const { m, why } of back) {
+        // (one place for it: not a red row in the queue with a «Повторить» of its own as well; off it first — «Отправить» puts the same key)
+        await dropOutbox(m.item.key).catch(() => undefined);
+        askToSend([{ ...m.item, parts: m.item.parts ?? [], after: undefined, self: undefined }], { auto: true, why });
       }
     }
     if (changed) keep();
   });
-  return settling;
+  await settling;
+  await Promise.all([writeGone(gone.filter((m) => !onRecord(m)), 'quick'), writeGone(gone.filter(onRecord), 'slow')]);
 }
 
 /** What waits for the server's «sent», or could not go (v1.110: an expense told to the boss — services/waAuto.ts; v1.111: his answer about a purchase — services/buyOk.ts). */
@@ -152,8 +225,9 @@ export function startSentMarks() {
   onOutboxFaces((faces) => void settleMarks(faces));
   // The stream may have said it while the app was closed: what still waits is asked of the server now and every two minutes.
   const ask = () => {
-    const keys = list.filter((m) => !m.failed).map((m) => m.item.key);
-    if (keys.length) void outboxStatus(keys.slice(-40)).catch(() => undefined);
+    const keys = list.filter((m) => !m.failed && !handing.has(m.item.key)).map((m) => m.item.key);
+    // (v1.122: all of them, forty at a time — the last forty alone were asked, an older one was never heard of again)
+    for (let i = 0; i < keys.length; i += 40) void outboxStatus(keys.slice(i, i + 40)).catch(() => undefined);
   };
   setTimeout(ask, 5000);
   setInterval(ask, 120_000);

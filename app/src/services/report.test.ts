@@ -38,11 +38,14 @@ beforeEach(async () => {
 const net = async (from = '2027-02-01', to = '2027-02-28') => reportFor(await loadReportRecords(), from, to);
 
 describe('the net profit (№134)', () => {
-  it('a job’s invoice less every expense; the owner’s money is not earned — by his rule, by hand, not by a guess', async () => {
+  it('a job’s money less its costs — once it is paid; the owner’s money is not earned — by his rule, by hand, not by a guess', async () => {
     at('2027-02-10');
     const o = await checkIn({ plate: { emirate: 'DXB', code: 'A', number: '11111' }, make: 'Toyota', model: 'Camry', name: 'Test', phone: '', docLanguage: 'en', complaint: '', arrivedNow: true });
     await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'LABOUR CHARGE', qty: 1, unitPriceFils: 100000 });
     await quickInvoice(o.id);
+    // v1.117: not paid — not in the profit, whatever the invoice says.
+    expect([(await net()).received, (await net()).net]).toEqual([0, 0]);
+    await addPayment(o.id, { kind: 'payment', amountFils: 105000, method: 'cash' });
     await expense('2027-02-11', 30000);
     await addIncome({ date: '2027-02-12', category: 'emil', amountFils: 500000, method: 'cash' });
     const back = await expense('2027-02-13', 200000, 'other', 'to Emil');
@@ -50,7 +53,7 @@ describe('the net profit (№134)', () => {
     expect((await net()).otherIncome).toBe(500000);
     await saveOwner({ name: 'Emil', categories: ['emil'] });
     let r = await net();
-    expect([r.revenueGross, r.otherIncome, r.expensesGross]).toEqual([105000, 0, 230000]);
+    expect([r.received, r.otherIncome, r.expensesGross]).toEqual([105000, 0, 230000]);
     // «to Emil» only looks like money handed back to him: until a person says so, it is an expense.
     await setOpType(`expense:${back.id}`, 'cash_returned_to_owner');
     r = await net();

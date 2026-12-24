@@ -123,8 +123,8 @@ export async function loadDay(day = dubaiDate()): Promise<DayData> {
 /* ---------- The photos of the day's lines ---------- */
 
 /** A receipt, a slip, a transfer's screenshot, a part; the receiver's signature. */
-const isPicture = (m: Media) => (m.kind === 'photo' && (m.slot === 'receipt' || m.slot === 'proof')) || m.slot === 'signature';
-const pictureOrder = (a: Media, b: Media) =>
+export const isPicture = (m: Media) => (m.kind === 'photo' && (m.slot === 'receipt' || m.slot === 'proof')) || m.slot === 'signature';
+export const pictureOrder = (a: Media, b: Media) =>
   Number(b.slot === 'receipt') - Number(a.slot === 'receipt') ||
   Number(a.slot === 'signature') - Number(b.slot === 'signature') ||
   a.createdAt.localeCompare(b.createdAt) ||
@@ -143,7 +143,7 @@ const within = <T>(ms: number, p: Promise<T>) => Promise.race([p, new Promise<un
  * A photo at the size it is kept — what the owner zooms into: a paper — its scan (straight and white, as the app shows it; «Фото»
  * picked for it — the photo), else the photo itself (here, or from the server); none there — its card (1080).
  */
-async function pictureOf(m: Media): Promise<string | undefined> {
+export async function pictureOf(m: Media): Promise<string | undefined> {
   const kind = paperKindOf(m);
   const tries: (() => Promise<Blob | undefined>)[] = [...(kind ? [() => paperPageBlob(m.id, kind, 'full')] : []), () => mediaBlob(m.id), () => cardBlob(m.id)];
   for (const t of tries) {

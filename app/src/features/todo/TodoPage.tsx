@@ -165,9 +165,9 @@ export function TodoPage() {
   );
   const group = (key: 'now' | 'wait', n: number, body: ReactNode) => (
     <section data-day-group={key}>
-      <span className="group-title">
+      <div className="group-title">
         {t(`todo.group.${key}`)} <span className="count">{n}</span>
-      </span>
+      </div>
       {body}
     </section>
   );
@@ -205,7 +205,7 @@ export function TodoPage() {
                 <Menu.Item leftSection={<IconBell size={20} stroke={1.9} />} onClick={() => navigate('/notify')} data-todo-notify>
                   {t('notify.title')}
                 </Menu.Item>
-                <Menu.Item leftSection={<IconSettings size={20} stroke={1.9} />} onClick={() => navigate('/whatsapp/auto')} data-todo-settings>
+                <Menu.Item leftSection={<IconSettings size={20} stroke={1.9} />} onClick={() => navigate('/whatsapp/auto?tab=read')} data-todo-settings>
                   {t('todo.settings')}
                 </Menu.Item>
               </Menu.Dropdown>

@@ -95,13 +95,15 @@ describe('v1.108: the draft', () => {
     expect(sameOnJob(now, await lines(o.id), 'SECRET TIMING CHAIN', d)?.group).toBe(d);
   });
 
-  it('nothing of it leaves the garage: the quote, the version sent, the invoice, the suppliers’ request and order, the customer’s page, the copy', async () => {
+  it('nothing of it goes out with the job: the quote, the version sent, the invoice, the job’s request and order, the customer’s page, the copy', async () => {
     const { o } = await withDraft();
     const quote = await quotationPdf(o.id);
     expect(await pdfText(quote.blob)).not.toContain('SECRET');
     await db.suppliers.add({ id: 's1', name: 'Test Parts', phone: '+971501112233' } as never);
     const ask = (await suppliersForJob(o.id, 'en'))!;
     expect(ask.partLines.map((i) => i.titleEn)).toEqual(['DOOR HANDLE']);
+    // v1.118 (№137): asked from the draft's own tab — its parts, and only them
+    expect((await suppliersForJob(o.id, 'en', undefined, true))!.partLines.map((i) => i.titleEn)).toEqual(['SECRET TIMING CHAIN']);
     expect((await lines(o.id)).filter(orderable).map((i) => i.titleEn)).toEqual(['DOOR HANDLE']);
     const v = await sendVersion(o.id, { via: 'whatsapp' });
     expect(JSON.stringify(v)).not.toContain('SECRET');
@@ -133,6 +135,23 @@ describe('v1.108: the draft', () => {
     expect(draftGroup(now)?.id).toBe(d);
     expect(draftLines(now, all).map((i) => i.titleEn)).toEqual(['SECRET TIMING CHAIN', 'SECRET INSPECTION']);
     expect(liveLines(all).filter((i) => i.titleEn?.startsWith('SECRET'))).toEqual([]);
+    // v1.118: only some of them — the tab stays with the rest; put back — what was agreed to or ordered since stays the job's
+    const chain = draftLines(now, all)[0];
+    const one = (await draftToJob(o.id, [chain.id]))!;
+    expect(one.were.lines.map((l) => l.id)).toEqual([chain.id]);
+    expect(draftLines(await order(o.id), await lines(o.id)).map((i) => i.titleEn)).toEqual(['SECRET INSPECTION']);
+    await db.items.update(chain.id, { procurementStatus: 'ordered' });
+    await draftBack(one);
+    expect((await db.items.get(chain.id))!.unconfirmed).toBeUndefined();
+    await db.items.update(chain.id, { procurementStatus: 'needed' });
+    await draftBack(one);
+    expect((await db.items.get(chain.id))!.group).toBe(d);
+    // …and a group made meanwhile is not lost with it
+    const whole = (await draftToJob(o.id))!;
+    const g2 = (await addLineGroup(o.id)).id;
+    const adv = (await addLineGroup(o.id, 'advice')).id;
+    await draftBack(whole);
+    expect((await order(o.id)).lineGroups!.map((g) => g.id).slice(1)).toEqual([g2, d, adv]);
     // an empty draft — nothing to take
     const other = await job();
     await addLineGroup(other.id, 'draft');

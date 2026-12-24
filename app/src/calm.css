@@ -42,7 +42,6 @@
     .chip[data-active='true'],
     .line-quick > .chip[data-active='true'],
     .car-shot-badge,
-    .zam-n,
     .job-row[data-picked] .job-pick,
     .qo-n,
     .qo-line[aria-pressed='true'] .qo-check,
@@ -57,6 +56,16 @@
 /* A chip that carries its own meaning colour (money in green, out red) keeps white words on it. */
 :root[data-accent='graphite'][data-mantine-color-scheme='dark'] .chip[data-active='true'][style*='--chip-on'] {
   color: #ffffff;
+}
+
+/* v1.123 — one grey for a plain secondary button: `light` with no colour of its own was a shade darker than `default` and the chips
+   beside it («Расчётный лист» and «Аванс», «Поделиться» and the chips) and read as another kind of button. Buttons only: the found
+   word in search, a title's count keep the tint. */
+:root[data-accent='graphite'] :is(.mantine-Button-root, .mantine-ActionIcon-root)[data-variant='light']:is([style*='cobalt-light'], [style*='gray-light']) {
+  --button-bg: var(--app-fill) !important;
+  --button-hover: var(--app-press) !important;
+  --ai-bg: var(--app-fill) !important;
+  --ai-hover: var(--app-press) !important;
 }
 
 /* ---------- 2. Nothing glows ---------- */
@@ -136,6 +145,10 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 .row-icon[style*='cobalt'] {
   background: #8e8e93 !important;
 }
+/* (v1.123: the car's own row of «Машина» in the dark — a white car on a near-white square.) */
+[data-mantine-color-scheme='dark'] .paper-square[style*='cobalt'] {
+  --c: var(--mantine-color-gray-6) !important;
+}
 /* The chosen money card («В кассе», «Нам должны») is ringed in the ink, not in its meaning colour: choosing is grey. */
 button.kpi-tab[data-active] {
   box-shadow: inset 0 0 0 1.5px var(--mantine-color-cobalt-6);
@@ -168,13 +181,6 @@ button.kpi-tab[data-active] {
 [data-mantine-color-scheme='dark'] :is(.note-bubble:not([data-note-ai]), .note-swipe > .note-quote) {
   background: #3a3a3c;
   color: #ffffff;
-}
-/* Charts: one series is drawn in the ink (the report's category bars were iOS blue); the second and third keep their colours. */
-:root:root[data-accent='graphite'] {
-  --viz-1: #1c1c1e;
-}
-:root:root[data-accent='graphite'][data-mantine-color-scheme='dark'] {
-  --viz-1: #e5e5ea;
 }
 
 /* ---------- 7. Package 2a: the compact header (phone) ---------- */
@@ -605,6 +611,13 @@ html.phone-shell .screen:is([data-path='/customers'], [data-path='/search'], [da
   background: transparent;
   box-shadow: none;
 }
+/* v1.123: on the white parts screen the tabs not chosen keep their capsule (white on white they were bare words). */
+html.phone-shell[data-mantine-color-scheme='light'] .screen[data-path='/parts'] .scroll-tabs:not([data-segmented]) > button:not([data-active='true']) {
+  background: var(--app-fill);
+}
+html.phone-shell .screen[data-path='/parts'] [data-stock-empty] {
+  padding-inline: 0;
+}
 /* The Mulkiya's two sides in its square: the front, the back small in its corner. */
 .paper-square > .mulkiya-thumbs {
   position: relative;
@@ -914,7 +927,7 @@ html.desk .dstep-time::before {
 .ios-row > .label {
   flex-shrink: 1;
 }
-.ios-row > .value:has(> .mantine-Switch-root, > .mantine-SegmentedControl-root, > .chip-row) {
+.ios-row > .value:has(> .mantine-Switch-root, > .mantine-SegmentedControl-root, > .chip-row, > .notify-hours) {
   flex: 0 0 auto;
 }
 
@@ -1166,6 +1179,14 @@ html:not(.desk) .section-head h5.mantine-Title-root {
   letter-spacing: -0.02em !important;
 }
 
+/* v1.123 — what stands beside a title is on the title's line, and its words end where the card's words end. */
+html:not(.desk) .section-head:has(.mantine-Button-root) {
+  align-items: center;
+}
+html:not(.desk) :is(.section-head, .shelf-head) .mantine-Button-root[data-variant='subtle'] {
+  margin-right: calc(-1 * var(--button-padding-x));
+}
+
 /* С11 — sizes on the iOS scale: the line's sum 20 (was 19). */
 .line-sum-value {
   font-size: 20px;
@@ -1286,7 +1307,8 @@ html:not(.desk) .job-lines .sort-grip {
 }
 /* З3 — «＋» beside the step bar's buttons is their height (52), not a 62-pt circle beside 52-pt capsules. */
 html:not(.kb) .app-root:has(> .stack > .screen[data-role='top'][data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([data-full])) > .tab-bar-wrap > .tab-plus {
-  transform: scale(0.84);
+  /* (v1.123: and it ends at the screen's own 16, where the cards end — scaled about its middle it stood 9 pt short of them.) */
+  transform: translate3d(calc(var(--bar-inset) + 5px - var(--page-pad)), 0, 0) scale(0.84);
 }
 /* З4 — the car's card ends with what it says: an empty row of mechanics left 12 pt and its own padding under a closed job. */
 .chip-row.job-foot:empty {
@@ -1382,8 +1404,26 @@ html:not(.desk) .add-row.add-extras {
 html:not(.desk) .group-title:not(:has(+ :is(.ios-group, .list, .surface))) {
   margin-inline: 4px;
 }
-html:not(.desk) .section-head:not(:has(+ :is(.ios-group, .list, .surface, .mantine-Stack-root))) {
+html:not(.desk) .section-head:not(:has(+ :is(.ios-group, .list, .surface, .mantine-Stack-root, .doc-none))) {
   padding-inline: 4px !important;
+}
+/* (v1.123: over two capsules — a job's, a car's, a customer's money with nothing in it yet — the page's titles keep their one edge.) */
+html:not(.desk) [data-linked-money] > .section-head.section-head {
+  padding-inline: 16px !important;
+}
+/* A narrow phone (or a big «Масштаб» of the iPhone, 320): a VIN takes its whole row, the ghost of a plate stands clear of the camera. */
+@media (max-width: 359px) {
+  html:not(.desk) .field-vin {
+    grid-column: 1 / -1;
+  }
+  html:not(.desk) .plate.xl.plate-ghost {
+    margin-right: 44px;
+    font-size: 24px;
+  }
+}
+/* (v1.123: «Пока нет» stands where the card's words would.) */
+html:not(.desk) .section-head + .doc-none {
+  padding-inline: 16px;
 }
 /* Л11 — the due sheet's hours: a grid of four across the sheet (it stopped 62 pt short of the right edge); the reminder's date
    field 12 pt under its chips (it stuck to them at 4). */
@@ -1426,6 +1466,33 @@ html:not(.desk) .section-head:not(:has(+ :is(.ios-group, .list, .surface, .manti
   min-width: 84px;
   justify-content: center;
 }
+/* v1.123 — «Добавить» on a phone: the hairlines start at the words, the kind's sign is always last (it stood in two columns, before a
+   price and without one), «✓ уже есть» under the name (it squeezed a long one into three lines). */
+html:not(.desk) .qa-list > .qa-row {
+  position: relative;
+  border-bottom: 0;
+}
+html:not(.desk) .qa-list > .qa-row + .qa-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 16px;
+  border-top: 0.5px solid var(--app-hairline);
+  pointer-events: none;
+}
+html:not(.desk) .qa-list .qa-kind-mark {
+  order: 1;
+}
+html:not(.desk) .qa-list > .qa-row:not(.qa-batch-row) {
+  flex-wrap: wrap;
+  row-gap: 0;
+  align-content: center;
+}
+html:not(.desk) .qa-list > .qa-row:not(.qa-batch-row) > .qa-have {
+  order: 2;
+  flex: 0 0 100%;
+}
 /* Л8 — the new entry: the sum's figures end at its «AED» (the number stood in the middle, «AED» 70 pt off at the edge); the
    day and the receipt one size of capsule, one grey. */
 .money-big .mantine-Input-wrapper {
@@ -1445,9 +1512,24 @@ html:not(.desk) .section-head:not(:has(+ :is(.ios-group, .list, .surface, .manti
   font-weight: 600;
   color: var(--app-label-2);
 }
+/* v1.123 — a phone: «AED» on the figure's own line (it hung 12 pt over it, 32 pt short of the edge); «Итого с VAT» under the figure. */
+html:not(.desk) .money-big .mantine-Input-input {
+  font-size: clamp(16px, calc((100cqi - 68px) / (var(--amount-chars, 10) * .62)), 40px) !important;
+  padding-inline: 16px 46px !important;
+}
+html:not(.desk) .money-big .mantine-Input-section[data-position='right'] {
+  width: 46px;
+  align-items: flex-end;
+  padding-bottom: 19px;
+}
+html:not(.desk) [data-expense-vat] {
+  justify-content: flex-end;
+  padding-inline: 16px;
+}
 .mantine-Button-root[data-receipt-tile] {
-  --button-height: 36px;
-  --button-fz: 15px;
+  /* (the theme writes a button's size inline: only !important reaches it — v1.123, it was 44 beside the day's 36) */
+  --button-height: 36px !important;
+  --button-fz: 15px !important;
   position: relative;
 }
 .mantine-Button-root[data-receipt-tile]:not([data-variant='filled']) {
@@ -1469,13 +1551,13 @@ html:not(.desk) .section-head:not(:has(+ :is(.ios-group, .list, .surface, .manti
 .kpi-row :is(.kpi, .amount-cell) .money {
   font-size: min(1em, calc(100cqi / (var(--row-chars, var(--chars, 6)) * 0.6 + 1.7))) !important;
 }
-/* Ф7 — the report's buttons: the main one across the screen, PDF and CSV in a row under it. */
-html:not(.desk) .report-actions {
-  display: grid;
-  grid-template-columns: auto 1fr;
+/* v1.123 — the customer's three tiles read as one row: one size, two lines each. */
+html:not(.desk) .kpi-three .kpi .value {
+  font-size: 20px;
+  line-height: 26px;
 }
-html:not(.desk) .report-actions > :first-child {
-  grid-column: 1 / -1;
+html:not(.desk) .kpi-three .kpi .value :is(.money, .frac) {
+  line-height: 1 !important;
 }
 /* Р2 — a field written right to left (the garage's name and address in Arabic, the documents' Arabic footer) starts at the
    right: its `dir` was there, a `text-align: left` beat it. */
@@ -1571,7 +1653,10 @@ html.desk .add-kbd {
 html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented]) {
   -webkit-mask-image: none;
   mask-image: none;
+  /* (v1.123: from the screen's own 16 — the full-width row's padding stood on, 32) */
+  padding-left: 0;
   padding-right: 2px;
+  scroll-padding-inline: 0;
 }
 /* Scrolled from its start (ui/fadeRows.ts): the first tab fades out at the left edge, as every sideways row does (К8). */
 html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
@@ -2040,6 +2125,27 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
 .wa-focus-row.day-list .list-row {
   padding-inline: 12px 8px;
 }
+/* v1.123 — «Все дела»: the pictures 16 from the card's edge, and one edge at the right — the time, the tick, «›», the count. */
+html:not(.desk) .day-list .list-row {
+  padding-inline: 16px 8px;
+}
+html:not(.desk) .day-pic {
+  justify-items: start;
+}
+html:not(.desk) .day-end > .day-when {
+  padding-right: 8px;
+}
+html:not(.desk) :is(.day-end, .day-thing) > .day-tick {
+  left: 3.5px;
+}
+html:not(.desk) .day-go-sign {
+  justify-items: end;
+  padding-right: 2px;
+}
+html:not(.desk) .day-end > .day-count,
+html:not(.desk) .day-end > .day-count:only-child {
+  margin-right: 8px;
+}
 .todo-from {
   display: flex;
   align-items: center;
@@ -2227,7 +2333,6 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
 @media (max-width: 374px) {
   html:not(.desk) .suppliers-actions > button:nth-of-type(2) { flex: 0 0 auto !important; padding-inline: 10px; }
   html:not(.desk) .suppliers-actions > button:first-child { padding-inline: 6px; }
-  html:not(.desk) .report-actions { grid-template-columns: minmax(0, 1fr); }
   html:not(.desk) .last-km { font-size: 20px; }
   .screen[data-path^='/orders/'] .sticky-bar .mantine-Button-root { padding-inline: 6px; }
   .screen[data-path^='/orders/'] .sticky-bar .mantine-Button-label {
@@ -3082,7 +3187,7 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   flex: 1 1 0;
   height: 4px;
   border-radius: 2px;
-  background: var(--app-fill);
+  background: var(--app-label-3);
   transition: background-color var(--dur-2) linear;
 }
 .zam-segs > span[data-on] {
@@ -5267,6 +5372,12 @@ html.desk .dpart-list {
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
 }
+/* (v1.123: any screen's small line — who, how many, which days — in the bar under its name, not 40 pt below it) */
+.nav-heading[data-page] > .large-title {
+  font-size: 20px;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
 .nav-heading > .page-eyebrow {
   margin: 1px 0 0;
   overflow: hidden;
@@ -5486,7 +5597,8 @@ html.desk .dpart-list {
   content: '';
   position: absolute;
   top: 0;
-  right: 0;
+  /* (to the card's edge, as in every list — v1.123) */
+  right: -16px;
   left: 42px;
   border-top: 0.5px solid var(--app-hairline);
   pointer-events: none;
@@ -5659,6 +5771,10 @@ html.desk .dpart-list {
 }
 [data-mantine-color-scheme='dark'] .action-tile.job-act-word[data-tone='red'] {
   color: var(--mantine-color-red-4);
+}
+/* (v1.123: a dark sheet is lifted to the card's own shade — its cards one step above it, or they are not there) */
+[data-mantine-color-scheme='dark'] :is(.job-acts-card, .action-tile.job-act-word) {
+  background: var(--app-soft);
 }
 
 /* ---- The book: the month under the cash — one line (note №125), by the way it went on a tap ---- */

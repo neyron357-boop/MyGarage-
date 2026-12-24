@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeLinks, placeMessage, pointIn, pointText, slashOf } from './garagePlace';
+import { garagePlaceOf, placeLinks, placeMessage, pointIn, pointText, slashOf } from './garagePlace';
 
 describe('the garage’s place (v1.93)', () => {
   it('finds the point in a Google Maps link or in two numbers', () => {
@@ -44,6 +44,20 @@ describe('the garage’s place (v1.93)', () => {
     // v1.101.1 (замечание №102): no phone, whatever the settings hold.
     expect(text).not.toMatch(/Phone|📞|\+971/);
     expect(placeMessage({ name: '', address: 'Dubai' }, {}, { title: 'Our location', landmarks: 'Landmarks' })).toBe('📍 *Our location*\nDubai');
+  });
+
+  it('v1.120: the place as it is sent — one for «/» and for the server: words, photo, pin; nothing known — none', () => {
+    const g = { name: 'Test Garage LLC', address: 'Industrial Area 4, Dubai', googleMapsUrl: '', place: { point: { lat: 25.2854, lng: 55.3843 }, landmarks: 'behind the petrol station', photo: 'data:image/jpeg;base64,AAAA' } };
+    const en = garagePlaceOf(g, 'en')!;
+    expect(en.text).toContain('Landmarks: behind the petrol station\n\nGoogle Maps: ');
+    expect(en.photo).toBe(g.place.photo);
+    expect(en.pin).toEqual({ lat: 25.2854, lng: 55.3843, name: g.name, address: g.address, url: 'https://www.google.com/maps/search/?api=1&query=25.285400,55.384300' });
+    expect(garagePlaceOf({ ...g, name: '' }, 'ru')!.text).toMatch(/^📍 \*Наш адрес\*\n.*\nОриентиры: /);
+    // the point out of the kept link; only an address — the words, no pin
+    expect(garagePlaceOf({ name: 'G', address: '', googleMapsUrl: 'https://maps.google.com/?q=25.2,55.3' }, 'en')!.pin).toMatchObject({ lat: 25.2, lng: 55.3 });
+    expect(garagePlaceOf({ name: 'G', address: 'Dubai', googleMapsUrl: '' }, 'en')).toEqual({ text: '📍 *G*\nDubai', photo: undefined, pin: undefined });
+    expect(garagePlaceOf({ name: 'G', address: ' ', googleMapsUrl: '' }, 'en')).toBeUndefined();
+    expect(garagePlaceOf(undefined, 'en')).toBeUndefined();
   });
 
   it('«/» at the start of the field is the place; words after a space are not a command', () => {

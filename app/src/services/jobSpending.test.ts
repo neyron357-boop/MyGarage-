@@ -8,14 +8,14 @@ import { addItem } from './estimate';
 import { duplicateJob } from './jobCopy';
 import { loadJobSpending } from './jobSpending';
 import { setOpeningBalances } from './ledger';
-import { addExpense, quickInvoice } from './money';
+import { addExpense, addPayment, quickInvoice } from './money';
 import { checkIn, deleteJob, loadOrderBundle } from './orders';
 import { closeReturn, createReturn, payOutsource } from './parts';
 import { loadReportRecords, reportFor } from './report';
 import { ensureSeed } from './seed';
 
 /*
- * v1.116: a car's profit is one figure — «Прибыль» on the job, its row in «Отчёт», the owner's check — whatever its costs were written as.
+ * v1.116: a car's profit is one figure — «Прибыль» on the job, its row on «Инвойсы», the owner's check — whatever its costs were written as.
  * Invented jobs through the app's own services.
  */
 const at = (day: string, hhmm = '10:00') => vi.setSystemTime(new Date(`${day}T${hhmm}:00+04:00`));
@@ -38,6 +38,12 @@ beforeEach(async () => {
   await setOpeningBalances(0, 0);
 });
 
+/** «Готово» and paid whole: only then the job is in the report (v1.117). */
+const invoicePaid = async (id: string) => {
+  const inv = await quickInvoice(id);
+  await addPayment(id, { kind: 'payment', method: 'cash', amountFils: inv.totalFils });
+};
+
 const onJob = async (id: string) => {
   const b = (await loadOrderBundle(id))!;
   return jobProfit({ order: b.order, items: b.items, invoices: b.invoices, ...(await loadJobSpending(id)) });
@@ -51,7 +57,7 @@ describe('one profit of one car', () => {
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'WATER PUMP', qty: 1, unitPriceFils: 40_000, costPriceFils: 20_000 });
     await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'WHEEL ALIGNMENT', qty: 1, unitPriceFils: 15_000, costPriceFils: 10_000, outsource: { state: 'back' } });
     const paint = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'PAINTING', qty: 1, unitPriceFils: 50_000, costPriceFils: 30_000, outsource: { state: 'back' } });
-    await quickInvoice(o.id);
+    await invoicePaid(o.id);
     await payOutsource(paint.id, 'cash');
     await spend('2027-02-03', 'parts', 210, { vehicleId: o.vehicleId });
     await spend('2027-02-04', 'subcontract', 105, { orderId: o.id });
@@ -71,8 +77,8 @@ describe('one profit of one car', () => {
     await spend('2027-02-05', 'parts', 210, { orderId: o.id });
     const copy = await duplicateJob(o.id, [pump.id]);
     await db.items.delete(pump.id);
-    await quickInvoice(o.id);
-    await quickInvoice(copy.id);
+    await invoicePaid(o.id);
+    await invoicePaid(copy.id);
     for (const id of [o.id, copy.id]) expect((await inReport(id)).profit).toBe((await onJob(id)).profit);
     expect([(await onJob(o.id)).parts, (await onJob(copy.id)).parts]).toEqual([0, 21_000]);
   });
@@ -81,13 +87,13 @@ describe('one profit of one car', () => {
     at('2027-02-02');
     const before = await car('44444');
     await addItem(before.id, { kind: 'labor', block: 'A', titleEn: 'LABOUR CHARGE', qty: 1, unitPriceFils: 50_000 });
-    await quickInvoice(before.id);
+    await invoicePaid(before.id);
     at('2027-02-10');
     const o = await checkIn({ vehicleId: before.vehicleId, plate: { emirate: 'DXB', code: 'A', number: '44444' }, make: 'Toyota', model: 'Camry', name: 'Test', phone: '', docLanguage: 'en', complaint: '', arrivedNow: true });
     await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'WATER PUMP', qty: 1, unitPriceFils: 40_000, costPriceFils: 20_000 });
     await spend('2027-02-10', 'parts', 210, { orderId: o.id });
     const copy = await duplicateJob(o.id);
-    await quickInvoice(copy.id);
+    await invoicePaid(copy.id);
     await deleteJob(o.id, { withRecords: true });
     expect([(await onJob(before.id)).spent, (await onJob(copy.id)).spent]).toEqual([0, 21_000]);
     expect([(await inReport(before.id)).spent, (await inReport(copy.id)).spent]).toEqual([0, 21_000]);
@@ -115,7 +121,7 @@ describe('one profit of one car', () => {
     const o = await car('33333');
     const lamp = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'HEADLIGHT', qty: 1, unitPriceFils: 60_000, costPriceFils: 30_000, supplierId: 's1' });
     await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'LABOUR CHARGE', qty: 1, unitPriceFils: 20_000 });
-    await quickInvoice(o.id);
+    await invoicePaid(o.id);
     await spend('2027-02-06', 'parts', 315, { orderId: o.id });
     await spend('2027-02-07', 'parts', 315, { orderId: o.id });
     await spend('2027-02-07', 'subcontract', 50, { orderId: o.id });

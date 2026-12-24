@@ -12,6 +12,7 @@ import { dayHeading, dubaiDate, formatDate, monthKey, monthLong, monthRange } fr
 import { DEBTS_CODE } from '../../domain/debtPay';
 import { moved, noteBesides, periodTotals, type LedgerEntry, type Purse } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
+import { keepGrade, NBSP } from '../../domain/nbsp';
 import type { ExpenseCategory } from '../../domain/types';
 import { companyDebtOf, debtPaymentHistory, debtPaymentParts } from '../../services/debts';
 import { debtReceiptPdf, receiptPdf, viewPdf } from '../../services/documents';
@@ -22,6 +23,7 @@ import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PlateLine, 
 import { DayPill, MonthField } from '../../ui/DateFields';
 import { haptic } from '../../ui/haptics';
 import { Fold } from '../../ui/Fold';
+import { afterStep } from '../../ui/historyLayer';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { DataTable, type Column } from '../../ui/DataTable';
 import { useMoreRows } from '../../ui/moreRows';
@@ -245,7 +247,10 @@ export function EntryDetails({
   cats,
   opened = true,
   suggest,
+  onReport,
 }: {
+  /** What «В отчёте» closes, when it is more than this sheet (v1.118): the sheet it was opened from too. */
+  onReport?: () => void;
   entry: LedgerEntry;
   label: string;
   onClose: () => void;
@@ -258,6 +263,7 @@ export function EntryDetails({
   const lang = useLang();
   const navigate = useNavigate();
   const { run, busy } = useAction();
+  const phone = usePhone();
   // The note saves on its own (on leaving the field): «Удалить» tapped right after it is not held up by that save.
   const noteSave = useAction();
   const [pricing, setPricing] = useState(false);
@@ -432,7 +438,8 @@ export function EntryDetails({
           // A receipt's positions go with its note (an old one kept them in it): from then on they are kept by themselves.
           <TextInput label={t('ledger.note')} value={note} onChange={(e) => setNote(e.currentTarget.value)} onBlur={() => note !== typed && noteSave.run(() => updateEntry(ref, entry.lines ? { note, lines: entry.lines } : { note }))} />
         ) : (
-          entry.note && <Text size="sm">{entry.note}</Text>
+          // (the seller owed is named over it: not a second time — v1.123)
+          noteBesides(entry) && <Text size="sm">{noteBesides(entry)}</Text>
         )}
         {/* To the boss's WhatsApp by hand (v0.81): an expense on a job — a scanned one only so. */}
         {live && entry.source === 'expense' && <BossSend expenseId={entry.id} />}
@@ -462,8 +469,11 @@ export function EntryDetails({
             variant="subtle"
             color="gray"
             onClick={() => {
-              onClose();
-              navigate(`/money/tracker?p=day&d=${entry.date}&tab=days&op=${encodeURIComponent(`${entry.source}:${entry.id}`)}`);
+              const go = () => navigate(`/money/tracker?p=day&d=${entry.date}&tab=days&op=${encodeURIComponent(`${entry.source}:${entry.id}`)}`);
+              // (a phone: the sheets' own steps of the history first — left under the new screen, one «Назад» later did nothing)
+              if (phone) return afterStep(onReport ?? onClose, go);
+              (onReport ?? onClose)();
+              go();
             }}
             data-fin-from-entry
           >
@@ -544,8 +554,8 @@ const netOf = (list: LedgerEntry[]) => list.filter(moved).reduce((s, e) => s + (
  * Under a line's sum: the cash after it; past the cash box — how it went; on credit — what is still owed on it. One meaning (Ф3): the
  * cash after it, or what is still owed; a card or the owner's money is said on the left.
  */
-const afterOf = (e: LedgerEntry, t: TFunction): string =>
-  e.purse === 'cash' ? `${t('ledger.cashShort')} ${formatAed(e.cashAfter).replace(/^-/, '−')}` : e.purse === 'credit' ? (e.leftFils ? t('debt.leftSum', { sum: formatAed(e.leftFils) }) : t('payment.paidFull')) : '';
+const afterOf = (e: LedgerEntry, t: TFunction, bare = false): string =>
+  e.purse === 'cash' ? `${t('ledger.cashShort')} ${formatAed(e.cashAfter, undefined, !bare).replace(/^-/, '−')}` : e.purse === 'credit' ? (e.leftFils ? t('debt.leftSum', { sum: formatAed(e.leftFils, undefined, !bare) }) : t('payment.paidFull')) : '';
 /** A line's mark: in — green, out — red, out on credit — orange (as in the expenses), a day closing — grey. */
 const markColor = (e: LedgerEntry) => (e.kind === 'in' ? 'green' : e.purse === 'credit' ? 'orange' : 'red');
 const whoOf = (e: LedgerEntry, book: Book): string => {
@@ -565,8 +575,11 @@ const BookLine = memo(function BookLine({ e, book, label, onOpen }: LineProps) {
   const { t } = useTranslation();
   const v = e.vehicleId ? book.vehicles.get(e.vehicleId) : undefined;
   const o = e.orderId ? book.orders.get(e.orderId) : undefined;
-  const sub = [e.method ? wayLabel(t, e.method, e.kind) : '', o ? `№${o.number}` : '', whoOf(e, book)].filter(Boolean).join(' · ');
-  const after = afterOf(e, t);
+  const sub = [e.method ? wayLabel(t, e.method, e.kind) : '', o ? `№${o.number}` : '', whoOf(e, book)]
+    .filter(Boolean)
+    // («·» goes with what follows it: a cut line ended «Наличные ·…»; «AED» stands once a row, at the sum — v1.123)
+    .join(` ·${NBSP}`);
+  const after = afterOf(e, t, true);
   return (
     <ListRow
       onClick={() => onOpen(e)}
@@ -599,7 +612,7 @@ const BookLine = memo(function BookLine({ e, book, label, onOpen }: LineProps) {
               owed is named once. */}
           {noteBesides(e) && (
             <Text span size="sm" c="var(--mantine-color-text)" lineClamp={2} lh={1.3}>
-              {noteBesides(e)}
+              {keepGrade(noteBesides(e)!.replace(/ · /g, ` ·${NBSP}`))}
             </Text>
           )}
           <Group gap={6} wrap="nowrap">
@@ -614,7 +627,7 @@ const BookLine = memo(function BookLine({ e, book, label, onOpen }: LineProps) {
       right={
         <Stack gap={0} align="flex-end">
           {/* As a bank shows it: money in green with a plus, money out in the text's colour with a minus. */}
-          <Money fils={e.kind === 'in' ? e.amountFils : -e.amountFils} c={e.kind === 'in' ? 'green.7' : undefined} fw={600} signed />
+          <Money fils={e.kind === 'in' ? e.amountFils : -e.amountFils} c={e.kind === 'in' ? 'green.7' : undefined} fw={600} signed size="sm" />
           {after && (
             <Text size="xs" c={e.purse === 'credit' && e.leftFils ? 'orange.7' : 'dimmed'} fw={e.purse === 'credit' && e.leftFils ? 600 : undefined} className="tnum" style={{ whiteSpace: 'nowrap' }}>
               {after}
@@ -648,7 +661,8 @@ const PhoneBook = memo(function PhoneBook({ days, total, asked, book, label, onO
         const head = dayHeading(day, lang, undefined, { weekday: true });
         return (
           <Box key={day}>
-            <Group justify="space-between" px={4} mb={6} wrap="nowrap">
+            {/* (on the words and the sums of the card under it — v1.123) */}
+            <Group justify="space-between" px={16} mb={6} wrap="nowrap">
               <Text size="sm" fw={600} c="dimmed" className="day-head">
                 {head.word ? t(`common.${head.word}`) : head.text}
               </Text>
@@ -805,13 +819,19 @@ export function LedgerTab() {
       label: t('desk.col.way'),
       nowrap: true,
       muted: true,
-      width: 120,
-      // How it went; an expense on credit — and what is still owed (v0.58).
+      width: 136,
+      // How it went; an expense on credit — and what is still owed (v0.58), under it: on one line it was cut to «В кредит · ост…» (v1.123).
       cell: (e) => (
+        <>
         <span className="dt-clip">
           {e.method ? wayLabel(t, e.method, e.kind) : e.purse === 'outside' ? wayLabel(t, 'outside', e.kind) : t(`payment.method.${e.purse === 'credit' ? 'credit' : e.purse === 'cash' ? 'cash' : 'card'}`)}
-          {e.purse === 'credit' && <span style={{ color: e.leftFils ? 'var(--mantine-color-orange-7)' : undefined }}>{` · ${afterOf(e, t)}`}</span>}
         </span>
+        {e.purse === 'credit' && (
+          <span className="dt-sub dt-clip" style={{ color: e.leftFils ? 'var(--mantine-color-orange-7)' : undefined }}>
+            {afterOf(e, t, true)}
+          </span>
+        )}
+        </>
       ),
     },
     {

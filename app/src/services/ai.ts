@@ -200,6 +200,8 @@ export type AiNotice =
   | { kind: 'labourPrice'; orderId: string; itemId: string; what: string[]; fils: number; undo: () => Promise<void> }
   /** A customer's request in WhatsApp made a job of «Заявки» (v0.90, services/waRequest.ts); `merged` (v1.110) — it went onto the car's open job. */
   | { kind: 'request'; orderId: string; number: number; car: string; /** v1.30: a booking — when the car comes. */ booked?: string; /** v1.78: made of a photo the manager picked (note #54). */ manual?: boolean; merged?: boolean; undo: () => Promise<UndoLeft | void> }
+  /** v1.120: a person asked where the garage is — the server sent its location by itself (services/placeAsk.ts); «Отменить» takes it back. */
+  | { kind: 'place'; chat: string; name: string; undo?: () => Promise<void> }
   /** v1.78: a talk recorded while lines were added held no words (none, or none to make out) — the note taken off (services/heardNotes.ts). */
   | { kind: 'heard'; orderId: string; number?: number; why: 'none' | 'unclear'; undo: () => Promise<void> }
   /**

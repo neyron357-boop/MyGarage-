@@ -26,7 +26,7 @@ describe('the order to a supplier (audit 27/11)', () => {
     for (const by of [{ by: 'deliver' as const }, { by: 'pickup' as const, at: 'tomorrow' }]) expect(supplierOrderText({ title: 'Kia Rio', number: 7 }, [{ name: 'ENGINE', qty: 1, kind: 'used' }], by)).not.toContain('?');
   });
   it('an old price asked again is not an order', () => {
-    expect(stillText({ title: 'Kia Rio', number: 7 }, [{ name: 'BELT', qty: 1, costFils: 9000 }])).toBe('*Kia Rio*\n\nJOB 7 — is your price still the same?\n1. BELT — 90.00 AED + VAT\n\nPRICE ONLY — not an order yet.');
+    expect(stillText({ title: 'Kia Rio', number: 7 }, [{ name: 'BELT', qty: 1, costFils: 9000 }])).toBe('*Kia Rio*\n\nJOB 7 — is your price still the same?\n1. BELT — 90.00 AED + VAT');
   });
 });
 

@@ -1,6 +1,6 @@
 import { ActionIcon, Box, Button, Group, Select, Stack, Text } from '@mantine/core';
 import { IconChevronDown, IconCircleCheck, IconDeviceMobile, IconFileExport, IconPlus, IconReceiptOff } from '@tabler/icons-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { isAdvance, mayBeAdvance, type FinOp } from '../../../domain/finance';
@@ -22,7 +22,9 @@ import { ownerAppOn } from '../../../services/ownerApp';
 import { EntryDetails, useCategoryLabel } from '../LedgerTab';
 import { OwnerAppSheet } from '../OwnerApp';
 import { BalanceLine, CategoryBars, GeneralBack, ProfitBars, Waterfall, type FinTone, type WaterStep } from './charts';
-import { askedPeriod, periodFor, PeriodPicker, periodQuery, type AskedPeriod } from './PeriodPicker';
+import { invoiceListOf, InvoicesTab, onlyOf, type InvoiceList, type Only } from './Invoices';
+import { LooseSheet } from './Loose';
+import { askedPeriod, periodFor, PeriodPicker, type AskedPeriod } from './PeriodPicker';
 import { ProfitCard } from './ProfitCard';
 import { amountWords, ExportSheet, FinChip, OpSheet, OwnerSheet, plain, ReceiveSheet, signedPlain, toneOf } from './sheets';
 import './tracker.css';
@@ -30,7 +32,7 @@ import './tracker.css';
 /*
  * The Money Tracker (v1.96, the owner: «полноценная, прозрачная система финансовой отчётности… чтобы владелец без объяснений
  * понимал, сколько денег передал администратору, когда и каким способом, на что потрачены, какой остаток после каждой операции
- * и каждого дня»). One report of a period — a day, a week, a month, any days — on five tabs: the overview, the owner's money (what
+ * и каждого дня»). One report of a period — a day, a week, a month, any days — on its tabs: the overview, the owner's money (what
  * he gave, what he got or paid himself; v1.97 — no advances, the manager's note #85: «не понял этих блоков… проще убрать»), the cash
  * day by day (from opening to closing, every operation and the cash after it), every expense, and the reconciliation (the counts, the
  * records changed). The same report makes the PDF, the workbook and the WhatsApp text (services/financePdf.ts).
@@ -38,13 +40,25 @@ import './tracker.css';
  * v1.116 (the owner, 24/12: «главные вещи, показатели понятны одним взглядом… не так, чтобы кучу информации залил»): the overview is what
  * the garage earned (ProfitCard), its days, the cash, who owes whom, what the garage spent on itself. What only said the cash again — eight
  * tiles, the arithmetic, the summary in sentences, the steps from opening to closing — is on «По дням» or in the files.
+ *
+ * v1.118 (the owner's note №138: «можешь убрать эту кнопку и модуль, все отчеты уже есть в разделе деньги»): the page «Отчёт» is gone, what
+ * the net profit is made of is here — «Инвойсы» (Invoices.tsx: the invoices paid, the prepayments, the other money in), the receipts with no
+ * job (Loose.tsx). A figure of the overview opens its own list as a screen over it (`list`, /money/tracker/list — the tab alone, without the
+ * row of tabs): «Назад» comes back to the figure, on its days and where it was scrolled to.
  */
 
-type Tab = 'overview' | 'owner' | 'days' | 'expenses' | 'count';
-const TABS: Tab[] = ['overview', 'owner', 'days', 'expenses', 'count'];
+type Tab = 'overview' | 'owner' | 'days' | 'invoices' | 'expenses' | 'count';
+const TABS: Tab[] = ['overview', 'owner', 'days', 'invoices', 'expenses', 'count'];
+/** What a tab was asked to show of itself — of that tab only. */
+type Asked = { of?: SpentOf; cat?: string; only?: Only };
+const NOTHING = { of: undefined, cat: undefined, only: undefined };
+/** The days of the address (tracker/PeriodPicker.tsx). */
+const DAYS = ['p', 'd', 'm', 'from', 'to'];
 
-export function MoneyTrackerPage() {
+export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
   const { t } = useTranslation();
+  const phone = usePhone();
+  const navigate = useNavigate();
   const lang = useLang();
   const [params, setParams] = useSearchParams();
   const set = useCallback(
@@ -61,7 +75,8 @@ export function MoneyTrackerPage() {
   );
   const askedNow = askedPeriod(params);
   const { today, period: asked } = askedNow;
-  const tab = (TABS as string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as Tab) : 'overview';
+  const tabIn = (TABS as string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as Tab) : 'overview';
+  const tab = list && tabIn === 'overview' ? 'invoices' : tabIn;
   const data = useScreenLiveQuery(() => loadFinance(), []);
   // The net profit (v1.115): of every job, not of the money book — read beside it, the page does not wait for it.
   const records = useCalmQuery(REPORT_TABLES, loadReportRecords, [], 1000);
@@ -71,19 +86,32 @@ export function MoneyTrackerPage() {
   const cats = useMemo(() => (data ? [...data.lookups.expenseCats.values()] : undefined), [data]);
   const label = useCategoryLabel(cats);
 
-  const [opOpen, setOpOpen] = useState<string | null>(() => params.get('op'));
+  const [opOpen, setOpOpen] = useState<string | null>(null);
+  // «В отчёте» of an operation's own sheet: asked for by the address — of this very screen too (v1.118: a receipt with no job opened on it) —
+  // and out of it at once, before the sheet has a step of its own: asked again, it opens again; come back to, it does not.
+  const opAsked = params.get('op');
+  useEffect(() => {
+    if (!opAsked) return;
+    setOpOpen(opAsked);
+    set({ op: undefined });
+  }, [opAsked, set]);
   const [record, setRecord] = useState<FinOp | null>(null);
   const [exporting, setExporting] = useState(false);
   const [receiving, setReceiving] = useState(false);
   const [owning, setOwning] = useState(false);
+  // (the list on «Инвойсы» a figure was tapped for: brought into sight once — coming back to the screen is not asking again)
+  const listShown = useCallback(() => set({ at: undefined }), [set]);
   // v1.109: the owner's own app — «?app=1» opens it straight away.
   const [appOpen, setAppOpen] = useState(() => params.get('app') === '1');
   // (the address changes once the sheet's own step of the history is gone: written on it, «Назад» would first come back to this screen)
-  const closeApp = (patch: Record<string, string | undefined>) =>
-    afterStep(
-      () => setAppOpen(false),
-      () => (patch.p || params.get('app')) && set(patch),
-    );
+  // (a PC's window has no such step: at once — later it would be written over a screen opened meanwhile)
+  const closeApp = (patch: Record<string, string | undefined>) => {
+    const close = () => setAppOpen(false);
+    const go = () => void ((patch.p || params.get('app')) && set(patch));
+    if (phone) return afterStep(close, go);
+    close();
+    go();
+  };
 
   const viewOf = useCallback(
     (key: string): OpView | undefined => {
@@ -102,10 +130,10 @@ export function MoneyTrackerPage() {
   const head = (
     <PageHeader
       back
-      title={t('fin.title')}
+      title={t(list ? `fin.tab.${tab}` : 'fin.title')}
       subtitle={v ? v.periodLine : undefined}
       right={
-        <Group gap={8} wrap="nowrap">
+        list ? undefined : <Group gap={8} wrap="nowrap">
           {ownerAppOn() && <OwnerAppButton onClick={() => setAppOpen(true)} />}
           <Button variant="default" radius="xl" size="compact-md" h={40} leftSection={<IconFileExport size={18} />} onClick={() => setExporting(true)} disabled={!v} aria-label={t('fin.ui.export')} data-fin-export-open>
             {t('fin.ui.export')}
@@ -123,6 +151,11 @@ export function MoneyTrackerPage() {
       </>
     );
   }
+  const openTab = (x: Tab, more?: Asked, at?: InvoiceList) => {
+    const q = new URLSearchParams([...params].filter(([k]) => DAYS.includes(k)));
+    for (const [k, val] of Object.entries({ tab: x, ...more, at })) if (val) q.set(k, val);
+    navigate(`/money/tracker/list?${q}`);
+  };
   const opNow = opOpen ? data.ops.find((o) => o.key === opOpen) : undefined;
   const opWords = opNow ? viewOf(opNow.key) : undefined;
   const exportPeriod = r.period;
@@ -131,8 +164,8 @@ export function MoneyTrackerPage() {
     <div className="fin" data-fin-tab={tab}>
       {head}
       {periodTabs}
-      <ScrollTabs value={tab} onChange={(x) => set({ tab: x, of: undefined, cat: undefined })} items={TABS.map((x) => ({ value: x, label: t(`fin.tab.${x}`), count: x === 'overview' ? r.summary.proposals.length || undefined : undefined }))} />
-      {tab === 'overview' && <Overview v={v} data={data} records={records} profit={profit} asked={askedNow} onOp={openOp} onOwner={() => setOwning(true)} onTab={(x, more) => set({ tab: x, ...more })} onDay={(d) => set(d.length === 7 ? monthWithin(d, askedNow.period, askedNow.today) : { p: 'day', d })} />}
+      {!list && <ScrollTabs value={tab} onChange={(x) => set({ ...NOTHING, tab: x })} items={TABS.map((x) => ({ value: x, label: t(`fin.tab.${x}`), count: x === 'overview' ? r.summary.proposals.length || undefined : undefined }))} />}
+      {tab === 'overview' && <Overview v={v} data={data} records={records} profit={profit} asked={askedNow} onOp={openOp} onOwner={() => setOwning(true)} onTab={openTab} onDay={(d) => set(d.length === 7 ? monthWithin(d, askedNow.period, askedNow.today) : { p: 'day', d })} />}
       {tab === 'owner' && (
         <OwnerTab
           v={v}
@@ -146,6 +179,7 @@ export function MoneyTrackerPage() {
         />
       )}
       {tab === 'days' && <DaysTab v={v} onOp={openOp} />}
+      {tab === 'invoices' && <InvoicesTab r={profit} only={onlyOf(params.get('only'))} onOnly={(k) => set({ only: k === 'all' ? undefined : k })} at={invoiceListOf(params.get('at'))} onShown={listShown} onOld={() => navigate(`/money/payments?by=payment&of=old&from=${asked.from}&to=${asked.to}`)} />}
       {tab === 'expenses' && <ExpensesTab v={v} data={data} profit={profit} onOp={openOp} of={params.get('of')} onOf={(of) => set({ of })} cat={params.get('cat')} onCat={(cat) => set({ cat })} />}
       {tab === 'count' && <CountTab v={v} onOp={openOp} />}
 
@@ -215,13 +249,13 @@ function Overview({
   asked: AskedPeriod;
   onOp: (key: string) => void;
   onOwner: () => void;
-  onTab: (t: Tab, more?: { of?: SpentOf; cat?: string }) => void;
+  onTab: (t: Tab, more?: Asked, at?: InvoiceList) => void;
   onDay: (day: string) => void;
 }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [loose, setLoose] = useState(false);
   const proposals = v.r.summary.proposals;
-  const report = `/reports?${periodQuery(asked)}`;
   const { from, to } = asked.period;
   const bars = useMemo(() => (records && from !== to ? stepsFor(records, from, to) : undefined), [records, from, to]);
   const catName = (id: string) => {
@@ -236,14 +270,14 @@ function Overview({
           r={profit}
           kind={asked.kind}
           links={{
-            onReport: () => navigate(report),
-            onInvoices: () => navigate(`${report}&at=invoices`),
-            onOther: () => navigate(`${report}&at=other`),
+            onInvoices: () => onTab('invoices'),
+            onOther: () => onTab('invoices', undefined, 'other'),
             onGeneral: () => onTab('expenses', { of: 'general' }),
             onCars: () => onTab('expenses', { of: 'cars' }),
             onOld: () => navigate(`/money/payments?by=payment&of=old&from=${from}&to=${to}`),
-            onNoCost: () => navigate(`${report}&at=noCost`),
-            onLoose: () => navigate(`${report}&at=loose`),
+            onPrepaid: () => onTab('invoices', undefined, 'prepaid'),
+            onNoCost: () => onTab('invoices', { only: 'noCost' }),
+            onLoose: () => setLoose(true),
           }}
         />
         {!data.owner.confirmed && <OwnerQuestion data={data} onOwner={onOwner} />}
@@ -278,6 +312,7 @@ function Overview({
         )}
         <StatusLine v={v} checksOnly />
       </div>
+      <LazySheet opened={loose}>{(o) => <LooseSheet opened={o} onClose={() => setLoose(false)} expenses={records?.expenses.filter((e) => profit?.loose.ids.includes(e.id)) ?? []} cats={records?.cats ?? []} catName={catName} />}</LazySheet>
     </Stack>
   );
 }
@@ -718,7 +753,7 @@ type MethodFilter = 'all' | 'cash' | 'card' | 'transfer' | 'cheque' | 'owner' | 
 
 /**
  * `of` (v1.116) — what a line of the net profit is made of, the same sum: the garage's own expenses (`general`), or bought for cars
- * whose invoice is not of these days (`cars`). All money out has more in it — what was paid now for an earlier month's credit, given back
+ * not paid for in these days (`cars`). All money out has more in it — what was paid now for an earlier month's credit, given back
  * to a customer, taken from the cash box.
  */
 function ExpensesTab({

@@ -2,7 +2,7 @@ import { IconCheck, IconChevronRight, IconCircle, IconClock, IconX } from '@tabl
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dubaiDate, dubaiTime, hoursBetween, nowIso, shortDuration, whenParts } from '../../domain/dates';
-import { keepTogether, NBSP } from '../../domain/nbsp';
+import { keepDots, keepNumbers, keepTogether, NBSP } from '../../domain/nbsp';
 import type { Task } from '../../domain/today';
 import type { Lang } from '../../domain/types';
 import type { ZamStory, ZamWords } from '../../domain/zam';
@@ -69,7 +69,7 @@ const StoryRow = memo(function StoryRow({ row, act }: { row: StoryThing; act: Da
       ) : (
         <PersonAvatar name={row.text} size={28} />
       )}
-      <span className="zam-row-text">{row.text}</span>
+      <span className="zam-row-text">{keepDots(keepNumbers(row.text))}</span>
       {row.fils !== undefined ? (
         <Money fils={row.fils} fw={600} bare />
       ) : x.kind === 'reply' ? (

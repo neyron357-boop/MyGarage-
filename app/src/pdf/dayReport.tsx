@@ -94,11 +94,13 @@ export interface DayView {
   page: string;
 }
 
-const C = { ink: '#111827', text: '#1f2937', dim: '#6b7280', faint: '#9ca3af', line: '#e5e7eb', soft: '#f3f4f6', green: '#15803d', red: '#b91c1c', orange: '#b45309' };
-const TONE: Record<Tone, string> = { in: C.green, out: C.red, credit: C.orange, good: C.green, bad: C.red, warn: C.orange, dim: C.dim, ink: C.ink };
+/* What the owner's papers share — this one and what the garage owes (pdf/owePaper.tsx, v1.119): the colours, a table's head, a photo's
+   preview and its page, the head and the foot of a page. */
+export const C = { ink: '#111827', text: '#1f2937', dim: '#6b7280', faint: '#9ca3af', line: '#e5e7eb', soft: '#f3f4f6', green: '#15803d', red: '#b91c1c', orange: '#b45309' };
+export const TONE: Record<Tone, string> = { in: C.green, out: C.red, credit: C.orange, good: C.green, bad: C.red, warn: C.orange, dim: C.dim, ink: C.ink };
 
 /** Each way its colour (the icon and its tint) — the same in every line, the tiles their legend. */
-const WAY_INK: Record<DayWayKey, string> = { cash: '#0f766e', card: '#1d4ed8', transfer: '#6d28d9', cheque: '#a16207', outside: '#334155', credit: '#c2410c' };
+export const WAY_INK: Record<DayWayKey, string> = { cash: '#0f766e', card: '#1d4ed8', transfer: '#6d28d9', cheque: '#a16207', outside: '#334155', credit: '#c2410c' };
 const WAY_TINT: Record<DayWayKey, string> = { cash: '#ccfbf1', card: '#dbeafe', transfer: '#ede9fe', cheque: '#fef3c7', outside: '#e2e8f0', credit: '#ffedd5' };
 /** The app's own icons of the ways (Tabler, as `PURSE_ICON` in features/money/MoneyEntry.tsx): cash, card, bank, cheque, owner, credit. */
 const WAY_PATHS: Record<DayWayKey, string[]> = {
@@ -120,7 +122,7 @@ const WAY_PATHS: Record<DayWayKey, string[]> = {
 };
 
 /** A5: 420 × 595 pt. */
-const PAD = 22;
+export const PAD = 22;
 const W = { time: 32, way: 54, amount: 64, cash: 62 };
 const J = { invoice: 70, paid: 54, left: 54, status: 64 };
 const THUMB = 38;
@@ -147,7 +149,7 @@ function SectionHead({ title, sub }: { title: string; sub?: string }) {
   );
 }
 
-function Th({ w, right, children }: { w?: number; right?: boolean; children: ReactNode }) {
+export function Th({ w, right, children }: { w?: number; right?: boolean; children: ReactNode }) {
   return (
     <Text style={{ ...(w ? { width: w } : { flex: 1 }), fontSize: 7, fontWeight: 'bold', color: C.dim, textAlign: right ? 'right' : 'left', paddingHorizontal: 2.5 }}>
       {children}
@@ -155,17 +157,17 @@ function Th({ w, right, children }: { w?: number; right?: boolean; children: Rea
   );
 }
 
-function HeadRow({ children }: { children: ReactNode }) {
+export function HeadRow({ children }: { children: ReactNode }) {
   return <View style={{ flexDirection: 'row', backgroundColor: C.soft, borderRadius: 4, paddingVertical: 3.5 }}>{children}</View>;
 }
 
 /** A section's title, its column heads and its first line are one piece: a title never stays alone at the foot of a page. */
-function Lead({ children }: { children: ReactNode }) {
+export function Lead({ children }: { children: ReactNode }) {
   return <View wrap={false}>{children}</View>;
 }
 
 /** A photo's preview: the picture itself (sharp when zoomed in), its number, a tap — its page. */
-function Thumb({ p }: { p: DayPic }) {
+export function Thumb({ p }: { p: DayPic }) {
   return (
     <Link src={`#photo-${p.n}`} style={{ marginRight: 5, marginTop: 4, textDecoration: 'none' }}>
       <View style={{ width: THUMB, height: THUMB, borderWidth: 0.6, borderColor: C.line, borderRadius: 4.5 }}>
@@ -317,6 +319,79 @@ function JobRow({ r }: { r: DayJobRow }) {
   );
 }
 
+/** The garage and what the paper is; on the right — two lines (the day); under them, when it was made. */
+export function PaperHead({ garage, logo, title, right, made }: { garage: string; logo?: string; title: string; right: [string, string]; made: string }) {
+  return (
+    <>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
+          {logo ? <Image src={logo} style={{ width: 40, height: 24, objectFit: 'contain', marginRight: 8 }} /> : null}
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 8, fontWeight: 'bold', color: C.dim }}>{garage}</Text>
+            <Text style={{ fontSize: 15, fontWeight: 'bold', color: C.ink, marginTop: 1 }}>{title}</Text>
+          </View>
+        </View>
+        <View style={{ alignItems: 'flex-end' }}>
+          <Text style={{ fontSize: 8.5, color: C.dim }}>{right[0]}</Text>
+          <Text style={{ fontSize: 15, fontWeight: 'bold', color: C.ink }}>{right[1]}</Text>
+        </View>
+      </View>
+      <View style={{ borderBottomWidth: 1.1, borderColor: C.ink, paddingBottom: 4, marginTop: 3 }}>
+        <Text style={{ fontSize: 7.2, color: C.dim, textAlign: 'right' }}>{made}</Text>
+      </View>
+    </>
+  );
+}
+
+/** Each photo on a page of its own, as large as the page lets it («#photo-n» — where its preview leads). */
+export function PhotoPages({ title, list }: { title: string; list: DayPhoto[] }) {
+  return (
+    <>
+      {list.map((p) => (
+        <View key={p.n} break id={`photo-${p.n}`}>
+          <Text style={{ fontSize: 7.2, fontWeight: 'bold', color: C.dim, letterSpacing: 0.6 }}>{title}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginTop: 3, marginBottom: 6 }}>
+            <View style={{ backgroundColor: C.ink, borderRadius: 7, paddingHorizontal: 5, paddingVertical: 1, marginRight: 6, marginTop: 1 }}>
+              <Text style={{ fontSize: 8, fontWeight: 'bold', color: '#ffffff' }}>{p.n}</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 9.4, fontWeight: 'bold', color: C.ink }}>{p.title}</Text>
+              <Text style={{ fontSize: 7.8, color: C.dim, marginTop: 1 }}>{p.sub}</Text>
+            </View>
+          </View>
+          <Image src={p.src} style={{ width: '100%', height: PHOTO_H, objectFit: 'contain', objectPositionY: 0 }} />
+        </View>
+      ))}
+    </>
+  );
+}
+
+/** The foot of every page: what the sums are, «page 1 of 3». */
+export function PaperFoot({ footer, page }: { footer: string; page: string }) {
+  return (
+    <View
+      fixed
+      style={{
+        position: 'absolute',
+        bottom: 14,
+        left: PAD,
+        right: PAD,
+        flexDirection: 'row',
+        justifyContent: 'space-between',
+        borderTopWidth: 0.5,
+        borderColor: C.line,
+        paddingTop: 4,
+      }}
+    >
+      <Text style={{ fontSize: 6.6, color: C.dim, flex: 1, paddingRight: 8 }}>{footer}</Text>
+      <Text
+        style={{ fontSize: 6.6, color: C.dim }}
+        render={({ pageNumber, totalPages }) => page.replace('{{p}}', String(pageNumber)).replace('{{n}}', String(totalPages))}
+      />
+    </View>
+  );
+}
+
 export async function renderDayReport(v: DayView): Promise<Blob> {
   const c = v.cols;
   // The tiles, three in a row at most (a phone's width).
@@ -327,22 +402,7 @@ export async function renderDayReport(v: DayView): Promise<Blob> {
       <Document title={`${v.title} ${v.date}`}>
         <Page size="A5" style={{ fontSize: 9, paddingTop: 22, paddingHorizontal: PAD, paddingBottom: 34, color: C.ink, fontFamily: fam }}>
           {/* The garage and the day. */}
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', flex: 1 }}>
-              {v.logo ? <Image src={v.logo} style={{ width: 40, height: 24, objectFit: 'contain', marginRight: 8 }} /> : null}
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 8, fontWeight: 'bold', color: C.dim }}>{v.garage}</Text>
-                <Text style={{ fontSize: 15, fontWeight: 'bold', color: C.ink, marginTop: 1 }}>{v.title}</Text>
-              </View>
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={{ fontSize: 8.5, color: C.dim }}>{v.weekday}</Text>
-              <Text style={{ fontSize: 15, fontWeight: 'bold', color: C.ink }}>{v.date}</Text>
-            </View>
-          </View>
-          <View style={{ borderBottomWidth: 1.1, borderColor: C.ink, paddingBottom: 4, marginTop: 3 }}>
-            <Text style={{ fontSize: 7.2, color: C.dim, textAlign: 'right' }}>{v.made}</Text>
-          </View>
+          <PaperHead garage={v.garage} logo={v.logo} title={v.title} right={[v.weekday, v.date]} made={v.made} />
 
           {/* What came and went by each way. */}
           {rows.map((row, i) => (
@@ -431,42 +491,9 @@ export async function renderDayReport(v: DayView): Promise<Blob> {
           ) : null}
 
           {/* Each photo on a page of its own, as large as the page lets it. */}
-          {v.photos?.list.map((p) => (
-            <View key={p.n} break id={`photo-${p.n}`}>
-              <Text style={{ fontSize: 7.2, fontWeight: 'bold', color: C.dim, letterSpacing: 0.6 }}>{v.photos!.title}</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginTop: 3, marginBottom: 6 }}>
-                <View style={{ backgroundColor: C.ink, borderRadius: 7, paddingHorizontal: 5, paddingVertical: 1, marginRight: 6, marginTop: 1 }}>
-                  <Text style={{ fontSize: 8, fontWeight: 'bold', color: '#ffffff' }}>{p.n}</Text>
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 9.4, fontWeight: 'bold', color: C.ink }}>{p.title}</Text>
-                  <Text style={{ fontSize: 7.8, color: C.dim, marginTop: 1 }}>{p.sub}</Text>
-                </View>
-              </View>
-              <Image src={p.src} style={{ width: '100%', height: PHOTO_H, objectFit: 'contain', objectPositionY: 0 }} />
-            </View>
-          ))}
+          {v.photos ? <PhotoPages title={v.photos.title} list={v.photos.list} /> : null}
 
-          <View
-            fixed
-            style={{
-              position: 'absolute',
-              bottom: 14,
-              left: PAD,
-              right: PAD,
-              flexDirection: 'row',
-              justifyContent: 'space-between',
-              borderTopWidth: 0.5,
-              borderColor: C.line,
-              paddingTop: 4,
-            }}
-          >
-            <Text style={{ fontSize: 6.6, color: C.dim, flex: 1, paddingRight: 8 }}>{v.footer}</Text>
-            <Text
-              style={{ fontSize: 6.6, color: C.dim }}
-              render={({ pageNumber, totalPages }) => v.page.replace('{{p}}', String(pageNumber)).replace('{{n}}', String(totalPages))}
-            />
-          </View>
+          <PaperFoot footer={v.footer} page={v.page} />
         </Page>
       </Document>
     ),

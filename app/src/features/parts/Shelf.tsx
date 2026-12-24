@@ -113,7 +113,7 @@ export function ShelfSection() {
         <Button variant="light" leftSection={<IconListCheck size={18} />} data-route="/parts/count" onClick={() => navigate('/parts/count')} data-shelf-count>
           {t('shelf.count')}
         </Button>
-        <Button variant="light" color="green" leftSection={<IconTruckDelivery size={18} />} data-route="/parts/count?in=1" onClick={() => navigate('/parts/count?in=1')} data-shelf-in>
+        <Button variant="light" leftSection={<IconTruckDelivery size={18} />} data-route="/parts/count?in=1" onClick={() => navigate('/parts/count?in=1')} data-shelf-in>
           {t('shelf.arrive')}
         </Button>
       </div>

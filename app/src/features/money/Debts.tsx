@@ -2,7 +2,7 @@ import { Box, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { IconBrandWhatsapp, IconCalendarCheck, IconCalendarDollar, IconCalendarMonth, IconCash, IconChevronDown, IconClockDollar, IconFileInvoice, IconFileTypePdf, IconFileZip, IconLock, IconReceipt, IconTrash, IconUser, IconUserDollar } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { TFunction } from 'i18next';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -38,6 +38,7 @@ import { SimpleGrid } from '../../ui/SimpleGrid';
 import { EntryDetails } from './LedgerTab';
 import { EntrySheet, PursePicker, wayLabel, type EntryPreset } from './MoneyEntry';
 import { ExpenseSeller } from './ExpenseSeller';
+import { OwePaperSheet } from './OwePaper';
 import { Proofs } from './Proofs';
 import { EntryWritten } from './WrittenAt';
 import { ExpenseOwedTo, LenderSheet } from './OwedTo';
@@ -104,6 +105,24 @@ function DebtJobRow({ j, indent, account }: { j: DebtJob; indent?: boolean; /** 
 }
 
 /**
+ * Under a name: the facts, then the phone. A phone (v1.123): the number a line of its own on both tabs — it opened the second line with a
+ * «·» on one of them and closed the first with one on the other. (<br />, not two blocks: the two-line cut is of one flow.)
+ * «·» goes with the part after it (Ф6: the cut line ended «1 заказ ·…»).
+ */
+function factsAndPhone(facts: string[], phone: string | undefined, small: boolean): ReactNode {
+  const said = facts.filter(Boolean).map(keepTogether).join(` ·${NBSP}`);
+  const tel = phone ? keepTogether(formatPhone(phone)) : '';
+  if (!small) return [said, tel].filter(Boolean).join(` ·${NBSP}`);
+  return (
+    <>
+      {said}
+      {said && tel && <br />}
+      {tel}
+    </>
+  );
+}
+
+/**
  * One customer and what they owe (v0.30: folded — the name and the total; a tap unfolds it): each car with what each of
  * its jobs still owes, and the papers — take a payment, one sheet for all of it (a statement), every invoice in a .zip,
  * the customer's card.
@@ -120,6 +139,7 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
   const { run, busy } = useAction();
   const [open, setOpen] = useState(false);
   const [past, setPast] = useState(false);
+  const small = usePhone();
   const today = dubaiDate();
   const name = customerName(d.customer) || t('customer.noName');
   const jobs = d.cars.reduce((n, c) => n + c.jobs.length, 0);
@@ -160,17 +180,16 @@ const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (c
         }
         // v1.39 (design audit 02/12, С6/С7): how late first — at the end the cut took it («… · просрочен 1 д»); the parts joined
         // by no-break spaces inside («1 машина», «90 000 км» do not break across lines).
-        subtitle={[
-          lateDays > 0 ? t('debt.lateDays', { n: lateDays }) : '',
-          d.cars.length ? t('debt.cars', { count: d.cars.length }) : '',
-          jobs ? t('debt.jobs', { count: jobs }) : '',
-          before ? t('history.count', { count: before }) : '',
-          d.customer.phone ? formatPhone(d.customer.phone) : '',
-        ]
-          .filter(Boolean)
-          .map(keepTogether)
-          // «·» goes with the part after it (Ф6: the cut line ended «1 заказ ·…»).
-          .join(` ·${NBSP}`)}
+        subtitle={factsAndPhone(
+          [
+            lateDays > 0 ? t('debt.lateDays', { n: lateDays }) : '',
+            d.cars.length ? t('debt.cars', { count: d.cars.length }) : '',
+            jobs ? t('debt.jobs', { count: jobs }) : '',
+            before ? t('history.count', { count: before }) : '',
+          ],
+          d.customer.phone,
+          small,
+        )}
         right={
           <Group gap={6} wrap="nowrap" aria-expanded={open}>
             <Money fils={d.totalFils} c="red" fw={700} roll />
@@ -384,12 +403,13 @@ export function CompanyDebtList({ list, cats, onOpen }: { list: CompanyDebt[]; c
  * oldest first — for a person, where each was bought — and the ones paid off already under them; «Оплата» — one sum to
  * him, spread over his credits the oldest first; WhatsApp; a person's name and phone («Контакт»).
  */
-const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onContact }: { c: Creditor<CompanyDebt>; catName: (id: string) => string; onOpen: (expenseId: string) => void; onPay: (c: Creditor<CompanyDebt>, month?: string) => void; onContact: (c: Creditor<CompanyDebt>) => void }) {
+const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onContact, onPaper }: { c: Creditor<CompanyDebt>; catName: (id: string) => string; onOpen: (expenseId: string) => void; onPay: (c: Creditor<CompanyDebt>, month?: string) => void; onContact: (c: Creditor<CompanyDebt>) => void; onPaper: (key: string) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [past, setPast] = useState(false);
+  const small = usePhone();
   const phone = c.phone;
   // A credit says where it was bought when the seller is not who is owed (a person; v1.111 — another supplier who paid).
   const where = (e: CompanyDebt['expense']) => shopBeside(e, c) ?? '';
@@ -418,7 +438,11 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
             {c.name}
           </Text>
         }
-        subtitle={[phone ? formatPhone(phone) : '', t('debt.credits', { count: c.credits.length }), formatDate(c.credits[0].expense.date)].filter(Boolean).join(' · ')}
+        subtitle={
+          small
+            ? factsAndPhone([t('debt.credits', { count: c.credits.length }), formatDate(c.credits[0].expense.date)], phone, small)
+            : [phone ? formatPhone(phone) : '', t('debt.credits', { count: c.credits.length }), formatDate(c.credits[0].expense.date)].filter(Boolean).join(' · ')
+        }
         right={
           <Group gap={6} wrap="nowrap" aria-expanded={open}>
             <Money fils={c.leftFils} c="orange.7" fw={700} roll />
@@ -484,7 +508,7 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
             ))}
           </div>
         )}
-        <div className="debt-actions">
+        <div className="debt-actions" data-n={phone && c.lender ? '3+2' : phone || c.lender ? 4 : 3}>
           <button type="button" className="action-tile" data-pay-supplier onClick={() => onPay(c)}>
             <span className="tile-icon" style={{ '--c': 'var(--mantine-color-red-6)' } as React.CSSProperties}>
               <IconCash size={21} stroke={1.9} aria-hidden />
@@ -497,6 +521,13 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
               <IconReceipt size={21} stroke={1.9} aria-hidden />
             </span>
             <span>{t('debtPays.tile')}</span>
+          </button>
+          {/* What for and how much, for the owner who pays it (v1.119, №141–№142): one PDF, the invoices in it. */}
+          <button type="button" className="action-tile" data-owe-paper onClick={() => onPaper(c.key)}>
+            <span className="tile-icon" style={{ '--c': 'var(--mantine-color-grape-6)' } as React.CSSProperties}>
+              <IconFileTypePdf size={21} stroke={1.9} aria-hidden />
+            </span>
+            <span>{t('owePaper.tile')}</span>
           </button>
           {phone && (
             <button type="button" className="action-tile" onClick={() => openWhatsApp(phone)}>
@@ -643,16 +674,18 @@ export function CreditorList({ creditors, loose, cats, onOpen }: { creditors: Cr
   const catName = useCategoryName(cats);
   const [pay, setPay] = useState<{ c: Creditor<CompanyDebt>; months: string[] } | null>(null);
   const [contact, setContact] = useState<Creditor<CompanyDebt> | null>(null);
+  const [paper, setPaper] = useState<string | null>(null);
   return (
     <>
       <Stack gap="md" className="debt-cards">
         {creditors.map((c) => (
-          <CreditorCard key={c.key} c={c} catName={catName} onOpen={onOpen} onPay={(c, month) => setPay({ c, months: month ? [month] : [] })} onContact={setContact} />
+          <CreditorCard key={c.key} c={c} catName={catName} onOpen={onOpen} onPay={(c, month) => setPay({ c, months: month ? [month] : [] })} onContact={setContact} onPaper={setPaper} />
         ))}
         {loose.length > 0 && <CompanyDebtList list={loose} cats={cats} onOpen={onOpen} />}
       </Stack>
       <SheetFor value={pay} keyboard={(p) => !p.months.length}>{(p, o) => <SupplierPaySheet c={p.c} months={p.months} opened={o} onClose={() => setPay(null)} />}</SheetFor>
       <SheetFor value={contact?.lender}>{(l, o) => <LenderSheet lender={l} opened={o} onClose={() => setContact(null)} />}</SheetFor>
+      <SheetFor value={paper}>{(key, o) => <OwePaperSheet pick={{ key }} opened={o} onClose={() => setPaper((p) => (p === key ? null : p))} />}</SheetFor>
     </>
   );
 }
@@ -672,6 +705,7 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
   const [method, setMethod] = useState<PayMethod>('cash');
   const [date, setDate] = useState(dubaiDate());
   const [shown, setShown] = useState<string | null>(null);
+  const [paper, setPaper] = useState(false);
   const left = data?.d?.leftFils;
   // The whole remainder is offered once, when the sheet opens (a part is typed over it). After a payment the sheet closes
   // (v1.18.3, audit Д4: it stayed with the rest typed in — a second tap paid again).
@@ -741,6 +775,12 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
               </List>
             </Box>
           )}
+          {/* This one alone, for the owner (v1.119, №142: «частичная оплата кредита — тоже понятный PDF»). */}
+          {d.leftFils > 0 && (
+            <Button variant="light" fullWidth leftSection={<IconFileTypePdf size={19} />} onClick={() => setPaper(true)} data-owe-paper>
+              {t('owePaper.button')}
+            </Button>
+          )}
           {d.leftFils > 0 ? (
             <>
               <MoneyInput label={t('common.amount')} value={amount} onChange={setAmount} big />
@@ -785,7 +825,8 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
           </Group>
         </Stack>
       )}
-      <SheetFor value={entry}>{(e, o) => <EntryDetails opened={o} entry={e} label={t('cashReason.credit_payment')} cats={data?.cats} onClose={() => setShown(null)} />}</SheetFor>
+      <SheetFor value={entry}>{(e, o) => <EntryDetails opened={o} entry={e} label={t('cashReason.credit_payment')} cats={data?.cats} onClose={() => setShown(null)} onReport={() => (setShown(null), onClose())} />}</SheetFor>
+      <LazySheet opened={paper}>{(o) => <OwePaperSheet pick={{ expenseId }} opened={o} onClose={() => setPaper(false)} />}</LazySheet>
     </Modal>
   );
 }

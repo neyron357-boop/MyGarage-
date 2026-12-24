@@ -64,6 +64,18 @@ export interface LocalWrite {
   /** An update: the record before it. */
   was?: Record<string, unknown>;
 }
+/** What was taken off here, a transaction at a time (v1.122: a message about it waiting to go is stopped). `was` — the record. */
+export interface LocalDelete {
+  table: string;
+  key: string;
+  was: Record<string, unknown>;
+}
+type DeletesListener = (gone: LocalDelete[]) => void;
+const deletesListeners = new Set<DeletesListener>();
+export function onLocalDeletes(fn: DeletesListener): () => void {
+  deletesListeners.add(fn);
+  return () => void deletesListeners.delete(fn);
+}
 type WritesListener = (writes: LocalWrite[]) => void;
 const writesListeners = new Set<WritesListener>();
 export function onLocalWrites(fn: WritesListener): () => void {
@@ -85,7 +97,21 @@ export async function muteLocalWrites<T>(fn: () => Promise<T>): Promise<T> {
     muted--;
   }
 }
-type Collecting = { __mgWrites?: LocalWrite[]; parent?: Collecting | null; on?: (ev: string, fn: () => void) => void };
+/**
+ * Writes that are real but not news (v1.122): the rows of a Money Tracker sheet put into the book one by one — nobody is told of each.
+ * The change log and the rest hear them as ever.
+ */
+let quiet = 0;
+export const isQuiet = () => quiet > 0;
+export async function quietNews<T>(fn: () => Promise<T>): Promise<T> {
+  quiet++;
+  try {
+    return await fn();
+  } finally {
+    quiet--;
+  }
+}
+type Collecting = { __mgWrites?: LocalWrite[]; __mgGone?: LocalDelete[]; parent?: Collecting | null; on?: (ev: string, fn: () => void) => void };
 function collect(trans: unknown, w: LocalWrite) {
   if (!writesListeners.size || !trans || muted) return;
   let root = trans as Collecting;
@@ -104,6 +130,26 @@ function collect(trans: unknown, w: LocalWrite) {
     });
   }
   root.__mgWrites.push(w);
+}
+
+function collectGone(trans: unknown, d: LocalDelete) {
+  if (!deletesListeners.size || !trans || muted) return;
+  let root = trans as Collecting;
+  while (root.parent) root = root.parent;
+  if (!root.__mgGone) {
+    root.__mgGone = [];
+    const list = root.__mgGone;
+    root.on?.('complete', () => {
+      for (const fn of deletesListeners) {
+        try {
+          fn(list);
+        } catch {
+          // a listener's own trouble is not the transaction's
+        }
+      }
+    });
+  }
+  root.__mgGone.push(d);
 }
 
 export function installSyncHooks(db: Dexie) {
@@ -127,8 +173,9 @@ export function installSyncHooks(db: Dexie) {
       collect(trans, { table: name, key: String(key), obj: { ...was, ...(mods as Record<string, unknown>) }, was, kind: 'update' });
       return { [STAMP]: nextStamp() };
     });
-    table.hook('deleting', function (key, _obj, trans) {
+    table.hook('deleting', function (key, obj, trans) {
       if (isRemote(trans)) return;
+      if (obj) collectGone(trans, { table: name, key: String(key), was: obj as Record<string, unknown> });
       trans.on('complete', () => {
         void db
           .table('syncTombs')

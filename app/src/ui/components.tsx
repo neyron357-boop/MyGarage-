@@ -26,11 +26,12 @@ import {
   type Icon,
 } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
-import { useEffect, useRef, useState, type HTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type HTMLAttributes, type InputHTMLAttributes, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { formatAed, parseAed } from '../domain/money';
 import { keepNumbers, keepShort } from '../domain/nbsp';
+import { minutesOf } from '../domain/notify';
 import { normalizePlate, PLATE_NAME } from '../domain/plates';
 import type { Emirate, Plate, Stage } from '../domain/types';
 import { cachedCardUrl, cachedMediaUrl, cardUrl, mediaSrc, mediaUrl } from '../services/media';
@@ -545,6 +546,12 @@ function PhoneHeader({ title, back, backLabel, right, subtitle, eyebrow, inline,
     };
   }, [screen]);
   const calm = !inline && !lead;
+  // v1.123: the small line of any screen — who, how many, which days — stands in the bar under its name, as a job's does (it hung 40 pt
+  // below the title and pushed the content down). Not a line of words (a claim's plate) — under the bar, as before.
+  const said = [eyebrow, subtitle].filter((x): x is string => typeof x === 'string' && !!x);
+  const line = under ?? (said.length ? said.join(' · ') : undefined);
+  const over = typeof eyebrow === 'string' ? undefined : eyebrow;
+  const below = typeof subtitle === 'string' ? undefined : subtitle;
   const bar = (
     <div className="nav-bar" data-compact={!!inline} data-calm={calm || undefined} data-inline={inline || undefined} data-lead={lead ? true : undefined} data-left={back || corner ? true : undefined} ref={barRef}>
       <div className="nav-left" style={{ minWidth: 0 }}>
@@ -552,11 +559,11 @@ function PhoneHeader({ title, back, backLabel, right, subtitle, eyebrow, inline,
         {!back && corner}
         {lead}
       </div>
-      {calm && under ? (
+      {calm && line ? (
         // v1.108 (a job): its name and, small under it, its number and day — both in the bar.
-        <div className="nav-title nav-heading">
+        <div className="nav-title nav-heading" data-page={under ? undefined : true}>
           <h1 className="large-title">{title}</h1>
-          <div className="page-eyebrow">{under}</div>
+          <div className="page-eyebrow">{line}</div>
         </div>
       ) : calm ? (
         // The screen's heading itself (it was the large title's): «.large-title» kept for the checks that read it.
@@ -574,14 +581,14 @@ function PhoneHeader({ title, back, backLabel, right, subtitle, eyebrow, inline,
   return (
     <>
       {screen ? createPortal(bar, screen.nav) : bar}
-      {calm && (eyebrow || subtitle) && (
+      {calm && (over || below) && (
       <header className="page-head" data-calm>
-        {eyebrow && (
-          <div className="page-eyebrow">{eyebrow}</div>
+        {over && (
+          <div className="page-eyebrow">{over}</div>
         )}
-        {subtitle && (
+        {below && (
           <Text size="sm" c="dimmed" component="div" mt={2}>
-            {subtitle}
+            {below}
           </Text>
         )}
       </header>
@@ -620,6 +627,38 @@ export function RowGroup({ title, note, children, mt = 'lg' }: { title?: ReactNo
       {note && <div className="group-note">{note}</div>}
     </Box>
   );
+}
+
+/**
+ * A time of the day kept in the settings («22:00», v1.122): written once — on leaving the field, Enter, the page or the app left — not at
+ * each digit: the value comes back from the base a moment later, and typed on a PC «2330» became 15:00.
+ */
+export function TimeField({ value, onSave, ...rest }: { value: string; onSave: (v: string) => void } & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'type' | 'onChange'>) {
+  const [draft, setDraft] = useState<string>();
+  const field = useRef<HTMLInputElement>(null);
+  const now = useRef({ draft, value, onSave });
+  now.current = { draft, value, onSave };
+  const save = () => {
+    const x = now.current;
+    if (x.draft === undefined || x.draft === x.value) return;
+    if (minutesOf(x.draft) === undefined) return setDraft(undefined);
+    x.value = x.draft;
+    x.onSave(x.draft);
+  };
+  useEffect(() => {
+    if (document.activeElement !== field.current) setDraft(undefined);
+  }, [value]);
+  useEffect(() => {
+    const hide = () => document.visibilityState === 'hidden' && save();
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      document.removeEventListener('visibilitychange', hide);
+      const x = now.current;
+      if (x.draft !== undefined && x.draft !== x.value && minutesOf(x.draft) !== undefined) x.onSave(x.draft);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  return <input ref={field} type="time" className="time-input" value={draft ?? value} onChange={(e) => setDraft(e.currentTarget.value)} onBlur={save} onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()} {...rest} />;
 }
 
 /** A row of an iOS group: label on the left, value or field on the right. */
@@ -708,7 +747,7 @@ export function ListRow({
       }
     : undefined;
   const action = (s: SwipeSpec, lead: boolean) => (
-    <span className={`swipe-action${lead ? ' lead' : ''}`} style={{ background: `var(--mantine-color-${s.color}-6)` }} aria-hidden={sw.open !== (lead ? 'leading' : 'trailing')}>
+    <span className={`swipe-action${lead ? ' lead' : ''}`} style={{ background: `var(--mantine-color-${s.color}-${s.color === 'green' ? 'filled' : '6'})` }} aria-hidden={sw.open !== (lead ? 'leading' : 'trailing')}>
       <button
         type="button"
         className="swipe-btn"
@@ -885,6 +924,17 @@ export function SearchField({
         </button>
       )}
     </div>
+  );
+}
+
+/** An address of something that is not there any more (deleted on another device, an old link): the bar with «‹», and the word. */
+export function NotFound() {
+  const { t } = useTranslation();
+  return (
+    <>
+      <PageHeader back title="" />
+      <EmptyState icon={IconSearch} title={t('err.notFound')} />
+    </>
   );
 }
 
@@ -1416,9 +1466,9 @@ export function InfoTip({ label, children }: { label: string; children: ReactNod
 }
 
 /** Label/value pair for detail panels. */
-export function Field({ label, children }: { label: ReactNode; children: ReactNode }) {
+export function Field({ label, children, className }: { label: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <Box style={{ minWidth: 0 }}>
+    <Box style={{ minWidth: 0 }} className={className}>
       <div className="eyebrow">{label}</div>
       <Text size="sm" fw={500} mt={2} component="div">
         {children}

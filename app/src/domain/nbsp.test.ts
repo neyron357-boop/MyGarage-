@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { keepNumbers, keepShort, keepTogether, NBSP } from './nbsp';
+import { keepDots, keepGrade, keepNumbers, keepShort, keepTogether, NBSP } from './nbsp';
 
 const nb = (s: string) => s.replace(/_/g, NBSP);
 
@@ -23,6 +23,18 @@ describe('keepNumbers (design audit 02/12, С6)', () => {
 describe('keepTogether', () => {
   it('turns every space into a no-break one', () => {
     expect(keepTogether('+971 52 555 1212')).toBe(nb('+971_52_555_1212'));
+  });
+});
+
+describe('keepDots, keepGrade (v1.123)', () => {
+  it('«·» goes with what follows it, a figure with the word before it', () => {
+    expect(keepDots('Карта · Съёмник')).toBe(nb('Карта ·_Съёмник'));
+    expect(keepDots('ждёт ответа · 1 ч')).toBe(nb('ждёт ответа_·_1 ч'));
+    expect(keepDots('без точки')).toBe('без точки');
+  });
+  it('an oil grade is one word; other hyphens break as they did', () => {
+    expect(keepGrade('МОТОРНОЕ МАСЛО 5W-30')).toBe('МОТОРНОЕ МАСЛО 5W\u2060-\u206030');
+    expect(keepGrade('INV-2026-9999, Механик-электрик')).toBe('INV-2026-9999, Механик-электрик');
   });
 });
 

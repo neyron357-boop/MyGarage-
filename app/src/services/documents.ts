@@ -1,4 +1,4 @@
-import { isFirstQuote } from '../domain/wholeQuote';
+import { isFirstQuote, unsaidIn } from '../domain/wholeQuote';
 import { db } from '../db/db';
 import { dubaiDate, formatDate, formatDocDate } from '../domain/dates';
 import { activeInvoice, buyerName, invoiceBuyer, invoicePaidAt, invoiceSince, paidNet, paidOnInvoice } from '../domain/invoice';
@@ -7,7 +7,7 @@ import type { DebtReceiptView } from '../pdf/documents';
 import { formatPlate } from '../domain/plates';
 import { documentName, keptPdfHolds } from '../domain/invoicePage';
 import { groupsOf } from '../domain/lineGroups';
-import type { Invoice, Media, MediaOwner, Vehicle } from '../domain/types';
+import type { EstimateVersion, Invoice, Media, MediaOwner, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { downloadBlob } from './backup';
 import { quoteAgain } from './estimate';
@@ -79,6 +79,12 @@ export async function inspectionPdf(inspectionId: string): Promise<PdfFile> {
   return keep('inspection', inspectionId, filename, async () => (await pdf()).renderInspection(inspectionId));
 }
 
+/** The job a version is of: its record, its lines, its journal. */
+const jobOf = async (v: EstimateVersion) => {
+  const [order, items, events] = await Promise.all([db.orders.get(v.orderId), db.items.where('orderId').equals(v.orderId).toArray(), db.events.where('orderId').equals(v.orderId).toArray()]);
+  return { order, items, events };
+};
+
 export async function versionPdf(versionId: string): Promise<PdfFile> {
   const v = await db.versions.get(versionId);
   if (!v) throw new AppError('err.notFound');
@@ -86,8 +92,10 @@ export async function versionPdf(versionId: string): Promise<PdfFile> {
   const filename = documentFileName(!isFirstQuote(v) ? `Quotation v${v.number}` : 'Quotation', await carOf(order?.id));
   // A quote sent before v1.51 held only its own lines: going again, it is the whole job as the customer has been told it now —
   // drawn each time, not kept (the one kept is what went then).
-  const again = quoteAgain(v, await db.items.where('orderId').equals(v.orderId).toArray());
-  if (again.whole && !v.whole) return { blob: await (await pdf()).renderVersion(versionId, again.whole), filename };
+  // The record of a yes of which something was taken back (v1.118) — as told now too.
+  const job = await jobOf(v);
+  const again = quoteAgain(v, job.items, job.order && { order: job.order, events: job.events });
+  if (again !== v) return { blob: await (await pdf()).renderVersion(versionId, again.whole), filename };
   // Paid before the invoice (v1.58.4): the quote shows the advance and what is left — drawn as it is now, not the one kept.
   const [payments, invoices] = await Promise.all([db.payments.where('orderId').equals(v.orderId).toArray(), db.invoices.where('orderId').equals(v.orderId).toArray()]);
   if (!activeInvoice(invoices) && paidNet(payments) > 0) return { blob: await (await pdf()).renderVersion(versionId), filename };
@@ -99,10 +107,11 @@ export async function versionPdf(versionId: string): Promise<PdfFile> {
  * went, else drawn now as it went and kept — the page gives the customer that very file. Its media id (none — not made).
  */
 export async function keptVersionPdf(versionId: string): Promise<string | undefined> {
-  const had = await stored(versionId);
-  if (had) return had.id;
   const v = await db.versions.get(versionId);
   if (!v) return undefined;
+  // (its lines are the page's words then; its paper would show what is in the draft again)
+  const job = await jobOf(v);
+  if (unsaidIn(v, job.order, job.items, job.events).size) return undefined;
   const filename = documentFileName(!isFirstQuote(v) ? `Quotation v${v.number}` : 'Quotation', await carOf(v.orderId));
   await keep('version', versionId, filename, async () => (await pdf()).renderVersion(versionId));
   return (await stored(versionId))?.id;

@@ -2,6 +2,7 @@ import { formatDate } from './dates';
 import { formatAed } from './money';
 import { formatPlate } from './plates';
 import type { Lang, Plate } from './types';
+import { WA_SELF, waSelfOf, type WaSelf } from './waSelf';
 
 /*
  * What the garage's WhatsApp says by itself, and how (v0.79, the user: «автоотчёт в рабочую группу при визите каждого
@@ -54,6 +55,8 @@ export interface WaAuto {
    */
   chats: {
     notes: boolean;
+    /** v1.120: asked where the garage is — its location goes by itself (the garage's server: server/src/placeAsk.mjs). */
+    place: boolean;
   };
   /**
    * v1.64: the day's things to do read off the messages by the AI (services/todoWatch.ts) — every chat, the personal ones and the
@@ -116,6 +119,8 @@ export interface WaAuto {
     /** The settings' version (v0.86: an answer's prices are the line's cost by default — set once). */
     v?: number;
   };
+  /** v1.122 (the owner, 24/12): which of these go by themselves, and when (domain/waSelf.ts). None picked — each waits for a look. */
+  self: WaSelf;
 }
 
 export const WASH_WORDS = ['CAR WASH', 'WASH', 'WASHING', 'МОЙКА'];
@@ -129,11 +134,12 @@ export const ASK_V = 2;
 export const WA_AUTO: WaAuto = {
   work: { on: true, lang: 'en', checkin: false, agreed: true, done: false, complaint: true, lines: true, mechanics: true, notes: true, photos: true },
   client: { on: true, lang: 'en', driver: true, mileage: true, lines: true, complaint: false, photos: 1, done: false },
-  chats: { notes: true },
+  chats: { notes: true, place: true },
   todo: { on: true, personal: true, groups: true },
   boss: { on: true, lang: 'en', estimate: true, invoice: true, payment: true, income: true, expense: true, pdf: true, photo: true, daily: true },
   wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false, read: true, markup: 10 },
   ask: { gapSec: 8, max: 15, read: true, prices: 'cost', vat: 'net', prefer: 'oem', turnMin: 20, noDays: 7, v: ASK_V },
+  self: WA_SELF,
 };
 
 type Deep<T> = { [K in keyof T]?: T[K] extends object ? (T[K] extends unknown[] ? T[K] : Partial<T[K]>) : T[K] };
@@ -149,6 +155,7 @@ export function waAutoOf(kept?: Deep<WaAuto> | null): WaAuto {
     boss: { ...WA_AUTO.boss, ...k.boss },
     wash: { ...WA_AUTO.wash, ...k.wash },
     ask: { ...WA_AUTO.ask, ...k.ask },
+    self: waSelfOf(k.self as Partial<WaSelf> | undefined),
   } as WaAuto;
   out.wash.words = (out.wash.words ?? []).map((w) => w.trim()).filter(Boolean);
   if (!out.wash.words.length) out.wash.words = WASH_WORDS;
@@ -190,8 +197,8 @@ const carLine = (c: CarFace, lang: Lang) => {
 };
 
 const W = {
-  en: { job: 'Job', arrived: 'Car in', agreed: 'Agreed — to do', added: 'Added', ready: 'Ready', complaint: 'Complaint', todo: 'To do', mechanics: 'Mechanics', date: 'Date', driver: 'Driver', mileage: 'Mileage', work: 'Work', km: 'km', customer: 'Customer', estimate: 'Estimate', invoice: 'Invoice', changed: 'changed', payment: 'Payment received', income: 'Money in', expense: 'Expense', total: 'Total', due: 'Still due', paid: 'Paid in full', debt: 'Debt payment', method: { cash: 'Cash', card: 'Card', transfer: 'Transfer', cheque: 'Cheque', outside: 'To the owner', credit: 'On credit' }, vatIncl: 'incl. VAT', for: 'For', receipt: 'Receipt', jobNo: 'JOB NO', changedExp: 'changed', owed: (who: string, sum: string) => `Paid by ${who} with own money. To be returned: ${sum}` },
-  ru: { job: 'Заказ', arrived: 'Машина принята', agreed: 'Согласовано — к работе', added: 'Добавлено', ready: 'Готово', complaint: 'Жалоба', todo: 'Сделать', mechanics: 'Механики', date: 'Дата', driver: 'Водитель', mileage: 'Пробег', work: 'Работы', km: 'км', customer: 'Клиент', estimate: 'Смета', invoice: 'Инвойс', changed: 'изменён', payment: 'Оплата получена', income: 'Приход', expense: 'Расход', total: 'Итого', due: 'Осталось оплатить', paid: 'Оплачено полностью', debt: 'Оплата долга', method: { cash: 'Наличные', card: 'Карта', transfer: 'Перевод', cheque: 'Чек', outside: 'Владельцу', credit: 'В кредит' }, vatIncl: 'с VAT', for: 'За', receipt: 'Чек', jobNo: '№ заказа', changedExp: 'изменён', owed: (who: string, sum: string) => `Свои деньги дал: ${who}. Вернуть: ${sum}` },
+  en: { job: 'Job', arrived: 'Car in', agreed: 'Agreed — to do', added: 'Added', ready: 'Ready', complaint: 'Complaint', todo: 'To do', mechanics: 'Mechanics', date: 'Date', driver: 'Driver', mileage: 'Mileage', work: 'Work', km: 'km', customer: 'Customer', estimate: 'Estimate', invoice: 'Invoice', changed: 'changed', payment: 'Payment received', income: 'Money in', expense: 'Expense', total: 'Total', due: 'Still due', paid: 'Paid in full', debt: 'Debt payment', method: { cash: 'Cash', card: 'Card', transfer: 'Transfer', cheque: 'Cheque', outside: 'To the owner', credit: 'On credit' }, vatIncl: 'incl. VAT', for: 'For', receipt: 'Receipt', jobNo: 'JOB NO', changedExp: 'changed', gone: { expense: 'cancelled', payment: 'cancelled', income: 'cancelled' }, changedPay: 'changed', owed: (who: string, sum: string) => `Paid by ${who} with own money. To be returned: ${sum}` },
+  ru: { job: 'Заказ', arrived: 'Машина принята', agreed: 'Согласовано — к работе', added: 'Добавлено', ready: 'Готово', complaint: 'Жалоба', todo: 'Сделать', mechanics: 'Механики', date: 'Дата', driver: 'Водитель', mileage: 'Пробег', work: 'Работы', km: 'км', customer: 'Клиент', estimate: 'Смета', invoice: 'Инвойс', changed: 'изменён', payment: 'Оплата получена', income: 'Приход', expense: 'Расход', total: 'Итого', due: 'Осталось оплатить', paid: 'Оплачено полностью', debt: 'Оплата долга', method: { cash: 'Наличные', card: 'Карта', transfer: 'Перевод', cheque: 'Чек', outside: 'Владельцу', credit: 'В кредит' }, vatIncl: 'с VAT', for: 'За', receipt: 'Чек', jobNo: '№ заказа', changedExp: 'изменён', gone: { expense: 'отменён', payment: 'отменена', income: 'отменён' }, changedPay: 'изменена', owed: (who: string, sum: string) => `Свои деньги дал: ${who}. Вернуть: ${sum}` },
 } as const;
 
 export type WorkTrigger = 'checkin' | 'agreed' | 'added' | 'done' | 'manual';
@@ -252,13 +259,23 @@ export function washText(x: { car: CarFace }, lang: Lang, opts: Pick<WaAuto['was
 
 /* ---------- To the boss ---------- */
 
+/**
+ * v1.122: told before and since put right (`changed` — the sum told then) or taken off (`gone`); `day` — not today's (typed in after the
+ * fact: it read as today's money).
+ */
+export interface MoneySince {
+  changed?: { was?: number };
+  gone?: boolean;
+  day?: string;
+}
+
 export type BossEvent =
   | { kind: 'estimate'; number: number; car: CarFace; customer: string; lines: { title: string; gross: number }[]; total: number; version: number }
   /** `was` (v1.107): changed in place — its total before. */
   | { kind: 'invoice'; number: string; car: CarFace; customer: string; total: number; jobNumber: number; was?: number }
-  | { kind: 'payment'; amount: number; method: string; car?: CarFace; customer: string; jobNumber?: number; due?: number }
-  | { kind: 'income'; amount: number; method: string; what: string; customer?: string; debt: boolean }
-  | { kind: 'expense'; amount: number; method: string; category: string; vendor?: string; note?: string; car?: CarFace; jobNumber?: number; parts?: { method: string; amount: number }[]; customer?: string; lines?: { name: string; qty?: number }[]; /** v1.110: told before and corrected since — the sum told then. */ changed?: { was?: number }; /** v1.110: a person (v1.111: or another supplier, for the shop) paid it with his own money — what is still to be returned to him. */ owed?: { name: string; fils: number } };
+  | ({ kind: 'payment'; amount: number; method: string; car?: CarFace; customer: string; jobNumber?: number; due?: number } & MoneySince)
+  | ({ kind: 'income'; amount: number; method: string; what: string; customer?: string; debt: boolean } & MoneySince)
+  | ({ kind: 'expense'; amount: number; method: string; category: string; vendor?: string; note?: string; car?: CarFace; jobNumber?: number; parts?: { method: string; amount: number }[]; customer?: string; lines?: { name: string; qty?: number }[]; /** v1.110: a person (v1.111: or another supplier, for the shop) paid it with his own money — what is still to be returned to him. */ owed?: { name: string; fils: number } } & MoneySince);
 
 const EMOJI: Record<BossEvent['kind'], string> = { estimate: '📋', invoice: '🧾', payment: '💵', income: '💵', expense: '💸' };
 
@@ -267,6 +284,9 @@ export function bossText(e: BossEvent, lang: Lang): string {
   const w = W[lang];
   const money = (f: number) => formatAed(f, lang);
   const way = (m: string) => (w.method as Record<string, string>)[m] ?? m;
+  // «changed: 480.00 AED → 520.00 AED», «cancelled: 480.00 AED», or the sum alone; the day after the way it was paid
+  const sum = (x: MoneySince & { amount: number }, changed: string, gone: string) => (x.gone ? `${gone}: ` : x.changed ? `${changed}: ${x.changed.was !== undefined && x.changed.was !== x.amount ? `${money(x.changed.was)} → ` : ''}` : '') + money(x.amount);
+  const on = (x: MoneySince) => (x.day ? ` · ${formatDate(x.day)}` : '');
   const job = (n?: number, car?: CarFace) => [n ? `${w.job} #${n}` : '', car ? carLine(car, lang) : ''].filter(Boolean).join(' · ');
   switch (e.kind) {
     case 'estimate':
@@ -282,12 +302,12 @@ export function bossText(e: BossEvent, lang: Lang): string {
     case 'invoice':
       return [e.was === undefined ? `${EMOJI.invoice} *${w.invoice} ${e.number}* · ${money(e.total)}` : `${EMOJI.invoice} *${w.invoice} ${e.number}* · ${w.changed}: ${e.was === e.total ? '' : `${money(e.was)} → `}${money(e.total)}`, job(e.jobNumber, e.car), `${w.customer}: ${e.customer}`].join('\n');
     case 'payment':
-      return [`${EMOJI.payment} *${w.payment}* · ${money(e.amount)} · ${way(e.method)}`, job(e.jobNumber, e.car), `${w.customer}: ${e.customer}`, e.due === undefined ? '' : e.due > 0 ? `${w.due}: ${money(e.due)}` : w.paid].filter(Boolean).join('\n');
+      return [`${EMOJI.payment} *${w.payment}* · ${sum(e, w.changedPay, w.gone.payment)} · ${way(e.method)}${on(e)}`, job(e.jobNumber, e.car), `${w.customer}: ${e.customer}`, e.due === undefined || e.gone ? '' : e.due > 0 ? `${w.due}: ${money(e.due)}` : w.paid].filter(Boolean).join('\n');
     case 'income':
-      return [`${EMOJI.income} *${e.debt ? w.debt : w.income}* · ${money(e.amount)} · ${way(e.method)}`, e.customer ? `${w.customer}: ${e.customer}` : '', e.debt ? '' : e.what].filter(Boolean).join('\n');
+      return [`${EMOJI.income} *${e.debt ? w.debt : w.income}* · ${sum(e, e.debt ? w.changedPay : w.changedExp, e.debt ? w.gone.payment : w.gone.income)} · ${way(e.method)}${on(e)}`, e.customer ? `${w.customer}: ${e.customer}` : '', e.debt ? '' : e.what].filter(Boolean).join('\n');
     case 'expense':
       return [
-        `${EMOJI.expense} *${w.expense}* · ${e.changed ? `${w.changedExp}: ${e.changed.was !== undefined && e.changed.was !== e.amount ? `${money(e.changed.was)} → ` : ''}` : ''}${money(e.amount)} · ${e.parts?.length ? e.parts.map((p) => `${way(p.method)} ${money(p.amount)}`).join(' + ') : way(e.method)}`,
+        `${EMOJI.expense} *${w.expense}* · ${sum(e, w.changedExp, w.gone.expense)} · ${e.parts?.length ? e.parts.map((p) => `${way(p.method)} ${money(p.amount)}`).join(' + ') : way(e.method)}${on(e)}`,
         [e.category, e.vendor].filter(Boolean).join(' · '),
         e.owed ? w.owed(e.owed.name, money(e.owed.fils)) : '',
         e.note?.trim() ? e.note.trim() : '',

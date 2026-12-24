@@ -90,7 +90,7 @@ async function take(base) {
   await keep('more');
   await go('#/orders/new', 'input');
   await keep('new job');
-  for (const h of ['#/money?tab=debts', '#/money?tab=salaries', '#/money/tracker', '#/reports', '#/settings?tab=garage']) await go(h, '.screen-body > *');
+  for (const h of ['#/money?tab=debts', '#/money?tab=salaries', '#/money/tracker', '#/money/tracker?tab=invoices', '#/settings?tab=garage']) await go(h, '.screen-body > *');
   const styles = await page.evaluate(() => window.__styles);
   await browser.close();
   return styles;

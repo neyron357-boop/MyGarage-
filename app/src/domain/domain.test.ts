@@ -612,10 +612,10 @@ describe('reports', () => {
     });
     expect(r.ordersReceived).toBe(1);
     expect(r.ordersDelivered).toBe(1);
-    expect(r.revenueGross).toBe(31500);
+    expect(r.received).toBe(31500);
     expect(r.laborGross).toBe(21000);
     expect(r.partsGross).toBe(10500);
-    expect(r.laborGross + r.partsGross + r.otherGross).toBe(r.revenueGross);
+    expect(r.laborGross + r.partsGross + r.otherGross).toBe(r.received);
     // The part as bought (with the seller's VAT), the rent as on its receipt.
     expect(r.jobCosts).toEqual({ parts: 6000 + 300, outside: 0, other: 0, total: 6300 });
     expect(r.expensesGross).toBe(10500);
@@ -623,6 +623,7 @@ describe('reports', () => {
     // The rent is no car's: off the period's result, not off the invoice's profit (v1.116).
     expect(r.generalByCategory).toEqual([{ categoryId: 'rent', gross: 10500, expenseIds: ['e'] }]);
     expect([r.general, r.result]).toEqual([10500, 31500 - 6300 - 10500]);
+    const whole = (amountFils = 31500) => ({ id: 'p', orderId: 'o1', customerId: 'c1', kind: 'payment' as const, method: 'card' as const, amountFils, receiptNumber: '', receivedAt: '2026-11-06T12:00:00.000Z' });
     // The job's parts bought as its «Запчасти» expense (v0.31): that expense is their cost — not counted twice.
     const paid = computeReport({
       from: '2026-11-01',
@@ -631,7 +632,7 @@ describe('reports', () => {
       invoices: [inv],
       items: [item({ kind: 'part', approvalState: 'approved', costPriceFils: 6000 })],
       expenses: [{ id: 'p', date: '2026-11-04', categoryId: 'parts', orderId: 'o1', amountFils: 5000, vatFils: 0, method: 'credit', createdAt: '' }],
-      payments: [],
+      payments: [whole()],
       closings: [],
       partsCategoryId: 'parts',
     });
@@ -671,23 +672,18 @@ describe('reports', () => {
       ],
       items: [],
       expenses: [],
-      payments: [],
+      payments: [whole(30000)],
       closings: [],
     });
-    expect(again.revenueGross).toBe(30000);
+    expect(again.received).toBe(30000);
     expect(again.averageTicketGross).toBe(30000);
-    // Closed «Без оплаты» (audit 25/11): the invoice stays in the revenue, what was let go is off its profit — with the invoice itself,
-    // whenever it was let go (v1.116); «Оплата у главного» is the garage's money; a job never invoiced added nothing to take off.
+    // Closed «Без оплаты» (audit 25/11): only what was paid counts (v1.117); «Оплата у главного» is money paid, on the day it was said.
     const base = { from: '2026-11-01', to: '2026-11-30', items: [], expenses: [], payments: [], closings: [] };
-    const waived = (w: Order['waived'], invoices = [inv]) => computeReport({ ...base, orders: [order({ waived: w })], invoices });
-    const let_go = waived({ at: '2026-11-07T10:00:00.000Z', fils: 31500 });
-    expect(let_go.revenueGross).toBe(31500);
-    expect(let_go.writtenOffGross).toBe(31500);
-    expect(let_go.net).toBe(0);
-    expect(waived({ at: '2026-11-07T10:00:00.000Z', fils: 10000 }).net).toBe(21500);
-    expect(waived({ at: '2026-11-07T10:00:00.000Z', fils: 31500, via: 'owner' }).writtenOffGross).toBe(0);
-    expect(waived({ at: '2026-12-02T10:00:00.000Z', fils: 31500 }).writtenOffGross).toBe(31500);
-    expect(waived({ at: '2026-11-07T10:00:00.000Z', fils: 31500 }, []).writtenOffGross).toBe(0);
+    const waived = (w: Order['waived'], payments: ReturnType<typeof whole>[] = []) => computeReport({ ...base, orders: [order({ waived: w })], invoices: [inv], payments });
+    expect([waived({ at: '2026-11-07T10:00:00.000Z', fils: 31500 })].map((x) => [x.received, x.net])).toEqual([[0, 0]]);
+    expect(waived({ at: '2026-11-07T10:00:00.000Z', fils: 10000 }, [whole(21500)]).net).toBe(21500);
+    expect(waived({ at: '2026-11-07T10:00:00.000Z', fils: 31500, via: 'owner' }).net).toBe(31500);
+    expect(waived({ at: '2026-12-02T10:00:00.000Z', fils: 31500, via: 'owner' }).net).toBe(0);
     // v1.115 (№134, the net profit): the owner's own money given and handed back is neither earned nor spent; an invoice from before the
     // app paid now is said apart from other money in — and counts once.
     const money = { ...base, orders: [order()], invoices: [inv] };
@@ -704,8 +700,8 @@ describe('reports', () => {
     });
     expect([net.oldInvoicesPaid, net.otherIncome, net.expensesGross]).toEqual([60000, 5000 + (100000 - 31500 - 60000), 10000]);
     expect(net.generalByCategory).toEqual([{ categoryId: 'rent', gross: 10000, expenseIds: ['rent'] }]);
-    // v1.116: the old invoice's money was earned before the app — said, in no figure of the profit.
-    expect([net.net, net.result]).toEqual([31500 + 13500, 31500 + 13500 - 10000]);
+    // v1.117: money that came in — the old invoice's too.
+    expect([net.net, net.result]).toEqual([31500 + 60000 + 13500, 31500 + 60000 + 13500 - 10000]);
   });
 });
 

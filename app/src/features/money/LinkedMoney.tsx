@@ -11,7 +11,7 @@ import { moneyOf, type Links } from '../../services/ledger';
 import { owedNames } from '../../services/lenders';
 import { proofIndex } from '../../services/proofs';
 import { List, ListRow, MediaImage } from '../../ui/components';
-import { useScreenLiveQuery } from '../../ui/hooks';
+import { usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
 import { EntryDetails, useCategoryLabel } from './LedgerTab';
 import { EntrySheet, PURSE_ICON, wayLabel, type EntryPreset } from './MoneyEntry';
@@ -50,6 +50,7 @@ export function useOpenedEntry(shown: OpenedEntry | null): LedgerEntry | undefin
 
 export function LinkedMoney({ link, by }: { link: Links; by: 'orderId' | 'vehicleId' | 'customerId' }) {
   const { t } = useTranslation();
+  const phone = usePhone();
   const [sheet, setSheet] = useState<EntryPreset | null>(null);
   const [shown, setShown] = useState<Opened | null>(null);
   const value = link[by];
@@ -69,7 +70,7 @@ export function LinkedMoney({ link, by }: { link: Links; by: 'orderId' | 'vehicl
   if (!data) return null;
   const { spent, got } = data;
   return (
-    <Box>
+    <Box data-linked-money>
       <Group justify="space-between" align="baseline" mb={8} wrap="nowrap" className="section-head">
         <div className="group-title" style={{ margin: 0 }}>
           {t('ledger.linkedTitle')}
@@ -80,8 +81,8 @@ export function LinkedMoney({ link, by }: { link: Links; by: 'orderId' | 'vehicl
           {got > 0 && `${t('ledger.ins')} ${formatAed(got)}`}
         </Text>
       </Group>
+      {/* (the list right after its title — no box round it: the title stands on its words, v1.123) */}
       {data.entries.length > 0 && (
-        <Box mb="xs">
           <List>
             {data.entries.map((e) => {
               const name = label(e);
@@ -101,9 +102,23 @@ export function LinkedMoney({ link, by }: { link: Links; by: 'orderId' | 'vehicl
                       </ThemeIcon>
                     )
                   }
-                  title={e.note ? `${name} · ${e.note}` : name}
+                  // A phone (v1.123): what and whose job · what it was · when and how — each its own line, no «·» left alone at an edge.
+                  title={phone ? [name, job !== undefined ? `№${job}` : ''].filter(Boolean).join(' · ') : e.note ? `${name} · ${e.note}` : name}
                   titleClamp={2}
-                  subtitle={`${formatDate(e.date)} · ${wayLabel(t, (e.method ?? 'cash') as ExpenseMethod, e.kind)}${job !== undefined ? ` · №${job}` : ''}`}
+                  subtitle={
+                    phone ? (
+                      <>
+                        {e.note && (
+                          <Text span inherit truncate style={{ display: 'block' }}>
+                            {e.note}
+                          </Text>
+                        )}
+                        {`${formatDate(e.date)} · ${wayLabel(t, (e.method ?? 'cash') as ExpenseMethod, e.kind)}`}
+                      </>
+                    ) : (
+                      `${formatDate(e.date)} · ${wayLabel(t, (e.method ?? 'cash') as ExpenseMethod, e.kind)}${job !== undefined ? ` · №${job}` : ''}`
+                    )
+                  }
                   right={
                     <Text size="sm" fw={600} c={e.kind === 'in' ? 'green.7' : 'red.7'} className="tnum" style={{ whiteSpace: 'nowrap' }}>
                       {e.kind === 'in' ? '+' : '−'}
@@ -114,9 +129,8 @@ export function LinkedMoney({ link, by }: { link: Links; by: 'orderId' | 'vehicl
               );
             })}
           </List>
-        </Box>
       )}
-      <Group gap="xs">
+      <Group gap="xs" mt={data.entries.length ? 'xs' : 0}>
         <Button size="compact-md" variant="light" color="gray" leftSection={<IconArrowUpRight size={16} color="var(--mantine-color-red-7)" />} onClick={() => setSheet({ kind: 'out', link })}>
           {t('ledger.out')}
         </Button>

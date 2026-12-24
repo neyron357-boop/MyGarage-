@@ -21,6 +21,7 @@ import { db } from '../../db/db';
 import { dayShort, dubaiTime, formatDate, formatDateTime, monthKey } from '../../domain/dates';
 import { expenseEntry, withEntries } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
+import { keepGrade, keepTogether, NBSP } from '../../domain/nbsp';
 import type { CashReason, Expense, ExpenseMethod } from '../../domain/types';
 import { expenseNoteLine } from '../../domain/paperLines';
 import { loadCredits } from '../../services/debts';
@@ -58,6 +59,12 @@ function whenSaid(t: TFunction, iso: string): string {
   const d = dayShort(iso);
   const day = d.word ? t(`common.${d.word}`) : d.text;
   return `${day} ${dubaiTime(iso)}`;
+}
+
+/** A day with no time to it, the same way: «Вчера», «23/12». */
+function daySaid(t: TFunction, day: string): string {
+  const d = dayShort(`${day}T08:00:00.000Z`);
+  return d.word ? t(`common.${d.word}`) : d.text;
 }
 
 function CashTab() {
@@ -182,8 +189,35 @@ function CashTab() {
                     {m.direction === 'in' ? <IconArrowDownLeft size={19} /> : <IconArrowUpRight size={19} />}
                   </ThemeIcon>
                 }
-                title={t(`cashReason.${m.reason}`)}
+                title={
+                  phone ? (
+                    <Text span fz={16} fw={600} lineClamp={1}>
+                      {t(`cashReason.${m.reason}`)}
+                    </Text>
+                  ) : (
+                    t(`cashReason.${m.reason}`)
+                  )
+                }
                 subtitle={
+                  phone ? (
+                    // As its line of the book (v1.123): whom, what, then when — no «·» hanging at an end.
+                    <Stack gap={3} mt={1}>
+                      {entry.owedTo && (
+                        <Text span size="sm" lh={1.3} style={{ display: 'flex', minWidth: 0 }}>
+                          <OwedName name={entry.owedTo} />
+                        </Text>
+                      )}
+                      {m.note && m.note !== entry.owedTo && (
+                        <Text span size="sm" c="var(--mantine-color-text)" lineClamp={2} lh={1.3}>
+                          {keepGrade(m.note.replace(/ · /g, ` ·${NBSP}`))}
+                        </Text>
+                      )}
+                      <Text span size="xs" c="dimmed">
+                        {data.photos.has(entry.id) && <IconPaperclip size={13} className="inline-icon" aria-label={t('ledger.proof')} />}
+                        {timed ? whenSaid(t, m.at) : daySaid(t, date)}
+                      </Text>
+                    </Stack>
+                  ) : (
                   <>
                     {data.photos.has(entry.id) && <IconPaperclip size={13} className="inline-icon" aria-label={t('ledger.proof')} />}
                     {/* A credit paid: to whom (v0.61). */}
@@ -196,12 +230,17 @@ function CashTab() {
                     {/* The note when it says more than whom (Ф4: «Al Futtaim Parts · Сегодня 21:34 · Al Futtaim Parts»). */}
                     {`${timed ? whenSaid(t, m.at) : formatDate(date)}${m.note && m.note !== entry.owedTo ? ` · ${m.note}` : ''}`}
                   </>
+                  )
                 }
                 right={
                   <Stack gap={0} align="flex-end">
-                    <Money fils={m.direction === 'in' ? m.amountFils : -m.amountFils} c={m.direction === 'in' ? 'green' : 'red'} size="sm" />
+                    {phone ? (
+                      <Money fils={m.direction === 'in' ? m.amountFils : -m.amountFils} c={m.direction === 'in' ? 'green.7' : undefined} fw={600} signed size="sm" />
+                    ) : (
+                      <Money fils={m.direction === 'in' ? m.amountFils : -m.amountFils} c={m.direction === 'in' ? 'green' : 'red'} size="sm" />
+                    )}
                     <Text size="xs" c="dimmed" className="tnum" style={{ whiteSpace: 'nowrap' }}>
-                      {t('ledger.cashShort')} {formatAed(after).replace(/^-/, '−')}
+                      {t('ledger.cashShort')} {formatAed(after, undefined, !phone).replace(/^-/, '−')}
                     </Text>
                   </Stack>
                 }
@@ -306,9 +345,13 @@ type MonthExpenses = Awaited<ReturnType<typeof loadMonthExpenses>>;
 const ExpenseRow = memo(function ExpenseRow({ e, data, onOpen }: { e: Expense; data: MonthExpenses; onOpen: (id: string) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
+  const phone = usePhone();
   const c = data.cats.find((x) => x.id === e.categoryId);
   const I = METHOD_ICON[e.method];
   const owed = e.method === 'credit' ? data.owed.get(e.id) ?? 0 : 0;
+  const title = `${c ? (lang === 'ru' ? c.nameRu : c.nameEn) : ''}${e.vendor ? ` ·${NBSP}${e.vendor}` : ''}`;
+  const plate = e.vehicleId ? data.vehicles.get(e.vehicleId)?.plate : undefined;
+  const rest = [expenseNoteLine(e) ?? '', e.overLimitComment ? `⚠ ${e.overLimitComment}` : ''].filter(Boolean).join(` ·${NBSP}`);
   return (
     <ListRow
       onClick={() => onOpen(e.id)}
@@ -321,8 +364,44 @@ const ExpenseRow = memo(function ExpenseRow({ e, data, onOpen }: { e: Expense; d
           </ThemeIcon>
         )
       }
-      title={`${c ? (lang === 'ru' ? c.nameRu : c.nameEn) : ''}${e.vendor ? ` · ${e.vendor}` : ''}`}
+      title={
+        phone ? (
+          <Text span fz={16} fw={600} lineClamp={2}>
+            {title}
+          </Text>
+        ) : (
+          title
+        )
+      }
       subtitle={
+        phone ? (
+          // v1.123 — a line each, as in the book: whom it is owed to · the car, when, how · what is left and what it was. (In one row
+          // the name shrank to «Ка…», the plate stood between two lines, «осталось» lost its sum.)
+          <Stack gap={2} mt={1}>
+            {data.owedTo.get(e.id) && (
+              <Text span size="sm" lh={1.3} style={{ display: 'flex', minWidth: 0 }}>
+                <OwedName name={data.owedTo.get(e.id)!} />
+              </Text>
+            )}
+            <Group gap={6} wrap="nowrap">
+              {plate && <PlateText plate={plate} size="xs" />}
+              <Text span size="xs" c="dimmed" lineClamp={1}>
+                {[formatDate(e.date), wayLabel(t, e.method, 'out'), e.vatFils ? keepTogether(`VAT ${formatAed(e.vatFils, undefined, false)}`) : ''].filter(Boolean).join(` ·${NBSP}`)}
+              </Text>
+            </Group>
+            {(owed > 0 || rest) && (
+              <Text span size="xs" c="dimmed" lineClamp={1}>
+                {owed > 0 && (
+                  <Text span inherit c="orange.7" fw={600}>
+                    {keepTogether(t('debt.leftSum', { sum: formatAed(owed, undefined, false) }))}
+                  </Text>
+                )}
+                {owed > 0 && rest && ` ·${NBSP}`}
+                {rest}
+              </Text>
+            )}
+          </Stack>
+        ) : (
         <Group gap={6} wrap="nowrap" mt={2}>
           {/* On credit — whom it is owed to; a debt given back (v1.61) — whom it was paid to. */}
           {data.owedTo.get(e.id) && (
@@ -341,6 +420,7 @@ const ExpenseRow = memo(function ExpenseRow({ e, data, onOpen }: { e: Expense; d
             {`${e.vatFils ? ` · VAT ${formatAed(e.vatFils)}` : ''}${expenseNoteLine(e) ? ` · ${expenseNoteLine(e)}` : ''}${e.overLimitComment ? ` · ⚠ ${e.overLimitComment}` : ''}`}
           </Text>
         </Group>
+        )
       }
       right={<Money fils={e.amountFils} size="sm" />}
     />

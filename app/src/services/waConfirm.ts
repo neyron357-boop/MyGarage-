@@ -19,6 +19,8 @@ export interface WaAsk {
   item: OutItem;
   /** Prepared by itself (a report on an event, the evening summary) — not by the tap just made (v1.18.7, stress audit Е9). */
   auto?: boolean;
+  /** v1.122: it was to go by itself and could not — why (the server's word). */
+  why?: string;
   /** v1.107: a PDF with its words — only one of them goes («Только файл», «Только текст»); not said — both. */
   way?: DocWay;
 }
@@ -51,11 +53,11 @@ function keep() {
 }
 
 /** Prepared, to be seen and sent by hand. The same key again replaces what was waiting under it (the newer words). */
-export function askToSend(items: OutItem[], { auto = false }: { auto?: boolean } = {}): void {
+export function askToSend(items: OutItem[], { auto = false, why }: { auto?: boolean; why?: string } = {}): void {
   if (!items.length) return;
   const at = new Date().toISOString();
   const keys = new Set(items.map((i) => i.key));
-  list = [...list.filter((a) => !keys.has(a.item.key)), ...items.map((item) => ({ id: uid(), at, item, ...(auto ? { auto: true } : {}) }))];
+  list = [...list.filter((a) => !keys.has(a.item.key)), ...items.map((item) => ({ id: uid(), at, item, ...(auto ? { auto: true } : {}), ...(why ? { why } : {}) }))];
   keep();
   tell();
 }
@@ -64,6 +66,15 @@ export function askToSend(items: OutItem[], { auto = false }: { auto?: boolean }
 export function forgetAsks(ids: string[]): void {
   const gone = new Set(ids);
   list = list.filter((a) => !gone.has(a.id));
+  keep();
+  tell();
+}
+
+/** Put back as they were (v1.122: the deletion that took them off is undone). */
+export function putBackAsks(asks: WaAsk[]): void {
+  if (!asks.length) return;
+  const keys = new Set(asks.map((a) => a.item.key));
+  list = [...list.filter((a) => !keys.has(a.item.key)), ...asks];
   keep();
   tell();
 }

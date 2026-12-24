@@ -1,6 +1,7 @@
-import { isToSend, liveLines } from './flow';
+import { isAside, isToSend, liveLines } from './flow';
 import { byPosition } from './items';
-import type { EstimateVersion, OrderItem, WholeQuote } from './types';
+import { draftGroup } from './lineGroups';
+import type { EstimateVersion, Order, OrderEvent, OrderItem, WholeQuote } from './types';
 
 /*
  * The whole job in every quote (v1.51, the owner 05/12: «я сегодня отправил смету, а в смете не все позиции и не вся сумма,
@@ -20,6 +21,34 @@ export const isFirstQuote = (v: Pick<EstimateVersion, 'number' | 'first'>): bool
 
 /** A version that is a record of a yes given in person: nothing was sent to the customer. */
 export const neverSent = (v: Pick<EstimateVersion, 'sentVia'>): boolean => v.sentVia === 'in_person' || v.sentVia === 'limit' || v.sentVia === 'b_preapproved';
+
+/**
+ * The lines the record of a yes said in the app shows and no longer says (v1.118): his yes on them was taken back while others of the record
+ * keep theirs (`answer_undone` of the journal — a record itself is never changed), or they stand aside now — agreed to by it and then put in
+ * a group not chosen, or in the manager's draft. Not on the customer's page, not in «Смета» again, nor its PDF. A quote that went to him says
+ * what it said; so does a line only printed beside (not agreed to by it) that is among the recommendations now — he sees those.
+ */
+export function unsaidIn(
+  v: Pick<EstimateVersion, 'id' | 'sentVia' | 'items' | 'fixedGross' | 'maxGross' | 'recommendedGross' | 'whole'>,
+  order: Pick<Order, 'lineGroups'> | undefined,
+  items: Pick<OrderItem, 'id' | 'approvalState' | 'unconfirmed' | 'group'>[],
+  events: Pick<OrderEvent, 'type' | 'payload'>[],
+): ReadonlySet<string> {
+  const out = new Set<string>();
+  if (!neverSent(v)) return out;
+  for (const e of events) if (e.type === 'answer_undone') for (const id of (e.payload?.unsaid as Record<string, string[]> | undefined)?.[v.id] ?? []) out.add(id);
+  const own = new Set(v.items.map((s) => s.itemId));
+  const shown = new Set(shownQuote(v).items.map((s) => s.itemId));
+  const draft = order && draftGroup(order)?.id;
+  for (const i of items) if (isAside(i) && (own.has(i.id) || (!!draft && i.group === draft && shown.has(i.id)))) out.add(i.id);
+  return out;
+}
+
+/** The whole job as the customer has been told it now: every line that counts, the drafts not sent yet left out. */
+export const toldNow = (items: OrderItem[]): OrderItem[] =>
+  liveLines(items)
+    .filter((i) => !isToSend(i))
+    .sort(byPosition);
 
 /**
  * The lines a new quote prints: every line of the job that counts — its own going now (`going`, as they go: a new price told in
@@ -42,8 +71,6 @@ export function wholeLines(items: OrderItem[], going: OrderItem[]): OrderItem[] 
 export function toldLines(v: Pick<EstimateVersion, 'items' | 'whole'>, items: OrderItem[]): OrderItem[] | undefined {
   if (v.whole) return undefined;
   const own = new Set(v.items.map((s) => s.itemId));
-  const told = liveLines(items)
-    .filter((i) => !isToSend(i))
-    .sort(byPosition);
+  const told = toldNow(items);
   return told.some((i) => !own.has(i.id)) ? told : undefined;
 }

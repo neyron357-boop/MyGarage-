@@ -8,7 +8,6 @@ import { carsOfLine } from '../domain/papers';
 import { tokenize } from '../domain/search';
 import { looksLikePn } from '../domain/partNumbers';
 import { garageSigner, signed, type SignFrom } from '../domain/signature';
-import { PRICE_ONLY } from '../domain/shopTalk';
 import { queueWa } from './waOutbox';
 import { resolveSupplierWa } from './supplierWa';
 import { getSettings } from './settings';
@@ -310,7 +309,7 @@ async function papersOf(hits: BoughtHit[]): Promise<Map<string, BoughtPaper>> {
 export function askAgainText(p: PricePoint, car?: { make?: string; model?: string }, from?: SignFrom): string {
   const forCar = [car?.make ?? p.make, car?.model ?? p.model].filter(Boolean).join(' ');
   const said = [p.invoiceNo ? `invoice ${p.invoiceNo}` : '', `${p.at.slice(5, 7)}/${p.at.slice(0, 4)}`, p.partNumber ? `part no. ${p.partNumber}` : ''].filter(Boolean).join(', ');
-  return signed(`Salam! Do you have *${p.part}*${forCar ? ` for ${forCar}` : ''}?\nWe bought it from you before (${said}${p.name && p.name !== p.part ? `: ${p.name}` : ''}).\nPrice please.\n${PRICE_ONLY}`, from);
+  return signed(`Salam! Do you have *${p.part}*${forCar ? ` for ${forCar}` : ''}?\nWe bought it from you before (${said}${p.name && p.name !== p.part ? `: ${p.name}` : ''}).\nPrice please.`, from);
 }
 
 /** Asked again through «Проверить и отправить» (seen and sent by the manager's tap — services/waConfirm.ts). */

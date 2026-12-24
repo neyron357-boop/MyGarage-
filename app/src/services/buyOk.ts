@@ -1,13 +1,17 @@
 import { db, uid } from '../db/db';
 import { buySum, buyWords, cashShort, clientStep, okFor, openBuy, ownerAskText, ownerStep, type BuyDeal, type BuyOkLine, type BuyPay, type ClientStep, type OpenBuy, type YesBy } from '../domain/buyOk';
+import { nowIso } from '../domain/dates';
 import { itemTitle } from '../domain/items';
+import { STAGES } from '../domain/stages';
 import { consentOf } from '../domain/jobStatus';
 import { formatPlate } from '../domain/plates';
 import { orderable, orderKind, toBuy } from '../domain/supplierOrder';
-import type { Customer, EstimateVersion, ItemDecision, Order, OrderEvent, OrderItem, Settings, Supplier, Vehicle } from '../domain/types';
+import type { Customer, EstimateVersion, ItemDecision, Order, OrderEvent, OrderItem, Settings, Stage, Supplier, Vehicle } from '../domain/types';
 import { waAutoOf, type WaTarget } from '../domain/waAuto';
+import { neverSent, shownQuote } from '../domain/wholeQuote';
 import { AppError } from './errors';
-import { agreeLines, reviseLine } from './flow';
+import { agreeLines, reviseLine, syncStage } from './flow';
+import { draftBack, draftToJob, linesBack, onlyMoved, type DraftMoved } from './lineGroups';
 import { addMedia, deleteMedia } from './media';
 import { cashState } from './money';
 import { assertUnlocked } from './orderLock';
@@ -25,6 +29,9 @@ import { forgetMark, heldMarks, holdMarks, settleMarks, type HeldMark } from './
  * The golden rule of buying (v1.111, №128; the rules — domain/buyOk.ts): the customer agrees → the owner confirms → the order goes to
  * the shop. Here it is asked, confirmed and taken back; `buyGate` stands before every order to a shop (services/supplierOrder.ts).
  * Nothing is sent by itself: the question to the owner waits in «Проверить и отправить», and is «asked» only once it went.
+ * v1.118 (№137, the owner: «сделай так чтобы из черновика тоже было отправлят заказы и тд»): parts of the manager's draft are bought by the
+ * same rule — the first yes takes them, and only them, into the job (the customer's; of one who is not asked, a company — the owner's), then
+ * it is kept. Before that the draft stays the draft: asking the owner moves nothing. `buyGate` never lets a line still in the draft through.
  */
 
 /** A part as it is about to be ordered: at what price for one without VAT (none — not known), from whom. How many — the line says. */
@@ -382,6 +389,26 @@ export interface OwnerOk {
   id: string;
   /** «Отменить»: taken back by a record of its own. */
   undo: () => Promise<void>;
+  /** The draft's parts this yes took into the job (v1.118). */
+  moved?: DraftMoved;
+}
+
+/**
+ * The parts of a purchase that are still in the manager's draft — into the job, before a yes is kept on them (v1.118, №137). None there —
+ * nothing. Its «Отменить» — `backToDraft`.
+ */
+export function takeOutOfDraft(orderId: string, itemIds: string[]): Promise<DraftMoved | null> {
+  return oneAtATime(lane(orderId), async () => {
+    await assertUnlocked(orderId);
+    return draftToJob(orderId, itemIds);
+  });
+}
+export function backToDraft(moved: DraftMoved): Promise<void> {
+  return oneAtATime(lane(moved.were.orderId), async () => {
+    // (their orders first, as with a yes taken back: one that cannot be stopped any more — the part is bought, and stays the job's)
+    await dropWaitingOrders(moved.were.orderId, await linesBack(moved));
+    await draftBack(moved);
+  });
 }
 
 /**
@@ -405,10 +432,21 @@ export function confirmByOwner(orderId: string, how: { by: YesBy; files?: Blob[]
     if (pay === 'cash' && cashShort(sum, cash.expected) > 0) throw new AppError('buyOk.err.cash');
     const mediaIds = how.by === 'shot' ? await keepShots(orderId, 'buyOwnerOk', how.files ?? []) : [];
     const id = uid();
-    await logEvent(orderId, 'buy_ok', { id, by: how.by, ...(mediaIds.length ? { mediaIds } : {}), lines, sumFils: sum, pay, cashFils: Math.max(0, cash.expected) });
+    // (one who is not asked: this is the first yes — of the draft's parts too)
+    let moved: DraftMoved | null = null;
+    try {
+      moved = await draftToJob(orderId, f.items.map((i) => i.id));
+      await logEvent(orderId, 'buy_ok', { id, by: how.by, ...(mediaIds.length ? { mediaIds } : {}), lines, sumFils: sum, pay, cashFils: Math.max(0, cash.expected) });
+    } catch (e) {
+      if (moved) await draftBack(moved).catch(() => undefined);
+      for (const m of mediaIds) await deleteMedia(m).catch(() => undefined);
+      throw e;
+    }
     // He has answered: the question still waiting to be sent is not sent any more, nor one the server could not send.
     forgetOwnerAsks(orderId);
-    return undoOf(id);
+    if (!moved) return undoOf(id);
+    const back = moved;
+    return { id, moved: back, undo: () => takeBackOk(orderId, [id]).then(() => backToDraft(back)) };
   });
 }
 
@@ -432,8 +470,10 @@ export function takeBackOk(orderId: string, okIds: string[]): Promise<number> {
 export interface ClientYes {
   /** The parts agreed to by it (those agreed before are as they were). */
   itemIds: string[];
-  /** «Отменить»: those are drafts again. */
-  undo: () => Promise<void>;
+  /** «Отменить»: those are drafts again — of the manager's draft, those it took from there. `only` — of them these (× with some of them picked). */
+  undo: (only?: readonly string[]) => Promise<void>;
+  /** The draft's parts this yes took into the job (v1.118). */
+  moved?: DraftMoved;
 }
 
 /** The customer agreed to these parts: his words on a screenshot, or aloud. Recorded as every yes of his (`agreeLines`). */
@@ -443,21 +483,111 @@ export function agreeByClient(orderId: string, itemIds: string[], how: { by: Yes
     if (how.by === 'shot' && !how.files?.length) throw new AppError('buyOk.err.noShot');
     const mediaIds = how.by === 'shot' ? await keepShots(orderId, 'buyClientOk', how.files ?? []) : [];
     let agreed: string[];
+    let moved: DraftMoved | null = null;
+    const before = await db.items.bulkGet(itemIds);
     try {
+      moved = await draftToJob(orderId, itemIds);
       agreed = await agreeLines(orderId, itemIds, how.by === 'shot' ? 'messenger' : 'in_person', how.by === 'shot' ? 'Screenshot' : undefined);
+      // (nothing was agreed to, and it was not agreed before: gone from the job meanwhile, set aside — not «Клиент согласен»)
+      if (!agreed.length && !(await db.items.bulkGet(itemIds)).some((i) => i?.approvalState === 'approved')) throw new AppError('buyOk.err.gone');
     } catch (e) {
+      if (moved) await draftBack(moved).catch(() => undefined);
       for (const id of mediaIds) await deleteMedia(id).catch(() => undefined);
       throw e;
     }
     // (only what this yes was about: what he agreed to by a quote before it is not on this screenshot; a second one right after — the same)
     // (after the decisions: the screenshot belongs to the yes just before it — domain/buyOk.ts `clientStep`)
     if (mediaIds.length) await logEvent(orderId, 'buy_client', { by: 'shot', mediaIds, itemIds: agreed.length ? agreed : itemIds });
-    return { itemIds: agreed, undo: () => takeBackClient(orderId, agreed).then(() => undefined) };
+    const of = (only?: readonly string[]) => (only ? agreed.filter((x) => only.includes(x)) : agreed);
+    if (!moved) return { itemIds: agreed, undo: (only) => takeBackClient(orderId, of(only)).then(() => undefined) };
+    const whole = moved;
+    const undo = async (only?: readonly string[]) => {
+      const back = onlyMoved(whole, only);
+      await takeBackClient(orderId, of(only), back.were.lines.map((l) => l.id));
+      await backToDraft(back);
+      // (as they were: never told to the customer)
+      for (const i of before) if (i && back.were.lines.some((l) => l.id === i.id) && (await db.items.get(i.id))?.approvalState === 'draft') await db.items.update(i.id, { lastVersionId: i.lastVersionId, introducedInVersionId: i.introducedInVersionId });
+    };
+    return { itemIds: agreed, moved: whole, undo };
   });
 }
 
-/** The customer's yes taken back: those parts are drafts again, and their orders not sent yet are dropped. */
-export function takeBackClient(orderId: string, itemIds: string[]): Promise<number> {
+/** The stages only something agreed to brings a job to (domain/stages.ts `checkTransition`). */
+const BY_YES = new Set<unknown>(['awaiting_parts', 'in_progress'] satisfies Stage[]);
+/** Several steps of one move (`syncStage` goes by hops) are this near one another. */
+const ONE_MOVE_MS = 10_000;
+/**
+ * A yes was what started the work, and it is taken back with nothing else agreed to: the job is where it was, and the customer's page does
+ * not say the car is being worked on (as an answer undone — services/customerReply.ts). Read from the journal — the same for «Отменить», for
+ * × and for a yes of another device, and when the work began later than he said it (a price was missing). Only what these yeses began: the
+ * last yes before the step is one taken back, not another answer of his. Moved by anything else since — as it is. Returns since when.
+ */
+async function stepBack(orderId: string, taken: readonly string[]): Promise<string | undefined> {
+  const [order, items, decisions, events] = await Promise.all([
+    db.orders.get(orderId),
+    db.items.where('orderId').equals(orderId).toArray(),
+    db.decisions.where('orderId').equals(orderId).toArray(),
+    db.events.where('orderId').equals(orderId).sortBy('at'),
+  ]);
+  if (!order || items.some((i) => i.approvalState === 'approved' && i.kind !== 'discount')) return undefined;
+  const yeses = decisions.filter((d) => d.decision === 'approve' || d.decision === 'do_if_needed');
+  // The yeses taken back — now, or before (two of them, × on one and then on the other): of each line, its last one by then. An answer of his
+  // to a quote before it, on the same line, is not.
+  const undos = [{ at: '9', itemIds: taken }, ...events.filter((e) => e.type === 'answer_undone').map((e) => ({ at: e.at, itemIds: (e.payload?.itemIds as string[] | undefined) ?? [] }))];
+  const back = new Set(undos.flatMap((u) => u.itemIds.flatMap((id) => yeses.filter((d) => d.itemId === id && d.decidedAt <= u.at).sort((a, b) => a.decidedAt.localeCompare(b.decidedAt)).at(-1)?.id ?? [])));
+  const gone = (d: ItemDecision) => back.has(d.id);
+  const moves = events.filter((e) => e.type === 'stage');
+  let from = moves.length;
+  let since: string | undefined;
+  for (let k = moves.length - 1; k >= 0; k--) {
+    const m = moves[k];
+    const next = moves[from];
+    if (m.payload?.backward || m.payload?.reason || m.payload?.to !== (next ? next.payload?.from : order.stage)) break;
+    if (!BY_YES.has(m.payload?.to) && !(next && Date.parse(next.at) - Date.parse(m.at) <= ONE_MOVE_MS)) break;
+    const last = yeses.reduce((at, d) => (d.decidedAt <= m.at && d.decidedAt > at ? d.decidedAt : at), '');
+    if (!last || !yeses.some((d) => d.decidedAt === last && gone(d))) break;
+    from = k;
+    since = last;
+  }
+  const was = moves[from]?.payload?.from as Stage | undefined;
+  if (!since || !was || STAGES.indexOf(was) >= STAGES.indexOf(order.stage)) return undefined;
+  await db.orders.update(orderId, { stage: was, stageChangedAt: moves[from - 1]?.at ?? order.createdAt, updatedAt: nowIso() });
+  return since;
+}
+
+/**
+ * The record of a yes said in the app (`agreeDrafts` — not a quote that was sent) whose every line was taken back: it says nothing any
+ * more — withdrawn, as an answer undone is (services/customerReply.ts). Left «answered», the customer's page went on showing those parts and
+ * prices as a quote agreed to (v1.118). `toDraft` — those that go back to the manager's draft: no trace of them, whatever went before.
+ * Returns what the records left no longer say (some of their lines taken back) — for the journal: a record is never changed (`unsaidIn`).
+ */
+async function withdrawYes(orderId: string, taken: string[], toDraft: readonly string[]): Promise<Record<string, string[]>> {
+  const [versions, items, decisions] = await Promise.all([db.versions.where('orderId').equals(orderId).toArray(), db.items.where('orderId').equals(orderId).toArray(), db.decisions.where('orderId').equals(orderId).toArray()]);
+  const agreed = new Set(items.filter((i) => i.approvalState === 'approved').map((i) => i.id));
+  // (a new price told in person for a line he had agreed to in a quote he did get: without it the page would say the old price again)
+  const went = new Set(versions.filter((v) => !neverSent(v) && v.status !== 'withdrawn').map((v) => v.id));
+  const told = new Set(decisions.filter((d) => went.has(d.versionId) && (d.decision === 'approve' || d.decision === 'do_if_needed')).map((d) => d.itemId));
+  const untold = taken.filter((id) => toDraft.includes(id) || !told.has(id));
+  const unsaid: Record<string, string[]> = {};
+  for (const v of versions) {
+    if (!neverSent(v) || v.status === 'withdrawn') continue;
+    const own = v.items.map((x) => x.itemId);
+    const spoken = v.status === 'answered' && !v.atInvoice && v.sentVia === 'in_person' && v.answeredAt === v.sentAt;
+    const stands = own.some((x) => told.has(x)) && !own.some((x) => toDraft.includes(x));
+    if (spoken && !stands && own.some((x) => taken.includes(x)) && !own.some((x) => agreed.has(x))) {
+      await db.versions.update(v.id, { status: 'withdrawn' });
+      continue;
+    }
+    // (its whole too: a part agreed to before it, taken back now)
+    const shown = new Set([...own, ...shownQuote(v).items.map((x) => x.itemId)]);
+    const lost = untold.filter((x) => shown.has(x));
+    if (lost.length) unsaid[v.id] = lost;
+  }
+  return unsaid;
+}
+
+/** The customer's yes taken back: those parts are drafts again, and their orders not sent yet are dropped (`toDraft` — of the manager's draft). */
+export function takeBackClient(orderId: string, itemIds: string[], toDraft: readonly string[] = []): Promise<number> {
   return oneAtATime(lane(orderId), async () => {
     await assertUnlocked(orderId);
     const back: string[] = [];
@@ -468,6 +598,14 @@ export function takeBackClient(orderId: string, itemIds: string[]): Promise<numb
     // (the orders first, as with the owner's)
     const n = await dropWaitingOrders(orderId, back);
     for (const id of back) await reviseLine(id);
+    if (back.length) {
+      const unsaid = await withdrawYes(orderId, back, toDraft);
+      const since = await stepBack(orderId, back);
+      await logEvent(orderId, 'answer_undone', { itemIds: back, ...(since ? { since } : {}), ...(Object.keys(unsaid).length ? { unsaid } : {}) });
+      if (since) await syncStage(orderId);
+      // («Agreed — to do» prepared for the mechanics and not sent yet goes too; the two services know each other — asked for when needed)
+      await import('./waAuto').then((m) => m.agreementUndone(orderId));
+    }
     return n;
   });
 }

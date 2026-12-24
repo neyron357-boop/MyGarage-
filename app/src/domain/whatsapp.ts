@@ -37,6 +37,8 @@ export interface WaStatus {
   later?: boolean;
   /** v1.10: a suppliers' queue — a step held while a supplier before it speaks, changed by the app. */
   turns?: boolean;
+  /** v1.120: the server answers «send location» itself (its AI is on). */
+  placeAsk?: boolean;
 }
 
 export interface WaLast {
@@ -435,6 +437,9 @@ export function tabCounts(chats: WaChat[], people: Map<string, Who>, roles: Chat
 export const unreadTotal = (chats: WaChat[]): number => chats.reduce((n, c) => (c.archived || c.muted ? n : n + c.unread), 0);
 
 /* ---------- A message, in a few words ---------- */
+
+/** «Переслать»: not a deleted message nor a call — WhatsApp has nothing of them to pass on (v1.118). */
+export const canForward = (m: { type: string; pending?: boolean; failed?: boolean }) => !m.pending && !m.failed && !['gone', 'call'].includes(kindOf(m.type));
 
 export type WaKind = 'text' | 'photo' | 'video' | 'voice' | 'audio' | 'file' | 'sticker' | 'place' | 'card' | 'call' | 'gone' | 'poll' | 'other';
 

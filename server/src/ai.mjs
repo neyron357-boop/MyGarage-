@@ -486,6 +486,16 @@ ${parts.map((p, n) => `${n + 1}. ${p}`).join('\n')}
 The chat since that request, oldest first ("G:" the garage, "S:" the supplier):
 ${talk.map((t) => `  ${t}`).join('\n')}
 For each part, what the supplier's words say about it now: "has" — they have it, or gave its price; "no" — they do not have it (not available, not have, no stock, sorry, finished — said of this part, or of the whole request, or of the car); "checking" — they are looking or will answer later; "question" — they ask the garage something first (the year, a photo, the VIN, the part's number); "none" — nothing about it yet (a greeting, "ok", a word about something else). A later word replaces an earlier one. Only what the supplier wrote. ${DATA}`,
+  // v1.120 (the owner 24/12: «если кто-нибудь спрашивает про локацию… чтобы контекст понимал перед отправкой… конкретно просит
+  // локацию гаража»; placeAsk.mjs): does this person ask to be sent where the garage is — its location goes by itself then.
+  placeAsk: ({ talk, who, garage, at }) =>
+    `A WhatsApp chat of a car repair garage in Dubai${garage ? ` ("${garage}")` : ''}. "M" is the garage's manager; "T" is ${who ? `the other person, saved as "${who}"` : 'the other person'} — a customer, a driver, a recovery truck, a parts supplier, or somebody of the manager's own. Now ${at}. The chat, oldest first:
+${talk.map((t) => `  ${t}`).join('\n')}
+When T asks to be sent where THE GARAGE is, the app sends him the garage's location at once and nobody looks at it first. So read the whole talk, and say what T asks in his messages after M's last word.
+asks: "garage" — he wants the garage's own place from M: its location, address, map pin or the way to it («send location», «share your location», «address?», «where is your garage», «how do I reach you»), to come, to bring or send a car, to deliver something, or to pass on to his driver. A short «location?» is this when nothing in the talk points at another place. Given to him on an earlier day and asked for again — still this.
+"other" — a place comes up, but not that: he sends, offers or mentions his own location or the car's («I'll send you my location», «location sent»); he answers M, who asked for HIS location («which location, home or office?»); he asks where a car, a part, a driver, a recovery or a person is, or where on the car something sits; he asks where the manager himself is at the moment, as family or a friend would, not how to come to the garage; he wants the place of something else (another shop, a supplier, a hotel, an office); he has the location already, thanks for it, says he is on the way or has arrived; he only asks when the garage is open; the words are forwarded ([fwd]) from a talk with somebody else; an advertisement.
+"no" — no place is asked for at all.
+words: T's own words that ask for it, copied exactly as they stand in the chat ("" unless "garage"). sure: 0..1, how sure you are that it is "garage" — when it may as well be something else, below 0.6. ${DATA}`,
   // v1.49 (AI audit Н6, package 2): a customer's answer to the estimate the app's rules could not read (domain/customerReply.ts) —
   // «brakes yes, tyres later», Arabic, a voice message written down. Only a proposal on the job: the manager's tap decides.
   answer: (lines, texts) =>
@@ -2602,6 +2612,23 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
         const kind = ['all', 'none', 'some', 'question', 'other'].includes(value.kind) ? value.kind : 'other';
         return { kind, agree: n(value.agree), refuse: n(value.refuse), confidence: Number(value.confidence) || 0, by: model };
       });
+    },
+
+    /**
+     * v1.120 (placeAsk.mjs): does a person ask, in his last messages, to be sent where the garage is — `asks` garage · other · no,
+     * his `words` that ask it, how `sure`. The strong models: a location goes to him by itself on this answer, and only the messages
+     * that name a place come here (a few a day). Kept nowhere: the chat's words never are.
+     */
+    async placeAsk({ talk = [], who = '', garage = '', now: at = now() } = {}) {
+      const tk = (Array.isArray(talk) ? talk : []).slice(-24).map((x) => String(x).slice(0, 520)).filter(Boolean);
+      if (!tk.length) throw httpError(400, 'nothing to read');
+      const { value, model } = await json(
+        P.placeAsk({ talk: tk, who: String(who).slice(0, 80), garage: String(garage).slice(0, 80), at: dubaiMoment(at) }),
+        { type: 'object', properties: { asks: { type: 'string', enum: ['garage', 'other', 'no'] }, words: { type: 'string' }, sure: { type: 'number' } }, required: ['asks', 'words', 'sure'] },
+        { kind: 'place', models: STRONG_EARS, thinking: 'low', hedge: hedgeMs },
+      );
+      const sure = Number(value.sure);
+      return { asks: ['garage', 'other'].includes(value.asks) ? value.asks : 'no', words: String(value.words ?? '').trim().slice(0, 300), sure: sure >= 0 && sure <= 1 ? sure : 0, by: model };
     },
 
     /**

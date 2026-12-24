@@ -10,7 +10,6 @@ import {
   IconStethoscope,
   IconBrandWhatsapp, IconCalendarCheck,
   IconCash,
-  IconChartBar,
   IconExternalLink,
   IconInfoCircle,
   IconLayoutColumns,
@@ -56,7 +55,6 @@ import { ZamPage } from './features/zam/ZamPage';
 import { NotifyPage } from './features/notify/NotifyPage';
 import { NewOrderPage } from './features/orders/NewOrderPage';
 import { PartsPage } from './features/parts/PartsPage';
-import { ReportsPage } from './features/reports/ReportsPage';
 import { SearchPage } from './features/search/SearchPage';
 import { SettingsPage } from './features/settings/SettingsPage';
 import { WaAutoPage } from './features/whatsapp/WaAutoPage';
@@ -132,10 +130,14 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/money" element={<MoneyPage />} />
       <Route path="/money/payments" element={<DebtPaymentsPage />} />
       <Route path="/money/tracker" element={<MoneyTrackerPage />} />
+      {/* v1.118: what a figure of its overview is made of — a screen over it, «Назад» comes back to the figure and its days. */}
+      <Route path="/money/tracker/list" element={<MoneyTrackerPage list />} />
+      {/* v0.22–v1.117: a report of its own; v1.118 (#138) — gone, all of it is in the Money Tracker: an old address (a PC's
+          tab, a history entry) shows it on the same days. */}
+      <Route path="/reports" element={<MoneyTrackerPage />} />
       <Route path="/money/papers" element={<PapersPage />} />
       <Route path="/money/months" element={<CustomerMonthsPage />} />
       <Route path="/money/staff/:id" element={<StaffPage />} />
-      <Route path="/reports" element={<ReportsPage />} />
       <Route path="/settings" element={<SettingsPage />} />
       <Route path="/more" element={<MorePage />} />
       <Route path="/notes" element={<GarageNotesPage />} />
@@ -204,7 +206,6 @@ const NAV_GROUPS = [
     key: 'nav.groupMoney',
     items: [
       { to: '/money', icon: IconCash, key: 'nav.money' },
-      { to: '/reports', icon: IconChartBar, key: 'nav.reports' },
     ],
   },
   {
@@ -253,7 +254,8 @@ function SideNav() {
   // "Parts" and "Suppliers" share a route: highlight by the tab, not just the path.
   const isActive = (to: string, end?: boolean) => {
     const [path, query] = to.split('?');
-    if (end ? location.pathname !== path : !location.pathname.startsWith(path)) return false;
+    const at = placeOf(location.pathname);
+    if (end ? at !== path : !at.startsWith(path)) return false;
     if (path === '/parts') return (query ?? '') === (location.search.includes('tab=suppliers') ? 'tab=suppliers' : '');
     return true;
   };
@@ -276,7 +278,8 @@ function SideNav() {
       <div className="desk-nav">
         {NAV_GROUPS.map((g) => (
           <div key={g.key} className="desk-nav-group">
-            <div className="nav-group">{t(g.key)}</div>
+            {/* (v1.118: «Деньги» is alone in its group — «Деньги» over «Деньги» says nothing.) */}
+            {g.items.length > 1 && <div className="nav-group">{t(g.key)}</div>}
             {g.items.map((s) => {
               const on = isActive(s.to, s.end);
               return (
@@ -374,14 +377,33 @@ function ScrollManager({ active = true }: { /** The tab is in front (v0.89): a t
       window.removeEventListener('scroll', onScroll);
     };
   }, []);
+  // The same screen on another address of its own (a tab, a filter — written in place of the last one): its place goes with it (v1.118: a car
+  // opened from the tracker's «Инвойсы», «Назад» — the top of the list).
+  const page = useRef(location.pathname);
   useEffect(() => {
+    if (page.current !== location.pathname || current.current === location.key) return;
+    if (front.current && type === 'REPLACE') positions.current.set(location.key, window.scrollY);
+    current.current = location.key;
+  }, [location.key, location.pathname, type]);
+  useEffect(() => {
+    page.current = location.pathname;
     current.current = location.key;
     if (!front.current) return undefined;
     notifications.cleanQueue();
     const saved = positions.current.get(location.key);
     if (type === 'POP' && saved !== undefined) {
       window.scrollTo(0, saved);
+      // (a list still being read is not as tall yet: once more when it may be)
+      const short = () => document.documentElement.scrollHeight - window.innerHeight < saved;
       const timers = [60, 220].map((ms) => window.setTimeout(() => window.scrollY !== saved && window.scrollTo(0, saved), ms));
+      timers.push(
+        window.setTimeout(() => {
+          if (!short()) return;
+          // (another tab in front meanwhile: the window is its)
+          const wait = window.setInterval(() => (!front.current || !short()) && (window.clearInterval(wait), front.current && window.scrollTo(0, saved)), 80);
+          timers.push(wait, window.setTimeout(() => window.clearInterval(wait), 1300));
+        }, 240),
+      );
       return () => timers.forEach(clearTimeout);
     }
     window.scrollTo(0, 0);
@@ -394,6 +416,8 @@ function ScrollManager({ active = true }: { /** The tab is in front (v0.89): a t
 /* ---------------- PC: a second tab beside the screen (v0.80, v0.80.3) ---------------- */
 
 const MAIN_PANE: DeskPaneInfo = { id: 'main' };
+/** The section an address belongs to: «Отчёты» are the Money Tracker's since v1.118 — a tab of the PC kept from before opens it at the old address. */
+const placeOf = (pathname: string) => (pathname === '/reports' ? '/money/tracker' : pathname);
 /** A half's id for its keys: the window's tab — 'main' and 'side' (as before v1.43); another tab — its id and `<id>:side`. */
 const paneOf = (tab: string, side: boolean) => (tab === MAIN_TAB ? (side ? 'side' : 'main') : halfKey(tab, side));
 
@@ -426,7 +450,7 @@ function TwinBar({ tab, side }: { tab: string; side: boolean }) {
   return (
     <div className="desk-twin-bar" role="toolbar" aria-label={t(side ? 'desk.twinRight' : 'desk.twinLeft')}>
       {TWIN_PLACES.map((pl) => {
-        const on = pl.end ? pathname === pl.to : pathname.startsWith(pl.to);
+        const on = pl.end ? pathname === pl.to : placeOf(pathname).startsWith(pl.to);
         return (
           // A symbol each (its name under the mouse — ui/deskTips.tsx): all of them and «×» fit half a window.
           <UnstyledButton key={pl.to} className="desk-twin-place" aria-label={t(pl.key)} data-active={on || undefined} aria-current={on ? 'page' : undefined} data-route={pl.to} onClick={() => navigate(pl.to)} data-twin-place={pl.to}>

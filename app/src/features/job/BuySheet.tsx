@@ -6,8 +6,9 @@ import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { buySum, buyWords, cashShort, clientStep, ownerStep, whenShort, type BuyOkLine, type BuyPay } from '../../domain/buyOk';
 import { formatDateTime, formatDate, nowIso } from '../../domain/dates';
-import { unpriced } from '../../domain/flow';
+import { isAside, unpriced } from '../../domain/flow';
 import { paidNet } from '../../domain/invoice';
+import { asOnJob, draftLines } from '../../domain/lineGroups';
 import { itemTitle } from '../../domain/items';
 import { formatAed } from '../../domain/money';
 import { consentOf } from '../../domain/jobStatus';
@@ -17,7 +18,8 @@ import { buyChoice, collectOf, collectWhens, orderable, orderKind, takenFirst, t
 import { shortSupplier } from '../../domain/suppliers';
 import type { OrderItem, PartOffer, Supplier } from '../../domain/types';
 import { waAutoOf, type WaTarget } from '../../domain/waAuto';
-import { agreeByClient, askOwner, buysGoing, confirmByOwner, openBuyOf, ownerAskOnWay, ownerAskWords, takeBackClient, takeBackOk, type BuyAsk } from '../../services/buyOk';
+import { agreeByClient, askOwner, backToDraft, buysGoing, confirmByOwner, openBuyOf, ownerAskOnWay, ownerAskWords, takeBackClient, takeBackOk, takeOutOfDraft, type BuyAsk } from '../../services/buyOk';
+import { onlyMoved, type DraftMoved } from '../../services/lineGroups';
 import { openCreditors } from '../../services/debtPay';
 import { cashState } from '../../services/money';
 import type { OrderBundle } from '../../services/orders';
@@ -48,19 +50,23 @@ import { SupplierChips } from './PartTools';
  * collected; «Заказать · N» — one message to each supplier (through «Проверить и отправить»), the lines «заказано» once it went.
  * v1.111 (№128, «золотое правило»): first the customer agrees to these parts, then the owner confirms the purchase and how it is paid —
  * and only then the order goes to the shops (features/job/BuyOk.tsx). One big button — the step that is next.
+ * v1.118 (№137: «сделай так чтобы из черновика тоже было отправлят заказы и тд»): opened on the manager's draft — `only`, its parts, by the
+ * same three steps; the first yes takes them into the job (services/buyOk.ts), the sheet stays on them, the job's tab opens under it
+ * (`onTab`).
  */
 
-export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boolean; onClose: () => void }) {
+export function BuySheet({ b, opened, onClose, only, onTab }: { b: OrderBundle; opened: boolean; onClose: () => void; only?: readonly string[]; onTab?: (group: string) => void }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'ru';
   const errorText = useErrorText();
   const { run, busy } = useAction({ exclusive: true });
   const docLang = b.order.docLanguage ?? 'en';
   // Those still to buy first; what is ordered or here already after them, not taken by itself.
+  const scope = useMemo(() => (only ? asOnJob(b.order, b.items, only) : b.items), [b.order, b.items, only]);
   const parts = useMemo(() => {
-    const all = b.items.filter(orderable);
+    const all = scope.filter(orderable);
     return [...all.filter(toBuy), ...all.filter((i) => !toBuy(i))];
-  }, [b.items]);
+  }, [scope]);
   const [to, setTo] = useState<string | undefined>(undefined);
   const [offer, setOffer] = useState<Record<string, string>>({});
   const [price, setPrice] = useState<Record<string, number | null>>({});
@@ -208,11 +214,16 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
 
   // Opened again: the parts, prices, shops and the way of payment as the owner was asked about them — until they are ordered.
   const restored = useRef<string>();
+  // What this sheet took out of the draft: a yes taken back by × puts it there again, as «Отменить» does.
+  const took = useRef<{ who: Who | 'order'; ok?: string; moved: DraftMoved; undo: (only?: readonly string[]) => Promise<void> }[]>([]);
   useEffect(() => {
     if (!opened) return;
+    took.current = [];
     // (a question that could not be sent is not what he knows — only when there is nothing else)
-    const told = openBuyOf(b);
-    const was = way && (way.state !== 'failed' || !told) ? way.note : told;
+    // (of these parts: the job's own purchase and the draft's are two)
+    const told = openBuyOf({ events: b.events, items: scope });
+    const mine = way && way.note.lines.some((l) => parts.some((i) => i.id === l.itemId)) ? way : undefined;
+    const was = mine && (mine.state !== 'failed' || !told) ? mine.note : told;
     if (!was || restored.current === was.id) return;
     restored.current = was.id;
     const still = was.lines.filter((l) => parts.some((i) => i.id === l.itemId && toBuy(i) && !going.has(i.id)));
@@ -241,8 +252,34 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
       if (who === 'owner') setWay(pay);
       const done = who === 'client' ? await agreeByClient(b.order.id, chosen.map(({ i }) => i.id), how) : await confirmByOwner(b.order.id, how, asks(), pay);
       haptic('success');
-      undoToast(t(`buyOk.done.${who}`), t('common.undo'), () => void run(done.undo));
+      const mine = done.moved && { who, ...('id' in done ? { ok: done.id } : {}), moved: done.moved, undo: done.undo };
+      if (mine) took.current.push(mine);
+      if (done.moved) onTab?.(done.moved.to);
+      const said = t(`buyOk.done.${who}`);
+      // (two lines: what was said, where the parts are now)
+      undoToast(done.moved ? <>{said}<br />{t('buyOk.inJob')}</> : said, t('common.undo'), () =>
+        void run(async () => {
+          await done.undo();
+          took.current = took.current.filter((x) => x !== mine);
+          if (mine) onTab?.(mine.moved.draft.id);
+        }),
+      );
     });
+  // ×: his word is taken back — and what it took out of the draft is there again. The customer's — of the parts picked here, and only them:
+  // one ordered meanwhile, or not picked, keeps his yes (`ClientStep.here`). The owner's — his words about them (`OwnerStep.okIds`), not one
+  // about other parts.
+  const takeOff = async (who: Who) => {
+    const ids = who === 'client' ? client.here : chosen.map(({ i }) => i.id);
+    const mine = took.current.filter((x) => (x.ok ? who === 'owner' && owner.okIds.includes(x.ok) : (x.who === who || x.who === 'order') && x.moved.were.lines.some((l) => ids.includes(l.id))));
+    for (const x of mine.filter((m) => m.who === who).reverse()) await x.undo(who === 'client' ? ids : undefined);
+    await (who === 'client' ? takeBackClient(b.order.id, ids) : takeBackOk(b.order.id, owner.okIds));
+    for (const x of mine.filter((m) => m.who === 'order')) await x.undo(ids);
+    // (what is left of a yes on several parts can be taken back later)
+    const now = new Map((await db.items.bulkGet(mine.flatMap((x) => x.moved.were.lines.map((l) => l.id)))).flatMap((i) => (i ? [[i.id, i] as const] : [])));
+    took.current = took.current.filter((x) => !mine.includes(x) || x.moved.were.lines.some((l) => now.get(l.id) && !isAside(now.get(l.id)!)));
+    const back = mine.find((x) => x.moved.were.lines.some((l) => now.get(l.id) && isAside(now.get(l.id)!)));
+    if (back) onTab?.(back.moved.draft.id);
+  };
   // A screenshot pasted on a computer — for the row whose turn it is.
   usePasteFiles(opened && !!turn, (files) => turn && shot(turn, files));
 
@@ -297,6 +334,21 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
     run(async () => {
       let failed: unknown;
       const hand: typeof byHand = [];
+      // (the owner's word from before still holds, the parts put back into the draft since: into the job, or no order is made of them)
+      const inDraft = only ? draftLines(b.order, b.items).filter((i) => chosen.some((x) => x.i.id === i.id)) : [];
+      const moved = inDraft.length ? await takeOutOfDraft(b.order.id, inDraft.map((i) => i.id)) : null;
+      if (moved) {
+        onTab?.(moved.to);
+        const mine = { who: 'order' as const, moved, undo: (only?: readonly string[]) => backToDraft(onlyMoved(moved, only)) };
+        took.current.push(mine);
+        undoToast(t('lg.draftMoved', { n: moved.were.lines.length }), t('common.undo'), () =>
+          void run(async () => {
+            await mine.undo();
+            took.current = took.current.filter((x) => x !== mine);
+            onTab?.(moved.draft.id);
+          }),
+        );
+      }
       for (const [supplierId, list] of bySupplier) {
         const picks: BuyPick[] = list.map(({ i, c }) => ({ itemId: i.id, offerId: c.offer?.id, costFils: c.costFils ?? null }));
         try {
@@ -528,7 +580,7 @@ export function BuySheet({ b, opened, onClose }: { b: OrderBundle; opened: boole
         title={t(`buyOk.offQ.${offOf.current}`)}
         confirmLabel={t('buyOk.off')}
         color="red"
-        onConfirm={() => run(async () => ((await (offOf.current === 'client' ? takeBackClient(b.order.id, client.here) : takeBackOk(b.order.id, owner.okIds))), true))}
+        onConfirm={() => run(async () => (await takeOff(offOf.current), true))}
       >
         {/* what is taken back: how he said it and when */}
         <Text size="sm" c="dimmed" className="tnum">

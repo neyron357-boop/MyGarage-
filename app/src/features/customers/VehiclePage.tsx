@@ -13,7 +13,7 @@ import { changeVehicleOwner } from '../../services/customers';
 import { statusOf } from '../../services/flow';
 import { mileageHistory } from '../../services/mileage';
 import { loadRowBundles } from '../../services/orders';
-import { EmptyState, Field, Kpi, List, ListRow, Money, PageHeader, PageSkeleton, PlateText, Section } from '../../ui/components';
+import { EmptyState, Field, Kpi, List, ListRow, Money, NotFound, PageHeader, PageSkeleton, PlateText, Section } from '../../ui/components';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { DeskSplit } from '../../ui/desk';
 import { SimpleGrid } from '../../ui/SimpleGrid';
@@ -51,7 +51,7 @@ export function VehiclePage() {
     return { v, owner, orders, statuses, owners, customers, declined, decisions, mileage };
   }, [id]);
   if (data === undefined) return <PageSkeleton variant="detail" />;
-  if (data === null) return <EmptyState title={t('err.notFound')} />;
+  if (data === null) return <NotFound />;
   const { v, owner, orders, statuses, owners, customers, declined, decisions, mileage } = data;
   const lastKm = mileage[mileage.length - 1]?.km;
   const declinedAt = (itemId: string) => decisions.filter((d) => d.itemId === itemId && d.decision === 'decline').pop()?.decidedAt;
@@ -82,7 +82,7 @@ export function VehiclePage() {
                 </Button>
               </Group>
               <SimpleGrid cols={{ base: 2, sm: 4 }} mt="md" spacing="md">
-                <Field label="VIN">
+                <Field label="VIN" className="field-vin">
                   <Text span ff="monospace" size="sm">
                     {v.vin || '—'}
                   </Text>

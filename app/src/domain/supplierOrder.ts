@@ -2,7 +2,7 @@ import { addDays, dubaiAt, dubaiDate, dubaiTime, nowIso, shiftDay } from './date
 import { detailChips } from './lineDetail';
 import { formatAed } from './money';
 import type { OrderItem, PartOffer } from './types';
-import { orderHead, stillHead, PRICE_ONLY } from './shopTalk';
+import { orderHead, stillHead } from './shopTalk';
 import { signed, type SignFrom } from './signature';
 
 /*
@@ -70,7 +70,7 @@ export function supplierOrderText(car: { title: string; vin?: string; number?: n
 
 /** v1.113 (A22): prices said days ago, asked again before the order — short, and not an order. */
 export function stillText(car: { title: string; vin?: string; number?: number }, lines: OrderLine[], from?: SignFrom): string {
-  return signed([carLine(car), '', stillHead(car.number), ...lines.map(partLine), '', PRICE_ONLY].join('\n'), from);
+  return signed([carLine(car), '', stillHead(car.number), ...lines.map(partLine)].join('\n'), from);
 }
 
 /** This shop sells the part without VAT: said on the line for its own supplier — not told to another shop. */

@@ -441,8 +441,9 @@ export interface LineGroup {
   advice?: true;
   /**
    * v1.108 (the owner's note №122: «добавить вкладку черновик; черновик не должен никак отправляться клиенту и т. д.»): the manager's
-   * own draft — its lines are aside as the recommendations' are, and nothing of it leaves the garage: no quote, invoice, report,
-   * page, request to a supplier. «В заказ» makes them the job's (services/lineGroups.ts `draftToJob`).
+   * own draft — its lines are aside as the recommendations' are, and the customer never sees them: no quote, invoice, report, page.
+   * v1.118 (№137): the shops are asked prices from it; an order takes its parts into the job with the first yes. «В заказ» makes them
+   * the job's (services/lineGroups.ts `draftToJob`).
    */
   draft?: true;
 }
@@ -1965,6 +1966,17 @@ export interface SupplierReturn {
   closedAt?: string;
 }
 
+/** What the owner was told of an operation of money, and when (services/waAuto.ts). */
+export interface ToldBoss {
+  at: string;
+  orderId?: string;
+  fils?: number;
+  /** What it was then, as a mark to compare with what it is now. */
+  said?: string;
+  /** v1.122: when that message was handed over (ms): of two devices' marks the later stands. */
+  v?: number;
+}
+
 export interface Payment {
   id: string;
   orderId: string;
@@ -1990,6 +2002,8 @@ export interface Payment {
    * money is that income's — no cash movement of its own, not a line of the money book.
    */
   incomeId?: string;
+  /** v1.122: the owner told of it in WhatsApp. */
+  toBoss?: ToldBoss;
 }
 
 export type InvoiceType = 'tax_invoice' | 'simplified_tax_invoice' | 'credit_note';
@@ -2143,6 +2157,8 @@ export interface Income {
    * which got what. Its jobs' parts are their payments (`payment.incomeId`); what neither took is money in with no debt.
    */
   historyParts?: { invoiceId: string; amountFils: number }[];
+  /** v1.122: the owner told of it in WhatsApp. */
+  toBoss?: ToldBoss;
 }
 
 export interface CashClosing {
@@ -2238,7 +2254,7 @@ export interface Expense {
    * The boss was told of it (v0.81 by hand; v1.110 by itself too): when, and for which job. v1.110 (the calm-decisions audit, Н3): the
    * sum told and what was told (`said` — services/waAuto.ts `expenseSaid`): corrected since — it can go again, as a change.
    */
-  toBoss?: { at: string; orderId?: string; fils?: number; said?: string };
+  toBoss?: ToldBoss;
   /**
    * v1.107 — whose word its category is, when not simply picked: 'wait' — nobody's yet, it stands in «Прочее» for the garage's AI
    * to sort; `{ at }` — the AI sorted it; 'off' — «Прочее» by the manager's word, or the AI knew no better: not asked again.

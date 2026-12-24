@@ -5,6 +5,7 @@ import { nowIso } from '../domain/dates';
 import { sha256Bytes, toHex } from '../domain/sha256';
 import { mechanicsOf } from '../domain/crew';
 import { positionName, positionsOf } from '../domain/payroll';
+import { unsaidIn } from '../domain/wholeQuote';
 import type { ClientLink, DamageMark, Employee, EstimateVersion, Inspection, Invoice, ItemDecision, JobNote, Lang, Media, Order, OrderEvent, OrderItem, Payment } from '../domain/types';
 import { loadServicePlan } from './regularService';
 import { tFor } from '../i18n';
@@ -278,7 +279,11 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
   const waits = new Map(items.filter((i) => i.approvalState === 'pending').map((i) => [i.id, i.lastVersionId]));
   // (a quote with answers is withdrawn only so: written for a chosen group or option, and taken back)
   const undone = new Set(versions.filter((v) => v.status === 'withdrawn' && decisions.some((d) => d.versionId === v.id)).map((v) => v.id));
-  const answers = decisions.filter((d) => waits.get(d.itemId) !== d.versionId && !undone.has(d.versionId));
+  // (v1.118: a yes said in the app and taken back on some of its lines — those are not the customer's, nor is its PDF, which shows them)
+  const jobs = new Map(orders.map((o) => [o.id, o]));
+  const unsaid = new Map(versions.map((v) => [v.id, unsaidIn(v, jobs.get(v.orderId), items, journal)]));
+  for (const [id, gone] of unsaid) if (gone.size) pdfs.delete(id);
+  const answers = decisions.filter((d) => waits.get(d.itemId) !== d.versionId && !undone.has(d.versionId) && !unsaid.get(d.versionId)?.has(d.itemId));
   const told = versions.filter((v) => !undone.has(v.id));
   // …nor did the work start on it: the steps between the answer and its taking back
   const takenBack = journal.filter((e) => e.type === 'answer_undone' && e.payload?.since);
@@ -441,11 +446,13 @@ export async function publishPage(linkId: string, { force = false }: { force?: b
   // v1.63: an agreed quote with no PDF kept yet — drawn and kept (one at a time, the app free between), then the page again.
   const noFile = made.page.visits.flatMap((v) => v.quotes ?? []).filter((q) => !q.file);
   if (noFile.length) {
+    // (none for a yes taken back in part — `keptVersionPdf`: nothing new, the page is as made)
+    let drawn = false;
     for (const q of noFile) {
       await breath();
-      await keptVersionPdf(q.id).catch(() => undefined);
+      if (await keptVersionPdf(q.id).catch(() => undefined)) drawn = true;
     }
-    made = (await makePage(linkId)) ?? made;
+    if (drawn) made = (await makePage(linkId)) ?? made;
   }
   const { made: _at, ...same } = made.page;
   const h = hashOf([same, made.media]);

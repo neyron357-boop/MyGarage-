@@ -1,29 +1,30 @@
 import { dubaiDate, inRange } from './dates';
 import { liveLines } from './flow';
-import { paidNet } from './invoice';
 import { firstOf, goneJob, heirsOf, jobOfCar, jobProfit, movedCosts, type CostCategories, type MovedCosts } from './profit';
 import type { CashClosing, Expense, Income, Invoice, Order, OrderItem, Payment } from './types';
 
 /*
- * The garage's report for a period. Every sum is with VAT (v0.22, the user's decision): money as it is received and paid — invoice
- * totals, parts as bought (`itemCostPaid`), expenses as on the receipt. VAT is not taken out or shown here; the accountant's CSV keeps it apart.
+ * The garage's report for a period. Every sum is with VAT (v0.22, the user's decision): money as it is received and paid — what customers
+ * paid, parts as bought (`itemCostPaid`), expenses as on the receipt. VAT is not taken out or shown here; the accountant's CSV keeps it apart.
  *
- * v1.116 (the owner, 24/12: «внутри инвойса есть расходы на запчасти, на услуги… вот это разделить, оставить чистую прибыль из инвойса… то, что
- * не касается расходов данного автомобиля, не нужно минусовать из чистой прибыли других автомобилей»). A car's own costs go with its own
- * invoice; the garage's go apart:
+ * v1.117 (the manager, 24/12: «неоплаченных не отображать, не считать… только если оплатили фактически и записал — тогда чтобы считалось как
+ * прибыль»): only money that came in is profit. v1.116 of the same day («внутри инвойса есть расходы на запчасти, на услуги… вот это
+ * разделить… то, что не касается расходов данного автомобиля, не нужно минусовать из чистой прибыли других автомобилей») stands: a car's own
+ * costs go with its own invoice, the garage's go apart:
  *
- *   invoices given − let go − what was spent on those cars = the invoices' profit
- *   + other money in (no invoice)                          = the net profit
- *   − the garage's own expenses (rent, salaries, tools…)   = the result of the day, the week, the month
+ *   paid by customers for invoices − what was spent on those cars = the invoices' profit
+ *   + paid for invoices from before the app + other money in       = the net profit
+ *   − the garage's own expenses (rent, salaries, tools…)           = the result of the day, the week, the month
  *
- * Bought in the period for other cars — not invoiced yet, or invoiced on another day — is in neither: it counts with that car's invoice, once
- * (`otherCars`). Until v1.116 every expense of the period was taken off every invoice of it: a day three cars' parts were bought for later read as
- * a loss. So the days add up to the month, and nothing counts twice.
+ * On which day (`stepsOf`): the day the customer paid — not before the invoice's own day (a prepayment waits for it: `prepaid`). Paid in part:
+ * the money covers what was spent on the car first, what is over is profit — so a car half paid never shows a profit that is not there, nor a
+ * loss that may not come. Paid whole, or closed «Без оплаты» (no more will come): all its cost counts, a loss too. «Оплата у главного» is money
+ * paid. An invoice nobody has paid is in no figure here — «Долги» say who owes; what was spent on its car is said apart (`otherCars`), as is what
+ * was bought for cars still being worked on: it counts when they are paid, once. So the days add up to the month, and nothing counts twice.
  *
- * An invoice counts on its own day, as it is in force now: one cancelled by a credit note is no invoice, the new one is on its new day (until
- * v1.116 the credit note took the sum off another month). Money paid now for invoices from before the app is not this period's profit, as a debt
- * paid now for this app's invoice is not (`oldInvoicesPaid`). The garage owner's money given, handed back, moved between purses or put to even the
- * cash is neither earned nor spent (`aside`, domain/finance.ts `profitAside`).
+ * What a car cost is the same whenever it was bought, and on whatever terms (parts taken on credit are a cost all the same: the garage owes
+ * them). The garage owner's money given, handed back, moved between purses or put to even the cash is neither earned nor spent (`aside`,
+ * domain/finance.ts `profitAside`).
  */
 
 export interface ReportInput extends CostCategories {
@@ -45,71 +46,80 @@ export interface ReportInput extends CostCategories {
   refunds?: { orderId?: string; at: string; amountFils: number }[];
 }
 
-/** What one invoice brought: its car's money in, everything spent on that car whenever it was bought, what is left (v1.116). */
+/** What one invoice brought in the period: paid for it, what of its car's cost that covered, what is left (v1.117; v1.116 — the invoice, paid or not). */
 export interface JobResult {
   orderId: string;
   invoiceId: string;
   number: string;
-  /** The invoice's day (Dubai). */
+  /** The day it was paid (Dubai) — the last of the period, when it was in parts. */
   day: string;
-  /** The invoice's total, with VAT. */
-  invoiced: number;
-  /** Let go — closed «Без оплаты»: this money will not come. «Оплата у главного» is the garage's money and is not here. */
-  waived: number;
+  /** Paid by the customer in the period, a refund less. */
+  received: number;
   parts: number;
   outside: number;
   /** The car's other expenses. */
   other: number;
   spent: number;
-  /** `invoiced − waived − spent`: what the job itself says («Прибыль» on it — `jobProfit`), before `stock` is taken off there. */
+  /** `received − spent`; of an invoice paid whole — what the job itself says («Прибыль» on it — `jobProfit`), before `stock` is taken off there. */
   profit: number;
+  /** Not paid whole by the end of the period: how much is by then, of what the invoice says, and what its car cost in all. */
+  part?: { paid: number; invoiced: number; spent: number };
+  /** Closed «Без оплаты»: the rest of the money will not come. */
+  free?: boolean;
+  /** «Оплата у главного»: paid to the garage's owner. */
+  toOwner?: boolean;
   /** The garage's own stock parts on it, at their cost: paid for when they were bought (v1.79) — said on the row, in no sum here. */
   stock: number;
   /** Lines bought, with no purchase price anywhere: the profit is less than it says. */
   noCost: number;
-  /** Still owed by the customer now. */
-  unpaid: number;
 }
 
-/** An expense of the period that is on another car: counted with that car's invoice, not here. */
+/** Spent in the period on a car that no money of the period was for: counted when it is paid, not here. */
 export interface OtherCar {
   orderId: string;
   gross: number;
   expenseIds: string[];
-  /** The day of its invoice, when it has one (another period's); none — the car is still being worked on. */
-  invoiceDay?: string;
+  /** Its invoice is out; none — the car is still being worked on. */
+  invoiced?: boolean;
+  /** Paid whole: the day its cost counted. */
+  paidOn?: string;
+  /** Paid in part by now. */
+  part?: { paid: number; invoiced: number };
+  /** Closed «Без оплаты» in another period. */
+  free?: boolean;
 }
 
 export interface Report {
   ordersReceived: number;
   ordersDelivered: number;
-  /** The invoices in force given in the period, each with what its car cost — the newest first. */
+  /** The invoices paid in the period, wholly or in part, each with what its car cost — the last paid first. */
   jobs: JobResult[];
-  /** Their totals with VAT. */
-  revenueGross: number;
-  /** The same by line: work, parts, the rest (fees, discounts) — they add up to `revenueGross`. */
+  /** What customers paid for them. */
+  received: number;
+  /** The same by what the invoices are for: work, parts, the rest (fees, discounts) — they add up to `received`. */
   laborGross: number;
   partsGross: number;
   otherGross: number;
-  writtenOffGross: number;
   /** What was spent on these cars, whenever it was bought. */
   jobCosts: { parts: number; outside: number; other: number; total: number };
-  /** `revenueGross − writtenOffGross − jobCosts.total`. */
+  /** `received − jobCosts.total`. */
   invoicesProfit: number;
-  /** Received without an invoice (gross, as received) — not the garage owner's money, not old invoices (below). */
+  /** v1.115: paid in the period for invoices from before the app (what those cars cost was never written here). */
+  oldInvoicesPaid: number;
+  /** Received without an invoice (gross, as received) — not the garage owner's money, not old invoices (above). */
   otherIncome: number;
   otherIncomeBy: { category: string; gross: number }[];
-  /** «Чистая прибыль»: the invoices' and the other money in. */
+  /** «Чистая прибыль»: `invoicesProfit + oldInvoicesPaid + otherIncome`. */
   net: number;
   /** The garage's own expenses of the period: on no car — and on a car gone with no invoice, which nothing will ever pay for. */
   general: number;
   generalByCategory: { categoryId: string; gross: number; expenseIds: string[] }[];
   /** «Итог»: `net − general`. */
   result: number;
-  /** Spent in the period on cars whose invoice is not of it — in no figure above. */
+  /** Spent in the period on cars not paid for in it — in no figure above. */
   otherCars: { gross: number; jobs: OtherCar[] };
-  /** v1.115: paid in the period for invoices from before the app — in no figure above since v1.116. */
-  oldInvoicesPaid: number;
+  /** Paid in the period before there is an invoice — in no figure above: it counts on the invoice's day. */
+  prepaid: { gross: number; jobs: { orderId: string; fils: number; countsOn?: string }[] };
   /** Everything spent in the period, whatever for. */
   expensesGross: number;
   /** Cash given back by sellers for cars gone with no invoice, or for none: off `general` already (its list says it as a line of its own). */
@@ -119,8 +129,6 @@ export interface Report {
    * job by hand (v0.81) — until then the job's line cost and this expense both count. Said in the report, a tap away.
    */
   loose: { ids: string[]; gross: number };
-  /** Of these invoices, still owed now. */
-  unpaid: number;
   payments: { cash: number; card: number; transfer: number; cheque: number; outside: number };
   cashDiffFils: number;
   averageTicketGross: number;
@@ -128,24 +136,53 @@ export interface Report {
 
 const day = (iso?: string) => (iso ? dubaiDate(iso) : '');
 
+/** A day of a job's money: what came in for its invoice, and what of its car's cost that covered. */
+interface JobStep {
+  day: string;
+  received: number;
+  parts: number;
+  outside: number;
+  other: number;
+}
+
+/** A job with an invoice in force: what its car cost, and its money day by day. */
+interface BookJob {
+  orderId: string;
+  invoiceId: string;
+  number: string;
+  invoiced: number;
+  cost: { parts: number; outside: number; other: number; total: number };
+  stock: number;
+  noCost: number;
+  free: boolean;
+  toOwner: boolean;
+  steps: JobStep[];
+  /** Which split it is of («Дублировать»: one job, two invoices). */
+  split: string;
+  /** Its «Запчасти» receipts paid for the lines of the split's other half too. */
+  gave: boolean;
+}
+
 /** Where an expense counts: with its car's invoice, with an invoice still to come, or with the garage's own. */
 interface Placed {
   e: Expense;
   orderId?: string;
   /** Its car's invoice; none — `waiting` says whether there will be one. */
-  job?: JobResult;
+  job?: BookJob;
   waiting?: boolean;
 }
 
-/** The records read once: every invoice's result and every expense's place — any period is a sum of them. */
+/** The records read once: every invoice's money and every expense's place — any period is a sum of them. */
 export interface ProfitBook {
   input: Omit<ReportInput, 'from' | 'to'>;
-  jobs: JobResult[];
+  jobs: BookJob[];
   lines: Map<string, Invoice['lines']>;
   placed: Placed[];
   /** Other money in, on its day: incomes, money kept on a job that went with no invoice. */
   other: { date: string; category: string; fils: number }[];
   old: { date: string; fils: number }[];
+  /** Paid before the invoice's day (`counts` — that day; none — no invoice yet). */
+  early: { date: string; counts?: string; orderId: string; fils: number }[];
   /** Given back by a seller for a car no invoice will come for, or for none: off the garage's own expenses. */
   back: { date: string; fils: number }[];
 }
@@ -166,12 +203,41 @@ const byKey = <T>(list: readonly T[], key: (x: T) => string | undefined): Map<st
 const invoiceOf = (invoices: readonly Invoice[] | undefined): Invoice | undefined =>
   (invoices ?? []).filter((i) => i.type !== 'credit_note' && i.status === 'issued').sort((a, b) => b.issuedAt.localeCompare(a.issuedAt))[0];
 
+const netOf = (p: Payment) => (p.kind === 'refund' ? -p.amountFils : p.amountFils);
+const total = <T>(list: readonly T[], f: (x: T) => number) => list.reduce((s, x) => s + f(x), 0);
+
+/**
+ * A job's money, day by day (v1.117). `from` — its first invoice's day: what was paid before it counts on it. Each day the money covers what
+ * the car cost, the rest is profit; once the invoice is paid whole — or let go (`freed`) — all of the cost counts, and a refund after that does
+ * not bring it back: the parts are on the car.
+ */
+function stepsOf(cost: BookJob['cost'], invoiced: number, from: string, paid: { day: string; fils: number }[], freed?: string): JobStep[] {
+  const days = new Map<string, number>([[from, 0]]);
+  const on = (d: string) => (d < from ? from : d);
+  for (const p of paid) days.set(on(p.day), (days.get(on(p.day)) ?? 0) + p.fils);
+  if (freed && !days.has(on(freed))) days.set(on(freed), 0);
+  let got = 0;
+  let whole = false;
+  let was = { parts: 0, outside: 0, other: 0 };
+  const steps: JobStep[] = [];
+  for (const [d, received] of [...days].sort(([a], [b]) => a.localeCompare(b))) {
+    got += received;
+    whole ||= got >= invoiced || (!!freed && d >= freed);
+    const covered = whole ? cost.total : Math.min(cost.total, Math.max(0, got));
+    const parts = cost.total ? Math.round((covered * cost.parts) / cost.total) : 0;
+    const outside = cost.total ? Math.min(covered - parts, Math.round((covered * cost.outside) / cost.total)) : 0;
+    const now = { parts, outside, other: covered - parts - outside };
+    steps.push({ day: d, received, parts: now.parts - was.parts, outside: now.outside - was.outside, other: now.other - was.other });
+    was = now;
+  }
+  return steps.filter((x) => x.received || x.parts || x.outside || x.other);
+}
+
 export function profitBook(input: Omit<ReportInput, 'from' | 'to'>): ProfitBook {
   const expenses = input.expenses.filter((e) => !e.voidedAt && !input.aside?.expenses.has(e.id));
   const orders = new Map(input.orders.map((o) => [o.id, o]));
   const items = byKey(input.items, (i) => i.orderId);
   const invoices = byKey(input.invoices, (i) => i.orderId);
-  const payments = byKey(input.payments, (p) => p.orderId);
   // A job split into two invoices: its receipts pay for the copy's lines too; one gone with no invoice — the copy goes on for it.
   const copied = new Set(input.orders.flatMap((o) => (o.copyOf ? [o.copyOf.id] : [])));
   const copies = byKey(input.orders.filter((o) => o.copyOf || copied.has(o.id)), (o) => firstOf(o, orders));
@@ -197,30 +263,36 @@ export function profitBook(input: Omit<ReportInput, 'from' | 'to'>): ProfitBook 
   const moved = new Map<string, MovedCosts>();
   for (const group of copies.values()) for (const [id, m] of movedCosts(group.filter((o) => !!invoiceOf(invoices.get(o.id)) || !goneJob(o)).map((o) => ({ id: o.id, ...costs(o.id) })))) moved.set(id, m);
 
-  const jobs = new Map<string, JobResult>();
+  // What was paid for a job — and for one gone whose copy goes on: that money is the copy's.
+  const paidTo = byKey(input.payments, (p) => now(p.orderId));
+  const jobs = new Map<string, BookJob>();
   const lines: ProfitBook['lines'] = new Map();
+  const early: ProfitBook['early'] = [];
   for (const [orderId, list] of invoices) {
     const inv = invoiceOf(list);
     if (!inv) continue;
     const order = orders.get(orderId);
-    const p = jobProfit({ order: order ?? {}, ...costs(orderId), invoices: [inv], asGiven: true, moved: moved.get(orderId) });
-    const waived = inv.totalFils - p.revenue;
-    const settled = !order || !!order.imported?.history || !!order.waived;
+    const p = jobProfit({ order: {}, ...costs(orderId), invoices: [inv], asGiven: true, moved: moved.get(orderId) });
+    const cost = { parts: p.parts, outside: p.outside, other: p.expenses, total: p.spent };
+    // (The first invoice's day: one put right — in place, or by a credit note and a new one — does not move the money paid for it.)
+    const from = list.flatMap((i) => (i.type === 'credit_note' ? [] : [i.issuedAt, ...(i.edits ?? []).map((x) => x.was.issuedAt)])).map(day).sort()[0];
+    const paid = (paidTo.get(orderId) ?? []).map((x) => ({ day: day(x.receivedAt), fils: netOf(x) }));
+    for (const x of paid) if (x.day < from) early.push({ date: x.day, counts: from, orderId, fils: x.fils });
+    const w = order?.waived;
+    if (w?.via === 'owner') paid.push({ day: day(w.at), fils: w.fils });
     jobs.set(orderId, {
       orderId,
       invoiceId: inv.id,
       number: inv.number,
-      day: day(inv.issuedAt),
       invoiced: inv.totalFils,
-      waived,
-      parts: p.parts,
-      outside: p.outside,
-      other: p.expenses,
-      spent: p.spent,
-      profit: p.profit,
+      cost,
       stock: p.stock,
       noCost: p.noCost,
-      unpaid: settled ? 0 : Math.max(0, inv.totalFils - paidNet(payments.get(orderId) ?? [])),
+      free: !!w && !w.via,
+      toOwner: w?.via === 'owner',
+      split: order ? firstOf(order, orders) : orderId,
+      gave: !!moved.get(orderId)?.parts,
+      steps: stepsOf(cost, inv.totalFils, from, paid, w && !w.via ? day(w.at) : undefined),
     });
     lines.set(orderId, inv.lines);
   }
@@ -241,7 +313,7 @@ export function profitBook(input: Omit<ReportInput, 'from' | 'to'>): ProfitBook 
 
   // A debt payment went to its jobs' invoices (counted already): only what no job owed is money in of its own.
   const toJobs = new Map<string, number>();
-  for (const p of input.payments) if (p.incomeId) toJobs.set(p.incomeId, (toJobs.get(p.incomeId) ?? 0) + (p.kind === 'refund' ? -p.amountFils : p.amountFils));
+  for (const p of input.payments) if (p.incomeId) toJobs.set(p.incomeId, (toJobs.get(p.incomeId) ?? 0) + netOf(p));
   const other: ProfitBook['other'] = [];
   const old: ProfitBook['old'] = [];
   for (const i of input.incomes ?? []) {
@@ -255,41 +327,72 @@ export function profitBook(input: Omit<ReportInput, 'from' | 'to'>): ProfitBook 
     if (before) old.push({ date: i.date, fils: before });
     if (rest > before) other.push({ date: i.date, category: i.category, fils: rest - before });
   }
-  // Money kept on a job that went with no invoice (a prepayment of a refused job): nothing else says it.
-  const paid = (p: Payment) => (p.kind === 'refund' ? -p.amountFils : p.amountFils);
-  for (const p of input.payments) {
-    const o = orders.get(p.orderId);
-    if (!o || jobs.has(p.orderId) || !gone(o) || o.imported?.history || heirs.has(o.id)) continue;
-    other.push({ date: day(p.receivedAt), category: 'kept', fils: paid(p) });
+  // Paid on a job with no invoice: there will be one — it waits for it; the job is gone — kept, nothing else says it.
+  for (const [id, list] of paidTo) {
+    const o = orders.get(id);
+    if (!o || jobs.has(id) || o.imported?.history) continue;
+    for (const p of list) {
+      if (gone(o)) other.push({ date: day(p.receivedAt), category: 'kept', fils: netOf(p) });
+      else early.push({ date: day(p.receivedAt), orderId: id, fils: netOf(p) });
+    }
   }
-  // (Its copy goes on: the money was for the copy's invoice — in it already; only what is over that invoice is kept.)
-  for (const [from, heir] of heirs) {
-    const job = jobs.get(heir);
-    const kept = payments.get(from);
-    if (!job || !kept?.length) continue;
-    const over = Math.min(paidNet(kept), paidNet(kept) + paidNet(payments.get(heir) ?? []) - (job.invoiced - job.waived));
-    if (over > 0) other.push({ date: day(kept.map((p) => p.receivedAt).sort().at(-1)), category: 'kept', fils: over });
-  }
-  return { input, jobs: [...jobs.values()].sort((a, b) => b.day.localeCompare(a.day) || b.number.localeCompare(a.number, 'en', { numeric: true })), lines, placed, other, old, back };
+  for (const o of input.orders) if (o.waived?.via === 'owner' && !jobs.has(o.id) && !o.imported?.history) other.push({ date: day(o.waived.at), category: 'kept', fils: o.waived.fils });
+  return { input, jobs: [...jobs.values()], lines, placed, other, old, early, back };
+}
+
+/** How a job stands whose cost is not in the period: paid whole (the day its cost counted), closed without money, a part of it paid. */
+function paidSoFar(j: BookJob): Pick<OtherCar, 'paidOn' | 'part' | 'free'> {
+  const paid = total(j.steps, (x) => x.received);
+  if (j.free) return { free: true };
+  if (j.steps.length && paid >= j.invoiced) return { paidOn: (j.steps.filter((x) => x.parts || x.outside || x.other).at(-1) ?? j.steps.at(-1)!).day };
+  return paid > 0 ? { part: { paid, invoiced: j.invoiced } } : {};
 }
 
 export function reportOf(book: ProfitBook, from: string, to: string): Report {
   const { input } = book;
   const inDays = (d: string) => !!d && inRange(d, from, to);
   const inPeriod = (iso?: string) => inDays(day(iso));
-  const jobs = book.jobs.filter((j) => inDays(j.day));
-  const sum = <T>(list: readonly T[], f: (x: T) => number) => list.reduce((s, x) => s + f(x), 0);
+  const jobs = book.jobs
+    .flatMap((j): JobResult[] => {
+      const steps = j.steps.filter((x) => inDays(x.day));
+      if (!steps.length) return [];
+      const [received, parts, outside, other] = [total(steps, (x) => x.received), total(steps, (x) => x.parts), total(steps, (x) => x.outside), total(steps, (x) => x.other)];
+      const paid = total(j.steps.filter((x) => x.day <= to), (x) => x.received);
+      return [
+        {
+          orderId: j.orderId,
+          invoiceId: j.invoiceId,
+          number: j.number,
+          day: steps.at(-1)!.day,
+          received,
+          parts,
+          outside,
+          other,
+          spent: parts + outside + other,
+          profit: received - parts - outside - other,
+          ...(paid < j.invoiced && !j.free ? { part: { paid, invoiced: j.invoiced, spent: j.cost.total } } : {}),
+          ...(j.free ? { free: true } : {}),
+          ...(j.toOwner ? { toOwner: true } : {}),
+          stock: j.stock,
+          noCost: j.noCost,
+        },
+      ];
+    })
+    .sort((a, b) => b.day.localeCompare(a.day) || b.number.localeCompare(a.number, 'en', { numeric: true }));
+  // The cars whose cost is in these days' figures (a last part paid when the money before it covered all the cost brings none).
+  const spent = new Set(jobs.flatMap((j) => (j.spent ? [j.orderId] : [])));
+  const counted = new Set(book.jobs.flatMap((j) => (spent.has(j.orderId) ? [j.split] : [])));
   const r: Report = {
     ordersReceived: input.orders.filter((o) => inPeriod(o.arrivedAt)).length,
     ordersDelivered: input.orders.filter((o) => inPeriod(o.deliveredAt)).length,
     jobs,
-    revenueGross: sum(jobs, (j) => j.invoiced),
+    received: total(jobs, (j) => j.received),
     laborGross: 0,
     partsGross: 0,
     otherGross: 0,
-    writtenOffGross: sum(jobs, (j) => j.waived),
-    jobCosts: { parts: sum(jobs, (j) => j.parts), outside: sum(jobs, (j) => j.outside), other: sum(jobs, (j) => j.other), total: sum(jobs, (j) => j.spent) },
-    invoicesProfit: sum(jobs, (j) => j.profit),
+    jobCosts: { parts: total(jobs, (j) => j.parts), outside: total(jobs, (j) => j.outside), other: total(jobs, (j) => j.other), total: total(jobs, (j) => j.spent) },
+    invoicesProfit: total(jobs, (j) => j.profit),
+    oldInvoicesPaid: total(book.old.filter((x) => inDays(x.date)), (x) => x.fils),
     otherIncome: 0,
     otherIncomeBy: [],
     net: 0,
@@ -297,21 +400,24 @@ export function reportOf(book: ProfitBook, from: string, to: string): Report {
     generalByCategory: [],
     result: 0,
     otherCars: { gross: 0, jobs: [] },
-    oldInvoicesPaid: sum(book.old.filter((x) => inDays(x.date)), (x) => x.fils),
+    prepaid: { gross: 0, jobs: [] },
     expensesGross: 0,
     generalBack: 0,
     loose: { ids: [], gross: 0 },
-    unpaid: sum(jobs, (j) => j.unpaid),
     payments: { cash: 0, card: 0, transfer: 0, cheque: 0, outside: 0 },
     cashDiffFils: 0,
     averageTicketGross: 0,
   };
-  for (const j of jobs)
-    for (const l of book.lines.get(j.orderId) ?? []) {
-      if (l.kind === 'labor') r.laborGross += l.gross;
-      else if (l.kind === 'part') r.partsGross += l.gross;
-      else r.otherGross += l.gross;
-    }
+  // What the money was paid for: by the invoice's lines, of a part of it — their share.
+  for (const j of jobs) {
+    const lines = book.lines.get(j.orderId) ?? [];
+    const whole = total(lines, (l) => l.gross);
+    const of = (kind: string) => (whole ? Math.round((j.received * total(lines.filter((l) => l.kind === kind), (l) => l.gross)) / whole) : 0);
+    const [work, parts] = [of('labor'), of('part')];
+    r.laborGross += work;
+    r.partsGross += parts;
+    r.otherGross += j.received - work - parts;
+  }
 
   const stock = new Set(input.stockExpenseIds ?? []);
   const byCat = new Map<string, { categoryId: string; gross: number; expenseIds: string[] }>();
@@ -325,10 +431,10 @@ export function reportOf(book: ProfitBook, from: string, to: string): Report {
     if (!inDays(e.date)) continue;
     r.expensesGross += e.amountFils;
     if (orderId && (job || waiting)) {
-      // (On a car invoiced in these very days: already in what its invoice cost.)
-      if (job && inDays(job.day)) continue;
+      // (On a car paid for in these very days: in what it cost, above — as is a receipt that paid for the split's other half.)
+      if (spent.has(orderId) || (job?.gave && e.categoryId === input.partsCategoryId && counted.has(job.split))) continue;
       let c = cars.get(orderId);
-      if (!c) cars.set(orderId, (c = { orderId, gross: 0, expenseIds: [], ...(job ? { invoiceDay: job.day } : {}) }));
+      if (!c) cars.set(orderId, (c = { orderId, gross: 0, expenseIds: [], ...(job ? { invoiced: true, ...paidSoFar(job) } : {}) }));
       c.gross += e.amountFils;
       c.expenseIds.push(e.id);
       continue;
@@ -348,23 +454,30 @@ export function reportOf(book: ProfitBook, from: string, to: string): Report {
       r.generalBack += b.fils;
     }
   r.generalByCategory = [...byCat.values()].sort((a, b) => b.gross - a.gross);
-  r.otherCars = { gross: sum([...cars.values()], (c) => c.gross), jobs: [...cars.values()].sort((a, b) => b.gross - a.gross) };
+  r.otherCars = { gross: total([...cars.values()], (c) => c.gross), jobs: [...cars.values()].sort((a, b) => b.gross - a.gross) };
+
+  const before = new Map<string, Report['prepaid']['jobs'][number]>();
+  for (const x of book.early) {
+    if (!inDays(x.date) || (x.counts && inDays(x.counts))) continue;
+    const had = before.get(x.orderId);
+    if (had) had.fils += x.fils;
+    else before.set(x.orderId, { orderId: x.orderId, fils: x.fils, ...(x.counts ? { countsOn: x.counts } : {}) });
+  }
+  const prepaid = [...before.values()].filter((x) => x.fils).sort((a, b) => b.fils - a.fils);
+  r.prepaid = { gross: total(prepaid, (x) => x.fils), jobs: prepaid };
 
   const byIncome = new Map<string, number>();
   for (const x of book.other) if (inDays(x.date)) byIncome.set(x.category, (byIncome.get(x.category) ?? 0) + x.fils);
   r.otherIncomeBy = [...byIncome].map(([category, gross]) => ({ category, gross })).filter((x) => x.gross).sort((a, b) => b.gross - a.gross);
-  r.otherIncome = sum(r.otherIncomeBy, (x) => x.gross);
+  r.otherIncome = total(r.otherIncomeBy, (x) => x.gross);
 
-  for (const p of input.payments) {
-    if (!inPeriod(p.receivedAt)) continue;
-    r.payments[p.method] += p.kind === 'refund' ? -p.amountFils : p.amountFils;
-  }
+  for (const p of input.payments) if (inPeriod(p.receivedAt)) r.payments[p.method] += netOf(p);
   for (const c of input.closings) if (inRange(c.date, from, to)) r.cashDiffFils += c.diffFils;
 
-  r.net = r.invoicesProfit + r.otherIncome;
+  r.net = r.invoicesProfit + r.oldInvoicesPaid + r.otherIncome;
   r.result = r.net - r.general;
-  const sales = jobs.filter((j) => j.invoiced > 0).length;
-  r.averageTicketGross = sales ? Math.round(r.revenueGross / sales) : 0;
+  const paid = jobs.filter((j) => j.received > 0);
+  r.averageTicketGross = paid.length ? Math.round(total(paid, (j) => j.received) / paid.length) : 0;
   return r;
 }
 
@@ -386,8 +499,8 @@ export function profitSteps(book: ProfitBook, from: string, to: string, by: 'day
     if (!s) steps.set(at, (s = { at, net: 0, general: 0 }));
     return s;
   };
-  for (const j of book.jobs) if (inRange(j.day, from, to)) step(j.day).net += j.profit;
-  for (const x of book.other) if (inRange(x.date, from, to)) step(x.date).net += x.fils;
+  for (const j of book.jobs) for (const x of j.steps) if (inRange(x.day, from, to)) step(x.day).net += x.received - x.parts - x.outside - x.other;
+  for (const x of [...book.other, ...book.old]) if (inRange(x.date, from, to)) step(x.date).net += x.fils;
   for (const { e, job, waiting } of book.placed) if (!job && !waiting && inRange(e.date, from, to)) step(e.date).general += e.amountFils;
   for (const b of book.back) if (inRange(b.date, from, to)) step(b.date).general -= b.fils;
   return [...steps.values()].sort((a, b) => a.at.localeCompare(b.at));

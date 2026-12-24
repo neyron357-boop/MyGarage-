@@ -414,4 +414,49 @@ describe('whatsapp outbox', () => {
     for (const w of ['NISSAN NOT HAVE', 'NOT HAVE THIS', 'no', 'S: no', 'sorry', 'out of stock', 'we dont have', 'مافي']) assert.ok(NA_WORDS.test(w), w);
     for (const w of ['have 350', 'available', 'checking', 'no problem, i will check']) assert.ok(!NA_WORDS.test(w), w);
   });
+
+  it('v1.120: an answer — a place among its parts, before what waits, the chat left unread, once by its keys; stale — not sent late', async () => {
+    assert.throws(() => cleanItem({ key: 'place:1', chat: 'a@c.us', parts: [{ place: { lat: 'x', lng: 1 } }] }), /bad (chat|place)/);
+    assert.throws(() => cleanItem({ key: 'place:1', chat: '971500000001@c.us', parts: [{ place: { lat: 95, lng: 1 } }] }), /bad place/);
+    const t = setup();
+    try {
+      t.box.put({ key: 'boss:1', chat: '971500000002@c.us', parts: [{ text: 'report' }] });
+      t.box.put({ key: 'place:m1', chat: '971500000001@c.us', reply: true, title: 'Ali', parts: [{ text: 'here' }, { place: { lat: 25.2, lng: 55.3, name: 'Garage', extra: 1 } }] });
+      assert.equal(t.box.answering('971500000001@c.us', 'place:', Date.now() - 1000), true);
+      assert.equal(t.box.answering('971500000002@c.us', 'place:', 0), false);
+      await t.box.tick();
+      assert.deepEqual(t.said.map((x) => x.p), ['/send', '/place']);
+      assert.equal(t.said[0].body.unseen, true);
+      assert.match(t.said[0].body.key, /^o:[0-9a-f]{40}$/);
+      assert.notEqual(t.said[0].body.key, t.said[1].body.key);
+      assert.deepEqual({ ...t.said[1].body, key: '' }, { chat: '971500000001@c.us', lat: 25.2, lng: 55.3, name: 'Garage', unseen: true, key: '' });
+      // gone — still answered
+      assert.equal(t.box.answering('971500000001@c.us', 'place:', Date.now() - 1000), true);
+      assert.equal(t.box.answering('971500000001@c.us', 'place:', Date.now() + 1000), false);
+    } finally {
+      t.done();
+    }
+    // an ordinary report goes as before: no word of «unread», no key
+    const r = setup();
+    try {
+      r.box.put({ key: 'boss:2', chat: '971500000002@c.us', parts: [{ text: 'report' }] });
+      await r.box.tick();
+      assert.deepEqual(r.said[0].body, { chat: '971500000002@c.us', text: 'report' });
+    } finally {
+      r.done();
+    }
+    const u = setup();
+    try {
+      u.box.put({ key: 'place:m2', chat: '971500000001@c.us', reply: true, parts: [{ text: 'here' }] });
+      for (const f of fs.readdirSync(u.dir).filter((x) => x.endsWith('.json'))) {
+        const it = JSON.parse(fs.readFileSync(path.join(u.dir, f), 'utf8'));
+        fs.writeFileSync(path.join(u.dir, f), JSON.stringify({ ...it, at: it.at - 61 * 60_000 }));
+      }
+      await u.box.tick();
+      assert.deepEqual(u.said, []);
+      assert.equal(u.box.list(['place:m2'])[0].state, 'failed');
+    } finally {
+      u.done();
+    }
+  });
 });

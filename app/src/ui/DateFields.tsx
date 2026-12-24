@@ -41,7 +41,8 @@ export function AheadPill({ value, onChange, label, placeholder, state }: { valu
       leftSection={<IconCalendar size={17} stroke={2} />}
       leftSectionPointerEvents="none"
       classNames={{ root: 'day-pill', input: 'day-pill-input', section: 'day-pill-icon' }}
-      styles={{ input: { fontSize: 15 } }}
+      // (the capsule inline: the theme writes a field's 12-pt corners inline — v1.123)
+      styles={{ input: { fontSize: 15, borderRadius: 999 } }}
       size="md"
       data-due={state}
     />
@@ -112,7 +113,7 @@ export function DayPill({ value, onChange, label, min, max }: { value: string; o
       leftSectionPointerEvents="none"
       classNames={{ root: 'day-pill', input: 'day-pill-input', section: 'day-pill-icon' }}
       // The size of a chip's words (a field's 17 pt on a touch screen is for typing; this is a button).
-      styles={{ input: { fontSize: 15 } }}
+      styles={{ input: { fontSize: 15, borderRadius: 999 } }}
       size="md"
       data-day={value}
     />

@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { paintOf } from '../../domain/carColor';
 import { dayShort, dubaiDate, whenParts } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
+import { chatPath } from '../../domain/whatsapp';
 import { UNDO_MS } from '../../ui/components';
 import { useAction, useLang } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
@@ -62,6 +63,14 @@ export function AiNotices() {
               {`№${n.number}`}
             </button>
           ) : null;
+        } else if (n.kind === 'place') {
+          // v1.120: a person asked where the garage is — its location went by itself; a tap — the chat.
+          title = t('ai.placeTitle');
+          body = (
+            <button type="button" className="ai-toast-main ai-toast-link" data-ai-place={n.chat} onClick={() => (openRoute(chatPath(n.chat)), notifications.hide(id))}>
+              {n.name || 'WhatsApp'}
+            </button>
+          );
         } else if (n.kind === 'request') {
           // A customer's request in WhatsApp made a job of «Заявки» (v0.90, #69): a tap — the job. v1.30: a booking — «Запись»,
           // and when the car comes. v1.78: made of a photo the manager picked (note #54). v1.110: added to the car's open job — said so.

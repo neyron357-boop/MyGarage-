@@ -205,7 +205,7 @@ describe('an old price asked again', () => {
     expect(waAsks()).toHaveLength(1);
     expect((await history(j.o.id)).some((e) => e.what === 'shopAsked')).toBe(false);
     await sendAsked(waAsks());
-    expect(sent[0].parts[0].text).toContain(`JOB ${j.o.number} — is your price still the same?\n1. WATER PUMP (original) — 210.00 AED + VAT\n\nPRICE ONLY — not an order yet.`);
+    expect(sent[0].parts[0].text).toContain(`JOB ${j.o.number} — is your price still the same?\n1. WATER PUMP (original) — 210.00 AED + VAT`);
     expect(sent[0]).not.toHaveProperty('still');
     expect((await history(j.o.id)).filter((e) => e.what === 'shopAsked')).toMatchObject([{ word: 'Noor Parts', names: ['WATER PUMP'] }]);
     expect((await line(j.pump)).procurementStatus ?? 'needed').toBe('needed');

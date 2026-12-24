@@ -14,13 +14,11 @@ import { itemAmounts, itemOff, itemTitle, lineName } from '../domain/items';
 import { formatAed } from '../domain/money';
 import { formatPhone } from '../domain/phone';
 import { formatPlate } from '../domain/plates';
-import type { Report } from '../domain/reports';
-import type { Customer, ExpenseCategory, Invoice, Lang, Order, OrderItem, Payment, PayMethod, Settings, SnapshotItem, Vehicle, WholeQuote } from '../domain/types';
+import type { Customer, Invoice, Lang, Order, OrderItem, Payment, PayMethod, Settings, SnapshotItem, Vehicle, WholeQuote } from '../domain/types';
 import { shownQuote, isFirstQuote } from '../domain/wholeQuote';
 import { tFor } from '../i18n';
 import { mediaDataUrl } from '../services/media';
 import { loadOrderBundle } from '../services/orders';
-import { getSettings } from '../services/settings';
 import notoBold from './fonts/NotoSans-Bold.ttf?url';
 import notoRegular from './fonts/NotoSans-Regular.ttf?url';
 import { aed, Ar, AR_LABEL, BiLine, BlockLabel, COLOR, GarageFooter, GarageHeader, ItemsTable, PaidStamp, Sheet, Signatures, TitleBar, Totals, type DocRow } from './garage';
@@ -60,7 +58,6 @@ const AR_TITLE = {
   receipt: 'إيصال استلام دفعة',
   refund: 'إيصال استرداد',
   debt: 'إقرار بالمديونية',
-  report: 'تقرير',
 };
 
 /** The garage's header (English · logo · Arabic) and grey title bar, then the document's own line. */
@@ -727,61 +724,6 @@ export async function renderDebt(debtId: string): Promise<Blob> {
         {sig && <Image src={sig} style={{ width: 160, height: 60, objectFit: 'contain', marginTop: 10 }} />}
         <Text>{b.customer.name}</Text>
         <Footer settings={b.settings} lang={lang} />
-      </Page>
-    </Document>
-  ));
-}
-
-/** The report as its screen says it (v1.116): the net profit from the invoices down to the result of the period, then what is not in it. */
-export async function renderReport(r: Report, from: string, to: string, lang: Lang, cats: ExpenseCategory[], kind: 'day' | 'week' | 'month' | 'custom' = 'custom'): Promise<Blob> {
-  const settings = await getSettings();
-  const t = tFor(lang);
-  const row = (label: string, value: string, strong = false) => (
-    <View style={[s.between, s.td]}>
-      <Text style={strong ? s.bold : undefined}>{label}</Text>
-      <Text style={strong ? s.bold : undefined}>{value}</Text>
-    </View>
-  );
-  // (Never «−0.00».)
-  const a = (f: number) => formatAed(f || 0, lang);
-  return render((fam) => (
-    <Document title="report">
-      <Page size="A4" style={[s.page, { fontFamily: fam }]}>
-        <Header settings={settings} title={t('report.title')} ar={AR_TITLE.report} sub={`${formatDate(from)} – ${formatDate(to)}`} />
-        {/* Every sum with VAT, as on the screen (v0.22). */}
-        {row(`${t('fin.profit.invoices')} · ${r.jobs.length}`, a(r.revenueGross))}
-        {r.writtenOffGross > 0 && row(t('fin.profit.waived'), a(-r.writtenOffGross))}
-        {row(t('fin.profit.costs'), a(-r.jobCosts.total))}
-        {r.otherIncome !== 0 && row(t('fin.profit.fromInvoices'), a(r.invoicesProfit))}
-        {r.otherIncome !== 0 && row(t('fin.profit.other'), a(r.otherIncome))}
-        {row(t('fin.profit.title'), a(r.net), true)}
-        {row(t('fin.profit.general'), a(-r.general))}
-        {row(t(`fin.profit.result.${kind}`), a(r.result), true)}
-        {(r.otherCars.gross > 0 || r.oldInvoicesPaid > 0) && <Text style={s.h2}>{t('fin.profit.outside')}</Text>}
-        {r.otherCars.gross > 0 && row(`${t('fin.profit.cars')} (${t('fin.profit.carsWhy')})`, a(r.otherCars.gross))}
-        {r.oldInvoicesPaid > 0 && row(t('fin.profit.old'), a(r.oldInvoicesPaid))}
-        <Text style={s.h2}>{t('report.revenueSplit')}</Text>
-        {row(t('item.kind.labor'), a(r.laborGross))}
-        {row(t('item.kind.part'), a(r.partsGross))}
-        {row(t('report.other'), a(r.otherGross))}
-        {row(t('report.avgTicket'), a(r.averageTicketGross))}
-        {row(t('report.received'), String(r.ordersReceived))}
-        {row(t('report.delivered'), String(r.ordersDelivered))}
-        <Text style={s.h2}>{t('report.paymentsTitle')}</Text>
-        {row(t('payment.method.cash'), a(r.payments.cash))}
-        {row(t('payment.method.card'), a(r.payments.card))}
-        {row(t('payment.method.transfer'), a(r.payments.transfer))}
-        {r.payments.cheque !== 0 && row(t('payment.method.cheque'), a(r.payments.cheque))}
-        {r.payments.outside !== 0 && row(t('payment.method.outside'), a(r.payments.outside))}
-        {row(t('report.cashDiff'), a(r.cashDiffFils))}
-        {(r.generalByCategory.length > 0 || r.generalBack !== 0) && <Text style={s.h2}>{t('fin.profit.general')}</Text>}
-        {r.generalByCategory.map((c) => {
-          const cat = cats.find((x) => x.id === c.categoryId);
-          return <View key={c.categoryId}>{row(cat ? (lang === 'ru' ? cat.nameRu : cat.nameEn) : c.categoryId, a(c.gross))}</View>;
-        })}
-        {r.generalBack !== 0 && row(t('report.back'), a(-r.generalBack))}
-        <Text style={[s.muted, { marginTop: 8 }]}>{t('report.note')}</Text>
-        <Footer settings={settings} lang={lang} />
       </Page>
     </Document>
   ));

@@ -5,6 +5,8 @@
  * the point, the landmarks, a photo) — never where the phone is. Pure: what the point is, its links, the message's words.
  */
 
+import type { Lang, Settings } from './types';
+
 export interface Point {
   lat: number;
   lng: number;
@@ -77,6 +79,35 @@ export function placeMessage(g: { name?: string; address?: string; landmarks?: s
   ].filter(([, url]) => !!url);
   for (const [name, url] of maps) lines.push('', `${name}: ${url}`);
   return lines.join('\n');
+}
+
+/** The message's own words, in the language of the person it goes to (the server says them too — it has no dictionary of the app's). */
+export const PLACE_WORDS: Record<Lang, PlaceWords> = {
+  en: { title: 'Our location', landmarks: 'Landmarks' },
+  ru: { title: 'Наш адрес', landmarks: 'Ориентиры' },
+};
+
+export interface GaragePlace {
+  text: string;
+  /** What the garage's place is sent with: its photo (a data URL), WhatsApp's own pin. */
+  photo?: string;
+  pin?: Point & { name?: string; address?: string; url?: string };
+}
+
+/**
+ * The garage's place as it is sent (v1.120: one for «/» and for the server that answers «send location» by itself — the same words,
+ * photo and pin). Nothing known of it in the settings (no point, no link, no address) — none.
+ */
+export function garagePlaceOf(s: Partial<Pick<Settings, 'name' | 'address' | 'googleMapsUrl' | 'place'>> | undefined, lang: Lang): GaragePlace | undefined {
+  if (!s) return undefined;
+  const point = s.place?.point ?? pointIn(s.googleMapsUrl);
+  if (!point && !s.googleMapsUrl?.trim() && !s.address?.trim()) return undefined;
+  const links = placeLinks(point, { name: s.name, maps: s.googleMapsUrl });
+  return {
+    text: placeMessage({ name: s.name, address: s.address, landmarks: s.place?.landmarks }, links, PLACE_WORDS[lang]),
+    photo: s.place?.photo || undefined,
+    pin: point && { lat: point.lat, lng: point.lng, name: s.name, address: s.address, url: links.google },
+  };
 }
 
 /** A «/» typed at the start of an empty field: the commands it may mean (only the garage's place now). */

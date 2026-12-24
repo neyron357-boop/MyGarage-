@@ -12,6 +12,7 @@ import { startWaAuto } from './waAuto';
 import { startWaOutbox } from './waOutbox';
 import { startSentMarks } from './waSentMarks';
 import { startWaRequests } from './waRequest';
+import { startPlaceAsk } from './placeAsk';
 import { startDailySummary } from './dailySummary';
 import { startNewsWatch } from './newsWatch';
 import { startStockNews } from './stockNews';
@@ -30,6 +31,7 @@ export function startWaAutomation() {
   void fillPriceBook().catch(() => undefined);
   // A customer's request made a job of «Заявки» (v0.90, #69) — on the main device.
   startWaRequests();
+  startPlaceAsk();
   // The owner's summary of the day in the evening (audit 27/11) — on the main device, through «Проверить и отправить».
   startDailySummary();
   // v0.97: what happened, told at once — a customer's answer to the quote, a payment's proof (services/newsWatch.ts).
