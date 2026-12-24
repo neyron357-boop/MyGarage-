@@ -2106,6 +2106,12 @@ html.desk .supplier-filters .chip-row {
 }
 
 /* v0.69: a customer's card with six tiles — one row on a PC; «По месяцам» — the months beside the month open. */
+html.desk .debt-actions[data-n='3+2'] {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+html.desk .debt-actions[data-n='3+2'] .action-tile:nth-child(n) {
+  grid-column: auto;
+}
 html.desk .debt-actions[data-n='6'] {
   grid-template-columns: repeat(6, minmax(0, 1fr));
 }

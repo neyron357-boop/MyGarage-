@@ -7533,6 +7533,16 @@ button.kpi-tab .eyebrow {
 .debt-actions[data-n='5'] {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
+/* Three and two (v1.119: «PDF» beside «Платежи» of someone who paid for the garage): five in a row broke «WhatsApp» in two. */
+.debt-actions[data-n='3+2'] {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.debt-actions[data-n='3+2'] .action-tile {
+  grid-column: span 2;
+}
+.debt-actions[data-n='3+2'] .action-tile:nth-child(n + 4) {
+  grid-column: span 3;
+}
 .debt-actions .action-tile {
   min-height: 78px;
   padding: 10px 4px 8px;
@@ -9752,12 +9762,20 @@ html.desk .mark-layer-body {
   text-align: left;
   color: var(--mantine-color-text);
 }
+/* All of it done (v1.119). */
+.day-checks[data-ok] {
+  background: color-mix(in srgb, var(--mantine-color-green-6) 10%, transparent);
+}
 button.day-check {
   min-height: 44px;
   cursor: pointer;
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
   text-underline-offset: 3px;
+}
+/* v1.119: the invoice's photo, added right under the words that miss it. */
+.day-check-photo {
+  padding: 2px 0 4px 26px;
 }
 /* The owner's check: its four figures. */
 .owner-figures {
@@ -9795,6 +9813,9 @@ button.day-check {
 }
 .owner-figure[data-tone='good'] .owner-figure-value {
   color: var(--mantine-color-green-7);
+}
+.owner-figure[data-tone='warn'] .owner-figure-value {
+  color: var(--mantine-color-orange-7);
 }
 .owner-figure[data-tone='bad'] .owner-figure-value {
   color: var(--mantine-color-red-7);

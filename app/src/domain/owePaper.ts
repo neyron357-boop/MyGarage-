@@ -1,0 +1,167 @@
+import { creditMonths } from './debts';
+import { paperLineText, paperOf } from './paperLines';
+import type { CreditPayment, Expense, PayMethod } from './types';
+
+/*
+ * What the garage owes one of its creditors, laid out for the owner who pays it (v1.119, the owner's notes №141–№142: «один файл пдф с
+ * инвойсами и информациями за что… чтобы понимал, за что была задолженность»; «частичная оплата кредита, нужно также понятный пдф»):
+ * each purchase on credit still owed — what was bought, the paper's number, what it came to, what was paid towards it and when, what is
+ * left. The sums are «Мы должны»' own (services/debts.ts); the file — services/owePaper.ts, pdf/owePaper.tsx. Pure.
+ */
+
+export interface OwePaid {
+  id: string;
+  /** Written as more than one: the same sum over two parts of this purchase (`onePaperOnce`). */
+  also?: string[];
+  /** YYYY-MM-DD */
+  date: string;
+  method: PayMethod;
+  fils: number;
+  /** The whole sum handed over then, when it went to more than this purchase (`paySupplier` spreads one sum over several). */
+  wholeFils?: number;
+  /** Paid at the shop, the rest left on credit (an expense paid in parts, v0.58): the invoice's photo says the whole sum. */
+  atPurchase?: boolean;
+}
+
+export interface OweRow {
+  id: string;
+  /** YYYY-MM-DD */
+  date: string;
+  categoryId: string;
+  /** The paper's number, «#5550101». */
+  number?: string;
+  /** What was bought: the paper's positions, «PADS ×2». */
+  items: string[];
+  /** Positions left out of `items` (they are on the invoice itself). */
+  more: number;
+  /** What the manager typed beside the number. */
+  note?: string;
+  orderId?: string;
+  vehicleId?: string;
+  customerId?: string;
+  /** The invoice's whole sum: what was left on credit and what was paid at the shop. */
+  totalFils: number;
+  /** Another part of the same invoice is owed apart (to somebody else): `totalFils` is this part's, the invoice's — with it. */
+  apartFils?: number;
+  paidFils: number;
+  leftFils: number;
+  paid: OwePaid[];
+}
+
+export interface OwePaper {
+  /** The oldest first. */
+  rows: OweRow[];
+  /** By month — only when there are two or more (a supplier's monthly account); else none. */
+  months: { month: string; leftFils: number; ids: string[] }[];
+  totalFils: number;
+  paidFils: number;
+  leftFils: number;
+}
+
+/** A purchase with more positions than this names the first ones and says how many more there are. */
+export const MOST_ITEMS = 10;
+/** Parts of one sum are written one right after another (`payCreditsNow`); two sums typed by hand are never this close. */
+const AT_ONCE_MS = 5_000;
+
+type Paid = Pick<CreditPayment, 'id' | 'date' | 'method' | 'amountFils' | 'paidAt' | 'voidedAt'>;
+type Bought = Pick<Expense, 'id' | 'date' | 'createdAt' | 'categoryId' | 'amountFils' | 'note' | 'lines' | 'receiptMediaId' | 'orderId' | 'vehicleId' | 'customerId'>;
+
+/**
+ * The purchases to lay out: two parts of one paper both on credit (an expense paid in parts, one of them put on credit later) are one
+ * purchase — its invoice's sum is said once; the other part paid off already counts as paid. `owed` — those picked, `all` — every
+ * credit of the same creditor. `ids` — the parts of each.
+ */
+export function onePaperOnce<E extends { id: string; amountFils: number; splitId?: string }, P>(owed: readonly { expense: E; paid: readonly P[]; leftFils: number }[], all: readonly { expense: E; paid: readonly P[]; leftFils: number }[] = owed): { expense: E; paid: P[]; leftFils: number; ids: string[] }[] {
+  const done = new Set<string>();
+  return owed.flatMap((c) => {
+    if (done.has(c.expense.id)) return [];
+    const { splitId } = c.expense;
+    const parts = [c, ...(splitId ? all.filter((x) => x.expense.splitId === splitId && x.expense.id !== c.expense.id) : [])];
+    for (const x of parts) done.add(x.expense.id);
+    return [{ expense: { ...c.expense, amountFils: parts.reduce((s, x) => s + x.expense.amountFils, 0) }, paid: parts.flatMap((x) => x.paid), leftFils: parts.reduce((s, x) => s + x.leftFils, 0), ids: parts.map((x) => x.expense.id) }];
+  });
+}
+
+/** The part of a purchase paid at the shop itself (the credit is the rest of it). */
+export type PaidThere = Pick<Expense, 'id' | 'date' | 'amountFils'> & { method: PayMethod };
+
+/** The payments as they were handed over: the same day and way, written one right after another — one sum. By day, then as written. */
+function handedOver(payments: readonly Paid[]): Paid[][] {
+  const runs: Paid[][] = [];
+  for (const p of payments.filter((x) => !x.voidedAt).sort((a, b) => a.paidAt.localeCompare(b.paidAt) || a.id.localeCompare(b.id))) {
+    const run = runs[runs.length - 1];
+    const last = run?.[run.length - 1];
+    if (last && last.date === p.date && last.method === p.method && Date.parse(p.paidAt) - Date.parse(last.paidAt) <= AT_ONCE_MS) run.push(p);
+    else runs.push([p]);
+  }
+  return runs.sort((a, b) => a[0].date.localeCompare(b[0].date) || a[0].paidAt.localeCompare(b[0].paidAt));
+}
+
+/** The whole sum each payment was a part of. */
+export function paidAtOnce(payments: readonly Paid[]): Map<string, number> {
+  return new Map(
+    handedOver(payments).flatMap((run) => {
+      const sum = run.reduce((s, p) => s + p.amountFils, 0);
+      return run.map((p) => [p.id, sum] as const);
+    }),
+  );
+}
+
+/** «#5550101», «# 90344», and a number read with its letters before it, «#CR 10254» — not «#90317 by taxi». */
+const NUMBER = /^#\s*(?:\p{L}{1,8}\.?\s+(?=\S*\d))?\S{1,24}$/u;
+
+/** The paper's number and the words beside it, out of an expense's note: «#5550101 · by taxi» → «#5550101», «by taxi». */
+export function numberAndNote(note: string | undefined): { number?: string; note?: string } {
+  const pieces = (note ?? '').split(' · ').map((p) => p.trim()).filter(Boolean);
+  const number = NUMBER.test(pieces[0] ?? '') ? pieces.shift()!.replace(/^#\s+/, '#') : undefined;
+  return { ...(number ? { number } : {}), ...(pieces.length ? { note: pieces.join(' · ') } : {}) };
+}
+
+/**
+ * `credits` — the purchases to lay out (one creditor's, still owed); `payments` — every payment made to him, those of the purchases paid
+ * off already too: one sum over several purchases is said whole. `there` — the parts of a purchase paid at the shop; `apartFils` — its
+ * parts owed to somebody else.
+ */
+export function owePaper(credits: readonly { expense: Bought; paid: readonly Paid[]; leftFils: number; there?: readonly PaidThere[]; apartFils?: number }[], payments: readonly Paid[] = []): OwePaper {
+  const known = new Map([...payments, ...credits.flatMap((c) => c.paid)].map((p) => [p.id, p]));
+  const whole = paidAtOnce([...known.values()]);
+  const sorted = [...credits].sort((a, b) => a.expense.date.localeCompare(b.expense.date) || a.expense.createdAt.localeCompare(b.expense.createdAt) || a.expense.id.localeCompare(b.expense.id));
+  const rows = sorted.map(({ expense: e, paid, leftFils, there = [], apartFils }): OweRow => {
+    const totalFils = e.amountFils + there.reduce((s, p) => s + p.amountFils, 0);
+    const paper = paperOf(e);
+    const items = paper.lines.map(paperLineText);
+    // (one position over the limit is said, not «+1»)
+    const shown = items.length > MOST_ITEMS + 1 ? items.slice(0, MOST_ITEMS) : items;
+    return {
+      id: e.id,
+      date: e.date,
+      categoryId: e.categoryId,
+      ...numberAndNote(paper.note),
+      items: shown,
+      more: items.length - shown.length,
+      ...(e.orderId ? { orderId: e.orderId } : {}),
+      ...(e.vehicleId ? { vehicleId: e.vehicleId } : {}),
+      ...(e.customerId ? { customerId: e.customerId } : {}),
+      totalFils,
+      ...(apartFils ? { apartFils } : {}),
+      paidFils: totalFils - leftFils,
+      leftFils,
+      paid: [
+        ...there.map((p) => ({ id: p.id, date: p.date, method: p.method, fils: p.amountFils, atPurchase: true })),
+        ...handedOver(paid).map(([p, ...also]) => {
+          const fils = [p, ...also].reduce((s, x) => s + x.amountFils, 0);
+          return { id: p.id, ...(also.length ? { also: also.map((x) => x.id) } : {}), date: p.date, method: p.method, fils, ...((whole.get(p.id) ?? 0) > fils ? { wholeFils: whole.get(p.id) } : {}) };
+        }),
+      ],
+    };
+  });
+  const months = creditMonths(sorted);
+  const sum = (of: (r: OweRow) => number) => rows.reduce((s, r) => s + of(r), 0);
+  return {
+    rows,
+    months: months.length > 1 ? months.map((m) => ({ month: m.month, leftFils: m.leftFils, ids: m.credits.map((c) => c.expense.id) })) : [],
+    totalFils: sum((r) => r.totalFils),
+    paidFils: sum((r) => r.paidFils),
+    leftFils: sum((r) => r.leftFils),
+  };
+}

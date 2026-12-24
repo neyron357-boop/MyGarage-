@@ -38,6 +38,7 @@ import { SimpleGrid } from '../../ui/SimpleGrid';
 import { EntryDetails } from './LedgerTab';
 import { EntrySheet, PursePicker, wayLabel, type EntryPreset } from './MoneyEntry';
 import { ExpenseSeller } from './ExpenseSeller';
+import { OwePaperSheet } from './OwePaper';
 import { Proofs } from './Proofs';
 import { EntryWritten } from './WrittenAt';
 import { ExpenseOwedTo, LenderSheet } from './OwedTo';
@@ -384,7 +385,7 @@ export function CompanyDebtList({ list, cats, onOpen }: { list: CompanyDebt[]; c
  * oldest first — for a person, where each was bought — and the ones paid off already under them; «Оплата» — one sum to
  * him, spread over his credits the oldest first; WhatsApp; a person's name and phone («Контакт»).
  */
-const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onContact }: { c: Creditor<CompanyDebt>; catName: (id: string) => string; onOpen: (expenseId: string) => void; onPay: (c: Creditor<CompanyDebt>, month?: string) => void; onContact: (c: Creditor<CompanyDebt>) => void }) {
+const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onContact, onPaper }: { c: Creditor<CompanyDebt>; catName: (id: string) => string; onOpen: (expenseId: string) => void; onPay: (c: Creditor<CompanyDebt>, month?: string) => void; onContact: (c: Creditor<CompanyDebt>) => void; onPaper: (key: string) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
@@ -484,7 +485,7 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
             ))}
           </div>
         )}
-        <div className="debt-actions">
+        <div className="debt-actions" data-n={phone && c.lender ? '3+2' : phone || c.lender ? 4 : 3}>
           <button type="button" className="action-tile" data-pay-supplier onClick={() => onPay(c)}>
             <span className="tile-icon" style={{ '--c': 'var(--mantine-color-red-6)' } as React.CSSProperties}>
               <IconCash size={21} stroke={1.9} aria-hidden />
@@ -497,6 +498,13 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
               <IconReceipt size={21} stroke={1.9} aria-hidden />
             </span>
             <span>{t('debtPays.tile')}</span>
+          </button>
+          {/* What for and how much, for the owner who pays it (v1.119, №141–№142): one PDF, the invoices in it. */}
+          <button type="button" className="action-tile" data-owe-paper onClick={() => onPaper(c.key)}>
+            <span className="tile-icon" style={{ '--c': 'var(--mantine-color-grape-6)' } as React.CSSProperties}>
+              <IconFileTypePdf size={21} stroke={1.9} aria-hidden />
+            </span>
+            <span>{t('owePaper.tile')}</span>
           </button>
           {phone && (
             <button type="button" className="action-tile" onClick={() => openWhatsApp(phone)}>
@@ -643,16 +651,18 @@ export function CreditorList({ creditors, loose, cats, onOpen }: { creditors: Cr
   const catName = useCategoryName(cats);
   const [pay, setPay] = useState<{ c: Creditor<CompanyDebt>; months: string[] } | null>(null);
   const [contact, setContact] = useState<Creditor<CompanyDebt> | null>(null);
+  const [paper, setPaper] = useState<string | null>(null);
   return (
     <>
       <Stack gap="md" className="debt-cards">
         {creditors.map((c) => (
-          <CreditorCard key={c.key} c={c} catName={catName} onOpen={onOpen} onPay={(c, month) => setPay({ c, months: month ? [month] : [] })} onContact={setContact} />
+          <CreditorCard key={c.key} c={c} catName={catName} onOpen={onOpen} onPay={(c, month) => setPay({ c, months: month ? [month] : [] })} onContact={setContact} onPaper={setPaper} />
         ))}
         {loose.length > 0 && <CompanyDebtList list={loose} cats={cats} onOpen={onOpen} />}
       </Stack>
       <SheetFor value={pay} keyboard={(p) => !p.months.length}>{(p, o) => <SupplierPaySheet c={p.c} months={p.months} opened={o} onClose={() => setPay(null)} />}</SheetFor>
       <SheetFor value={contact?.lender}>{(l, o) => <LenderSheet lender={l} opened={o} onClose={() => setContact(null)} />}</SheetFor>
+      <SheetFor value={paper}>{(key, o) => <OwePaperSheet pick={{ key }} opened={o} onClose={() => setPaper((p) => (p === key ? null : p))} />}</SheetFor>
     </>
   );
 }
@@ -672,6 +682,7 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
   const [method, setMethod] = useState<PayMethod>('cash');
   const [date, setDate] = useState(dubaiDate());
   const [shown, setShown] = useState<string | null>(null);
+  const [paper, setPaper] = useState(false);
   const left = data?.d?.leftFils;
   // The whole remainder is offered once, when the sheet opens (a part is typed over it). After a payment the sheet closes
   // (v1.18.3, audit Д4: it stayed with the rest typed in — a second tap paid again).
@@ -741,6 +752,12 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
               </List>
             </Box>
           )}
+          {/* This one alone, for the owner (v1.119, №142: «частичная оплата кредита — тоже понятный PDF»). */}
+          {d.leftFils > 0 && (
+            <Button variant="light" fullWidth leftSection={<IconFileTypePdf size={19} />} onClick={() => setPaper(true)} data-owe-paper>
+              {t('owePaper.button')}
+            </Button>
+          )}
           {d.leftFils > 0 ? (
             <>
               <MoneyInput label={t('common.amount')} value={amount} onChange={setAmount} big />
@@ -786,6 +803,7 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
         </Stack>
       )}
       <SheetFor value={entry}>{(e, o) => <EntryDetails opened={o} entry={e} label={t('cashReason.credit_payment')} cats={data?.cats} onClose={() => setShown(null)} onReport={() => (setShown(null), onClose())} />}</SheetFor>
+      <LazySheet opened={paper}>{(o) => <OwePaperSheet pick={{ expenseId }} opened={o} onClose={() => setPaper(false)} />}</LazySheet>
     </Modal>
   );
 }
