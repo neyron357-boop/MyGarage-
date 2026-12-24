@@ -2,7 +2,7 @@ import { Box, Button, Group, Modal, Stack, Text, Tooltip } from '@mantine/core';
 import { IconChartBar, IconChevronDown, IconDownload, IconFileTypePdf, IconShare } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { expenseEntry } from '../../domain/ledger';
-import type { JobResult } from '../../domain/reports';
+import type { JobResult, OtherCar } from '../../domain/reports';
 import type { Expense, ExpenseCategory } from '../../domain/types';
 import { likelyJobsFor, type JobOption } from '../../services/receipts';
 import { SheetFor } from '../../ui/lazy';
@@ -33,7 +33,7 @@ import '../money/tracker/tracker.css';
 
 /*
  * «Отчёт»: the net profit and what each figure of it is made of (made over in v1.116 with the profit itself — the owner, 24/12). On top the
- * same card as on the Money Tracker, the same days; under it the invoices one by one — a car, its invoice, what it cost, what is left — then
+ * same card as on the Money Tracker, the same days; under it the invoices paid, one by one (v1.117: only those) — a car, what was paid, what it cost, what is left — then
  * the garage's own expenses by category, what was bought for other cars, other money in. Everything else the page ever said (work and parts of
  * the revenue, money by its ways, cars, the average ticket) is folded under «Другие показатели».
  */
@@ -92,40 +92,39 @@ function LooseExpense({ id, suggest, cats, label, opened, onClose }: { id: strin
   return <EntryDetails entry={{ ...expenseEntry(e), cashAfter: 0, cardAfter: 0 }} label={label} cats={cats} opened={opened} onClose={onClose} suggest={e.orderId ? [] : suggest} />;
 }
 
-type Only = 'all' | 'noCost' | 'loss' | 'unpaid';
+type Only = 'all' | 'noCost' | 'loss';
 const ONLY: Record<Only, (j: JobResult) => boolean> = {
   all: () => true,
   noCost: (j) => j.noCost > 0,
   loss: (j) => j.profit < 0,
-  unpaid: (j) => j.unpaid > 0,
 };
 
 const dm = (day: string) => `${day.slice(8)}/${day.slice(5, 7)}`;
 
-/** One invoice: the car, «23/12 · INV-2026-319», what it came to less what the car cost — and what is left of it. */
+/** One invoice paid: the car, «23/12 · INV-2026-319», what was paid less what the car cost — and what is left of it. */
 const JobLine = memo(function JobLine({ j, car, onOpen }: { j: JobResult; car?: ReportCar; onOpen: (orderId: string) => void }) {
   const { t } = useTranslation();
-  const flags = [j.noCost ? t('report.flag.noCost') : '', j.waived ? t('report.flag.waived', { sum: plain(j.waived) }) : '', j.unpaid ? t('fin.profit.unpaid', { sum: plain(j.unpaid) }) : ''].filter(Boolean);
+  const says = [j.part ? t('report.flag.part', { paid: plain(j.part.paid), of: plain(j.part.invoiced) }) : '', j.free ? t('report.flag.free') : '', j.toOwner ? t('report.flag.toOwner') : '', j.stock ? t('report.flag.stock', { sum: plain(j.stock) }) : ''].filter(Boolean);
   return (
     <button type="button" className="fin-job tap" onClick={() => onOpen(j.orderId)} data-route={`/orders/${j.orderId}`} data-report-job={j.orderId} data-fils={j.profit}>
       {car ? <CarThumb vehicleId={car.vehicleId} visit={car.visit} w={52} h={40} /> : <span className="car-thumb" style={{ width: 52, height: 40 }} />}
       <span className="fin-job-what">
         <span className="fin-job-line">
           <span className="fin-job-title">{car?.title || j.number}</span>
-          <span className="fin-job-fils tnum" data-tone={j.profit < 0 ? 'bad' : 'good'}>
+          <span className="fin-job-fils tnum" data-tone={j.profit < 0 ? 'bad' : j.profit > 0 ? 'good' : undefined}>
             {signedPlain(j.profit)}
           </span>
         </span>
         <span className="fin-job-line fin-job-sub tnum">
           <span>{`${dm(j.day)} · ${j.number}`}</span>
           <span>
-            {plain(j.invoiced - j.waived)} − {plain(j.spent)}
+            {plain(j.received)} − {plain(j.spent)}
           </span>
         </span>
-        {j.stock ? <span className="fin-job-sub">{t('report.flag.stock', { sum: plain(j.stock) })}</span> : null}
-        {flags.length ? (
+        {says.length ? <span className="fin-job-sub">{says.join(' · ')}</span> : null}
+        {j.noCost ? (
           <span className="fin-job-sub" data-tone="warn">
-            {flags.join(' · ')}
+            {t('report.flag.noCost')}
           </span>
         ) : null}
       </span>
@@ -135,7 +134,7 @@ const JobLine = memo(function JobLine({ j, car, onOpen }: { j: JobResult; car?: 
 
 function Invoices({ jobs, cars, only, onOnly, onOpen }: { jobs: JobResult[]; cars?: Map<string, ReportCar>; only: Only; onOnly: (o: Only) => void; onOpen: (orderId: string) => void }) {
   const { t } = useTranslation();
-  const chips = (['noCost', 'loss', 'unpaid'] as const).map((k) => ({ k, n: jobs.filter(ONLY[k]).length })).filter((x) => x.n > 0);
+  const chips = (['noCost', 'loss'] as const).map((k) => ({ k, n: jobs.filter(ONLY[k]).length })).filter((x) => x.n > 0);
   // (A chip whose last car was put right is gone — and the list is whole again.)
   const now: Only = only !== 'all' && !chips.some((x) => x.k === only) ? 'all' : only;
   const shown = now === 'all' ? jobs : jobs.filter(ONLY[now]);
@@ -143,22 +142,19 @@ function Invoices({ jobs, cars, only, onOnly, onOpen }: { jobs: JobResult[]; car
   const FEW = 8;
   const { limit, more } = useMoreRows(shown.length, now, 24);
   const open = whole || now !== 'all' || shown.length <= FEW + 2;
-  // The title is what its sum is: what the invoices left — of the unpaid ones, what is still owed; under it — how it comes out of the figures above.
+  // The title is what its sum is: what the invoices left; under it — how it comes out of the figures above.
   const add = (f: (j: JobResult) => number) => shown.reduce((s, j) => s + f(j), 0);
-  const sum = add((j) => (now === 'unpaid' ? j.unpaid : j.profit));
-  const [invoiced, waived, spent] = [add((j) => j.invoiced), add((j) => j.waived), add((j) => j.spent)];
+  const sum = add((j) => j.profit);
   return (
     <div className="fin-card fin-jobs" data-report-invoices>
       <div className="fin-card-title fin-card-sum">
-        {`${t(now === 'unpaid' ? 'report.unpaidTitle' : 'fin.profit.fromInvoices')}\u00a0·\u00a0${shown.length}`}
+        {`${t('fin.profit.fromInvoices')}\u00a0·\u00a0${shown.length}`}
         <span className="tnum" data-tone={sum < 0 ? 'bad' : undefined} data-report-sum={sum}>
           {plain(sum)}
         </span>
       </div>
       <div className="fin-job-sub fin-jobs-how tnum" data-report-how>
-        {plain(invoiced)}
-        {waived ? ` − ${plain(waived)}` : ''} − {plain(spent)}
-        {now === 'unpaid' ? ` = ${plain(invoiced - waived - spent)}` : ''}
+        {plain(add((j) => j.received))} − {plain(add((j) => j.spent))}
       </div>
       {chips.length > 0 && (
         <div className="chip-row fade-row" data-own-swipe>
@@ -215,7 +211,7 @@ export function ReportsPage() {
   const [others, setOthers] = useState(false);
   const data = useCalmQuery(REPORT_TABLES, loadReportRecords, [], 1000);
   const r = useMemo(() => (data ? reportFor(data, f, tt) : undefined), [data, f, tt]);
-  const ids = useMemo(() => (r ? [...r.jobs.map((j) => j.orderId), ...r.otherCars.jobs.map((c) => c.orderId)] : []), [r]);
+  const ids = useMemo(() => (r ? [...r.jobs.map((j) => j.orderId), ...r.otherCars.jobs.map((c) => c.orderId), ...r.prepaid.jobs.map((c) => c.orderId)] : []), [r]);
   const cars = useCalmQuery(['orders', 'vehicles'], () => loadReportCars(ids), [ids.join()], 1000);
   const incomeLabel = useIncomeLabel(useIncomeCategories());
   // (Its own cards: another tab of the computer may hold a report too.)
@@ -226,6 +222,11 @@ export function ReportsPage() {
   }, []);
   const onNoCost = useCallback(() => {
     setOnly('noCost');
+    show('invoices');
+  }, [show]);
+  // (All of them: a filter left on the list would say another sum than the figure tapped.)
+  const onInvoices = useCallback(() => {
+    setOnly('all');
     show('invoices');
   }, [show]);
   const openJob = useCallback((id: string) => navigate(`/orders/${id}`), [navigate]);
@@ -310,17 +311,35 @@ export function ReportsPage() {
       `payments-${f}-${tt}.csv`,
     );
   };
-  const empty = !r.jobs.length && [r.oldInvoicesPaid, r.otherIncome, r.expensesGross, r.general, r.ordersReceived, r.ordersDelivered, r.cashDiffFils, ...Object.values(r.payments)].every((x) => x === 0);
+  const empty = !r.jobs.length && [r.oldInvoicesPaid, r.prepaid.gross, r.otherIncome, r.expensesGross, r.general, r.ordersReceived, r.ordersDelivered, r.cashDiffFils, ...Object.values(r.payments)].every((x) => x === 0);
   const tracker = (of: string, cat?: string) => navigate(`/money/tracker?${periodQuery(asked)}&tab=expenses&of=${of}${cat ? `&cat=${encodeURIComponent(cat)}` : ''}`);
   const general = r.generalByCategory.filter((c) => c.gross > 0);
   const card = (
     <ProfitCard
       r={r}
       kind={asked.kind}
-      links={{ onInvoices: () => show('invoices'), onOther: () => show('other'), onGeneral: () => show('general'), onCars: () => show('cars'), onOld: () => navigate(`/money/payments?by=payment&of=old&from=${f}&to=${tt}`), onNoCost, onLoose: () => setLooseOpen(true) }}
+      links={{ onInvoices, onOther: () => show('other'), onGeneral: () => show('general'), onCars: () => show('cars'), onOld: () => navigate(`/money/payments?by=payment&of=old&from=${f}&to=${tt}`), onPrepaid: () => show('prepaid'), onNoCost, onLoose: () => setLooseOpen(true) }}
     />
   );
   const invoices = r.jobs.length > 0 && <Invoices jobs={r.jobs} cars={cars} only={only} onOnly={setOnly} onOpen={openJob} />;
+  const standing = (c: OtherCar) =>
+    c.paidOn ? t('report.paidOn', { date: formatDate(c.paidOn) }) : c.free ? t('report.flag.free') : c.part ? t('report.flag.part', { paid: plain(c.part.paid), of: plain(c.part.invoiced) }) : t(c.invoiced ? 'report.notPaid' : 'report.noInvoice');
+  // A car with a sum beside it: spent on one not paid yet, paid for one with no invoice yet.
+  const carLine = (id: string, sum: number, sub: string, to: string) => {
+    const car = cars?.get(id);
+    return (
+      <button key={id} type="button" className="fin-job tap" onClick={() => navigate(to)} data-route={to} data-report-car={id}>
+        {car ? <CarThumb vehicleId={car.vehicleId} visit={car.visit} w={52} h={40} /> : <span className="car-thumb" style={{ width: 52, height: 40 }} />}
+        <span className="fin-job-what">
+          <span className="fin-job-line">
+            <span className="fin-job-title">{car?.title || '—'}</span>
+            <span className="fin-job-fils tnum">{plain(sum)}</span>
+          </span>
+          <span className="fin-job-sub">{sub}</span>
+        </span>
+      </button>
+    );
+  };
   const rest = (
     <>
       {(general.length > 0 || r.general !== 0) && (
@@ -339,21 +358,16 @@ export function ReportsPage() {
             {t('fin.profit.cars')}
             <span className="tnum">{plain(r.otherCars.gross)}</span>
           </div>
-          {r.otherCars.jobs.map((c) => {
-            const car = cars?.get(c.orderId);
-            return (
-              <button key={c.orderId} type="button" className="fin-job tap" onClick={() => navigate(`/orders/${c.orderId}?tab=expenses`)} data-route={`/orders/${c.orderId}?tab=expenses`} data-report-car={c.orderId}>
-                {car ? <CarThumb vehicleId={car.vehicleId} visit={car.visit} w={52} h={40} /> : <span className="car-thumb" style={{ width: 52, height: 40 }} />}
-                <span className="fin-job-what">
-                  <span className="fin-job-line">
-                    <span className="fin-job-title">{car?.title || '—'}</span>
-                    <span className="fin-job-fils tnum">{plain(c.gross)}</span>
-                  </span>
-                  <span className="fin-job-sub">{c.invoiceDay ? t('report.invoiceOf', { date: formatDate(c.invoiceDay) }) : t('report.noInvoice')}</span>
-                </span>
-              </button>
-            );
-          })}
+          {r.otherCars.jobs.map((c) => carLine(c.orderId, c.gross, standing(c), `/orders/${c.orderId}?tab=expenses`))}
+        </div>
+      )}
+      {r.prepaid.jobs.length > 0 && (
+        <div className="fin-card fin-jobs" data-report-prepaid>
+          <div className="fin-card-title fin-card-sum">
+            {t('fin.profit.prepaid')}
+            <span className="tnum">{plain(r.prepaid.gross)}</span>
+          </div>
+          {r.prepaid.jobs.map((c) => carLine(c.orderId, c.fils, c.countsOn ? t('report.invoiceOf', { date: formatDate(c.countsOn) }) : t('report.noInvoice'), `/orders/${c.orderId}`))}
         </div>
       )}
       {r.otherIncomeBy.length > 0 && (

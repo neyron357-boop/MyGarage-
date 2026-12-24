@@ -732,7 +732,7 @@ export async function renderDebt(debtId: string): Promise<Blob> {
   ));
 }
 
-/** The report as its screen says it (v1.116): the net profit from the invoices down to the result of the period, then what is not in it. */
+/** The report as its screen says it (v1.117): the net profit from the money paid down to the result of the period, then what is not in it. */
 export async function renderReport(r: Report, from: string, to: string, lang: Lang, cats: ExpenseCategory[], kind: 'day' | 'week' | 'month' | 'custom' = 'custom'): Promise<Blob> {
   const settings = await getSettings();
   const t = tFor(lang);
@@ -749,17 +749,17 @@ export async function renderReport(r: Report, from: string, to: string, lang: La
       <Page size="A4" style={[s.page, { fontFamily: fam }]}>
         <Header settings={settings} title={t('report.title')} ar={AR_TITLE.report} sub={`${formatDate(from)} – ${formatDate(to)}`} />
         {/* Every sum with VAT, as on the screen (v0.22). */}
-        {row(`${t('fin.profit.invoices')} · ${r.jobs.length}`, a(r.revenueGross))}
-        {r.writtenOffGross > 0 && row(t('fin.profit.waived'), a(-r.writtenOffGross))}
+        {row([t('fin.profit.invoices'), r.jobs.filter((j) => j.received > 0).length].filter(Boolean).join(' · '), a(r.received))}
         {row(t('fin.profit.costs'), a(-r.jobCosts.total))}
-        {r.otherIncome !== 0 && row(t('fin.profit.fromInvoices'), a(r.invoicesProfit))}
+        {(r.otherIncome !== 0 || r.oldInvoicesPaid !== 0) && row(t('fin.profit.fromInvoices'), a(r.invoicesProfit))}
+        {r.oldInvoicesPaid !== 0 && row(`${t('fin.profit.old')} (${t('fin.profit.oldWhy')})`, a(r.oldInvoicesPaid))}
         {r.otherIncome !== 0 && row(t('fin.profit.other'), a(r.otherIncome))}
         {row(t('fin.profit.title'), a(r.net), true)}
         {row(t('fin.profit.general'), a(-r.general))}
         {row(t(`fin.profit.result.${kind}`), a(r.result), true)}
-        {(r.otherCars.gross > 0 || r.oldInvoicesPaid > 0) && <Text style={s.h2}>{t('fin.profit.outside')}</Text>}
+        {(r.otherCars.gross > 0 || r.prepaid.gross !== 0) && <Text style={s.h2}>{t('fin.profit.outside')}</Text>}
         {r.otherCars.gross > 0 && row(`${t('fin.profit.cars')} (${t('fin.profit.carsWhy')})`, a(r.otherCars.gross))}
-        {r.oldInvoicesPaid > 0 && row(t('fin.profit.old'), a(r.oldInvoicesPaid))}
+        {r.prepaid.gross !== 0 && row(`${t('fin.profit.prepaid')} (${t('fin.profit.prepaidWhy')})`, a(r.prepaid.gross))}
         <Text style={s.h2}>{t('report.revenueSplit')}</Text>
         {row(t('item.kind.labor'), a(r.laborGross))}
         {row(t('item.kind.part'), a(r.partsGross))}

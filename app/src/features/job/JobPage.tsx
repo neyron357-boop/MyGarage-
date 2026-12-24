@@ -1959,6 +1959,8 @@ export function JobPage() {
   const profitRow = profit.known ? (
     <ListRow
       title={<Text span c="dimmed" inherit>{t('job.profit')}</Text>}
+      // v1.117: in the net profit only what is paid — of a job not paid yet it is what will be.
+      subtitle={!b.order.waived && !b.order.imported?.history && (inv ? due : sum.gross - paid) > 0 ? t('job.profitWhenPaid') : undefined}
       right={
         // Hidden from a customer at the screen: an eye and dots until tapped (З7: the blur read as a glitch of drawing).
         profitShown ? (

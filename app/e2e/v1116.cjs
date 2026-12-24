@@ -5,9 +5,11 @@ const { chromium } = require('playwright');
 /*
  * v1.116 — the net profit made over (the owner, 24/12: «внутри инвойса есть расходы на запчасти… вот это разделить, оставить чистую прибыль из
  * инвойса… то, что не касается расходов данного автомобиля, не нужно минусовать из чистой прибыли других автомобилей… показатели понятны одним
- * взглядом»). An invented month typed through the app's own services on a clock set to its days. On a phone and on a PC:
- * - a day: the invoices, what those very cars cost (a part bought the day before too), the profit; the garage's own expenses and the day's
- *   result; what was bought for another car is said and taken off nothing; the month — the sum of its days;
+ * взглядом»); v1.117 the same day — only money that came in («неоплаченных не отображать, не считать… только если оплатили фактически»).
+ * An invented month typed through the app's own services on a clock set to its days. On a phone and on a PC:
+ * - a day: what customers paid, what those very cars cost (a part bought the day before too), the profit; the garage's own expenses and the
+ *   day's result; an invoice not paid is nowhere; what was bought for another car, a prepayment are said and counted in nothing; the month —
+ *   the sum of its days; paid in part — the car's cost first;
  * - every figure tapped opens its own list with the same sum: the invoices, the general expenses, the other cars;
  * - «Отчёт» — the same card, each invoice with its own profit, the same as the job says; its filters; the PDF;
  * - the days as bars: a tap says the day, another opens it; the cash card adds up; nothing past the edge, no errors.
@@ -88,6 +90,7 @@ async function seed(page) {
         await p.labour(o.id, labour);
         if (price) await p.part(o.id, 'BRAKE PADS FRONT', cost, price);
         const inv = await p.quickInvoice(o.id);
+        // (The Sunny and the Hiace owe all of it, the Explorer and the Lexus — a part.)
         if (['Camry', 'Accord', 'Sportage', 'Tucson'].includes(model)) await p.addPayment(o.id, { kind: 'payment', method: 'cash', amountFils: inv.totalFils });
         if (cost && model !== 'Explorer') await p.spend(d, 'parts', cost * 1.05, { orderId: o.id, vendor: 'Noor Spare Parts' });
         return o.id;
@@ -121,7 +124,8 @@ async function seed(page) {
     const o = await p.car('Mazda', 'CX-5', '15008', 'Yasin Malik');
     await p.labour(o.id, 200);
     await p.part(o.id, 'DOOR MIRROR LEFT', null, 380);
-    await p.quickInvoice(o.id);
+    const inv = await p.quickInvoice(o.id);
+    await p.addPayment(o.id, { kind: 'payment', method: 'card', amountFils: inv.totalFils });
     return o.id;
   });
   await day('2027-03-13', async () => {
@@ -151,7 +155,16 @@ async function seed(page) {
     await db.historyInvoices.put({ id: 'h1116', customerId: job.customerId, vehicleId: job.vehicleId, template: 'B', numberKind: 'job', number: 'H-1', date: '2026-10-02', plateRaw: 'K 80226', plate: 'K-80226', vehicleText: 'Hyundai Tucson', lines: [], netFils: 90_000, vatFils: 0, totalFils: 90_000, source: { file: 'x.pdf', sha256: 'x', page: 1 }, importedAt: '' });
     await addDebtPayment({ customerId: job.customerId, amountFils: 90_000, method: 'cash' });
   }, ids.Camry);
-  await until('2027-03-22');
+  await until('2027-03-20');
+  // Paid days after the invoice: whole; more than the car cost; less than it cost.
+  await day('2027-03-20', async ([pajero, explorer, lexus]) => {
+    const p = window.__p;
+    const { db } = await import('/src/db/db.ts');
+    const inv = (await db.invoices.where('orderId').equals(pajero).toArray()).find((i) => i.status === 'issued');
+    await p.addPayment(pajero, { kind: 'payment', method: 'card', amountFils: inv.totalFils });
+    await p.addPayment(explorer, { kind: 'payment', method: 'transfer', amountFils: 300_000 });
+    await p.addPayment(lexus, { kind: 'payment', method: 'cash', amountFils: 100_000 });
+  }, [ids.Pajero, ids.Explorer, ids.ES]);
   // The day of the owner's words. The part of one of its cars was bought the day before.
   ids.water = await day('2027-03-22', async () => {
     const p = window.__p;
@@ -172,6 +185,7 @@ async function seed(page) {
     const n = await p.car('Nissan', 'Patrol', '59972', 'Hala Yusuf');
     await p.part(n.id, 'GEARBOX', 2800, 3600);
     await p.spend('2027-03-23', 'parts', 2940, { orderId: n.id, vendor: 'Gearbox House' });
+    await p.addPayment(n.id, { kind: 'prepayment', method: 'cash', amountFils: 50_000 });
     await p.spend('2027-03-23', 'utilities', 400, { note: 'Water and power' });
     await addIncome({ category: 'sales', amountFils: 12_000, method: 'cash' });
     await addIncome({ category: 'emil', amountFils: 200_000, method: 'cash' });
@@ -270,17 +284,18 @@ async function seed(page) {
       /* ---------- a day ---------- */
       await go(`#/money/tracker?p=day&d=${TODAY}`);
       const d = await card();
-      // 1,470 + 630 invoiced; the water pump 210; 120 of other money; 400 of the garage's own; 2,940 for the Patrol — off nothing.
-      check(d.rows.invoices === 210_000 && d.rows.costs === -21_000, `${name}: the invoices and what those very cars cost (a part of the day before too)`, d);
-      check(d.rows.fromInvoices === 189_000 && d.rows.other === 12_000 && d.net === 201_000, `${name}: the net profit — the invoices' and the other money in; the owner's 2,000 is not earned`, d);
-      check(d.rows.general === -40_000 && d.result === 161_000 && d.rows.result === 161_000, `${name}: the garage's own expenses, the day's result`, d);
+      // 1,470 paid (630 more invoiced — nobody paid it); the water pump 210; 120 of other money; 400 of the garage's own; 2,940 for the Patrol — off nothing.
+      check(d.rows.invoices === 147_000 && d.rows.costs === -21_000, `${name}: what was paid and what that very car cost (a part of the day before too); the invoice not paid is not in it`, d);
+      check(d.rows.fromInvoices === 126_000 && d.rows.other === 12_000 && d.net === 138_000, `${name}: the net profit — the paid invoices' and the other money in; the owner's 2,000 is not earned`, d);
+      check(d.rows.prepaid === 50_000, `${name}: a prepayment waits for its invoice`, d);
+      check(d.rows.general === -40_000 && d.result === 98_000 && d.rows.result === 98_000, `${name}: the garage's own expenses, the day's result`, d);
       check(d.rows.cars === 294_000, `${name}: the Patrol's gearbox — said, taken off nothing`, d);
       await shot('1-day');
       check((await spills()).length === 0, `${name}: a day — nothing past the edge`, await spills());
       await row('cars').click();
       await page.locator('[data-fin-expenses]').waitFor();
       await page.waitForTimeout(500);
-      check((await total()) === 294_000, `${name}: «Куплено для других машин» — its list, the same sum`, await total());
+      check((await total()) === 294_000, `${name}: «Расходы на другие машины» — its list, the same sum`, await total());
       await go(`#/money/tracker?p=day&d=${TODAY}`);
       await row('general').click();
       await page.locator('[data-fin-expenses]').waitFor();
@@ -302,7 +317,12 @@ async function seed(page) {
         return { net: all.reduce((s, x) => s + x.net, 0), result: all.reduce((s, x) => s + x.result, 0) };
       });
       check(days.net === m.net && days.result === m.result, `${name}: the days add up to the month`, [days, m]);
-      check(m.rows.waived < 0 && m.rows.old === 90_000 && m.checks.join() === 'noCost,loose', `${name}: let go, an old invoice paid (not in the profit), what makes it unsure`, m);
+      check(m.rows.old === 90_000 && m.net === m.rows.fromInvoices + 90_000 + m.rows.other && m.checks.join() === 'noCost,loose', `${name}: an old invoice paid — money in, on its own line; what makes it unsure`, m);
+      // Every fils customers paid: in the profit, or waiting for an invoice.
+      const paid = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.payments.toArray()).reduce((s, p) => s + p.amountFils, 0));
+      check(paid === m.rows.invoices + m.rows.prepaid, `${name}: all that customers paid, and nothing they did not`, [paid, m.rows]);
+      const words = await page.locator('[data-fin-profit]').locator('visible=true').first().innerText();
+      check(!/не оплачен|unpaid/i.test(words), `${name}: not a word of what is not paid`, words);
       // The bars: a tap says the day, another opens it.
       const bar = page.locator('[data-fin-bar="2027-03-13"]');
       await bar.scrollIntoViewIfNeeded();
@@ -345,7 +365,7 @@ async function seed(page) {
       await page.waitForTimeout(300);
       const jobs = await page.evaluate(() => [...document.querySelectorAll('[data-report-job]')].map((r) => [r.dataset.reportJob, Number(r.dataset.fils)]));
       const listed = Number(await page.locator('[data-report-sum]').getAttribute('data-report-sum'));
-      check(jobs.length === 13 && listed === m.rows.fromInvoices && jobs.reduce((s, [, f]) => s + f, 0) === listed, `${name}: each invoice with its profit — they add up`, [jobs.length, jobs.reduce((s, [, f]) => s + f, 0)]);
+      check(jobs.length === 10 && ![ids.Sunny, ids.Hiace, ids.kia].some((x) => jobs.some(([id]) => id === x)) && listed === m.rows.fromInvoices && jobs.reduce((s, [, f]) => s + f, 0) === listed, `${name}: each invoice with its profit — they add up`, [jobs.length, jobs.reduce((s, [, f]) => s + f, 0)]);
       const same = await page.evaluate(async (jobs) => {
         const { jobProfit } = await import('/src/domain/profit.ts');
         const { loadOrderBundle } = await import('/src/services/orders.ts');
@@ -355,6 +375,8 @@ async function seed(page) {
         const out = [];
         for (const [id, fils] of jobs) {
           const b = await loadOrderBundle(id);
+          // (Paid in part — not all of it yet.)
+          if (rows.get(id).part) continue;
           const p = jobProfit({ order: b.order, items: b.items, invoices: b.invoices, ...(await loadJobSpending(id)) });
           // (The own shelf's part is said on the row: the job takes its cost off.)
           if (p.profit !== fils - rows.get(id).stock) out.push([b.order.number, p.profit, fils, rows.get(id).stock]);
@@ -362,6 +384,9 @@ async function seed(page) {
         return out;
       }, jobs);
       check(!same.length, `${name}: the profit of an invoice is what its job says`, same);
+      const inPart = await Promise.all([ids.Explorer, ids.ES].map((x) => page.locator(`[data-report-job="${x}"]`).innerText()));
+      // 3,000 paid, the car cost 2,205; 1,000 paid, it cost 1,890: no profit yet, and no loss.
+      check(/795\.00/.test(inPart[0]) && /3,000\.00 − 2,205\.00/.test(inPart[0]) && /1,000\.00 − 1,000\.00/.test(inPart[1]) && /(оплачено|of)/.test(inPart[1]), `${name}: paid in part — the car's cost first`, inPart);
       const pajero = await page.locator(`[data-report-job="${ids.Pajero}"]`).innerText();
       check(/42\.00/.test(pajero), `${name}: a part off the own shelf — said on the row`, pajero);
       await page.locator('[data-report-only="noCost"]').click();
@@ -392,12 +417,27 @@ async function seed(page) {
       });
       fs.writeFileSync(path.join(OUT, `${name}-report.pdf`), Buffer.from(pdf, 'base64'));
       check(pdf.length > 5000, `${name}: the PDF`);
+      // The prepayment: its car on «Отчёт».
+      await go('#/money/tracker?p=month&m=2027-03');
+      await row('prepaid').click();
+      await page.locator(`[data-report-prepaid] [data-report-car="${ids.patrol}"]`).waitFor();
+      await page.waitForTimeout(1300);
+      await shot('6-prepaid');
+      check((await spills()).length === 0, `${name}: the other cars, the prepayment — nothing past the edge`, await spills());
+      // What the job itself says: its profit is still to come.
+      await page.goto(`${BASE}#/orders/${ids.Sunny}`);
+      const own = page.locator('.list-row', { hasText: EN ? /^Profit/ : /^Прибыль/ }).locator('visible=true').first();
+      await own.waitFor();
+      await own.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(500);
+      check(/когда оплатят|when it is paid/.test(await own.innerText()), `${name}: the job's own profit — when it is paid`, await own.innerText());
+      await shot('6-job');
       // The money for invoices from before the app: its payments, on those days.
       await go('#/money/tracker?p=month&m=2027-03');
       await row('old').click();
       await page.waitForTimeout(1200);
       const paidOld = await page.locator(phone ? '.screen[data-role="top"]' : 'body').innerText();
-      check(/900\.00/.test(paidOld) && /16\/03|16 марта|16 March|March 16/.test(paidOld), `${name}: «Оплачены инвойсы до приложения» — the payment itself`, paidOld.slice(0, 300));
+      check(/900\.00/.test(paidOld) && /16\/03|16 марта|16 March|March 16/.test(paidOld), `${name}: «Оплачены старые инвойсы» — the payment itself`, paidOld.slice(0, 300));
       check(await page.locator('[data-pays-old]').locator('visible=true').count(), `${name}: only what was paid for them`);
       await shot('6-old-paid');
       // A tap on the invoices: their list, its title in sight under the bar — and once: the address does not ask again.

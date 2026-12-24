@@ -82,9 +82,9 @@ describe('documents', () => {
     const { computeReport } = await import('../domain/reports');
     const all = { orders: await dbm.db.orders.toArray(), invoices: await dbm.db.invoices.toArray(), items: await dbm.db.items.toArray(), payments: await dbm.db.payments.toArray() };
     const r = computeReport({ from: '2000-01-01', to: '2100-01-01', ...all, expenses: [], closings: [], incomes: [] });
-    // (One job, one sale: the invoice in force — the one cancelled by the credit note is not in it, v1.116.)
-    expect([credit.totalFils, r.revenueGross]).toEqual([first.totalFils, inv.totalFils]);
-    expect(r.laborGross + r.partsGross + r.otherGross).toBe(r.revenueGross);
+    // (One job, one sale: what was paid for the invoice in force — the one cancelled by the credit note is not in it, v1.116.)
+    expect([credit.totalFils, r.received]).toEqual([first.totalFils, inv.totalFils]);
+    expect(r.laborGross + r.partsGross + r.otherGross).toBe(r.received);
     await pdfOk(await docs.renderReport(r, '2026-11-01', '2026-11-30', 'en', await dbm.db.expenseCategories.toArray()));
   }, 60_000);
 });

@@ -8,9 +8,10 @@ import { plain, signedPlain } from './sheets';
 import './tracker.css';
 
 /*
- * The net profit (v1.115, №134; made over in v1.116 — the owner, 24/12: «инвойсов выпущено вот на такую сумму, из них вот это расход, остаётся
- * чистая прибыль из инвойсов, вот такая чистая прибыль от других вещей, вот такая общая чистая прибыль, и общий расход за этот день такой, и показатель
- * этого дня»). Read from top to bottom, one line a step: the net profit large; what it is made of — the invoices, what these very cars cost;
+ * The net profit (v1.115, №134; made over in v1.116 — 24/12: «…из них вот это расход, остаётся чистая прибыль из инвойсов, вот такая чистая прибыль
+ * от других вещей, вот такая общая чистая прибыль, и общий расход за этот день такой, и показатель этого дня»; v1.117 — «неоплаченных не отображать, не
+ * считать»: money that came in only). Read from top to bottom, one line a step: the net profit large; what it is made of — paid on invoices, what
+ * these very cars cost;
  * then the garage's own expenses and what the day, the week, the month came to. What is not in it is said under it, small, with why.
  * One card on the Money Tracker and on «Отчёт»; the figures — domain/reports.ts. On the screen only: the files for the garage's owner say
  * where the money went, not what was earned (the rule of v1.90).
@@ -23,6 +24,7 @@ export interface ProfitLinks {
   onGeneral: () => void;
   onCars: () => void;
   onOld: () => void;
+  onPrepaid: () => void;
   /** What makes the profit unsure: invoices with parts of no purchase price, parts receipts put on no car. */
   onNoCost: () => void;
   onLoose: () => void;
@@ -69,27 +71,24 @@ export function ProfitCard({ r, kind, links }: { r?: Report; kind: PeriodKind; l
         <Skeleton height={150} mt={10} radius="md" />
       </div>
     );
+  // (Invoices that brought money: one closed «Без оплаты» is in the list for what it cost.)
+  const paid = r.jobs.filter((j) => j.received > 0).length;
   const made: Row[] = [
     {
       key: 'invoices',
-      label: r.jobs.length ? `${t('fin.profit.invoices')}\u00a0·\u00a0${r.jobs.length}` : t('fin.profit.invoices'),
-      sub: r.unpaid ? t('fin.profit.unpaid', { sum: plain(r.unpaid) }) : undefined,
-      fils: r.revenueGross,
+      label: paid ? `${t('fin.profit.invoices')}\u00a0·\u00a0${paid}` : t('fin.profit.invoices'),
+      fils: r.received,
       go: r.jobs.length ? links.onInvoices : undefined,
     },
-    ...(r.writtenOffGross ? [{ key: 'waived', label: t('fin.profit.waived'), fils: -r.writtenOffGross, signed: true }] : []),
     ...(r.jobs.length ? [{ key: 'costs', label: t('fin.profit.costs'), fils: -r.jobCosts.total, signed: true, go: r.jobCosts.total ? links.onInvoices : undefined }] : []),
     // (Said on its own only when something else is added to it: alone it is the figure on top.)
-    ...(r.otherIncome
-      ? [
-          ...(r.jobs.length ? [{ key: 'fromInvoices', label: t('fin.profit.fromInvoices'), fils: r.invoicesProfit, strong: true }] : []),
-          { key: 'other', label: t('fin.profit.other'), fils: r.otherIncome, signed: true, go: links.onOther },
-        ]
-      : []),
+    ...(r.jobs.length && (r.otherIncome || r.oldInvoicesPaid) ? [{ key: 'fromInvoices', label: t('fin.profit.fromInvoices'), fils: r.invoicesProfit, strong: true }] : []),
+    ...(r.oldInvoicesPaid ? [{ key: 'old', label: t('fin.profit.old'), sub: t('fin.profit.oldWhy'), fils: r.oldInvoicesPaid, signed: true, go: links.onOld }] : []),
+    ...(r.otherIncome ? [{ key: 'other', label: t('fin.profit.other'), fils: r.otherIncome, signed: true, go: links.onOther }] : []),
   ];
   const outside: Row[] = [
-    ...(r.otherCars.gross ? [{ key: 'cars', label: `${t('fin.profit.cars')}\u00a0·\u00a0${r.otherCars.jobs.length}`, sub: t('fin.profit.carsWhy'), fils: r.otherCars.gross, go: links.onCars }] : []),
-    ...(r.oldInvoicesPaid ? [{ key: 'old', label: t('fin.profit.old'), fils: r.oldInvoicesPaid, go: links.onOld }] : []),
+    ...(r.otherCars.gross ? [{ key: 'cars', label: t('fin.profit.cars'), sub: t('fin.profit.carsWhy'), fils: r.otherCars.gross, go: links.onCars }] : []),
+    ...(r.prepaid.jobs.length ? [{ key: 'prepaid', label: t('fin.profit.prepaid'), sub: t('fin.profit.prepaidWhy'), fils: r.prepaid.gross, go: links.onPrepaid }] : []),
   ];
   const noCost = r.jobs.filter((j) => j.noCost).length;
   const loose = r.loose.ids.length;
@@ -97,8 +96,8 @@ export function ProfitCard({ r, kind, links }: { r?: Report; kind: PeriodKind; l
     ...(noCost ? [{ key: 'noCost', text: t('fin.profit.noCost', { count: noCost }), go: links.onNoCost }] : []),
     ...(loose ? [{ key: 'loose', text: t('fin.profit.loose', { count: loose }), go: links.onLoose }] : []),
   ];
-  // What of the invoices went on the cars and what stayed — one look before the figures.
-  const whole = r.jobCosts.total + r.writtenOffGross + Math.max(0, r.invoicesProfit);
+  // What of the money went on the cars and what stayed — one look before the figures.
+  const whole = r.jobCosts.total + Math.max(0, r.invoicesProfit);
   const share = (f: number) => `${(Math.max(0, f) / whole) * 100}%`;
   return (
     <div className="fin-card fin-profit" data-fin-profit={r.net} data-fin-result={r.result}>
@@ -117,7 +116,6 @@ export function ProfitCard({ r, kind, links }: { r?: Report; kind: PeriodKind; l
       {r.jobs.length > 0 && whole > 0 ? (
         <div className="fin-split" aria-hidden data-fin-split>
           <span data-part="costs" style={{ width: share(r.jobCosts.total) }} />
-          <span data-part="waived" style={{ width: share(r.writtenOffGross) }} />
           <span data-part="profit" style={{ width: share(r.invoicesProfit) }} />
         </div>
       ) : null}

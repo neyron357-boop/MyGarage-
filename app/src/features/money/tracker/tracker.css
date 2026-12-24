@@ -206,9 +206,6 @@ button.fin-profit-row {
 .fin-split > span[style*='width: 0%'] {
   display: none;
 }
-.fin-split > [data-part='waived'] {
-  background: var(--fin-bad);
-}
 .fin-split > [data-part='profit'] {
   background: var(--fin-good);
 }

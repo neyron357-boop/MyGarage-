@@ -242,6 +242,7 @@ function Overview({
             onGeneral: () => onTab('expenses', { of: 'general' }),
             onCars: () => onTab('expenses', { of: 'cars' }),
             onOld: () => navigate(`/money/payments?by=payment&of=old&from=${from}&to=${to}`),
+            onPrepaid: () => navigate(`${report}&at=prepaid`),
             onNoCost: () => navigate(`${report}&at=noCost`),
             onLoose: () => navigate(`${report}&at=loose`),
           }}
@@ -718,7 +719,7 @@ type MethodFilter = 'all' | 'cash' | 'card' | 'transfer' | 'cheque' | 'owner' | 
 
 /**
  * `of` (v1.116) — what a line of the net profit is made of, the same sum: the garage's own expenses (`general`), or bought for cars
- * whose invoice is not of these days (`cars`). All money out has more in it — what was paid now for an earlier month's credit, given back
+ * not paid for in these days (`cars`). All money out has more in it — what was paid now for an earlier month's credit, given back
  * to a customer, taken from the cash box.
  */
 function ExpensesTab({

@@ -77,7 +77,8 @@ describe('an issued invoice changed in place', () => {
     expect(h.some((e) => e.what === 'credit')).toBe(false);
     // …and the reports count it once, with what it says now
     const r = computeReport({ from: daysAgo(5), to: dubaiDate(), invoices: b.invoices, items: b.items, orders: [b.order], payments: b.payments, expenses: [], incomes: [], closings: [], categories: [] } as unknown as Parameters<typeof computeReport>[0]);
-    expect(r.revenueGross).toBe(3150);
+    // (v1.117: what is paid — 40 of it before the changes, more than it asks for now)
+    expect([r.received, r.jobs.length, r.jobs[0].part]).toEqual([4000, 1, undefined]);
   });
 
   it('nothing changed — closed as it was; «Отменить» at once — the same; after a change it is not taken back', async () => {
