@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "typeRoots": ["../app/node_modules/@types"],
+    "types": ["node"],
+    "paths": {
+      "vitest": ["../app/node_modules/vitest"],
+      "dexie": ["../app/node_modules/dexie"],
+      "fake-indexeddb": ["../app/node_modules/fake-indexeddb"]
+    }
+  },
+  "include": ["src", "test"]
+}
