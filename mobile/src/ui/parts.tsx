@@ -144,7 +144,7 @@ export function Row({ icon, title, value, last, danger, right, onPress }: { icon
       <View style={[s.rowText, !last && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.separator }]}>
         <Text style={[type.body, { color: danger ? c.danger : c.label, flexShrink: 0 }]}>{title}</Text>
         <View style={{ flex: 1, alignItems: 'flex-end' }}>{right ?? (value ? <Text style={[type.body, { color: c.label2 }]} numberOfLines={1}>{value}</Text> : null)}</View>
-        {onPress && !right ? <Symbol name="chevron.right" size={13} color={c.label3} /> : null}
+        {onPress && !right && !danger ? <Symbol name="chevron.right" size={13} color={c.label3} /> : null}
       </View>
     </Pressable>
   );

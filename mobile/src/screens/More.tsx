@@ -13,7 +13,7 @@ export function More() {
   return (
     <ScrollView style={{ backgroundColor: c.canvas2 }} contentInsetAdjustmentBehavior="automatic">
       <Group>
-        <Row icon="globe" title={t('settings.language')} value={t(`lang.${i18n.language}`)} onPress={() => setLang(i18n.language === 'ru' ? 'en' : 'ru')} last={!(CHECKING || __DEV__)} />
+        <Row icon="globe" title={t('app.language')} value={t(`lang.${i18n.language}`)} onPress={() => setLang(i18n.language === 'ru' ? 'en' : 'ru')} last={!(CHECKING || __DEV__)} />
         {CHECKING || __DEV__ ? <Row icon="square.on.square" title="UI" onPress={() => go('Parts')} last /> : null}
       </Group>
     </ScrollView>

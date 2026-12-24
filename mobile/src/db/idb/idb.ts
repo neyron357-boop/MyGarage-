@@ -162,7 +162,9 @@ export class IdbTransaction extends Target implements Lock {
   /** @internal */ _state: 'active' | 'ending' | 'done' = 'active';
   /** @internal */ _ended: ((ok: boolean) => void) | null = null;
   /** @internal */ _undo: (() => void) | null = null;
-  private queue: Job[] = [];
+  /** Those before `at` are done: `shift` would move the whole of a long queue for each of them (Hermes does — tens of thousands at once). */
+  private queue: (Job | undefined)[] = [];
+  private at = 0;
   private begun = false;
   /** Bytes of Blobs still on their way in. */
   private landing = new Set<number>();
@@ -239,7 +241,9 @@ export class IdbTransaction extends Target implements Lock {
 
   private step = () => {
     if (this._state === 'done') return;
-    const job = this.queue.shift();
+    const job = this.queue[this.at];
+    if (job) this.queue[this.at++] = undefined;
+    if (this.at === this.queue.length) this.queue.length = this.at = 0;
     if (!job) {
       this._state = 'ending';
       if (this.landing.size) this.idle = true;
@@ -257,7 +261,8 @@ export class IdbTransaction extends Target implements Lock {
     } catch (e) {
       // Something of SQLite's own, or a schema that cannot be: a half of the change may be in — all of it goes.
       if (!isDomError(e) || !job.req) {
-        if (job.req) this.queue.unshift(job);
+        if (job.req) this.queue.splice(0, this.at, job);
+        this.at = 0;
         return this._fail(isDomError(e) ? e : sqlError(e));
       }
       error = e;
@@ -312,8 +317,9 @@ export class IdbTransaction extends Target implements Lock {
     for (const id of this.landing) store.landing.delete(id);
     this._undo?.();
     this._engine.give(this);
-    const left = this.queue;
+    const left = this.queue.slice(this.at) as Job[];
     this.queue = [];
+    this.at = 0;
     this._engine.nextTask(() => {
       for (const { req } of left) {
         if (!req) continue;
