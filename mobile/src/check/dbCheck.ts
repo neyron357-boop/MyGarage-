@@ -1,7 +1,9 @@
 import Dexie, { liveQuery } from 'dexie';
 import { File, Paths } from 'expo-file-system';
+import { openDatabaseSync } from 'expo-sqlite';
 import { db, GarageDB, setDb } from '../../../app/src/db/db';
 import { loadOrderBundle, loadRowBundles } from '../../../app/src/services/orders';
+import { openExpoSqlite } from '../db/idb/driverExpo';
 import { garageIdb, newFactory, nextTask } from '../platform/install';
 import { AppBlob } from '../platform/blob';
 import { demoPhoto } from '../platform/demoPhotos';
@@ -57,6 +59,23 @@ async function turns() {
   return out;
 }
 
+/** What one small statement costs through expo-sqlite: the database asks several of them for a record. */
+function statementMs() {
+  const sql = openExpoSqlite(openDatabaseSync(':memory:'));
+  sql.exec('CREATE TABLE t(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID');
+  const [add, get] = [sql.prepare('INSERT INTO t(k, v) VALUES(?,?)'), sql.prepare('SELECT v FROM t WHERE k=?')];
+  const per = (n: number, fn: (i: number) => unknown) => {
+    const t = performance.now();
+    for (let i = 0; i < n; i++) fn(i);
+    return round((performance.now() - t) / n);
+  };
+  sql.exec('BEGIN');
+  const out = { insert: per(3000, (i) => add.run([`k${i}`, 'value'])), select: per(3000, (i) => get.all([`k${i}`])) };
+  sql.exec('COMMIT');
+  sql.close();
+  return out;
+}
+
 export async function dbCheck() {
   const passed: string[] = [];
   const failed: string[] = [];
@@ -92,6 +111,7 @@ export async function dbCheck() {
 
   save(false);
   about.turns = await turns();
+  about.statementMs = statementMs();
 
   for (const end of ['', '-wal', '-shm']) {
     const f = new File(Paths.document, 'SQLite', FILE + end);
@@ -125,15 +145,18 @@ export async function dbCheck() {
     same([await db.customers.count(), (await db.customers.get('c1'))?.name], [before, 'Demo «Ünï» 🚗']);
   });
   await test('транзакция ждёт внутри себя и не видна снаружи', async () => {
-    let seen = -1;
+    // Asked for once the first record is in and not committed: the answer is to wait for the whole of it.
+    let added = () => {};
+    const half = new Promise<void>((r) => (added = r));
     const inside = db.transaction('rw', db.customers, async () => {
       await db.customers.add({ id: 'c3', name: 'Slow', phone: '3' } as never);
+      added();
       for (let i = 0; i < 30; i++) await Promise.resolve();
       await db.customers.update('c3', { name: 'Slower' });
     });
-    const outside = db.customers.get('c3').then((c) => (seen = c?.name === 'Slower' ? 1 : 0));
-    await Promise.all([inside, outside]);
-    same(seen, 1);
+    await half;
+    const seen = db.customers.get('c3');
+    same([(await seen)?.name, await inside], ['Slower', undefined]);
   });
   await test('вложенная транзакция, Promise.all, два дела разом', async () => {
     const add = (id: string) =>

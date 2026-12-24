@@ -58,3 +58,11 @@ shot parts "Parts"
 shot parts-dark "Parts" dark
 shot sheet "Parts Amount"
 shot more "More"
+
+# The pictures once more, small, in the log: for whoever reads the run through the API alone, where the store of artifacts is out of reach.
+for f in "$out"/*.png; do
+  sips -s format jpeg -s formatOptions 60 -Z 1400 "$f" --out "$RUNNER_TEMP/small.jpg" > /dev/null
+  echo "::group::picture $(basename "$f" .png)"
+  echo "PICTURE $(basename "$f" .png) $(base64 -i "$RUNNER_TEMP/small.jpg" | tr -d '\n')"
+  echo "::endgroup::"
+done
