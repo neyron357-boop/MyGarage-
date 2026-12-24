@@ -37,6 +37,8 @@ export interface WaStatus {
   later?: boolean;
   /** v1.10: a suppliers' queue — a step held while a supplier before it speaks, changed by the app. */
   turns?: boolean;
+  /** v1.120: the server answers «send location» itself (its AI is on). */
+  placeAsk?: boolean;
 }
 
 export interface WaLast {

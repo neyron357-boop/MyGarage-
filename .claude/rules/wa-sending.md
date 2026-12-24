@@ -1,5 +1,6 @@
 ---
 paths:
+  - "server/src/placeAsk.mjs"
   - "server/src/waOutbox.mjs"
   - "app/src/db/syncHooks.ts"
   - "app/src/domain/sendLater.ts"
@@ -16,6 +17,7 @@ paths:
   - "app/src/owner/app/settings.tsx"
   - "app/src/services/customerReply.ts"
   - "app/src/services/mechanicTask.ts"
+  - "app/src/services/placeAsk.ts"
   - "app/src/services/waAuto.ts"
   - "app/src/services/waConfirm.ts"
   - "app/src/services/waLater.ts"

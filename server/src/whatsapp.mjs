@@ -9,6 +9,7 @@ import { liteRow, slimRow } from '../whatsapp/rows.mjs';
 import { DIRS, httpError } from './store.mjs';
 import { createHistoryLoader } from './waHistory.mjs';
 import { createMyPhrases } from './myPhrases.mjs';
+import { AGAIN_MS, createPlaceAsk } from './placeAsk.mjs';
 import { createOutbox } from './waOutbox.mjs';
 
 /*
@@ -49,7 +50,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // v1.19.3: 64 MB (a note's video forwarded) — WhatsApp Web takes a file whole through its page
 const MAX_FILE = 64 * 1024 * 1024;
 
-export function createWhatsApp({ config, store, log = () => {}, events, ai = null, port = Number(process.env.WA_PORT) || 8790, bridge = null, dir = path.join(here, '..', 'whatsapp') }) {
+export function createWhatsApp({ config, store, log = () => {}, events, ai = null, placeWait, port = Number(process.env.WA_PORT) || 8790, bridge = null, dir = path.join(here, '..', 'whatsapp') }) {
   /** A test's own bridge (already running): nothing is started here. */
   const given = bridge;
   const base = given?.url ?? `http://127.0.0.1:${port}`;
@@ -255,6 +256,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
               if (ev.t === 'msg' && ev.msg?.me && !ev.was) history.nudge();
               // A supplier wrote (v1.10): the next step of a queue waiting on it is held until the app decides.
               if (ev.t === 'msg' && ev.msg && !ev.msg.me && !ev.was) outbox.heard({ chat: ev.msg.chat, phone: ev.chat?.phone, t: ev.msg.t });
+              // v1.120: asked where the garage is — its location goes by itself (placeAsk.mjs)
+              if (ev.t === 'msg' && ev.msg && !ev.was && ai?.on?.()) placeAsk.heard(ev);
               // How many chats there are and how many messages wait: kept with the state (this computer's page shows them).
               if (last && ev.t === 'chats') last = { ...last, chats: ev.n, unread: ev.unread };
               if (last && ev.t === 'chat' && typeof ev.unread === 'number') last = { ...last, unread: ev.unread };
@@ -302,6 +305,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
       later: true,
       // v1.10: a queue's steps — held while a supplier before them speaks, changed by the app (`outbox-update`).
       turns: true,
+      // v1.120: «скиньте локацию» answered by this server itself (placeAsk.mjs) — the app shows its switch.
+      placeAsk: !!ai?.on?.(),
       // Started and not heard yet: starting, not off.
       ...(!last && (child || given) && turnedOn() ? { phase: 'starting' } : {}),
     };
@@ -319,13 +324,16 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
     log,
     bridge: {
       json: (p, init = {}) => call(p, { ...init, timeout: 90_000 }),
-      async file({ chat, name, caption, mime, doc, bytes, voice, round }) {
+      async file({ chat, name, caption, mime, doc, bytes, voice, round, unseen, key }) {
         const q = new URLSearchParams({ chat, name: name || 'file' });
         if (caption) q.set('caption', caption);
         if (doc) q.set('doc', '1');
         if (voice) q.set('voice', '1');
         // #83: a circle — WhatsApp's own round video message (the bridge: sendFileNow)
         if (round) q.set('round', '1');
+        // v1.120: an answer sent by itself — the chat stays unread; once under its key
+        if (unseen) q.set('unseen', '1');
+        if (key) q.set('key', key);
         let res;
         try {
           res = await fetch(`${base}/file?${q}`, { method: 'POST', headers: { 'X-Bridge': secret, 'Content-Type': mime || 'application/octet-stream' }, body: bytes, signal: AbortSignal.timeout(300_000) });
@@ -336,6 +344,26 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
         return res.json();
       },
     },
+  });
+
+  /* ----- Asked where the garage is (v1.120, placeAsk.mjs) ----- */
+
+  const placeAsk = createPlaceAsk({
+    settings: () => store.record('settings', 'main'),
+    messagesOf: async (chat, limit) => (await call(`/messages?${new URLSearchParams({ chat, limit: String(limit) })}`, { timeout: 60_000 }))?.messages ?? [],
+    hear: async (id) => {
+      const load = async () => {
+        const m = await mediaBytes(id);
+        return { type: m.type, data: m.bytes.toString('base64') };
+      };
+      const h = await ai.voice({ id, load, need: 'said', to: 'ru' });
+      return h?.text || h?.clean || '';
+    },
+    ask: (q) => ai.placeAsk(q),
+    put: (item) => outbox.put(item, 'placeAsk'),
+    waiting: (chat) => outbox.answering(chat, 'place:', Date.now() - AGAIN_MS),
+    log,
+    ...(placeWait !== undefined ? { waitMs: placeWait } : {}),
   });
 
   /* ----- The app's calls ----- */
@@ -561,6 +589,7 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
     },
     stop() {
       stopping = true;
+      placeAsk.stop();
       outbox.stop();
       history.stop();
       clearTimeout(respawn);

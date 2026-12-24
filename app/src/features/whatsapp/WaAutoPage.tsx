@@ -74,6 +74,7 @@ export function WaAutoPage() {
   const navigate = useNavigate();
   const { run } = useAction();
   const outbox = useWaSel((s) => s.outbox);
+  const canPlace = useWaSel((s) => !!s.status?.placeAsk);
   const data = useScreenLiveQuery(async () => ({ s: waAutoOf((await getSettings()).waAuto), groups: (await db.customers.toArray()).filter((c) => c.waGroup && !c.archivedAt) }), []);
   const [picking, setPicking] = useState<{ section: 'work' | 'boss' | 'wash'; kind: 'group' | 'person' } | null>(null);
   const [queue, setQueue] = useState<OutboxFace[] | null>(null);
@@ -116,6 +117,8 @@ export function WaAutoPage() {
         {/* v1.14: the customers' chats — what matters in them into their jobs' notes */}
         <RowGroup title={t('wa.auto.chats')} note={t('wa.auto.chatsNote')}>
           <On label={t('wa.auto.chatsNotes')} value={s.chats.notes} onChange={(v) => save('chats', { notes: v })} mark="chats-notes" />
+          {/* v1.120: asked where the garage is — its location goes by itself (a server that does it only) */}
+          {canPlace && <On label={t('wa.auto.chatsPlace')} value={s.chats.place} onChange={(v) => save('chats', { place: v })} mark="chats-place" />}
         </RowGroup>
 
         {/* v1.64: the day's things to do — what any chat asks of the manager, and what they promised */}

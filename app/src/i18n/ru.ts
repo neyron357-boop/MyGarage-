@@ -4099,8 +4099,6 @@ export const ru = {
       withPhoto: 'С фото мастерской',
       withPin: 'Точка на карте WhatsApp',
       send: 'Отправить',
-      title: 'Наш адрес',
-      landmarks: 'Ориентиры',
     },
     menu: { pin: 'Закрепить', unpin: 'Открепить', mute: 'Без звука', unmute: 'Со звуком', archive: 'В архив', unarchive: 'Из архива', archived: 'В архиве', unarchived: 'Вернули из архива', pins: 'В WhatsApp закрепить можно не больше трёх чатов', failed: 'Не вышло — WhatsApp не ответил' },
     // v1.58.1 (аудит WhatsApp на ПК, пакет 4): шапка чата и панель справа.
@@ -4251,6 +4249,7 @@ export const ru = {
       chats: 'Переписка с клиентами',
       chatsNote: 'Важное из чата клиента — в заметки его заказа. Приветствия и «спасибо» не пишутся.',
       chatsNotes: 'В заметки заказа (ИИ)',
+      chatsPlace: 'Локация по просьбе (ИИ)',
       // v1.64: дела дня из любого чата
       todo: 'Дела из сообщений',
       todoNote: 'ИИ читает новые сообщения любого чата — рабочего и личного, на любом языке — и пишет в «Дела», что вас просят сделать и что вы обещали. Сама переписка остаётся в WhatsApp.',
@@ -4313,7 +4312,7 @@ export const ru = {
       queueEmpty: 'Пусто',
       later: 'уйдёт в {{time}}',
       state: { queued: 'Ждёт', sending: 'Отправляется', sent: 'Ушло', failed: 'Не ушло', dropped: 'Убрано', none: '—' },
-      kind: { boss: 'Владелец', work: 'Рабочая группа', client: 'Группа клиента', wash: 'Мойка', ask: 'Заявка поставщику' },
+      kind: { place: 'Локация по просьбе', boss: 'Владелец', work: 'Рабочая группа', client: 'Группа клиента', wash: 'Мойка', ask: 'Заявка поставщику' },
     },
     ask: {
       pick: 'WhatsApp',
@@ -5128,6 +5127,8 @@ export const ru = {
     expenseCatMany_few: '{{count}} расхода',
     expenseCatMany_many: '{{count}} расходов',
     expenseCatMany_other: '{{count}} расхода',
+    // v1.120: просили, где мастерская, — сервер отправил локацию сам.
+    placeTitle: 'Локация отправлена',
     requestTitle: 'Заявка из WhatsApp',
     bookingTitle: 'Запись из WhatsApp',
     // v1.110: the request went onto the car's open job; what its «Отменить» left there.

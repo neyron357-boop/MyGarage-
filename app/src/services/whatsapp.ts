@@ -1542,6 +1542,8 @@ export interface OutboxFace {
   tries?: number;
   parts?: number;
   done?: number;
+  /** v1.120: an answer the server sent by itself — its messages' ids («Отменить» takes them back). */
+  msgs?: string[];
 }
 export type OutboxEvent = { t: 'outbox'; item: OutboxFace };
 

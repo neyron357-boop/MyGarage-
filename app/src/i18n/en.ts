@@ -4005,8 +4005,6 @@ export const en: typeof ru = {
       withPhoto: 'With the garage’s photo',
       withPin: 'WhatsApp map pin',
       send: 'Send',
-      title: 'Our location',
-      landmarks: 'Landmarks',
     },
     menu: { pin: 'Pin chat', unpin: 'Unpin chat', mute: 'Mute', unmute: 'Unmute', archive: 'Archive', archived: 'Archived', unarchived: 'Out of the archive', unarchive: 'Unarchive', pins: 'WhatsApp lets you pin no more than three chats', failed: 'Didn’t work — WhatsApp didn’t respond' },
     pane: {
@@ -4153,6 +4151,7 @@ export const en: typeof ru = {
       chats: 'Chats with customers',
       chatsNote: 'What matters in a customer’s chat — into their job’s notes. Greetings and thanks are not written.',
       chatsNotes: 'Into the job’s notes (AI)',
+      chatsPlace: 'Location when asked (AI)',
       // v1.64: the day's things to do from any chat
       todo: 'To do from messages',
       todoNote: 'The AI reads the new messages of every chat — work and personal, in any language — and writes into “To do” what you are asked to do and what you promised. The chats stay in WhatsApp.',
@@ -4215,7 +4214,7 @@ export const en: typeof ru = {
       queueEmpty: 'Empty',
       later: 'goes at {{time}}',
       state: { queued: 'Waiting', sending: 'Sending', sent: 'Sent', failed: 'Not sent', dropped: 'Removed', none: '—' },
-      kind: { boss: 'Owner', work: 'Work group', client: 'Customer’s group', wash: 'Wash', ask: 'Parts request' },
+      kind: { place: 'Location asked for', boss: 'Owner', work: 'Work group', client: 'Customer’s group', wash: 'Wash', ask: 'Parts request' },
     },
     ask: {
       pick: 'WhatsApp',
@@ -5008,6 +5007,7 @@ export const en: typeof ru = {
     expenseCatMany_few: '{{count}} expenses',
     expenseCatMany_many: '{{count}} expenses',
     expenseCatMany_other: '{{count}} expenses',
+    placeTitle: 'Location sent',
     requestTitle: 'A request from WhatsApp',
     bookingTitle: 'A booking from WhatsApp',
     // v1.110: the request went onto the car's open job; what its «Отменить» left there.

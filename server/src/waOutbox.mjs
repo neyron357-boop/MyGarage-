@@ -34,9 +34,14 @@ import path from 'node:path';
  * of the step's parts: it goes now, the steps after it timed from now; «checking» or a question: its time again from that
  * word; «has» (a price, «available»): held for the manager; nothing about the parts: its time as it was. No AI — «not
  * available» in so many words (`NA_WORDS`) still lets it go. The app's own decision, when it comes, changes it as before.
+ *
+ * An answer (v1.120, placeAsk.mjs: the garage's location a person asked for): `reply` — before whatever else waits, and the chat
+ * stays unread (his other words are still the manager's to read). A part may be a place: `{ place: { lat, lng, name, address, url } }`.
  */
 
 const DAY = 24 * 60 * 60_000;
+/** An answer (v1.120) not gone in this long is no answer any more: said «не ушло», not sent late. */
+const REPLY_LIFE = 60 * 60_000;
 const KEY = /^[A-Za-z0-9:._@-]{3,200}$/;
 const CHAT = /^[0-9A-Za-z._-]{3,80}@(c\.us|g\.us|lid)$/;
 const MAX_ITEM = 24 * 1024 * 1024;
@@ -101,6 +106,13 @@ export function cleanItem(x) {
       const name = String(p.name || 'file').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 180);
       return { data: p.data, mime, name, caption, doc: !!p.doc };
     }
+    if (p?.place && typeof p.place === 'object') {
+      const lat = Number(p.place.lat);
+      const lng = Number(p.place.lng);
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw httpError(400, 'bad place');
+      const word = (v, n) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, n) : undefined);
+      return { place: { lat, lng, name: word(p.place.name, 200), address: word(p.place.address, 400), url: word(p.place.url, 1000) } };
+    }
     throw httpError(400, 'bad part');
   });
   const size = parts.reduce((n, p) => n + (p.data?.length ?? 0), 0);
@@ -110,7 +122,7 @@ export function cleanItem(x) {
   const after = Number(x.after) || 0;
   if (after && (!Number.isFinite(after) || after > Date.now() + 7 * DAY)) throw httpError(400, 'bad time');
   const gate = cleanGate(x.gate);
-  return { key, chat, phone, parts, gap, title, ...(after > Date.now() ? { after } : {}), ...(gate ? { gate } : {}) };
+  return { key, chat, phone, parts, gap, title, ...(after > Date.now() ? { after } : {}), ...(gate ? { gate } : {}), ...(x.reply ? { reply: true } : {}) };
 }
 
 export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log = () => {}, now = () => Date.now(), pace = { message: [1200, 2200], chats: [4000, 8000] }, waitMedia = 2 * 60 * 60_000, think = null }) {
@@ -406,9 +418,13 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     }
     // A pause before another chat: a person goes from one to the next.
     if (lastChat && lastChat !== chat) await sleep(Math.max(0, it.gap ? it.gap * 1000 * jitter(0.85, 1.25) : jitter(...pace.chats)));
+    // An answer: the chat left unread, each part once (its own key — asked again after a silence, it is not sent twice).
+    const how = (i) => (it.reply ? { unseen: true, key: `o:${crypto.createHash('sha1').update(`${it.key}:${i}`).digest('hex')}` } : {});
     for (let i = it.done || 0; i < it.parts.length; i++) {
       const p = it.parts[i];
-      if (p.text) await bridge.json('/send', { method: 'POST', body: { chat, text: p.text } });
+      let r;
+      if (p.text) r = await bridge.json('/send', { method: 'POST', body: { chat, text: p.text, ...how(i) } });
+      else if (p.place) r = await bridge.json('/place', { method: 'POST', body: { chat, ...p.place, ...how(i) } });
       else if (p.media) {
         const f = p.full || p.voice ? store?.file(p.media, 'blob') : store?.file(p.media, 'card') || store?.file(p.media, 'blob');
         if (!f) {
@@ -423,28 +439,31 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
           await bridge.file({ chat, name: `${p.media}.${extOf(mime)}`, caption: p.caption, mime, bytes, voice: !!p.voice, round: !!p.round });
         }
       } else if (p.data) {
-        await bridge.file({ chat, name: p.name, caption: p.caption, mime: p.mime, doc: p.doc, bytes: Buffer.from(p.data, 'base64') });
+        r = await bridge.file({ chat, name: p.name, caption: p.caption, mime: p.mime, doc: p.doc, bytes: Buffer.from(p.data, 'base64'), ...how(i) });
       }
+      // (what went, by its id: the app's «Отменить» takes it back)
+      if (it.reply && r?.msg?.id) it.msgs = [...(it.msgs ?? []), r.msg.id];
       it.done = i + 1;
       save(it);
       lastChat = chat;
       if (i < it.parts.length - 1) await sleep(jitter(...pace.message));
     }
     fs.rmSync(fileOf(it.key), { force: true });
-    sent[it.key] = { at: now(), chat, title: it.title || undefined };
+    const msgs = it.msgs?.length ? { msgs: it.msgs } : {};
+    sent[it.key] = { at: now(), chat, title: it.title || undefined, ...msgs };
     keepSent();
     log(`outbox: ${it.key} sent (${it.parts.length})`);
-    tell({ t: 'outbox', item: { key: it.key, state: 'sent', at: sent[it.key].at, chat, title: it.title } });
+    tell({ t: 'outbox', item: { key: it.key, state: 'sent', at: sent[it.key].at, chat, title: it.title, ...msgs } });
   }
 
   async function tick() {
     if (busy || !ready() || now() < calm) return;
     const due = items().filter((it) => it.state === 'queued' && (it.next || 0) <= now());
     // Waited three days and still not gone (WhatsApp unlinked meanwhile): said so, not sent late.
-    for (const it of due) if (now() - Math.max(it.at, it.after || 0) > 3 * DAY) fail(it, 'expired', { final: true });
+    for (const it of due) if (now() - Math.max(it.at, it.after || 0) > (it.reply ? REPLY_LIFE : 3 * DAY)) fail(it, 'expired', { final: true });
     // Held and never decided (no device opened in three days): not sent late.
     for (const it of items()) if (it.state === 'held' && now() - Math.max(it.at, it.after || 0, it.heard || 0) > 3 * DAY) fail(it, 'expired', { final: true });
-    const it = due.find((x) => x.state === 'queued');
+    const it = due.find((x) => x.state === 'queued' && x.reply) ?? due.find((x) => x.state === 'queued');
     if (!it) return;
     // v1.10: a queue's step — one of the suppliers before it wrote: held, the app decides.
     if (it.gate) {
@@ -493,6 +512,10 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     heard,
     judge,
     tick,
+    /** An answer of this kind (`place:`) to a chat on its way, or gone since then (v1.120): not a second one. */
+    answering(chat, kind, since) {
+      return items().some((x) => x.key.startsWith(kind) && x.chat === chat && x.state !== 'failed') || Object.entries(sent).some(([k, v]) => k.startsWith(kind) && v.chat === chat && v.at >= since);
+    },
     /** How many wait and how many did not go (this computer's page). */
     counts() {
       const all = items();

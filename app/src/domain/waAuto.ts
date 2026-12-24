@@ -54,6 +54,8 @@ export interface WaAuto {
    */
   chats: {
     notes: boolean;
+    /** v1.120: asked where the garage is — its location goes by itself (the garage's server: server/src/placeAsk.mjs). */
+    place: boolean;
   };
   /**
    * v1.64: the day's things to do read off the messages by the AI (services/todoWatch.ts) — every chat, the personal ones and the
@@ -129,7 +131,7 @@ export const ASK_V = 2;
 export const WA_AUTO: WaAuto = {
   work: { on: true, lang: 'en', checkin: false, agreed: true, done: false, complaint: true, lines: true, mechanics: true, notes: true, photos: true },
   client: { on: true, lang: 'en', driver: true, mileage: true, lines: true, complaint: false, photos: 1, done: false },
-  chats: { notes: true },
+  chats: { notes: true, place: true },
   todo: { on: true, personal: true, groups: true },
   boss: { on: true, lang: 'en', estimate: true, invoice: true, payment: true, income: true, expense: true, pdf: true, photo: true, daily: true },
   wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false, read: true, markup: 10 },

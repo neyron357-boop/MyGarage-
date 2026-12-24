@@ -1265,6 +1265,8 @@ const once = createOnce();
 
 const mentionsOf = (list) => (Array.isArray(list) ? list.map(String).filter((x) => /^\d{5,20}@(c\.us|lid)$/.test(x)).slice(0, 50) : []);
 
+/** Sent by the server itself (v1.120): the library marks a chat read with every send — the manager has not read it, it stays unread. */
+const unseenOpt = (on) => (on ? { sendSeen: false } : {});
 const sendText = (body) => once(body?.key, () => sendTextNow(body));
 async function sendTextNow(body) {
   const c = need();
@@ -1275,7 +1277,7 @@ async function sendTextNow(body) {
   allow();
   // v1.58.2: «@» in a group — the people named, as WhatsApp marks them.
   const mentions = mentionsOf(body.mentions);
-  const m = await within(c.sendMessage(chat, text, { ...quoteOpt(body.quote), ...(mentions.length ? { mentions } : {}) }), 60_000, 'send');
+  const m = await within(c.sendMessage(chat, text, { ...quoteOpt(body.quote), ...(mentions.length ? { mentions } : {}), ...unseenOpt(body.unseen) }), 60_000, 'send');
   await knowFolk(c, [m?._data]);
   const row = rowOf(m?._data);
   if (!row) throw httpError(502, 'not sent');
@@ -1476,7 +1478,7 @@ async function sendPlaceNow(body) {
   const lng = Number(body.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw httpError(400, 'bad place');
   allow();
-  const m = await within(c.sendMessage(chat, pin({ lat, lng, name: body.name, address: body.address, url: body.url })), 60_000, 'send');
+  const m = await within(c.sendMessage(chat, pin({ lat, lng, name: body.name, address: body.address, url: body.url }), unseenOpt(body.unseen)), 60_000, 'send');
   const row = messageRow(m?._data, { me: meId });
   if (!row) throw httpError(502, 'not sent');
   return { ok: true, msg: row };
@@ -1531,7 +1533,7 @@ async function sendFileNow(url, bytes, type) {
   let m = tried ? await sendRound(c, chat, media, url.searchParams.get('quote')) : null;
   if (!m) {
     if (tried) allow();
-    m = await within(c.sendMessage(chat, media, { ...(caption ? { caption } : {}), sendMediaAsDocument: doc && !asVoice, ...(asVoice ? { sendAudioAsVoice: true } : {}), ...quoteOpt(url.searchParams.get('quote')) }), 300_000, 'send');
+    m = await within(c.sendMessage(chat, media, { ...(caption ? { caption } : {}), sendMediaAsDocument: doc && !asVoice, ...(asVoice ? { sendAudioAsVoice: true } : {}), ...quoteOpt(url.searchParams.get('quote')), ...unseenOpt(url.searchParams.get('unseen') === '1') }), 300_000, 'send');
   }
   const row = messageRow(m?._data, { me: meId });
   if (!row) throw httpError(502, 'not sent');
