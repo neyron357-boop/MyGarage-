@@ -3260,6 +3260,16 @@ export const en: typeof ru = {
     waSetup: 'WhatsApp setup',
     localTitle: 'Backup',
   },
+  // v1.121: the iPhone's Lock Screen button; the steps in the words of Apple's Shortcuts.
+  camButton: {
+    title: 'Camera from the Lock Screen',
+    sheet: 'Camera button',
+    where: 'Shortcuts app → new shortcut',
+    signal: 'Get Contents of URL',
+    open: 'Open URLs',
+    on: 'On',
+    off: 'Turn off',
+  },
   notify: {
     // v0.82: notification titles — a sign and what to do.
     push: { answer: '📞 No answer from the customer', order: '📦 Parts to order', pickup: '🚚 Parts to collect', promised: '⏰ Promised to the customer', booked: '🚗 Booked — on the way', collect: '🔑 Ready — not collected', outsource: '🏭 Collect from outside', returnBy: '↩️ Return a part', debt: '💰 Debt overdue', reminder: '🔔 Reminder', followUp: '💬 Ask how the car is', service: '🛢 Invite for a service', declined: '🔁 Offer the declined work again', bookedTomorrow: '📅 Remind of tomorrow’s booking', mulkiya: '🪪 A customer’s Mulkiya expires', reply: '💬 A customer waits for an answer', statement: '🧾 A company’s statement of the month', todo: '✅ To do from messages' },

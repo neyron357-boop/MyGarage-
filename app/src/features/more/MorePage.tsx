@@ -1,10 +1,10 @@
 import { Box, Image, Text } from '@mantine/core';
 import { IconBattery2, IconFolder,
-  IconStethoscope, IconBell, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChevronDown, IconChevronRight, IconCloudDownload, IconDevices, IconLayoutList, IconPackage, IconPalette, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
+  IconStethoscope, IconBell, IconCamera, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChevronDown, IconChevronRight, IconCloudDownload, IconDevices, IconLayoutList, IconPackage, IconPalette, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
 import { BoardViewSheet } from '../board/BoardViewSheet';
 import { Fold } from '../../ui/Fold';
-import { haptic } from '../../ui/haptics';
+import { haptic, isApple } from '../../ui/haptics';
 import { LazySheet } from '../../ui/lazy';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -20,6 +20,7 @@ import { WaCount } from '../../ui/WaCount';
 import { waTab } from '../../ui/tabBar';
 import { useBackupAge } from '../../ui/device';
 import { SetupChecklist } from '../board/BoardNotices';
+import { CamButtonSheet, useCamButton } from './CamButtonSheet';
 import { TransferSheet } from './Transfer';
 
 /** Row icons on squircles of the iOS palette (iOS Settings). */
@@ -79,6 +80,9 @@ export function MorePage() {
   const phone = usePhone();
   const backup = useBackupAge();
   const [transfer, setTransfer] = useState(false);
+  // v1.121: the camera from the iPhone's Lock Screen — an iPhone's own row.
+  const [cam, setCam] = useState(false);
+  const camOn = useCamButton();
   // v1.108 (note №115: «спрятать под раскрывающийся список»): the look of the app — one row, unfolded by a tap.
   const [look, setLook] = useState(false);
   // …and the board's: which lists it has, their order, the cards' size (it was at the foot of «Фильтры»).
@@ -152,9 +156,23 @@ export function MorePage() {
             onClick={() => setTransfer(true)}
             chevron
           />
+          {phone && isApple() && (
+            <ListRow
+              left={
+                <span className="row-icon" style={tint('gray')}>
+                  <IconCamera size={19} stroke={2} />
+                </span>
+              }
+              title={<span data-more-cam>{t('camButton.title')}</span>}
+              right={camOn ? <Text c="dimmed">{t('camButton.on')}</Text> : undefined}
+              onClick={() => setCam(true)}
+              chevron
+            />
+          )}
         </List>
       </Box>
       <TransferSheet opened={transfer} onClose={() => setTransfer(false)} />
+      <CamButtonSheet opened={cam} onClose={() => setCam(false)} />
       <Box mt="lg" className="more-look" data-open={look || undefined}>
         <List>
           {phone && (
