@@ -50,7 +50,15 @@ AppState.addEventListener('change', () => {
   page.dispatchEvent(new PlainEvent('visibilitychange'));
 });
 
+/**
+ * A task of the database's queue. `setTimeout(0)` waits here for the next frame of the screen — 16.7 ms a request; React Native's own
+ * scheduler gives a real task at once, after every microtask. Its normal priority: a touch goes before the database. (The simulator's figures.)
+ */
+const NORMAL = 3;
+const line = g.nativeRuntimeScheduler;
+export const nextTask: ((fn: () => void) => void) | undefined = line ? (fn) => void line.unstable_scheduleCallback(line.unstable_NormalPriority ?? NORMAL, fn) : undefined;
+
 const FILE = 'garage.db';
-export const newFactory = (file: string) => new IdbFactory(openExpoSqlite(openDatabaseSync(file)), { blobs: appBlobs });
+export const newFactory = (file: string) => new IdbFactory(openExpoSqlite(openDatabaseSync(file)), { blobs: appBlobs, nextTask });
 export const garageIdb = newFactory(FILE);
 install(garageIdb);

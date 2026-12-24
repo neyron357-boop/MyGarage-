@@ -29,6 +29,7 @@
     "react-native-screens": "~4.31.0"
   },
   "devDependencies": {
+    "@babel/plugin-transform-async-to-generator": "^7.29.17",
     "@types/react": "~19.3.0",
     "typescript": "^5.9.3"
   }

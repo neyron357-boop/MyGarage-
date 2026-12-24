@@ -34,6 +34,9 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: mobile/package-lock.json
+      # Its first start takes minutes: it goes on while the app is built.
+      - name: Wake the simulator
+        run: bash ci/simulator.sh wake
       - run: npm ci --no-audit --no-fund
       - name: Native project and pods
         run: |

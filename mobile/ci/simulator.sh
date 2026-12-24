@@ -1,13 +1,14 @@
 #!/bin/bash
-# A built app → its database check and the pictures of its screens: ci/simulator.sh <MyGarage.app> <folder for what comes out>
+# A built app → its database check and the pictures of its screens: ci/simulator.sh <MyGarage.app> <folder for what comes out>; `wake` — only start the simulator
 set -euo pipefail
-app=$1 out=$2 id=${APP:-app.mygarage.iphone}
-mkdir -p "$out"
 udid=$(xcrun simctl list devices available -j | node -e '
   const all = Object.entries(JSON.parse(require("fs").readFileSync(0, "utf8")).devices).filter(([r]) => r.includes("iOS")).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }));
   const it = all.reverse().flatMap(([r, l]) => l.map((d) => ({ ...d, r }))).find((d) => d.name === "iPhone 17");
   console.error(it.name, it.r); console.log(it.udid);')
-xcrun simctl boot "$udid"
+xcrun simctl boot "$udid" 2> /dev/null || true
+[ "$1" = wake ] && exit 0
+app=$1 out=$2 id=${APP:-app.mygarage.iphone}
+mkdir -p "$out"
 xcrun simctl bootstatus "$udid" -b > /dev/null
 xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 || true
 xcrun simctl install "$udid" "$app"

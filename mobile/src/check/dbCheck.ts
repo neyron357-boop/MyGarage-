@@ -2,7 +2,7 @@ import Dexie, { liveQuery } from 'dexie';
 import { File, Paths } from 'expo-file-system';
 import { db, GarageDB, setDb } from '../../../app/src/db/db';
 import { loadOrderBundle, loadRowBundles } from '../../../app/src/services/orders';
-import { garageIdb, newFactory } from '../platform/install';
+import { garageIdb, newFactory, nextTask } from '../platform/install';
 import { AppBlob } from '../platform/blob';
 import { demoPhoto } from '../platform/demoPhotos';
 import { makeHistory, wholeJob, writeHistory } from './history';
@@ -34,11 +34,10 @@ async function turnOf(later: Later, times = 300): Promise<number> {
 /** What a turn of the queue costs, by each way there is — and whether every microtask of one is over before the next one comes. */
 async function turns() {
   const g = globalThis as any;
-  const sched = g.nativeRuntimeScheduler;
   const ways: Record<string, Later | undefined> = {
     'setTimeout(0)': (fn) => setTimeout(fn, 0),
     MessageChannel: typeof g.MessageChannel === 'function' ? (fn) => { const c = new g.MessageChannel(); c.port1.onmessage = fn; c.port2.postMessage(0); } : undefined,
-    scheduler: sched ? (fn) => sched.unstable_scheduleCallback(sched.unstable_ImmediatePriority ?? 1, fn) : undefined,
+    'scheduler, как у базы': nextTask,
     setImmediate: (fn) => setImmediate(fn),
   };
   const out: Record<string, unknown> = {};
@@ -135,6 +134,23 @@ export async function dbCheck() {
     const outside = db.customers.get('c3').then((c) => (seen = c?.name === 'Slower' ? 1 : 0));
     await Promise.all([inside, outside]);
     same(seen, 1);
+  });
+  await test('вложенная транзакция, Promise.all, два дела разом', async () => {
+    const add = (id: string) =>
+      db.transaction('rw', db.customers, async () => {
+        await db.customers.add({ id, name: id, phone: id } as never);
+        await db.customers.get(id);
+        await db.customers.update(id, { name: `${id}!` });
+      });
+    const was = await db.customers.count();
+    await db.transaction('rw', db.customers, db.vehicles, async () => {
+      await Promise.all([add('n1'), db.vehicles.count(), db.customers.get('c1')]);
+      await add('n2');
+    });
+    await Promise.all([add('p1'), add('p2'), db.vehicles.count()]);
+    same((await db.customers.bulkGet(['n1', 'n2', 'p1', 'p2'])).map((c) => c?.name), ['n1!', 'n2!', 'p1!', 'p2!']);
+    await db.customers.bulkDelete(['n1', 'n2', 'p1', 'p2']);
+    same(await db.customers.count(), was);
   });
   await test('liveQuery слышит запись', async () => {
     const got: number[] = [];
