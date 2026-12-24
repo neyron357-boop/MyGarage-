@@ -1,0 +1,59 @@
+# The iPhone app (mobile/) built for the simulator, started and photographed. Nothing is signed, published or sent anywhere, no secrets:
+# the first start checks the database in real Hermes and expo-sqlite (mobile/src/check), the next ones show the invented demo data.
+name: iphone-sim
+
+on:
+  push:
+    branches: [claude/laughing-hopper-a18sfo]
+    paths: ['mobile/**', '!mobile/**.md', '.github/workflows/iphone-sim.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-sim
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_PUBLIC_CHECK: '1'
+      APP: app.mygarage.iphone
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - name: Native project and pods
+        run: |
+          npx expo prebuild --platform ios --no-install
+          cd ios && pod install
+      - name: Build for the simulator, unsigned
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild -workspace ios/MyGarage.xcworkspace -scheme MyGarage -configuration Release -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build > build.log 2>&1 \
+            || { grep -nE "error:|fatal|❌" build.log | head -40; tail -60 build.log; exit 1; }
+          tail -3 build.log
+      - name: Start in the simulator, check the database, take the pictures
+        run: bash ci/simulator.sh build/Build/Products/Release-iphonesimulator/MyGarage.app shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iphone-simulator
+          path: mobile/shots
+          if-no-files-found: ignore
+          retention-days: 14

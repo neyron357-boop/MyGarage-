@@ -12,7 +12,7 @@ import { domError } from './events';
 export interface BlobPort {
   is(v: unknown): v is BlobLike;
   read(b: BlobLike): Promise<Uint8Array>;
-  /** `load` may be called at once or when the bytes are asked for: the bytes under an id never change, but they go with the record. */
+  /** `load` may be called at once or when the bytes are asked for: the bytes under an id never change, and a record thrown away leaves them to the Blobs not read yet. */
   make(load: () => Uint8Array, about: { type: string; size: number; name?: string; lastModified?: number }): BlobLike;
 }
 export interface BlobLike {

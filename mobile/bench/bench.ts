@@ -17,14 +17,10 @@ let idb: IdbFactory | null = null;
 if (sqlite) install((idb = new IdbFactory(openNodeSqlite(file))));
 else await import('../../app/node_modules/fake-indexeddb/auto/index.mjs' as string);
 
-const { db: first, GarageDB, setDb, uid } = await import('../../app/src/db/db');
+const { db: first, GarageDB, setDb } = await import('../../app/src/db/db');
 const live = await import('../../app/src/db/db');
-const { ensureSeed } = await import('../../app/src/services/seed');
-const { checkIn, loadOrderBundle, loadRowBundles } = await import('../../app/src/services/orders');
-const { addItem } = await import('../../app/src/services/estimate');
-const { approveAll } = await import('../../app/src/services/flow');
-const { addPayment, quickInvoice } = await import('../../app/src/services/money');
-const { addNote } = await import('../../app/src/services/notes');
+const { loadOrderBundle, loadRowBundles } = await import('../../app/src/services/orders');
+const { makeHistory, wholeJob, writeHistory } = await import('../src/check/history');
 first.close();
 setDb(new GarageDB('bench'));
 const now = () => live.db;
@@ -42,49 +38,8 @@ async function time(what: string, times: number, fn: (i: number) => Promise<unkn
 }
 
 process.on('unhandledRejection', (e: any) => (console.error('ERR', e?.name, e?.message, e?.inner, e?.failures?.[0] ?? e), process.exit(1)));
-await ensureSeed();
-const tables = now().tables;
-const before = new Map<string, Set<unknown>>();
-for (const t of tables) before.set(t.name, new Set(await t.toCollection().primaryKeys()));
-
-async function job(n: number) {
-  const o = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: String(30000 + n) }, make: 'Toyota', model: 'Camry', name: `Customer ${n}`, phone: `050 000 ${1000 + (n % 9000)}`, docLanguage: 'en', arrivedNow: true, complaint: 'Oil service' } as never);
-  for (let k = 0; k < 6; k++) await addItem(o.id, { kind: k % 2 ? 'part' : 'labor', block: 'A', titleEn: `Line ${n}.${k}`, unitPriceFils: 1000 * (k + 1) } as never);
-  await approveAll(o.id);
-  await quickInvoice(o.id);
-  await addPayment(o.id, { kind: 'payment', amountFils: 500, method: 'cash' } as never);
-  await addNote(o.id, { text: `Note ${n}` } as never);
-  return o.id;
-}
-
-// One whole job made by the services, then the same with other ids, plates and days — so many times as there are jobs.
-await job(0);
-const mould: [string, string][] = [];
-for (const t of tables) {
-  if (t.name === 'counters' || t.name === 'syncTombs' || t.name === 'mediaBlobs') continue;
-  for (const r of await t.toArray()) if (typeof r.id === 'string' && !before.get(t.name)!.has(r.id)) mould.push([t.name, JSON.stringify(r)]);
-}
-const ids = [...new Set(mould.flatMap(([, r]) => r.match(/[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f-]{21}/g) ?? []))].filter((id) => mould.some(([, r]) => r.includes(`"id":"${id}"`)));
-const rows = new Map<string, unknown[]>();
-const orders: string[] = [];
-for (let n = 1; n < JOBS; n++) {
-  const fresh = new Map(ids.map((id) => [id, uid()]));
-  const day = new Date(Date.UTC(2024, 0, 1) + ((n * 86400e3 * 1000) / JOBS)).toISOString().slice(0, 10);
-  for (const [t, text] of mould) {
-    let r = text.replace(/\d{4}-\d\d-\d\d(?=T)/g, day).replace(/30000/g, String(30000 + n)).replace(/Customer 0/g, `Customer ${n}`);
-    for (const [a, b] of fresh) r = r.replaceAll(a, b);
-    const row = JSON.parse(r);
-    if (t === 'orders') orders.push(row.id);
-    if (!rows.has(t)) rows.set(t, []);
-    rows.get(t)!.push(row);
-  }
-}
-const total = [...rows.values()].reduce((s, l) => s + l.length, 0);
-await time(`записать историю (${total} записей, хуки приложения)`, 1, () =>
-  now().transaction('rw', now().tables, async () => {
-    for (const [t, list] of rows) await now().table(t).bulkAdd(list);
-  }),
-);
+const { rows, orders, total } = await makeHistory(JOBS);
+await time(`записать историю (${total} записей, хуки приложения)`, 1, () => writeHistory(rows));
 await time('закрыть и открыть базу', 3, async () => {
   now().close();
   if (idb) {
@@ -109,7 +64,7 @@ await time('60 карточек доски (loadRowBundles)', 7, async (i) => lo
 await time('курсором по 2 000 записей (each)', 5, () => now().events.limit(2000).each(() => {}));
 await time('сменить поле у одного заказа', 25, (i) => now().orders.update(orders[i], { mileage: 1000 + i } as never));
 await time('modify 500 строк', 3, (i) => now().items.where('orderId').anyOf(orders.slice(i * 90, i * 90 + 84)).modify({ note: `n${i}` } as never));
-await time('приёмка, 6 строк, согласие, инвойс, оплата', 7, (i) => job(9000 + i));
+await time('приёмка, 6 строк, согласие, инвойс, оплата', 7, (i) => wholeJob(9000 + i));
 
 console.log(JSON.stringify({ base: sqlite ? 'sqlite' : 'fake', jobs: await now().orders.count(), mb: sqlite ? +(statSync(file).size / 2 ** 20).toFixed(1) : null, ms: Object.fromEntries(lines.map(([w, n]) => [w, +n.toFixed(2)])) }, null, 1));
 now().close();

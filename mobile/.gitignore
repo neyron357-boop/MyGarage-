@@ -1,4 +1,12 @@
 node_modules
+.expo
+dist
+ios
+android
+expo-env.d.ts
 *.db
 *.db-wal
 *.db-shm
+build
+build.log
+shots

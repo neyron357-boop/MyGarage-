@@ -53,6 +53,8 @@ export class Store {
   readonly landing = new Map<number, BlobLike>();
   /** A Blob read from here is known by the id of its bytes: put back, it need not be written again. */
   private known = new WeakMap<object, number>();
+  /** Bytes a Blob will ask for later, by their id: thrown away with their record, they are read for it first (`BlobPort.make`). */
+  private lent = new Map<number, WeakRef<{ bytes?: Uint8Array }>>();
   /** Goes up with every change: what a cursor read ahead is good only while this stands. */
   writes = 0;
 
@@ -182,8 +184,12 @@ export class Store {
       (i, about) => {
         const landing = this.landing.get(list[i]);
         if (landing) return landing;
-        const b = this.blobs.make(() => this.bytes(list[i]), about);
-        this.known.set(b, list[i]);
+        const id = list[i];
+        const hold = this.lent.get(id)?.deref() ?? {};
+        let now: Uint8Array | null = null;
+        const b = this.blobs.make(() => (now = hold.bytes ?? this.bytes(id)), about);
+        if (!now) this.lent.set(id, new WeakRef(hold));
+        this.known.set(b, id);
         return b;
       },
     );
@@ -234,6 +240,9 @@ export class Store {
   private dropBytes(ids: number[]) {
     for (const id of ids) {
       this.landing.delete(id);
+      const hold = this.lent.get(id)?.deref();
+      if (hold && !hold.bytes) hold.bytes = this.bytes(id);
+      this.lent.delete(id);
       this.run('DELETE FROM idb_blob WHERE id=?', [id]);
     }
   }

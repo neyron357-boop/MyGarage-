@@ -1,23 +1,21 @@
 {
+  "extends": "expo/tsconfig.base",
   "compilerOptions": {
-    "target": "ES2022",
-    "lib": ["ES2022", "DOM"],
-    "module": "ESNext",
-    "moduleResolution": "bundler",
     "strict": true,
-    "noEmit": true,
-    "skipLibCheck": true,
     "isolatedModules": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "typeRoots": ["../app/node_modules/@types"],
     "types": ["node"],
+    "typeRoots": ["../app/node_modules/@types"],
     "paths": {
       "vitest": ["../app/node_modules/vitest"],
-      "dexie": ["../app/node_modules/dexie"],
-      "fake-indexeddb": ["../app/node_modules/fake-indexeddb"]
+      "fake-indexeddb": ["../app/node_modules/fake-indexeddb"],
+      "dexie": ["./node_modules/dexie"],
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"],
+      "react-i18next": ["./node_modules/react-i18next"]
     }
   },
-  "include": ["src", "test"]
+  "include": ["index.ts", "src", "test"]
 }

@@ -1,0 +1,16 @@
+{
+  "expo": {
+    "name": "MyGarage",
+    "slug": "mygarage-iphone",
+    "version": "0.2.0",
+    "platforms": ["ios"],
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "app.mygarage.iphone",
+      "supportsTablet": false
+    },
+    "plugins": ["expo-sqlite"],
+    "experiments": { "tsconfigPaths": false }
+  }
+}

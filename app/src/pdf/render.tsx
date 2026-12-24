@@ -34,7 +34,7 @@ function draw(build: (fontFamily: string) => ReactNode, sheets: SheetRun, face: 
   const files = FACES[face] ?? FACES.serif!;
   Font.register({ family: latin, fonts: [{ src: files.regular }, { src: files.bold, fontWeight: 'bold' }] });
   Font.register({ family: arabic, fonts: [{ src: arabicRegular }, { src: arabicBold, fontWeight: 'bold' }] });
-  return pdf((<SheetRunContext.Provider value={sheets}>{build([latin, arabic] as unknown as string)}</SheetRunContext.Provider>) as React.ReactElement).toBlob();
+  return pdf((<SheetRunContext.Provider value={sheets}>{build([latin, arabic] as unknown as string)}</SheetRunContext.Provider>) as React.ReactElement<any>).toBlob();
 }
 
 /**

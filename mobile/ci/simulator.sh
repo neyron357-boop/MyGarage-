@@ -1,0 +1,59 @@
+#!/bin/bash
+# A built app → its database check and the pictures of its screens: ci/simulator.sh <MyGarage.app> <folder for what comes out>
+set -euo pipefail
+app=$1 out=$2 id=${APP:-app.mygarage.iphone}
+mkdir -p "$out"
+udid=$(xcrun simctl list devices available -j | node -e '
+  const all = Object.entries(JSON.parse(require("fs").readFileSync(0, "utf8")).devices).filter(([r]) => r.includes("iOS")).sort(([a], [b]) => a.localeCompare(b, "en", { numeric: true }));
+  const it = all.reverse().flatMap(([r, l]) => l.map((d) => ({ ...d, r }))).find((d) => d.name === "iPhone 17");
+  console.error(it.name, it.r); console.log(it.udid);')
+xcrun simctl boot "$udid"
+xcrun simctl bootstatus "$udid" -b > /dev/null
+xcrun simctl status_bar "$udid" override --time 9:41 --batteryState charged --batteryLevel 100 || true
+xcrun simctl install "$udid" "$app"
+docs="$(xcrun simctl get_app_container "$udid" "$id" data)/Documents"
+
+failed() {
+  echo "::error::$1"
+  cat "$docs/error.json" "$docs/check.json" 2>/dev/null || true
+  xcrun simctl io "$udid" screenshot "$out/failed.png" || true
+  xcrun simctl spawn "$udid" log show --last 5m --style compact --predicate 'process == "MyGarage"' 2>/dev/null | grep -iE "error|fault|exception|javascript" | tail -60 || true
+  find ~/Library/Logs/DiagnosticReports -name 'MyGarage*' -mmin -15 -exec head -c 6000 {} \; 2>/dev/null || true
+  exit 1
+}
+# waits <file> <word in it> <seconds>
+waits() {
+  for ((i = 0; i < $3; i++)); do
+    [ -f "$docs/error.json" ] && failed "the app threw an error"
+    grep -q "$2" "$docs/$1" 2>/dev/null && return 0
+    sleep 1
+  done
+  failed "$1: nothing in $3 s"
+}
+
+echo "── the database: Hermes and expo-sqlite"
+xcrun simctl launch "$udid" "$id"
+waits check.json '"done": true' 420
+cp "$docs/check.json" "$out/"
+cat "$docs/check.json"
+grep -q '"ok": true' "$docs/check.json" || failed "the check of the database did not pass"
+
+shot() { # <name> <screens over the tabs> [light|dark]
+  xcrun simctl terminate "$udid" "$id" 2>/dev/null || true
+  xcrun simctl ui "$udid" appearance "${3:-light}"
+  rm -f "$docs/ready.json"
+  echo "$2" > "$docs/open.txt"
+  xcrun simctl launch "$udid" "$id" > /dev/null
+  waits ready.json '"jobs"' 90
+  sleep 4
+  xcrun simctl io "$udid" screenshot "$out/$1.png" 2> /dev/null
+}
+shot board ""
+echo; echo "── started again, the demo on the screen"
+cat "$docs/ready.json"; cp "$docs/ready.json" "$out/"
+node -e 'const { restart: r } = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); if (!r || JSON.stringify(r.left) !== JSON.stringify(r.found)) { console.error("::error::not everything outlived the restart", r); process.exit(1); }' "$docs/ready.json"
+shot board-dark "" dark
+shot parts "Parts"
+shot parts-dark "Parts" dark
+shot sheet "Parts Amount"
+shot more "More"
