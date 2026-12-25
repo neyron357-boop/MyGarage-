@@ -237,6 +237,24 @@ export async function dbCheck() {
     same(await db.orders.count(), JOBS + 1 + 7);
     about.fileMb = round(new File(Paths.document, 'SQLite', FILE).size / 2 ** 20);
   });
+  await test('цена записи: сколько разом, с хуками приложения и без', async () => {
+    const plain = new Dexie('plain', { indexedDB: idb as never, cache: 'disabled' });
+    plain.version(1).stores({ t: 'id, orderId, at' });
+    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${n}-${i}`, orderId: `o${i % 50}`, at: `2026-01-01T00:00:00.${i}Z`, type: 'note', payload: { text: 'Note' } }));
+    const each: Record<string, number> = {};
+    for (const n of [1000, 4000, 16000]) {
+      const [a, b] = [rows(n), rows(n)];
+      let t = performance.now();
+      await plain.table('t').bulkAdd(a);
+      each[`${n} без хуков`] = round((performance.now() - t) / n);
+      t = performance.now();
+      await db.events.bulkAdd(b as never);
+      each[`${n} с хуками`] = round((performance.now() - t) / n);
+    }
+    about.writeMsPerRecord = each;
+    plain.close();
+    await db.events.bulkDelete([1000, 4000, 16000].flatMap((n) => rows(n).map((r) => r.id))).catch(() => undefined);
+  });
   about.left = { orders: await db.orders.count(), items: await db.items.count(), events: await db.events.count() };
   db.close();
   save(true);

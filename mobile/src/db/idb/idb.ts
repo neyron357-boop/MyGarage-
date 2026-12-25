@@ -162,7 +162,7 @@ export class IdbTransaction extends Target implements Lock {
   /** @internal */ _state: 'active' | 'ending' | 'done' = 'active';
   /** @internal */ _ended: ((ok: boolean) => void) | null = null;
   /** @internal */ _undo: (() => void) | null = null;
-  /** Those before `at` are done: `shift` would move the whole of a long queue for each of them (Hermes does — tens of thousands at once). */
+  /** Those before `at` are done: nothing is moved in a queue of tens of thousands (`bulkAdd`). */
   private queue: (Job | undefined)[] = [];
   private at = 0;
   private begun = false;
