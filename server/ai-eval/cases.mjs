@@ -119,8 +119,17 @@ export const CASES = [
     ['yes-driver', true, ['M: please send the parts with your driver', 'T: ok send me your location for the driver'], 'Noor Auto Parts'],
     ['yes-recovery', true, ['T: recovery is with me now', 'T: which place to bring the car? address?']],
     ['yes-voice', true, ['T: [voice] Brother, I am coming now with the car, send me the location of your workshop']],
+    // v1.124.1 (note №143): said aloud, in the languages of who drives and works here
+    ['yes-voice-urdu', true, ['T: [voice] گیراج کی لوکیشن بھیج دو']],
+    ['yes-voice-punjabi', true, ['T: [voice] ਵੀਰ ਜੀ, ਗੈਰੇਜ ਦੀ ਲੋਕੇਸ਼ਨ ਭੇਜ ਦਿਓ']],
+    ['yes-voice-bengali', true, ['T: [voice] ভাই, আপনার গ্যারেজের লোকেশন পাঠান']],
+    ['yes-voice-malayalam', true, ['T: [voice] ചേട്ടാ, ഗ്യാരേജിന്റെ ലൊക്കേഷൻ അയച്ചു തരൂ']],
+    ['yes-voice-turkish', true, ['T: [voice] Abi garajın konumunu gönderir misin']],
+    ['yes-voice-tajik', true, ['T: [voice] Ака, локатсияи гаражатонро партоед']],
     ['yes-another-day', true, ['T: send location', 'M: 📍 *Test Garage LLC*', 'T: thanks'], 'Ali', ['T: brother send me location again please, coming today']],
     // a place, but not this
+    ['no-voice-punjabi-his', false, ['T: [voice] ਗੱਡੀ ਮੇਰੇ ਘਰ ਖੜੀ ਹੈ, ਮੈਂ ਤੁਹਾਨੂੰ ਆਪਣੀ ਲੋਕੇਸ਼ਨ ਭੇਜਦਾ ਹਾਂ']],
+    ['no-voice-bengali-car', false, ['M: your car is at the paint shop', 'T: [voice] ভাই, আমার গাড়িটা এখন কোথায়?']],
     ['no-his-own', false, ['T: the car is at my home', 'T: I will send you my location']],
     ['no-asked-his', false, ['M: we can pick up the car, send me your location', 'T: which location, home or office?']],
     ['no-car', false, ['M: your car went to the paint shop', 'T: send me the location of the car']],

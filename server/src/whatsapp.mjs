@@ -359,7 +359,7 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
         return { type: m.type, data: m.bytes.toString('base64') };
       };
       const h = await ai.voice({ id, load, need: 'said', to: 'ru' });
-      return h?.text || h?.clean || '';
+      return { text: h?.text || h?.clean || '', translated: h?.translated, from: h?.from };
     },
     ask: (q) => ai.placeAsk(q),
     put: (item) => outbox.put(item, 'placeAsk'),

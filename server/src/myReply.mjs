@@ -149,7 +149,7 @@ const dubai = (ms) => {
  * #94: «предлагает ответы не под контексту… не логичные»): what it is said of too — «[fwd]» (passed on from someone else: the boss
  * forwards a customer's card or words), «(↪ M: "…")» (the message it answers), «[photo p1]» (the photo the AI sees as «Photo p1»).
  */
-export function talkOf(rows, { heard = {}, group = false, pics = {} } = {}) {
+export function talkOf(rows, { heard = {}, group = false, pics = {}, most = 500 } = {}) {
   return rows
     .filter(usable)
     .sort((a, b) => a.t - b.t)
@@ -158,7 +158,7 @@ export function talkOf(rows, { heard = {}, group = false, pics = {} } = {}) {
       if (!w) return '';
       const who = m.me ? 'M' : group && m.from?.name ? `T (${String(m.from.name).slice(0, 30)})` : 'T';
       const q = m.quote && (m.quote.text || m.quote.type) ? `(↪ ${m.quote.me ? 'M' : 'T'}: "${String(m.quote.text || `[${m.quote.type}]`).replace(/\s+/g, ' ').trim().slice(0, 90)}") ` : '';
-      return `${dubai(m.t)} ${who}: ${m.fwd ? '[fwd] ' : ''}${q}${w.slice(0, 500)}`;
+      return `${dubai(m.t)} ${who}: ${m.fwd ? '[fwd] ' : ''}${q}${w.slice(0, most)}`;
     })
     .filter(Boolean);
 }

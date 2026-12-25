@@ -2620,7 +2620,8 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
      * that name a place come here (a few a day). Kept nowhere: the chat's words never are.
      */
     async placeAsk({ talk = [], who = '', garage = '', now: at = now() } = {}) {
-      const tk = (Array.isArray(talk) ? talk : []).slice(-24).map((x) => String(x).slice(0, 520)).filter(Boolean);
+      // (v1.124.1: a minute's voice message whole, its date and the words it answers — placeAsk.mjs `LINE_MOST`)
+      const tk = (Array.isArray(talk) ? talk : []).slice(-24).map((x) => String(x).slice(0, 1700)).filter(Boolean);
       if (!tk.length) throw httpError(400, 'nothing to read');
       const { value, model } = await json(
         P.placeAsk({ talk: tk, who: String(who).slice(0, 80), garage: String(garage).slice(0, 80), at: dubaiMoment(at) }),
