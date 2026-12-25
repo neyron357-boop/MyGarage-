@@ -127,7 +127,20 @@ export const CASES = [
     ['yes-voice-turkish', true, ['T: [voice] Abi garajın konumunu gönderir misin']],
     ['yes-voice-tajik', true, ['T: [voice] Ака, локатсияи гаражатонро партоед']],
     ['yes-another-day', true, ['T: send location', 'M: 📍 *Test Garage LLC*', 'T: thanks'], 'Ali', ['T: brother send me location again please, coming today']],
+    // v1.124.2: given a little while ago, and plainly asked for again
+    ['yes-again-voice', true, ['T: location?', 'M: 📍 *Test Garage LLC* Dubai Google Maps: https://maps.app.goo.gl/TestGarage1', 'M: [location]', 'T: [voice] Send me your garage location']],
+    ['yes-again-ru', true, ['T: скиньте локацию', 'M: 📍 *Test Garage LLC* Dubai Google Maps: https://maps.app.goo.gl/TestGarage1', 'M: [location]', 'T: скиньте локацию ещё раз пожалуйста, не могу найти']],
+    ['yes-again-short', true, ['T: send location', 'M: 📍 *Test Garage LLC* Dubai Google Maps: https://maps.app.goo.gl/TestGarage1', 'M: [location]', 'T: ok', 'T: send location']],
+    // v1.124.2: «garage» misheard as «car»
+    ['yes-voice-misheard', true, ['T: [voice] Send me your car location']],
+    ['yes-voice-misheard-talk', true, ['T: hi, how much for oil change Camry 2019?', 'M: 180 with filter, you can come today', 'T: [voice] ok send me your car location']],
     // a place, but not this
+    ['no-voice-car', false, ['M: your car went to the paint shop', 'T: [voice] send me the car location please']],
+    ['no-voice-car-recovery', false, ['M: the recovery picked up your car', 'T: [voice] ok send me my car location']],
+    ['no-voice-car-buy', false, ['M: I am selling my Patrol 2014, 45000', 'T: [voice] nice, send me your car location, I want to see it'], 'Omar'],
+    ['no-again-thanks', false, ['T: location?', 'M: 📍 *Test Garage LLC* Dubai Google Maps: https://maps.app.goo.gl/TestGarage1', 'M: [location]', 'T: ok thank you, location received']],
+    ['no-again-gate', false, ['T: location?', 'M: 📍 *Test Garage LLC* Dubai Google Maps: https://maps.app.goo.gl/TestGarage1', 'M: [location]', 'T: I am at the location, which gate?']],
+    ['no-again-near', false, ['T: location?', 'M: 📍 *Test Garage LLC* Dubai Google Maps: https://maps.app.goo.gl/TestGarage1', 'M: [location]', 'T: ok this location is near the big mosque, I know it']],
     ['no-voice-punjabi-his', false, ['T: [voice] ਗੱਡੀ ਮੇਰੇ ਘਰ ਖੜੀ ਹੈ, ਮੈਂ ਤੁਹਾਨੂੰ ਆਪਣੀ ਲੋਕੇਸ਼ਨ ਭੇਜਦਾ ਹਾਂ']],
     ['no-voice-bengali-car', false, ['M: your car is at the paint shop', 'T: [voice] ভাই, আমার গাড়িটা এখন কোথায়?']],
     ['no-his-own', false, ['T: the car is at my home', 'T: I will send you my location']],

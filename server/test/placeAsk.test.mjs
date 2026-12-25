@@ -6,7 +6,7 @@ import path from 'node:path';
 import { after, describe, it } from 'node:test';
 import { createAi } from '../src/ai.mjs';
 import { createEvents } from '../src/events.mjs';
-import { AGAIN_MS, createPlaceAsk, FRESH_MS, mayAskAloud, mayAskPlace, placeGiven, placeItem, saidIn } from '../src/placeAsk.mjs';
+import { AGAIN_MS, createPlaceAsk, FRESH_MS, GIVEN_DAY, GIVEN_MOST, JUST_MS, mayAskAloud, mayAskPlace, placeGiven, placeItem, saidIn } from '../src/placeAsk.mjs';
 import { openStore } from '../src/store.mjs';
 import { createWhatsApp } from '../src/whatsapp.mjs';
 
@@ -38,10 +38,10 @@ function setup({ settings = SETTINGS, says, heard = {}, again, hearMs, hearMost,
   const put = [];
   const logs = [];
   let nowAt = T0;
-  const st = { settings, says, waiting: false, onAsk: null };
+  const st = { settings, says, waiting: false, onAsk: null, went: () => 0 };
   const m = createPlaceAsk({
     settings: () => st.settings,
-    messagesOf: async () => rows,
+    messagesOf: async (_, n) => rows.slice(-n),
     // (a voice message by its id: its words, all the hearing says, or a function — away, slow)
     hear: async (id) => {
       st.heardIds = [...(st.heardIds ?? []), id];
@@ -56,6 +56,7 @@ function setup({ settings = SETTINGS, says, heard = {}, again, hearMs, hearMost,
     },
     put: (x) => put.push(x),
     waiting: () => st.waiting,
+    went: (_, since) => st.went(since),
     log: (x) => logs.push(x),
     now: () => nowAt,
     waitMs,
@@ -203,31 +204,72 @@ describe('the garage’s location sent by itself', () => {
     assert.deepEqual(u.put, []);
   });
 
-  it('given lately (by itself or by «/») — not a second time; asked on another day — again', async () => {
+  it('v1.124.2: given (by itself or by «/») and asked for anew — again; what crossed with it on the way — not', async () => {
     const place = { text: '📍 *Test Garage LLC*\nx\n\nGoogle Maps: https://maps.app.goo.gl/TestGarage1', pin: { lat: 25.2854, lng: 55.3843 } };
     const ours = { me: true, t: T0, type: 'image', text: place.text };
-    assert.equal(placeGiven([ours], place, T0 - 1), true);
-    assert.equal(placeGiven([{ ...ours, me: false }], place, T0 - 1), false);
-    assert.equal(placeGiven([{ me: true, t: T0, type: 'chat', text: 'here https://maps.app.goo.gl/TestGarage1' }], place, T0 - 1), true);
-    assert.equal(placeGiven([{ me: true, t: T0, type: 'location', text: '', place: { lat: 25.2855, lng: 55.3842 } }], place, T0 - 1), true);
+    assert.deepEqual(placeGiven([ours], place, T0 - 1), [T0]);
+    assert.deepEqual(placeGiven([ours], place, T0 + 1), []);
+    assert.deepEqual(placeGiven([{ ...ours, me: false }], place, T0 - 1), []);
+    // the photo with the words and the pin after it — given once
+    assert.deepEqual(placeGiven([{ me: true, t: T0 + 3000, type: 'location', text: '', place: place.pin }, ours, { ...ours, t: T0 + FRESH_MS }], place, 0), [T0 + 3000, T0 + FRESH_MS]);
+    assert.equal(placeGiven([{ me: true, t: T0, type: 'chat', text: 'here https://maps.app.goo.gl/TestGarage1' }], place, T0 - 1).length, 1);
+    assert.equal(placeGiven([{ me: true, t: T0, type: 'location', text: '', place: { lat: 25.2855, lng: 55.3842 } }], place, T0 - 1).length, 1);
     // another place of ours (the paint shop) is not the garage's
-    assert.equal(placeGiven([{ me: true, t: T0, type: 'location', text: '', place: { lat: 25.1, lng: 55.2 } }], place, T0 - 1), false);
-    const t = setup({ says: YES('location again') });
-    t.setRows([{ ...ours, id: 'true_a', chat: CHAT, t: T0 - 60_000 }]);
-    t.say('location again?');
-    await tick();
-    assert.deepEqual([t.asked.length, t.put.length], [0, 0]);
-    const u = setup({ says: YES('location again') });
-    u.setRows([{ ...ours, id: 'true_a', chat: CHAT, t: T0 - AGAIN_MS - 60_000 }]);
-    u.say('location again?');
-    await tick();
-    assert.equal(u.put.length, 1);
+    assert.equal(placeGiven([{ me: true, t: T0, type: 'location', text: '', place: { lat: 25.1, lng: 55.2 } }], place, T0 - 1).length, 0);
+    // (how long ago it was given → asked of the AI, gone)
+    for (const [ago, asked] of [[1000, 0], [JUST_MS - 1000, 0], [JUST_MS + 1000, 1], [FRESH_MS, 1], [AGAIN_MS + 60_000, 1]]) {
+      const t = setup({ says: YES('location again') });
+      t.setRows([{ ...ours, id: 'true_a', chat: CHAT, t: T0 - ago }]);
+      t.say('location again?');
+      await until(() => t.logs.length);
+      assert.deepEqual([ago, t.asked.length, t.put.length], [ago, asked, asked]);
+    }
+    // the owner's 25/12 («не приходит»): asked aloud an hour after it was given in writing
+    const v = setup({ says: YES('send me your garage location'), heard: { [`false_${CHAT}_M1`]: 'send me your garage location' } });
+    v.setRows([{ ...ours, id: 'true_a', chat: CHAT, t: T0 - FRESH_MS }]);
+    v.say('', { type: 'ptt', file: { sec: 3 } });
+    await until(() => v.logs.length);
+    assert.equal(v.put.length, 1);
+    // two machines answering each other: not without an end
+    const many = Array.from({ length: GIVEN_MOST }, (_, k) => ({ ...ours, id: `true_${k}`, chat: CHAT, t: T0 - (k + 1) * 5 * 60_000 }));
+    for (const [rows, sent] of [[many, 0], [many.slice(1), 1]]) {
+      const m = setup({ says: YES('location again') });
+      m.setRows(rows);
+      m.say('location again?');
+      await until(() => m.logs.length);
+      assert.equal(m.put.length, sent);
+      if (!sent) assert.match(m.logs[0], /given 5 times in two hours/);
+    }
+    // …however much is written between them (the chat's last messages do not show it), and in a day
+    for (const [went, sent] of [[() => GIVEN_MOST, 0], [(since) => (since < T0 - AGAIN_MS ? GIVEN_DAY : 1), 0], [() => 1, 1]]) {
+      const m = setup({ says: YES('location again') });
+      m.st.went = went;
+      m.say('location again?');
+      await until(() => m.logs.length);
+      assert.equal(m.put.length, sent);
+    }
+    // a request that crossed with it, then a new one: the AI reads the new one; «thanks» stays in the talk
+    const x = setup({ says: (q) => YES(/bro send/.test(q.talk.join()) ? 'bro send me location' : 'address please') });
+    x.setRows([{ ...ours, id: 'true_a', chat: CHAT, t: T0 - JUST_MS }, { id: 'false_b', chat: CHAT, t: T0 - 20_000, type: 'chat', text: 'bro send me location' }, { id: 'false_c', chat: CHAT, t: T0 - 10_000, type: 'chat', text: 'thanks' }]);
+    x.say('address please?');
+    await until(() => x.logs.length);
+    assert.equal(x.put.length, 1);
+    assert.match(x.asked[0].talk.join(), /thanks/);
     // on its way in the outbox already
     const w = setup({ says: YES('location') });
     w.st.waiting = true;
     w.say('location');
-    await tick();
+    await until(() => w.logs.length);
     assert.equal(w.asked.length, 0);
+    assert.match(w.logs[0], /on its way/);
+    // (asked anew just after it: looked at once more, not lost)
+    const y = setup({ says: YES('location'), again: [20, 20] });
+    y.st.waiting = true;
+    y.say('location');
+    await until(() => y.logs.length);
+    y.st.waiting = false;
+    await until(() => y.put.length);
+    assert.equal(y.put.length, 1);
   });
 
   it('switched off, or the garage’s place not known — nothing; on by default', async () => {

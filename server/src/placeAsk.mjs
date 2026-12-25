@@ -21,8 +21,13 @@ export const WAIT_MS = 4000;
 const MOST_MS = 20_000;
 /** Older than this — not «at once» any more: the manager's own. */
 export const FRESH_MS = HOUR;
-/** The garage's place is in the chat since then — not sent a second time by itself. */
+/** What he writes this soon after the garage's place came was written while it was on its way — not a new request. */
+export const JUST_MS = 60_000;
+/** A new request gets it again (v1.124.2) — so many times in `AGAIN_MS`: two machines never go on answering each other. */
 export const AGAIN_MS = 2 * HOUR;
+export const GIVEN_MOST = 5;
+/** …and in a day. */
+export const GIVEN_DAY = 10;
 /** How sure the AI has to be. */
 export const SURE = 0.8;
 /** A longer voice message is not a word «where are you». */
@@ -103,11 +108,17 @@ export function saidIn(words, texts) {
 
 /** Near enough to be the garage itself (a pin dropped by hand is some metres off): about 300 m. */
 const near = (a, b) => !!a && !!b && Math.abs(a.lat - b.lat) < 0.003 && Math.abs(a.lng - b.lng) < 0.003;
-/** The garage's place in the chat already: its pin, or a message of ours with one of its links. */
+/** When the garage's place was given in the chat: its pin, or a message of ours with one of its links (the photo and the pin — once). */
 export function placeGiven(rows, place, since) {
   const links = place.text.match(/https?:\/\/\S+/g) ?? [];
   const head = place.text.split('\n')[0];
-  return rows.some((m) => m.me && m.t >= since && ((m.place && near(m.place, place.pin)) || (!!m.text && (m.text.startsWith(head) || links.some((l) => m.text.includes(l))))));
+  const ours = rows.filter((m) => m.me && m.t >= since && ((m.place && near(m.place, place.pin)) || (!!m.text && (m.text.startsWith(head) || links.some((l) => m.text.includes(l))))));
+  const times = [];
+  for (const t of ours.map((m) => m.t).sort((a, b) => a - b)) {
+    if (times.length && t - times.at(-1) < JUST_MS) times[times.length - 1] = t;
+    else times.push(t);
+  }
+  return times;
 }
 
 /** A data URL's type and bytes (the garage's photo kept in the settings). */
@@ -134,11 +145,12 @@ const isVoice = (m) => m.type === 'ptt' || m.type === 'audio';
 const short = (m) => (m.file?.sec ?? 0) <= VOICE_SEC;
 
 /**
+ * `went(chat, since)` — how many times it went by itself to a chat (the outbox remembers; the chat's last messages may not show it);
  * `settings` — the garage's settings as the base has them now; `messagesOf(chat, n)` — a chat's last messages; `hear(id)` — what a
  * voice message says (`{ text, translated, from }`); `ask({ talk, who, garage, now })` — the AI; `put(item)` — the outbox; `waiting(chat)` — an answer of this kind on
  * its way there.
  */
-export function createPlaceAsk({ settings, messagesOf, hear, ask, put, waiting = () => false, log = () => {}, now = () => Date.now(), waitMs = WAIT_MS, hearMs = HEAR_MS, hearMost = HEAR_MOST, again = [30_000, 120_000] }) {
+export function createPlaceAsk({ settings, messagesOf, hear, ask, put, waiting = () => false, went = () => 0, log = () => {}, now = () => Date.now(), waitMs = WAIT_MS, hearMs = HEAR_MS, hearMost = HEAR_MOST, again = [30_000, 120_000] }) {
   /** Chats being waited for: since when, the timer. */
   const chats = new Map();
   /** When the manager last wrote in a chat (while the AI reads it, he may have answered himself). */
@@ -229,15 +241,26 @@ export function createPlaceAsk({ settings, messagesOf, hear, ask, put, waiting =
     if (isVoice(msg) ? short(msg) : mayAskPlace(msg.text)) later(face, waitMs);
   }
 
+  // (v1.124.2: whatever stops it says so in the log, without a name or a word of the chat — «не приходит» was a silent `return`)
   async function look(chat, twice = false) {
-    if (!on() || waiting(chat.id)) return;
+    if (!on()) return;
+    // (looked at again a little later, as when the AI is away: asked anew just after it — not lost)
+    if (waiting(chat.id)) throw new Error('its answer is on its way or just given');
     const s = settings();
-    if (!garagePlaceOf(s, 'en')) return;
+    if (!garagePlaceOf(s, 'en')) return log('place: the garage has no place in the settings');
     const rows = (await messagesOf(chat.id, 24)).filter((m) => m && Number.isFinite(m.t)).sort((a, b) => a.t - b.t);
     const lastMine = Math.max(0, mine.get(chat.id) ?? 0, ...rows.filter((m) => m.me).map((m) => m.t));
+    // Given a while ago and asked for anew — given again (the owner 25/12: «не приходит» — two hours of silence after the first one);
+    // what crossed with it on the way is not a new request.
+    const given = placeGiven(rows, garagePlaceOf(s, 'en'), now() - AGAIN_MS);
+    const times = Math.max(given.length, went(chat.id, now() - AGAIN_MS));
+    if (times >= GIVEN_MOST) return log(`place: given ${times} times in two hours — left to the manager`);
+    if (went(chat.id, now() - 24 * HOUR) >= GIVEN_DAY) return log(`place: given ${GIVEN_DAY} times in a day — left to the manager`);
     // What he wrote since the manager's last word: answered already — nothing to do.
-    const fresh = rows.filter((m) => !m.me && m.t > lastMine && now() - m.t <= FRESH_MS && READ.has(m.type));
-    if (!fresh.length || placeGiven(rows, garagePlaceOf(s, 'en'), now() - AGAIN_MS)) return;
+    const just = given.length ? given.at(-1) + JUST_MS : 0;
+    const since = Math.max(lastMine, just);
+    const fresh = rows.filter((m) => !m.me && m.t > since && now() - m.t <= FRESH_MS && READ.has(m.type));
+    if (!fresh.length) return log(since > lastMine ? 'place: just given — not a second one' : 'place: the manager answered already');
     const aloud = fresh.filter((x) => isVoice(x) && short(x)).slice(-VOICES);
     const written = fresh.some((m) => !isVoice(m) && mayAskPlace(m.text));
     const { said, unheard } = await hearAll(aloud, written);
@@ -246,12 +269,15 @@ export function createPlaceAsk({ settings, messagesOf, hear, ask, put, waiting =
       // (not heard now — looked at again a little later, as when the AI is away)
       if (unheard) throw unheard;
       // (its language — never its words: №143 left nothing in the log to tell why)
-      if (said.size) log(`place: a voice message heard — nothing about a place in it (${[...said.values()].map((h) => (h.text ? h.from || '?' : 'no words')).join(', ')})`);
+      if (!said.size) log('place: nothing new asks for it');
+      else log(`place: a voice message heard — nothing about a place in it (${[...said.values()].map((h) => (h.text ? h.from || '?' : 'no words')).join(', ')})`);
       return;
     }
     const at = fresh.at(-1).t;
     const heardText = Object.fromEntries([...said].map(([id, h]) => [id, h.text]));
-    const r = await ask({ talk: talkOf(rows, { heard: heardText, most: LINE_MOST }), who: chat.name, garage: String(s.name ?? '').slice(0, 80), now: now() });
+    // (a request that crossed with the answer is not shown: the AI would name its words, not the new one's)
+    const talk = rows.filter((m) => m.me || m.t <= (given.at(-1) ?? 0) || m.t > just || isVoice(m) || !mayAskPlace(m.text));
+    const r = await ask({ talk: talkOf(talk, { heard: heardText, most: LINE_MOST }), who: chat.name, garage: String(s.name ?? '').slice(0, 80), now: now() });
     const no = r?.asks !== 'garage' || !(r.sure >= SURE);
     const asked = no ? undefined : fresh.filter((m) => saidIn(r.words, [wordsIn(m)])).at(-1);
     // (what is not heard yet may be the very request: looked at again with it)
@@ -259,7 +285,8 @@ export function createPlaceAsk({ settings, messagesOf, hear, ask, put, waiting =
     if (no) return log(`place: asked of the AI — not the garage's (${r?.asks ?? '?'} ${r?.sure ?? ''})`);
     if (!asked) return log('place: the words it names are not his — not sent');
     // The manager answered while it was read, or switched it off: his word goes first.
-    if (stopped || !on() || (mine.get(chat.id) ?? 0) >= at || waiting(chat.id)) return;
+    if (stopped || !on()) return;
+    if ((mine.get(chat.id) ?? 0) >= at || waiting(chat.id)) return log('place: answered while it was read');
     // He wrote on while it was heard and read («no need, found it»): never answered without that — the look his words are waiting for
     // reads all of it; no such look — read once more here.
     if ((his.get(chat.id) ?? 0) > at) {

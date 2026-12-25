@@ -9,7 +9,7 @@ import { liteRow, slimRow } from '../whatsapp/rows.mjs';
 import { DIRS, httpError } from './store.mjs';
 import { createHistoryLoader } from './waHistory.mjs';
 import { createMyPhrases } from './myPhrases.mjs';
-import { AGAIN_MS, createPlaceAsk } from './placeAsk.mjs';
+import { JUST_MS, createPlaceAsk } from './placeAsk.mjs';
 import { createOutbox } from './waOutbox.mjs';
 
 /*
@@ -363,7 +363,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
     },
     ask: (q) => ai.placeAsk(q),
     put: (item) => outbox.put(item, 'placeAsk'),
-    waiting: (chat) => outbox.answering(chat, 'place:', Date.now() - AGAIN_MS),
+    waiting: (chat) => outbox.answering(chat, 'place:', Date.now() - JUST_MS),
+    went: (chat, since) => outbox.went(chat, 'place:', since),
     log,
     ...(placeWait !== undefined ? { waitMs: placeWait } : {}),
   });

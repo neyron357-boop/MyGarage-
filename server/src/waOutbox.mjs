@@ -528,6 +528,10 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     answering(chat, kind, since) {
       return items().some((x) => x.key.startsWith(kind) && x.chat === chat && x.state !== 'failed') || Object.entries(sent).some(([k, v]) => k.startsWith(kind) && v.chat === chat && v.at >= since);
     },
+    /** …and how many of them went since then (v1.124.2). */
+    went(chat, kind, since) {
+      return Object.entries(sent).filter(([k, v]) => k.startsWith(kind) && v.chat === chat && v.at >= since).length;
+    },
     /** How many wait and how many did not go (this computer's page). */
     counts() {
       const all = items();

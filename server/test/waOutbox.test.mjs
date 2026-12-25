@@ -478,6 +478,7 @@ describe('whatsapp outbox', () => {
       // gone — still answered
       assert.equal(t.box.answering('971500000001@c.us', 'place:', Date.now() - 1000), true);
       assert.equal(t.box.answering('971500000001@c.us', 'place:', Date.now() + 1000), false);
+      assert.deepEqual([t.box.went('971500000001@c.us', 'place:', Date.now() - 1000), t.box.went('971500000001@c.us', 'place:', Date.now() + 1000), t.box.went('971500000002@c.us', 'place:', 0)], [1, 0, 0]);
     } finally {
       t.done();
     }
