@@ -1,0 +1,167 @@
+{
+ "page": "Заказ",
+ "rows": [
+  {
+   "title": "Заказ",
+   "boards": [
+    "phone-job",
+    "phone-job-car",
+    "phone-job-notes",
+    "phone-job-expenses",
+    "phone-job-expenses-empty",
+    "phone-job-actions",
+    "phone-job-actions-closed",
+    "phone-job-status",
+    "phone-job-hold",
+    "phone-job-quick"
+   ]
+  },
+  {
+   "title": "Путь заказа",
+   "boards": [
+    "phone-job-booked",
+    "phone-job-look",
+    "phone-job-price-missing",
+    "phone-job-price",
+    "phone-job-wait",
+    "phone-job-new-line",
+    "phone-job-pay",
+    "phone-handover",
+    "phone-job-debt",
+    "phone-job-closed"
+   ]
+  },
+  {
+   "title": "Приложение подсказывает",
+   "boards": [
+    "phone-job-from-chat",
+    "phone-job-turns",
+    "phone-job-answer",
+    "phone-job-pay-shot",
+    "phone-job-profit",
+    "phone-job-swipe",
+    "phone-job-locked"
+   ]
+  },
+  {
+   "title": "Позиция · запчасть",
+   "boards": [
+    "phone-line",
+    "phone-line-vat",
+    "phone-line-off",
+    "phone-line-supplier",
+    "phone-line-offers",
+    "phone-line-offer-new",
+    "phone-line-bought",
+    "phone-line-catalogs",
+    "phone-line-menu"
+   ]
+  },
+  {
+   "title": "Позиция · работа, услуга, согласованное",
+   "boards": [
+    "phone-line-labour",
+    "phone-line-outside",
+    "phone-line-service",
+    "phone-line-wait",
+    "phone-line-agreed",
+    "phone-line-return"
+   ]
+  },
+  {
+   "title": "Добавить позицию и цену",
+   "boards": [
+    "phone-add-line",
+    "phone-add-line-typed",
+    "phone-add-line-price",
+    "phone-add-line-batch",
+    "phone-add-line-added",
+    "phone-price",
+    "phone-price-typed",
+    "phone-price-labour",
+    "phone-line-unsaved",
+    "phone-job-check-prices"
+   ]
+  },
+  {
+   "title": "Несколько позиций и проверка",
+   "boards": [
+    "phone-job-pick",
+    "phone-job-parts-batch",
+    "phone-job-twin",
+    "phone-job-line-check",
+    "phone-job-qty-check",
+    "phone-job-discount",
+    "phone-job-duplicate",
+    "phone-job-bin"
+   ]
+  },
+  {
+   "title": "Группы и варианты",
+   "boards": [
+    "phone-job-groups",
+    "phone-group",
+    "phone-group-add",
+    "phone-group-move",
+    "phone-job-draft",
+    "phone-job-advice",
+    "phone-job-archive",
+    "phone-job-choice",
+    "phone-quote-options",
+    "phone-job-options"
+   ]
+  },
+  {
+   "title": "Машина и визит — листы",
+   "boards": [
+    "phone-job-car-new",
+    "phone-job-vehicle",
+    "phone-job-vin",
+    "phone-job-car-check",
+    "phone-job-driver",
+    "phone-job-customer-docs",
+    "phone-job-complaint",
+    "phone-job-complaint-ru",
+    "phone-job-day",
+    "phone-job-due",
+    "phone-job-mechanic"
+   ]
+  },
+  {
+   "title": "История и заметки",
+   "boards": [
+    "phone-job-notes-empty",
+    "phone-job-notes-heard",
+    "phone-notes-write",
+    "phone-notes-reply",
+    "phone-notes-pick",
+    "phone-notes-forward",
+    "phone-notes-record",
+    "phone-camera-history",
+    "phone-circle-title",
+    "phone-gallery",
+    "phone-photo",
+    "phone-video"
+   ]
+  },
+  {
+   "title": "Владельцу, клиенту, напомнить",
+   "boards": [
+    "phone-job-owner",
+    "phone-job-show",
+    "phone-job-remind"
+   ]
+  },
+  {
+   "title": "Завершение, отказ, правка, претензия",
+   "boards": [
+    "phone-job-done",
+    "phone-job-refuse",
+    "phone-job-amend",
+    "phone-job-amending",
+    "phone-claim",
+    "phone-claim-warranty"
+   ]
+  }
+ ]
+}

@@ -1,0 +1,121 @@
+{
+ "page": "Заказ: отправка, закупка, выдача",
+ "rows": [
+  {
+   "title": "Спросить цены у поставщиков",
+   "boards": [
+    "phone-suppliers-ask",
+    "phone-suppliers-ask-all",
+    "phone-suppliers-ask-text",
+    "phone-send-later",
+    "phone-suppliers-asked"
+   ]
+  },
+  {
+   "title": "Смета клиенту",
+   "boards": [
+    "phone-quote-send",
+    "phone-quote-send-text",
+    "phone-pdf",
+    "phone-remind-send",
+    "phone-job-not-gone",
+    "phone-client-link",
+    "phone-link-send"
+   ]
+  },
+  {
+   "title": "Клиент ответил",
+   "boards": [
+    "phone-answer-partly",
+    "phone-answer-refused",
+    "phone-answer-which"
+   ]
+  },
+  {
+   "title": "Закупка: клиент → владелец → магазин",
+   "boards": [
+    "phone-buy",
+    "phone-buy-price",
+    "phone-buy-owner",
+    "phone-wa-confirm",
+    "phone-buy-asked",
+    "phone-buy-ok",
+    "phone-buy-confirm",
+    "phone-job-buying"
+   ]
+  },
+  {
+   "title": "Закупка: цена устарела, в долг не дают, без WhatsApp",
+   "boards": [
+    "phone-buy-old-price",
+    "phone-buy-cash-only",
+    "phone-buy-by-hand"
+   ]
+  },
+  {
+   "title": "Своё: склад и полка",
+   "boards": [
+    "phone-job-stock",
+    "phone-line-own-stock",
+    "phone-job-shelf",
+    "phone-shelf-use",
+    "phone-job-done-shelf"
+   ]
+  },
+  {
+   "title": "Job card: машина в 3D и её повреждения",
+   "boards": [
+    "phone-jobcard",
+    "phone-jobcard-empty",
+    "phone-jobcard-point",
+    "phone-jobcard-parts",
+    "phone-jobcard-color",
+    "phone-jobcard-pdf"
+   ]
+  },
+  {
+   "title": "Съёмка, схема, сканер",
+   "boards": [
+    "phone-circle",
+    "phone-diagram",
+    "phone-diagram-mark",
+    "phone-obd"
+   ]
+  },
+  {
+   "title": "Инвойс",
+   "boards": [
+    "phone-invoice",
+    "phone-invoice-send",
+    "phone-invoice-told",
+    "phone-invoice-discount",
+    "phone-invoice-discount-confirm",
+    "phone-invoice-credited",
+    "phone-credit-note"
+   ]
+  },
+  {
+   "title": "Оплата",
+   "boards": [
+    "phone-payment",
+    "phone-payment-change",
+    "phone-payment-transfer",
+    "phone-payment-debt",
+    "phone-payment-unpaid",
+    "phone-payment-company",
+    "phone-payment-prepay",
+    "phone-payment-refund",
+    "phone-celebration"
+   ]
+  },
+  {
+   "title": "Выдача и гарантия",
+   "boards": [
+    "phone-handed-over",
+    "phone-job-warranty",
+    "phone-warranty-empty",
+    "phone-warranty"
+   ]
+  }
+ ]
+}

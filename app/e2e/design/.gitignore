@@ -1,0 +1,20 @@
+# taken pictures and built canvases: hundreds of megabytes, made again by the scripts
+raw/
+check/
+out/
+o/
+ds/
+ds-shots/
+shots/
+docs/
+tokens.json
+tokens.css
+tokens-map.json
+vars.json
+files.json
+*.log
+ds-logo/
+ds-icons/
+ds-zam/
+tmp-*/
+look/

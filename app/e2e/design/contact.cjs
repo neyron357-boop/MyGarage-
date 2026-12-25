@@ -1,0 +1,7 @@
+/* A page of small pictures of the taken screens: node contact.cjs out.png light|dark width name… ('-' = all phone) */
+const fs = require('fs'); const { launch } = require('./lib.cjs'); const http = require('http');
+(async () => { let [, , out, th, w, ...n] = process.argv; if (n[0]?.startsWith('=')) { const re = new RegExp(n[0].slice(1)); n = fs.readdirSync('raw').filter((f) => f.endsWith('.json') && re.test(f)).map((f) => f.slice(0, -5)); }
+  const srv = http.createServer((q, r) => { const f = 'raw/' + decodeURIComponent(q.url.slice(1)); r.end(fs.existsSync(f) ? fs.readFileSync(f) : ''); }).listen(0); const port = srv.address().port;
+  const b = await launch(); const p = await b.newPage({ viewport: { width: 1900, height: 500 } });
+  await p.goto(`http://localhost:${port}/${n[0]}.json`).catch(() => {}); await p.setContent(`<body style="margin:0;display:flex;flex-wrap:wrap;gap:6px;background:#777;align-items:flex-start;font:11px sans-serif">${n.map((f) => `<figure style="margin:0;width:${w}px"><figcaption style="background:#ff0;overflow:hidden;white-space:nowrap">${f.replace(/^phone-/, '')}</figcaption><img src="http://localhost:${port}/${f}.${th}.png" style="display:block;width:${w}px;max-height:${w * 2.6}px;object-fit:cover;object-position:top"></figure>`).join('')}</body>`, { waitUntil: 'load' });
+  await p.screenshot({ path: out, fullPage: true }); await b.close(); srv.close(); console.log(n.length); })();

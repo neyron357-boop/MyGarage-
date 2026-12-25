@@ -1,0 +1,51 @@
+{
+ "page": "Страница клиента",
+ "rows": [
+  {
+   "title": "Машина в мастерской",
+   "boards": [
+    "client-work",
+    "client-videos",
+    "client-quotes",
+    "client-end",
+    "client-booked",
+    "client-wait",
+    "client-ready",
+    "client-work-ru"
+   ]
+  },
+  {
+   "title": "Открыто со страницы",
+   "boards": [
+    "client-photo",
+    "client-circle",
+    "client-ask",
+    "client-ask-answer"
+   ]
+  },
+  {
+   "title": "После выдачи",
+   "boards": [
+    "client-done",
+    "client-rate",
+    "client-rated"
+   ]
+  },
+  {
+   "title": "Ссылка не открылась",
+   "boards": [
+    "client-saved",
+    "client-off",
+    "client-broken",
+    "client-away"
+   ]
+  },
+  {
+   "title": "На компьютере",
+   "boards": [
+    "client-wide",
+    "client-wide-ask"
+   ]
+  }
+ ]
+}
