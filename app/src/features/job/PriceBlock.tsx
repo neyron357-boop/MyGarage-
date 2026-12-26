@@ -66,6 +66,8 @@ export function PriceBlock(p: {
   onNoBuyVat: (v: boolean) => void;
   /** The cost the AI put from a supplier's answer (v0.86), until it is changed by hand. */
   costAi?: boolean;
+  /** v1.126 (№144): only read — the same table, its fields and choices as words; «Изменить» in the card's «⋯» makes them fields. */
+  read?: boolean;
   /** The field the keyboard comes to as the block is made. */
   focus?: 'cost' | 'price';
 }) {
@@ -82,6 +84,7 @@ export function PriceBlock(p: {
   const offSeen = useRef(false);
   if (opt === 'off' || p.off) offSeen.current = true;
   const shownOff = cleanOff(p.off);
+  const said = (fils: number | undefined) => <span className="pb-read tnum">{fils === undefined ? '—' : formatAed(fils, lang, false)}</span>;
   const vatOn = p.mode !== 'none' && p.rate > 0;
   const each = p.counts ? t('job.hist.each') : '';
   const costWord = p.pays ? t('outsource.cost') : t('price.cost');
@@ -95,7 +98,7 @@ export function PriceBlock(p: {
   // The seller's VAT pill says it with its sum — as long as that is, its type follows (calm.css: «VAT 2,469.00» was clipped).
   const buyVatText = f.cost ? (p.noBuyVat ? t('qi.buyVatAdd', { rate: p.rate }) : t('qi.sumVatShort', { vat: formatAed(f.cost.vat, lang, false) })) : '';
   return (
-    <div className="ios-group price-block" data-look={p.look} data-kind={p.costs ? 'cost' : 'price'}>
+    <div className="ios-group price-block" data-look={p.look} data-kind={p.costs ? 'cost' : 'price'} data-read={p.read || undefined}>
       <div className="line-sum" role="group" aria-label={t('qi.money')}>
         {/* What is typed: per one, without VAT (the price as the line's prices are typed), and how many. */}
         <div className="pb-row pb-inputs">
@@ -109,7 +112,7 @@ export function PriceBlock(p: {
                 <span className="line-sum-sub">{sub(t('qi.sumNoVat'))}</span>
               </span>
               <span className="line-sum-field" data-long={long(p.cost)}>
-                <MoneyInput bare label={undefined} ariaLabel={[costWord, each].filter(Boolean).join(' ')} value={p.cost} autoFocus={p.focus === 'cost'} onChange={p.onCost} />
+                {p.read ? said(p.cost) : <MoneyInput bare label={undefined} ariaLabel={[costWord, each].filter(Boolean).join(' ')} value={p.cost} autoFocus={p.focus === 'cost'} onChange={p.onCost} />}
               </span>
             </label>
           )}
@@ -119,7 +122,7 @@ export function PriceBlock(p: {
               <span className="line-sum-sub">{sub(p.mode === 'incl' ? t('price.withVat') : t('qi.sumNoVat'))}</span>
             </span>
             <span className="line-sum-field" data-long={long(p.price)}>
-              <MoneyInput bare label={undefined} ariaLabel={[priceWord, each].filter(Boolean).join(' ')} value={p.price} autoFocus={p.focus === 'price'} onChange={p.onPrice} />
+              {p.read ? said(p.price) : <MoneyInput bare label={undefined} ariaLabel={[priceWord, each].filter(Boolean).join(' ')} value={p.price} autoFocus={p.focus === 'price'} onChange={p.onPrice} />}
             </span>
           </label>
           {p.counts ? (
@@ -128,7 +131,15 @@ export function PriceBlock(p: {
                 <span className="line-sum-word">{t('qi.qty')}</span>
                 <span className="line-sum-sub">{'\u00a0'}</span>
               </span>
-              <QtyStepper value={p.qty} onChange={p.onQty} label={t('qi.qty')} />
+              {p.read ? (
+                <span className="line-sum-field">
+                  <span className="pb-read tnum" data-read-qty>
+                    {p.qty}
+                  </span>
+                </span>
+              ) : (
+                <QtyStepper value={p.qty} onChange={p.onQty} label={t('qi.qty')} />
+              )}
             </div>
           ) : (
             p.costs && <span className="line-sum-cell" aria-hidden />
@@ -183,7 +194,9 @@ export function PriceBlock(p: {
             <div className="line-sum-cell line-sum-res" data-sum="paid">
               <span className="pb-res-label">{p.pays ? t('qi.resPaid') : t('qi.resCost')}</span>
               <span className="pb-res-value tnum">{f.cost ? <Money fils={f.cost.gross} roll bare /> : '—'}</span>
-              {f.cost && vatOn ? (
+              {f.cost && vatOn && p.read ? (
+                note(p.noBuyVat ? t('qi.sumNoVat') : buyVatText)
+              ) : f.cost && vatOn ? (
                 // v1.87 (note #65): the seller's VAT on the cost — added (a tick), or none: a tap says which.
                 <button
                   type="button"
@@ -222,6 +235,13 @@ export function PriceBlock(p: {
           )}
         </div>
       </div>
+      {p.read ? (
+        <div className="ios-row line-opts line-opts-read">
+          <span>{t(`item.vatPill.${p.mode}`, { rate: p.rate })}</span>
+          {shownOff && <span>{`${t('lineOff.title')} ${offLabel(shownOff, lang)}`}</span>}
+        </div>
+      ) : (
+      <>
       <div className="ios-row line-opts">
         {/* VAT: how the price above is counted — said on its pill, the three ways a tap away (v1.06.2: VAT first) */}
         <button type="button" className="chip line-opt" data-open={opt === 'vat' || undefined} aria-expanded={opt === 'vat'} aria-label={`${t('item.vatMode.label')}: ${t(`item.vatPill.${p.mode}`, { rate: p.rate })}`} onMouseDown={keep} onClick={() => toggle('vat')} data-line-vat>
@@ -257,6 +277,8 @@ export function PriceBlock(p: {
           </>
         )}
       </Fold>
+      </>
+      )}
     </div>
   );
 }

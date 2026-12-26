@@ -5285,6 +5285,10 @@ html.kb .screen-bottom > .sticky-bar {
   transition: transform var(--dur-2) var(--ease-out);
 }
 /* No photo to show (v0.59.4: not here, and the server out of reach) — a quiet mark, not a broken picture. */
+/* A photo from this phone comes in a moment (v1.126: it is tried first) — a spinner only when it really takes time. */
+.viewer-wait {
+  animation: mg-fade-in var(--dur-2) ease 200ms both;
+}
 .viewer-none {
   color: rgba(255, 255, 255, 0.4);
   animation: mg-fade-in var(--dur-2) ease both;

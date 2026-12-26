@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MOST_ITEMS, onePaperOnce, numberAndNote, owePaper, paidAtOnce } from './owePaper';
+import { MOST_ITEMS, oweLedger, onePaperOnce, numberAndNote, owePaper, paidAtOnce } from './owePaper';
 
 /* What the garage owes, laid out for the owner (v1.119, №141–№142) — on made-up purchases. */
 
@@ -119,5 +119,45 @@ describe('numberAndNote', () => {
     expect(numberAndNote('#90317 by taxi')).toEqual({ note: '#90317 by taxi' });
     expect(numberAndNote('paid the taxi #5 too')).toEqual({ note: 'paid the taxi #5 too' });
     expect(numberAndNote(undefined)).toEqual({});
+  });
+});
+
+describe('oweLedger (v1.126, №148)', () => {
+  const a = buy('a', '2026-12-01', 30_000, { lines: [{ name: 'OIL PUMP', qty: 1 }], note: '#10001' });
+  const b = buy('b', '2026-12-05', 20_000);
+  it('purchases and payments in their order, what was owed after each; paid-off ones too', () => {
+    const l = oweLedger([
+      { expense: b, paid: [pay('p2', '2026-12-10', 5_000, '2026-12-10T09:00:00.300Z')], leftFils: 15_000 },
+      { expense: a, paid: [pay('p0', '2026-12-03', 10_000), pay('p1', '2026-12-10', 20_000, '2026-12-10T09:00:00.000Z')], leftFils: 0 },
+    ])!;
+    expect(l.entries.map((e) => [e.kind, e.date, e.fils, e.leftFils, e.purchases])).toEqual([
+      ['bought', '2026-12-01', 30_000, 30_000, undefined],
+      ['paid', '2026-12-03', 10_000, 20_000, 1],
+      ['bought', '2026-12-05', 20_000, 40_000, undefined],
+      // one sum handed over for two purchases — one line
+      ['paid', '2026-12-10', 25_000, 15_000, 2],
+    ]);
+    expect(l.entries[0]).toMatchObject({ number: '#10001', items: ['OIL PUMP'] });
+    expect([l.boughtFils, l.paidFils, l.leftFils]).toEqual([50_000, 35_000, 15_000]);
+  });
+  it('a payment dated before its purchase stands after it: never below nothing', () => {
+    const l = oweLedger([
+      { expense: a, paid: [], leftFils: 30_000 },
+      { expense: b, paid: [pay('p', '2026-11-20', 20_000)], leftFils: 0 },
+    ])!;
+    expect(l.entries.map((e) => e.leftFils)).toEqual([30_000, 50_000, 30_000]);
+  });
+  it('nothing paid, one purchase only, or sums that do not meet — no account; one taken back is not in it', () => {
+    expect(oweLedger([{ expense: a, paid: [], leftFils: 30_000 }, { expense: b, paid: [], leftFils: 20_000 }])).toBeUndefined();
+    expect(oweLedger([{ expense: a, paid: [pay('p', '2026-12-03', 10_000)], leftFils: 20_000 }])).toBeUndefined();
+    expect(oweLedger([{ expense: a, paid: [pay('p', '2026-12-03', 40_000)], leftFils: -10_000 }, { expense: b, paid: [], leftFils: 20_000 }])).toBeUndefined();
+    expect(oweLedger([{ expense: a, paid: [{ ...pay('p', '2026-12-03', 10_000), voidedAt: '2026-12-04T00:00:00.000Z' }], leftFils: 30_000 }, { expense: b, paid: [], leftFils: 20_000 }])).toBeUndefined();
+  });
+  it('a long account: the latest, and what was owed before them', () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({ expense: buy(`x${i}`, `2026-12-${10 + i}`, 1_000), paid: i ? [] : [pay('p', '2026-12-28', 400)], leftFils: i ? 1_000 : 600 }));
+    const l = oweLedger(many, 4)!;
+    expect(l.before).toEqual({ count: 7, leftFils: 7_000 });
+    expect(l.entries.map((e) => e.leftFils)).toEqual([8_000, 9_000, 10_000, 9_600]);
+    expect(l.leftFils).toBe(9_600);
   });
 });

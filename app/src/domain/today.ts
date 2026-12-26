@@ -238,7 +238,8 @@ export function todayTasks(input: TodayInput): Task[] {
     if (j.phase === 'booked' && o.bookedFor && dubaiDate(o.bookedFor) <= today) tasks.push({ ...base, kind: 'booked', key: `booked:${o.id}`, at: o.bookedFor, late: o.bookedFor < now });
     if (o.promisedReadyAt && working.includes(j.phase) && dubaiDate(o.promisedReadyAt) <= today)
       tasks.push({ ...base, kind: 'promised', key: `promised:${o.id}`, at: o.promisedReadyAt, late: o.promisedReadyAt < now });
-    if (j.phase === 'wait' && j.waitingSince && since(j.waitingSince) >= input.warnHours)
+    // (v1.126, №146: a booked car's quote is waited for too)
+    if ((j.phase === 'wait' || j.phase === 'booked') && j.waitingSince && since(j.waitingSince) >= input.warnHours)
       tasks.push({ ...base, kind: 'answer', key: `answer:${o.id}`, at: j.waitingSince, late: since(j.waitingSince) >= input.alertHours });
     // A price not told yet is no task of its own (v0.81, the user's brief: «убрать автоматические уведомления «Нужно
     // отправить цену»… напоминание — только по явному действию для конкретного заказа»): the job says it itself (its quote

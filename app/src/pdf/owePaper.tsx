@@ -48,6 +48,14 @@ export interface OwePaperView {
   sum: { label: string; value: string };
   /** Under it: how many of his other purchases are paid in full already. */
   settled?: string;
+  /** The account with him as it happened: bought, paid, what was owed after each (v1.126, №148). */
+  history?: {
+    title: string;
+    sums: string;
+    cols: { date: string; what: string; sum: string; left: string };
+    before?: { text: string; left: string };
+    rows: { date: string; text: string; sub: string; value: string; left: string; paid: boolean }[];
+  };
   photos?: { title: string; list: DayPhoto[] };
   footer: string;
   page: string;
@@ -135,6 +143,51 @@ function GroupHead({ title, left }: { title: string; left?: string }) {
   );
 }
 
+const DAY = 54;
+const SUM = 66;
+
+function HistoryRow({ date, text, sub, value, left, paid }: { date: string; text: string; sub?: string; value?: string; left: string; paid?: boolean }) {
+  return (
+    <View wrap={false} style={{ flexDirection: 'row', alignItems: 'flex-start', paddingVertical: 3.4, borderBottomWidth: 0.5, borderColor: C.line }}>
+      <Text style={{ width: DAY, fontSize: 8.4, color: C.dim, paddingHorizontal: 2.5 }}>{date}</Text>
+      <View style={{ flex: 1, paddingHorizontal: 2.5 }}>
+        <Text style={{ fontSize: 8.6, fontWeight: 'bold', color: paid ? C.green : C.ink }}>{text}</Text>
+        {sub ? <Text style={{ fontSize: 7.4, color: C.dim, marginTop: 0.5 }}>{sub}</Text> : null}
+      </View>
+      <Text style={{ width: SUM, fontSize: 8.8, fontWeight: 'bold', color: paid ? C.green : C.ink, textAlign: 'right', paddingHorizontal: 2.5 }}>{value ?? ''}</Text>
+      <Text style={{ width: SUM, fontSize: 8.8, color: C.text, textAlign: 'right', paddingHorizontal: 2.5 }}>{left}</Text>
+    </View>
+  );
+}
+
+/** How it came to this: every purchase and every payment in their order, what was owed after each. */
+function History({ h }: { h: NonNullable<OwePaperView['history']> }) {
+  const [first, ...rest] = [...(h.before ? [{ date: '', text: h.before.text, sub: '', left: h.before.left, paid: false }] : []), ...h.rows];
+  return (
+    // (a short one is not torn between two pages)
+    <View wrap={h.rows.length > 12} style={{ marginTop: 16 }}>
+      <Lead>
+        <Text style={{ fontSize: 11, fontWeight: 'bold', color: C.ink, paddingHorizontal: 2.5 }}>{h.title}</Text>
+        <Text style={{ fontSize: 8, color: C.dim, marginTop: 2, marginBottom: 5, paddingHorizontal: 2.5 }}>{h.sums}</Text>
+        <HeadRow>
+          <Th w={DAY}>{h.cols.date}</Th>
+          <Th>{h.cols.what}</Th>
+          <Th w={SUM} right>
+            {h.cols.sum}
+          </Th>
+          <Th w={SUM} right>
+            {h.cols.left}
+          </Th>
+        </HeadRow>
+        <HistoryRow {...first} />
+      </Lead>
+      {rest.map((r, i) => (
+        <HistoryRow key={i} {...r} />
+      ))}
+    </View>
+  );
+}
+
 export async function renderOwePaper(v: OwePaperView): Promise<Blob> {
   const pic = v.photos ? PIC : 0;
   return renderDoc(
@@ -189,6 +242,8 @@ export async function renderOwePaper(v: OwePaperView): Promise<Blob> {
           </View>
 
           {v.settled ? <Text style={{ fontSize: 8, color: C.dim, marginTop: 4, paddingHorizontal: 2.5 }}>{v.settled}</Text> : null}
+
+          {v.history ? <History h={v.history} /> : null}
 
           {v.photos ? <PhotoPages title={v.photos.title} list={v.photos.list} /> : null}
           <PaperFoot footer={v.footer} page={v.page} />

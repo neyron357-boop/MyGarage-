@@ -34,7 +34,7 @@ import { keepNumbers, keepShort } from '../domain/nbsp';
 import { minutesOf } from '../domain/notify';
 import { normalizePlate, PLATE_NAME } from '../domain/plates';
 import type { Emirate, Plate, Stage } from '../domain/types';
-import { cachedCardUrl, cachedMediaUrl, cardUrl, mediaSrc, mediaUrl } from '../services/media';
+import { cachedCardUrl, cachedMediaUrl, cardUrl, forgetMediaUrl, mediaSrc, mediaUrl } from '../services/media';
 import { LazySheet } from './lazy';
 import { useLongPress } from './longPress';
 import { useTabMove } from './tabMove';
@@ -1387,9 +1387,10 @@ export function MoneyInput({
 
 /**
  * A picture that fades in once it is decoded (`.media-pic`); one known before (`at`) is there at once. `onIn` — once
- * it is fully in (its fade over): the preview under it may go.
+ * it is fully in (its fade over): the preview under it may go. One that does not load is never drawn (v1.126, note №147: no broken
+ * «?») — `onBroken` says so.
  */
-function RevealImg({ src, at, onIn }: { src: string; at: boolean; onIn?: () => void }) {
+function RevealImg({ src, at, onIn, onBroken }: { src: string; at: boolean; onIn?: () => void; onBroken?: () => void }) {
   const [shown, setShown] = useState(at);
   useEffect(() => {
     if (!shown || at || !onIn) return;
@@ -1406,6 +1407,10 @@ function RevealImg({ src, at, onIn }: { src: string; at: boolean; onIn?: () => v
       draggable={false}
       className="media-pic"
       data-in={shown || undefined}
+      onError={() => {
+        setShown(false);
+        onBroken?.();
+      }}
       onLoad={(e) => {
         if (shown) return;
         const img = e.currentTarget;
@@ -1432,6 +1437,14 @@ export function MediaImage({ id, thumb = true, card, h = 90, w, radius = 'md', o
   const [big, setBig] = useState<{ key: string; url?: string }>();
   // The sharp one faded in over the preview: the preview goes (one picture in the frame, not two).
   const [covered, setCovered] = useState<string>();
+  // An address made here that died (v1.126): forgotten, the photo read again — twice at most.
+  const [again, setAgain] = useState(0);
+  const heal = (url: string) => {
+    if (!forgetMediaUrl(url)) return;
+    setSmall((s) => (s?.url === url ? undefined : s));
+    setBig((s) => (s?.url === url ? undefined : s));
+    setAgain((n) => Math.min(2, n + 1));
+  };
   const bigUrl = sharp ? (knownBig() ?? (big?.key === bigKey ? big.url : undefined)) : undefined;
   const smallUrl = cachedMediaUrl(id, true) ?? (small?.id === id ? small.url : undefined);
   useEffect(() => {
@@ -1444,7 +1457,7 @@ export function MediaImage({ id, thumb = true, card, h = 90, w, radius = 'md', o
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bigKey, sharp]);
+  }, [bigKey, sharp, again]);
   return (
     <Box
       h={h}
@@ -1453,8 +1466,8 @@ export function MediaImage({ id, thumb = true, card, h = 90, w, radius = 'md', o
       onClick={onClick}
       style={{ borderRadius: radius === '0' ? 0 : `var(--mantine-radius-${radius})`, flexShrink: 0, cursor: onClick ? 'zoom-in' : undefined }}
     >
-      {smallUrl && !(sharp && bigUrl && (bigUrl === atMount.big || bigUrl === covered)) && <RevealImg key={`s:${smallUrl}`} src={smallUrl} at={smallUrl === atMount.small} />}
-      {bigUrl && <RevealImg key={`b:${bigUrl}`} src={bigUrl} at={bigUrl === atMount.big} onIn={() => setCovered(bigUrl)} />}
+      {smallUrl && !(sharp && bigUrl && (bigUrl === atMount.big || bigUrl === covered)) && <RevealImg key={`s:${smallUrl}`} src={smallUrl} at={smallUrl === atMount.small} onBroken={() => heal(smallUrl)} />}
+      {bigUrl && <RevealImg key={`b:${bigUrl}`} src={bigUrl} at={bigUrl === atMount.big} onIn={() => setCovered(bigUrl)} onBroken={() => heal(bigUrl)} />}
     </Box>
   );
 }

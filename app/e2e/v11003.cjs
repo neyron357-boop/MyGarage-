@@ -52,6 +52,11 @@ fs.mkdirSync(OUT, { recursive: true });
     const priceBtn = (await row.count()) ? row.locator('.price-tap-row') : top('.price-tap-row').last();
     await priceBtn.waitFor({ timeout: 20000 });
     await priceBtn.tap();
+    if (await page.locator('.line-sheet [data-line-read]').waitFor({ timeout: 1500 }).then(() => true, () => false)) {
+      // v1.126 (№144): a filled line opens to be read — its prices by «⋯»
+      await page.locator('.line-sheet [data-line-more]').click();
+      await page.locator('[data-line-price]').click();
+    }
     const field = page.locator('[data-sum="price"] input');
     await field.waitFor({ timeout: 10000 });
     await field.fill('0');

@@ -491,7 +491,7 @@ async function seed(page) {
       }
       // What the job itself says: its profit is still to come.
       await page.goto(`${BASE}#/orders/${ids.Sunny}`);
-      const own = page.locator('.list-row', { hasText: EN ? /^Profit/ : /^Прибыль/ }).locator('visible=true').first();
+      const own = page.locator('[data-job-earn]').locator('visible=true').first();
       await own.waitFor();
       await own.scrollIntoViewIfNeeded();
       await page.waitForTimeout(500);

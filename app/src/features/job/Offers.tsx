@@ -30,7 +30,8 @@ export function PurchaseTable({
   /** The job's car's make (a purchase for its model says the model, for the make — the make). */
   make?: string;
   taken: (p: Purchase) => boolean;
-  onTake: (p: Purchase) => void;
+  /** None — the line is only read (v1.126, №144). */
+  onTake?: (p: Purchase) => void;
   onPaper: (p: Purchase) => void;
   supplierName: (id?: string) => string | undefined;
 }) {
@@ -58,12 +59,12 @@ export function PurchaseTable({
       {list.map((p) => {
         const { point, times } = p.hint;
         const on = taken(p);
-        const take = () => onTake(p);
+        const take = () => onTake?.(p);
         const src = p.paper ? (p.paper.no ? t('offer.bought.paper', { no: p.paper.no }) : t('offer.bought.paperNoNo')) : p.job ? t('offer.bought.job', { n: p.job.number }) : '';
         return (
           <div key={point.id} className="offers-row tap" role="row" tabIndex={0} data-on={on || undefined} onClick={take} onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), take())} data-purchase-row={point.id} data-near={p.hint.near}>
             <span role="cell" className="offers-take">
-              <button type="button" className="offers-take-btn tap" aria-pressed={on} aria-label={t('offer.take')} onClick={(e) => (e.stopPropagation(), take())} data-purchase-take>
+              <button type="button" className="offers-take-btn tap" disabled={!onTake} aria-pressed={on} aria-label={t('offer.take')} onClick={(e) => (e.stopPropagation(), take())} data-purchase-take>
                 {on ? <IconCheck size={16} stroke={2.8} /> : <IconCircle size={18} stroke={1.6} />}
               </button>
             </span>
@@ -117,8 +118,9 @@ export function OfferTable({
   asks?: PartAsk[];
   lang: Lang;
   taken: (o: PartOffer) => boolean;
-  onTake: (o: PartOffer) => void;
-  onDrop: (o: PartOffer) => void;
+  /** None — the line is only read (v1.126, №144). */
+  onTake?: (o: PartOffer) => void;
+  onDrop?: (o: PartOffer) => void;
   onSource: (s: OfferSource & { chat: string }) => void;
   supplierName: (id?: string) => string | undefined;
 }) {
@@ -153,8 +155,8 @@ export function OfferTable({
             data-on={on || undefined}
             data-na={o.na || undefined}
             data-offer-source={go ? true : undefined}
-            onClick={() => (go ? go() : !o.na && onTake(o))}
-            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go ? go() : !o.na && onTake(o))}
+            onClick={() => (go ? go() : !o.na && onTake?.(o))}
+            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), go ? go() : !o.na && onTake?.(o))}
             data-offer-row={o.id}
           >
             <span role="cell" className="offers-take">
@@ -162,11 +164,12 @@ export function OfferTable({
                 <button
                   type="button"
                   className="offers-take-btn tap"
+                  disabled={!onTake}
                   aria-pressed={on}
                   aria-label={t('offer.take')}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onTake(o);
+                    onTake?.(o);
                   }}
                   data-offer-take
                 >
@@ -191,19 +194,21 @@ export function OfferTable({
               {when(src?.at) || '—'}
             </span>
             <span role="cell">
-              <ActionIcon
-                size={28}
-                radius="xl"
-                variant="subtle"
-                color="gray"
-                aria-label={t('common.delete')}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDrop(o);
-                }}
-              >
-                <IconX size={14} />
-              </ActionIcon>
+              {onDrop && (
+                <ActionIcon
+                  size={28}
+                  radius="xl"
+                  variant="subtle"
+                  color="gray"
+                  aria-label={t('common.delete')}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDrop(o);
+                  }}
+                >
+                  <IconX size={14} />
+                </ActionIcon>
+              )}
             </span>
           </div>
         );

@@ -5,9 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { diagramOf, fitMark, fromOldRing, markAtTap, markFromBox, marksOn, MAX_MARKS, onMark, scaleMark, type DiagramMark } from '../../domain/diagramSheet';
 import type { OrderItem } from '../../domain/types';
 import { setDiagramMarks } from '../../services/diagramSheet';
-import { cachedCardUrl, cachedMediaUrl, cardUrl, mediaSrc, mediaUrl } from '../../services/media';
+import { cachedCardUrl, cachedMediaUrl, cardUrl, forgetMediaUrl, mediaSrc, mediaUrl } from '../../services/media';
 import { haptic } from '../../ui/haptics';
 import { useAction } from '../../ui/hooks';
+import { soundUrl } from '../../ui/pictureLoad';
 
 /*
  * Outlining a part on its diagram (v0.59.1; its own module since v0.64): the suppliers' screen opens it in a sheet, the
@@ -19,13 +20,13 @@ import { useAction } from '../../ui/hooks';
  * The diagram's picture, fast (v0.59.1): the thumbnail at once (it is on the device), the card (1080 px) over it as soon
  * as it is here; the original only when two fingers bring it closer.
  */
-function useDiagramPicture(id: string, full: boolean): string | undefined {
+function useDiagramPicture(id: string, full: boolean): [string | undefined, (dead: string) => void] {
   const [src, setSrc] = useState<string | undefined>(() => cachedCardUrl(id) ?? cachedMediaUrl(id, true));
   useEffect(() => {
     let alive = true;
     let sharp = !!cachedCardUrl(id);
-    if (!sharp) void mediaUrl(id, true).then((u) => alive && !sharp && u && setSrc(u));
-    void cardUrl(id).then((u) => {
+    if (!sharp) void soundUrl(() => mediaUrl(id, true)).then((u) => alive && !sharp && u && setSrc(u));
+    void soundUrl(() => cardUrl(id)).then((u) => {
       if (!alive || !u) return;
       sharp = true;
       setSrc(u);
@@ -40,19 +41,19 @@ function useDiagramPicture(id: string, full: boolean): string | undefined {
     let alive = true;
     // Loaded before it is shown (v0.59.2: the phone showed a broken picture when the original did not come — the
     // card stays on screen in that case).
-    void mediaSrc(id)
-      .then((u) => {
-        if (!alive || !u) return;
-        const probe = new Image();
-        probe.onload = () => alive && setSrc(u);
-        probe.src = u;
-      })
+    void soundUrl(() => mediaSrc(id))
+      .then((u) => alive && u && setSrc(u))
       .catch(() => undefined);
     return () => {
       alive = false;
     };
   }, [id, full]);
-  return src;
+  // (v1.126: one made before that shows nothing — off the screen, asked for anew)
+  const failed = (dead: string) => {
+    setSrc((s) => (s === dead ? undefined : s));
+    if (forgetMediaUrl(dead)) void soundUrl(() => cardUrl(id)).then((u) => u && setSrc((s) => s ?? u));
+  };
+  return [src, failed];
 }
 
 type Gesture =
@@ -80,7 +81,7 @@ export function MarkEditor({ item, diagramId, onDone, onAdd, fit }: { item: Orde
   const [draft, setDraft] = useState<DiagramMark | null>(null);
   const [view, setView] = useState({ s: 1, tx: 0, ty: 0 });
   const [closer, setCloser] = useState(false);
-  const src = useDiagramPicture(id, closer);
+  const [src, failed] = useDiagramPicture(id, closer);
   useEffect(() => {
     if (view.s > 1.6) setCloser(true);
   }, [view.s]);
@@ -212,7 +213,7 @@ export function MarkEditor({ item, diagramId, onDone, onAdd, fit }: { item: Orde
       >
         <div className="mark-zoom" style={{ transform: `translate(${view.tx}px, ${view.ty}px) scale(${view.s})` }}>
           <div className="mark-pic" ref={pic} style={fitStyle}>
-            {src && <img src={src} alt="" draggable={false} onLoad={(e) => onLoad(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} />}
+            {src && <img src={src} alt="" draggable={false} onError={() => failed(src)} onLoad={(e) => onLoad(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)} />}
             {shown.map((m, k) => (
               <span
                 key={k}

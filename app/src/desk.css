@@ -4801,3 +4801,43 @@ html.desk .jp-foot .bar-round {
   flex-basis: 40px;
   --ai-size: 40px !important;
 }
+
+/* v1.126 (№145): the job's money on a PC — the total, the cost and the profit in three columns, not sums a metre from their words. */
+html.desk .job-sums-box {
+  container-type: inline-size;
+}
+html.desk .job-sums-total {
+  padding: 12px 14px;
+}
+html.desk .job-sums-line {
+  font-size: 13px;
+}
+html.desk .job-sums-name {
+  font-size: 14px;
+}
+html.desk .job-sums-cell {
+  padding: 12px 18px;
+}
+html.desk .job-sums-sum {
+  font-size: 18px;
+}
+/* (a narrow column — the board's job — keeps the phone's order: the two under the total) */
+@container (min-width: 620px) {
+  html.desk .job-sums:not([data-solo]) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  html.desk .job-sums-total + .job-sums-earn::before {
+    top: 0;
+    bottom: 0;
+    left: 0;
+    right: auto;
+    border-top: 0;
+    border-left: 0.5px solid var(--app-hairline);
+  }
+}
+@media (hover: hover) {
+  html.desk .job-sums-earn:hover {
+    background: color-mix(in srgb, var(--app-press) 50%, transparent);
+  }
+}

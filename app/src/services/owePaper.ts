@@ -4,7 +4,7 @@ import { shopBeside, type Creditor } from '../domain/debts';
 import { fitsCaption } from '../domain/docMessage';
 import { documentName } from '../domain/invoicePage';
 import { formatAed } from '../domain/money';
-import { onePaperOnce, owePaper, type OwePaper, type OweRow, type PaidThere } from '../domain/owePaper';
+import { oweLedger, onePaperOnce, owePaper, type OweEntry, type OweLedger, type OwePaper, type OweRow, type PaidThere } from '../domain/owePaper';
 import { formatPhone } from '../domain/phone';
 import { formatPlate, hasPlate } from '../domain/plates';
 import type { CreditPayment, ExpenseCategory, Media, Settings } from '../domain/types';
@@ -45,6 +45,10 @@ export interface OweData {
   mark: string;
   /** His purchases paid in full already — not in this paper (one creditor's all only). */
   settled: number;
+  /** The whole account with him, purchases and payments as they happened (one creditor's all only) — v1.126, №148. */
+  ledger?: OweLedger;
+  /** Of each purchase in it: the shop it was bought at (another than him), what was paid at the shop itself. */
+  beside: Map<string, { shop?: string; thereFils: number }>;
   cats: ExpenseCategory[];
   settings: Settings;
 }
@@ -65,7 +69,7 @@ export async function loadOwe(pick: OwePick): Promise<OweData | undefined> {
   if (!credits.length) return undefined;
   const paid: CreditPayment[] = [...(c?.credits ?? []), ...(c?.settled ?? []), ...credits].flatMap((d) => d.paid);
   // Paid at the shop, only the rest on credit (v0.58): the parts are of one paper, whose photo says the whole sum.
-  const splits = new Set(credits.map((x) => x.expense.splitId).filter((x) => !!x));
+  const splits = new Set(('key' in pick && c ? [...c.credits, ...c.settled] : credits).map((x) => x.expense.splitId).filter((x) => !!x));
   const parts = splits.size ? await db.expenses.filter((e) => !!e.splitId && splits.has(e.splitId) && !e.voidedAt).toArray() : [];
   const bought = onePaperOnce(credits, c ? [...c.credits, ...c.settled] : credits).map((x) => {
     const others = x.expense.splitId ? parts.filter((e) => e.splitId === x.expense.splitId && !x.ids.includes(e.id)) : [];
@@ -73,6 +77,16 @@ export async function loadOwe(pick: OwePick): Promise<OweData | undefined> {
     return { ...x, others, there, apartFils: others.reduce((s, e) => s + (e.method === 'credit' ? e.amountFils : 0), 0) };
   });
   const paper = owePaper(bought, paid);
+  // (a purchase paid twice over: the debt does not count it, the account would — none then)
+  const all = 'key' in pick && c ? [...c.credits, ...c.settled] : [];
+  const story = all.some((x) => x.leftFils < 0) ? [] : onePaperOnce(all);
+  const ledger = oweLedger(story);
+  const beside: OweData['beside'] = new Map(
+    story.map(({ expense: e, ids: own }) => [
+      e.id,
+      { shop: c && shopBeside(e, c), thereFils: parts.reduce((s, x) => s + (e.splitId && x.splitId === e.splitId && x.method !== 'credit' && !own.includes(x.id) ? x.amountFils : 0), 0) },
+    ]),
+  );
   const orders = new Map((await db.orders.bulkGet(ids(paper.rows.map((r) => r.orderId)))).flatMap((o) => (o ? [[o.id, o] as const] : [])));
   const vehicles = new Map((await db.vehicles.bulkGet(ids(paper.rows.map((r) => orders.get(r.orderId ?? '')?.vehicleId ?? r.vehicleId)))).flatMap((v) => (v ? [[v.id, v] as const] : [])));
   const customers = new Map((await db.customers.bulkGet(ids(paper.rows.map((r) => orders.get(r.orderId ?? '')?.customerId ?? r.customerId)))).flatMap((x) => (x ? [[x.id, x] as const] : [])));
@@ -116,6 +130,8 @@ export async function loadOwe(pick: OwePick): Promise<OweData | undefined> {
     owners,
     mark,
     settled: 'key' in pick && c ? onePaperOnce(c.settled).filter((d) => !bought.some((b) => b.ids.includes(d.expense.id))).length : 0,
+    ...(ledger ? { ledger } : {}),
+    beside,
     cats,
     settings,
   };
@@ -216,6 +232,20 @@ export function oweView(d: OweData, pics: ReadonlyMap<string, string> = new Map(
         : {}),
     };
   };
+  const entry = (e: OweEntry) => {
+    const kind = d.cats.find((x) => x.id === e.categoryId);
+    return {
+      date: formatDate(e.date),
+      text:
+        e.kind === 'paid'
+          ? [w('histPaid'), t(`dayReport.pdf.way.${e.method}`)].join(' · ')
+          : [brief(e.items[0], 60) ?? brief(e.note, 60) ?? (kind?.nameEn || kind?.nameRu || t('ledger.out')), e.items.length > 1 ? `+${e.items.length - 1}` : ''].filter(Boolean).join(' '),
+      sub: e.kind === 'paid' ? ((e.purchases ?? 1) > 1 ? w('histFor', { count: e.purchases }) : '') : [e.number ? w('invoice', { no: e.number }) : '', brief(d.beside.get(e.id)?.shop, 50), ((x) => (x ? w('histThere', { sum: money(x) }) : ''))(d.beside.get(e.id)?.thereFils)].filter(Boolean).join(' · '),
+      value: `${e.kind === 'paid' ? '−' : '+'} ${money(e.fils)}`,
+      left: money(e.leftFils),
+      paid: e.kind === 'paid',
+    };
+  };
   const byId = new Map(p.rows.map((r) => [r.id, purchase(r)]));
   const times = p.rows.reduce((s, r) => s + r.paid.length, 0);
   const one = p.rows.length === 1;
@@ -240,6 +270,17 @@ export function oweView(d: OweData, pics: ReadonlyMap<string, string> = new Map(
     words: { total: w('total'), left: w('left') },
     sum: { label: w('sum'), value: formatAed(p.leftFils, DAY_LANG) },
     ...(d.settled ? { settled: w('settled', { count: d.settled }) } : {}),
+    ...(d.ledger
+      ? {
+          history: {
+            title: w('history'),
+            sums: w('histSums', { bought: money(d.ledger.boughtFils), paid: money(d.ledger.paidFils), left: money(d.ledger.leftFils) }),
+            cols: { date: w('histDate'), what: w('histWhat'), sum: w('histSum'), left: w('histLeft') },
+            ...(d.ledger.before ? { before: { text: w('histBefore', { count: d.ledger.before.count }), left: money(d.ledger.before.leftFils) } } : {}),
+            rows: d.ledger.entries.map(entry),
+          },
+        }
+      : {}),
     ...(album.length ? { photos: { title: w('photos'), list: album } } : {}),
     footer: w('footer'),
     page: w('page', { p: '{{p}}', n: '{{n}}' }),

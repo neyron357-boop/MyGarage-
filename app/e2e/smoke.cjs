@@ -161,7 +161,20 @@ async function launchBrowser() {
     if (price !== undefined || cost !== undefined) await priceLine(name, { price, cost });
   };
   const priceLine = async (name, { price, cost } = {}) => {
-    await front('.list-row').filter({ hasText: name }).first().locator('.price-add, .price-tap-row').click();
+    const row = front('.list-row').filter({ hasText: name }).first();
+    if (await row.locator('.price-add').count()) await row.locator('.price-add').click();
+    else {
+      // v1.126 (№144): a filled line's sum opens its card to read — its prices are changed by the line's menu
+      await row.locator('[data-line]').click();
+      await page.locator('[data-line-more]').click();
+      await page.locator('[data-line-unlock]').click();
+      const card = page.locator('.mantine-Modal-content.line-sheet');
+      if (cost !== undefined) await card.getByLabel(/^(Закупка|Платим)/).first().fill(String(cost));
+      if (price !== undefined) await card.getByLabel('Цена клиенту').first().fill(String(price));
+      await card.locator('.sheet-footer button').first().click();
+      await card.waitFor({ state: 'detached' });
+      return;
+    }
     const dlg = page.locator('.mantine-Modal-content.price-sheet');
     await dlg.waitFor();
     // the line-items rework (18/12): a service's cost is «Платим», as in its card
@@ -1686,7 +1699,7 @@ async function launchBrowser() {
     await page.locator('.mantine-Modal-close').first().click();
     // The profit (blurred until tapped), with VAT since v0.22: 934.50 (409.50 + 525.00) − 315 (the part, 300 with the
     // seller's 5 % — v0.31) − 315 (the paint shop's 300 with their 5 % — v1.87, note #65).
-    await page.locator('.list-row', { hasText: 'Прибыль' }).click();
+    await front('[data-job-earn]').click();
     await page.locator('.profit-amount[data-shown="true"]').getByText('304.50').waitFor();
     // Two mechanics on the job (v0.17.2): each chip on by itself; the task goes to both.
     await jobTab('Машина');

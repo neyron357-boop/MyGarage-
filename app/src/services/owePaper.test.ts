@@ -101,11 +101,13 @@ describe('the garage’s debt for the owner', () => {
     await keep(f.pdf.blob, 'creditor');
     expect([f.missing, f.pdf.filename]).toEqual([0, 'Payment due - Test Payer - 05-03-2027.pdf']);
     const pages = await pdfPages(f.pdf.blob);
-    expect(pages.length).toBe(2);
+    // (v1.126, №148: how it came to this — a page of its own here)
+    expect(pages.length).toBe(3);
+    expect(pages[1]).toContain('Payment history');
     for (const s of ['Payment due', 'We owe', 'Test Payer', '362.40', '150.00', '212.40 AED', 'FRONT BRAKE PADS ×2', 'BRAKE FLUID', 'Invoice #5550101', 'Bought at Star Spares, paid by Test Payer', 'Open purchases', 'Paid towards them', `For job №${job.number} · Toyota Camry · Dubai A 11111 · Ahmed Saleh`, 'OIL PUMP', 'by taxi', 'Invoice total 168.10', 'Paid 05/03/2027 · Cash', '− 150.00', 'Left to pay 18.10'])
       expect(pages[0]).toContain(s);
     // the invoice itself on its page, under its number and sum; no word of the one that is missing
-    expect(pages[1]).toContain('Invoice #5550101 · 194.30');
+    expect(pages[2]).toContain('Invoice #5550101 · 194.30');
     expect(pages.join(' ')).not.toMatch(/no invoice|missing|[а-яё]/i);
   }, 60_000);
 
@@ -225,6 +227,30 @@ describe('the garage’s debt for the owner', () => {
     expect(v.groups[0].rows[0].sub).toEqual(['03/03/2027', 'For Kia Sportage · Dubai C 33333']);
     expect(v.settled).toBe('1 other purchase is already paid in full.');
     expect(v.tiles.map((x) => x.label)).toEqual(['Invoice total', 'Paid', 'Left to pay']);
+  });
+
+  it('the history (№148): what was bought, what was paid, what was left after each — a purchase paid off too', async () => {
+    const { pump } = await purchases();
+    at('2027-03-05T12:00');
+    await payCredit(pump.id, { amountFils: 10_000, method: 'cash', date: '2027-03-05' });
+    at('2027-03-06T12:00');
+    await payCredit(pump.id, { amountFils: 6_810, method: 'transfer', date: '2027-03-06' });
+    const [c] = (await loadCreditors()).creditors;
+    const d = (await loadOwe({ key: c.key }))!;
+    expect(d.paper.rows).toHaveLength(1);
+    expect(oweView(d).history!.rows.map((r) => [r.date, r.value, r.left])).toEqual([
+      ['03/03/2027', '+ 194.30', '194.30'],
+      ['04/03/2027', '+ 168.10', '362.40'],
+      ['05/03/2027', '− 100.00', '262.40'],
+      ['06/03/2027', '− 68.10', '194.30'],
+    ]);
+    const { pdf } = await oweFile(d);
+    await keep(pdf.blob, 'history');
+    const text = (await pdfPages(pdf.blob)).join(' ');
+    expect(text).toContain('Payment history');
+    expect(text).toContain('Bought on credit 362.40 · paid 168.10 · left 194.30');
+    // one purchase alone — its own box says its payments
+    expect((await loadOwe({ expenseId: d.paper.rows[0].id }))!.ledger).toBeUndefined();
   });
 
   it('a long account: the message is as long as a file’s words may be, the rest are in the file', async () => {

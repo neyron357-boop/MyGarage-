@@ -107,7 +107,7 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
   // WhatsApp, when there is a number to write to. Only from the card's edge (v0.36): a card is most of what a thumb
   // touches on the board, and a scroll that drifted sideways sent cars to the archive.
   // What the card says, read off the job's facts (jobFacts.ts — the PC's card reads the same).
-  const { st, m, stepName, flags, booked, late, amount, car, outside, due, dueLate, dueText, tone, name, what, inv, doc, wa, who } = jobFacts(b, phase, lang, t);
+  const { st, m, stepName, flags, booked, late, amount, car, outside, due, dueLate, dueText, dueWord, tone, name, what, inv, doc, wa, who } = jobFacts(b, phase, lang, t);
   // The customer's chat in the app while the garage's WhatsApp is linked (v0.80), WhatsApp itself when not.
   const openChat = useOpenChat();
   const openWa = () => openChat(wa);
@@ -151,7 +151,7 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
   const dueChip = due ? (
     <span className="job-card-due tnum" data-late={dueLate || undefined}>
       <IconClock size={13} stroke={2.4} aria-hidden />
-      <span aria-label={`${t('job.due')}: ${dueText}`}>{dueText}</span>
+      <span aria-label={`${dueWord}: ${dueText}`}>{dueText}</span>
     </span>
   ) : null;
   const vars = {

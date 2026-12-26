@@ -226,6 +226,53 @@ export async function lockMediaOf(ownerIds: string[]): Promise<void> {
 
 const urlCache = new Map<string, string>();
 
+/** Photos whose address led nowhere once: read again, copied whole (`forgetMediaUrl`). */
+const died = new Set<string>();
+
+/**
+ * An address made here that shows nothing any more (v1.126, note №147) — not given again: the photo is read anew. True when
+ * asking for it again may help (it was ours); a server's address is made anew each time by itself.
+ */
+export function forgetMediaUrl(url: string): boolean {
+  if (!url.startsWith('blob:')) return false;
+  for (const [key, u] of urlCache) {
+    if (u !== url) continue;
+    urlCache.delete(key);
+    died.add(key.slice(0, key.lastIndexOf(':')));
+    URL.revokeObjectURL(u);
+  }
+  return true;
+}
+
+/**
+ * A picture out of this device's store, to be shown for as long as the app is open (v1.126, the owner's note №147: «после того как
+ * сфотографирую прямо из приложения… выходит каждый раз вот это»). Safari keeps a stored picture as a file of its row: the row
+ * written again (the photo sent: its card added, marked sent, its original gone — services/sync/engine.ts) — the file goes, and the
+ * address made from it shows a broken picture. So while a row is still to be written, or its address died once, the picture is
+ * copied into memory. None — its file is gone already: the caller asks the server. Never a video (up to 200 MB).
+ */
+async function lasting(rec: MediaBlob, blob: Blob | undefined): Promise<Blob | undefined> {
+  if (!blob || !blob.type?.startsWith('image/')) return blob;
+  if (rec.up === 1 && rec.card && !died.has(rec.id)) return blob;
+  try {
+    return new Blob([await blob.arrayBuffer()], { type: blob.type });
+  } catch {
+    return undefined;
+  }
+}
+
+/** The same out of its row as it is now: written again while it was being read — read again from the new one. */
+async function kept(id: string, of: (rec: MediaBlob) => Blob | undefined): Promise<Blob | undefined> {
+  for (let i = 0; i < 4; i++) {
+    const rec = await db.mediaBlobs.get(id);
+    const blob = rec && of(rec);
+    if (!rec || !blob) return undefined;
+    const got = await lasting(rec, blob);
+    if (got) return got;
+  }
+  return undefined;
+}
+
 /** The address of a photo made before (a list shown again draws it at once, with no empty frame). */
 export function cachedMediaUrl(id: string, thumb = false): string | undefined {
   return urlCache.get(`${id}:${thumb ? 't' : 'f'}`);
@@ -236,9 +283,11 @@ export function cachedMediaUrl(id: string, thumb = false): string | undefined {
  * phone; previews stay, and one brought from the server is kept as a preview).
  */
 async function fileOf(id: string, thumb: boolean): Promise<Blob | undefined> {
+  const small = thumb ? await kept(id, (r) => r.thumb) : undefined;
+  if (small) return small;
+  const own = await kept(id, (r) => r.blob);
+  if (own) return own;
   const rec = await db.mediaBlobs.get(id);
-  if (thumb && rec?.thumb) return rec.thumb;
-  if (rec?.blob) return rec.blob;
   if (thumb) {
     const t = await remoteMedia(id, 'thumb');
     if (t) {
@@ -259,6 +308,9 @@ export async function mediaUrl(id: string, thumb = false): Promise<string | unde
   if (cached) return cached;
   const blob = await fileOf(id, thumb);
   if (!blob) return undefined;
+  // (asked twice at once: one address)
+  const made = urlCache.get(key);
+  if (made) return made;
   const url = URL.createObjectURL(blob);
   urlCache.set(key, url);
   return url;
@@ -296,8 +348,9 @@ export function cardUrl(id: string): Promise<string | undefined> {
   if (running) return running;
   const job = (async () => {
     const rec = await db.mediaBlobs.get(id);
-    let card = rec?.card;
-    if (!card && !rec?.blob) {
+    let card = await kept(id, (r) => r.card);
+    const own = card ? undefined : await kept(id, (r) => r.blob);
+    if (!card && !own) {
       card = await remoteMedia(id, 'card');
       if (card) await keepCard(id, !!rec, card);
     }
@@ -305,14 +358,14 @@ export function cardUrl(id: string): Promise<string | undefined> {
     if (!shown) {
       shown = (await (cardQueue = cardQueue.then(async () => {
         // The original here, or brought from the server once (the card it makes is kept here: a board stays a board).
-        const source = rec?.blob ?? (await remoteMedia(id, 'blob'));
+        const source = own ?? (await remoteMedia(id, 'blob'));
         if (!source) return undefined;
         const made = await shrinkPhoto(source, CARD_SIDE);
         if (made) {
           await keepCard(id, !!rec, made);
           // Made from the server's original: the server keeps it too — the next device brings the card, not the photo.
-          if (!rec?.blob) sendCard(id, made);
-        } else if (!rec?.blob) await keepCard(id, !!rec, source);
+          if (!own) sendCard(id, made);
+        } else if (!own) await keepCard(id, !!rec, source);
         return made ?? source;
       }).catch(() => undefined))) as Blob | undefined;
     }
@@ -331,8 +384,7 @@ export function cardUrl(id: string): Promise<string | undefined> {
  */
 export async function cardBlob(id: string): Promise<Blob | undefined> {
   await cardUrl(id).catch(() => undefined);
-  const rec = await db.mediaBlobs.get(id);
-  return rec?.card ?? rec?.blob ?? (await remoteMedia(id, 'card')) ?? (await remoteMedia(id, 'blob'));
+  return (await kept(id, (r) => r.card)) ?? (await kept(id, (r) => r.blob)) ?? (await remoteMedia(id, 'card')) ?? (await remoteMedia(id, 'blob'));
 }
 
 /**
@@ -401,7 +453,7 @@ export async function mediaDataUrl(id: string, thumb = true): Promise<string | u
 
 /** The file itself (here, or from the server): none when neither has it. */
 export async function mediaBlob(id: string): Promise<Blob | undefined> {
-  return (await db.mediaBlobs.get(id))?.blob ?? (await remoteMedia(id, 'blob'));
+  return (await kept(id, (r) => r.blob)) ?? (await remoteMedia(id, 'blob'));
 }
 
 export function dataUrlToBlob(dataUrl: string): Blob {

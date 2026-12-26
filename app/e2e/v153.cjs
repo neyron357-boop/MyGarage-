@@ -118,7 +118,9 @@ async function seed(page) {
       const oct = fleet.locator('.list-row').filter({ has: page.locator('[data-debt-month="2026-10"]') });
       const nov = fleet.locator('.list-row').filter({ has: page.locator('[data-debt-month="2026-11"]') });
       check((await oct.locator('[data-debt-term="late"]').count()) === 1 && /просрочен/.test(await oct.innerText()), `${view}: October on account — past its term, red`);
-      check((await nov.locator('[data-debt-term="due"]').count()) === 1 && /до 15\/12/.test(await nov.innerText()), `${view}: November — «до 15/12»`);
+      // (its term is 15/12/2026: past it, November is late too)
+      const over = new Date().toISOString().slice(0, 10) > '2026-12-15';
+      check((await nov.locator(`[data-debt-term="${over ? 'late' : 'due'}"]`).count()) === 1 && (over ? /просрочен/ : /до 15\/12/).test(await nov.innerText()), `${view}: November — «до 15/12»`);
       check(!/до 25\/10|до 27\/10|до 25\/11/.test(await fleet.innerText()), `${view}: no days signed on each car's paper`);
       await shot('debts');
 

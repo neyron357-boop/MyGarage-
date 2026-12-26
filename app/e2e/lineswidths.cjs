@@ -132,6 +132,11 @@ const scan = (page) =>
       await page.keyboard.press('Escape');
       await page.waitForTimeout(800);
       await lines.filter({ hasText: 'SPARK PLUG' }).first().locator('.price-tap-row, .price-add').first().tap();
+      if (await page.locator('.line-sheet [data-line-read]').waitFor({ timeout: 1500 }).then(() => true, () => false)) {
+        // v1.126 (№144): a filled line opens to be read — its prices by «⋯»
+        await page.locator('.line-sheet [data-line-more]').click();
+        await page.locator('[data-line-price]').click();
+      }
       await page.locator('.mantine-Modal-content.price-sheet').waitFor();
       await page.waitForTimeout(900);
       const price = await scan(page);

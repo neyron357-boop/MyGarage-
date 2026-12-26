@@ -336,7 +336,7 @@ const SplitRow = memo(function SplitRow({ b, phase, lang, cover, on, important, 
           <span className="dsplit-what">
             <span className="dt-clip">{f.what}</span>
           </span>
-          <DueSign f={f} t={t} />
+          <DueSign f={f} />
         </span>
       </span>
     </button>

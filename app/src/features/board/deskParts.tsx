@@ -51,10 +51,10 @@ export function MarkSigns({ f, phase, t }: { f: JobFacts; phase: Phase; t: TFunc
 }
 
 /** The time promised (orange, red once it has passed). */
-export function DueSign({ f, t }: { f: JobFacts; t: TFunction }) {
+export function DueSign({ f }: { f: JobFacts }) {
   if (!f.due) return null;
   return (
-    <span className="ddue tnum" data-late={f.dueLate || undefined} data-tip={`${t('job.due')}: ${f.dueText}`}>
+    <span className="ddue tnum" data-late={f.dueLate || undefined} data-tip={`${f.dueWord}: ${f.dueText}`}>
       <IconClock size={12} stroke={2.4} aria-hidden />
       {f.dueText}
     </span>
@@ -67,7 +67,7 @@ export function Marks({ f, phase, t }: { f: JobFacts; phase: Phase; t: TFunction
   return (
     <span className="dmarks">
       <MarkSigns f={f} phase={phase} t={t} />
-      <DueSign f={f} t={t} />
+      <DueSign f={f} />
     </span>
   );
 }

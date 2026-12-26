@@ -84,10 +84,18 @@ async function makeJob(page) {
       await page.goto(BASE + `#/orders/${job.id}`);
       await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 30000 });
       await settle(1000);
+      let openedOn = '';
       const open = async (name) => {
         await top('.list-row').filter({ hasText: name }).first().locator('.body, .title').first().click();
         await sheet().waitFor({ timeout: 10000 });
         await settle(800);
+        openedOn = await page.evaluate(() => document.activeElement?.className ?? '');
+        // v1.126 (№144): a filled line opens to be read — its form by «⋯» → «Изменить»
+        if (await sheet().locator('[data-line-read]').count()) {
+          await sheet().locator('[data-line-more]').click();
+          await page.locator('[data-line-unlock]').click();
+          await settle(600);
+        }
       };
       const close = async () => {
         await page.keyboard.press('Escape');
@@ -120,7 +128,7 @@ async function makeJob(page) {
       });
       check(head.title === 'Запчасть', `${scheme}: the title names the sheet alone («${head.title}»)`);
       check(!!head.del && head.x.left - head.del.right <= 16 && head.edge - head.x.right <= 24 && Math.abs(head.del.top - head.x.top) <= 2, `${scheme}: «⋯» (with «В корзину») by the × at the header's end (${JSON.stringify(head)})`);
-      check(/sheet-title-focus/.test(head.focus), `${scheme}: the card opens on its title, not on a button (${head.focus})`);
+      check(/sheet-title-focus/.test(openedOn), `${scheme}: the card opens on its title, not on a button (${openedOn})`);
       const level = await page.evaluate(() => {
         const ys = [...document.querySelectorAll('.line-sheet .line-sum-field .mantine-Input-input')].map((i) => Math.round(i.getBoundingClientRect().top));
         return ys;

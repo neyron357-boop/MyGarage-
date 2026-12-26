@@ -1,5 +1,5 @@
 import { ActionIcon, Autocomplete, Button, Group, Menu, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
-import { IconArchive, IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCheck, IconChevronLeft, IconChevronRight, IconDots, IconListDetails, IconTrash, IconWand, IconPlus, IconSend } from '@tabler/icons-react';
+import { IconArchive, IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCheck, IconChevronLeft, IconChevronRight, IconDots, IconListDetails, IconPencil, IconTrash, IconWand, IconPlus, IconSend, IconTag } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db, uid } from '../../db/db';
@@ -8,6 +8,7 @@ import { daysBetween, dubaiDate, shiftDay } from '../../domain/dates';
 import { itemAmounts, itemTitle, keptBuyVat, lineName } from '../../domain/items';
 import { withMarkup } from '../../domain/money';
 import { lineFigures } from '../../domain/lineFigures';
+import { lineFilled } from '../../domain/lineFilled';
 import { enteredPrice, priceFromEntered, rateFor, vatModeOf, type VatMode } from '../../domain/vat';
 import { servicePrices } from '../../domain/servicePrice';
 import { buildSuggestions, withBought, type HistJob, type PriceContext, type PriceListLine, type Suggestion, type Suggestions, type SuggestionSet } from '../../domain/linePrices';
@@ -16,6 +17,7 @@ import { buildTogether } from '../../domain/together';
 import { aiAfterLine } from '../../services/ai';
 import { YandexButton } from '../ai/Ai';
 import { LineMedia } from './LineMedia';
+import { LineFacts, LineRead } from './LineRead';
 import { VinCatalogsRow } from './VinCatalogs';
 import { addItem, ensureFollowUps, ensureLabourLine, setLinePhotos, updateItem } from '../../services/estimate';
 import { setUnconfirmed, syncStage } from '../../services/flow';
@@ -154,6 +156,8 @@ export function LineSheet({
   group,
   seq,
   onStep,
+  edit,
+  onPrice,
 }: {
   b: OrderBundle;
   kind: LineKind;
@@ -165,6 +169,10 @@ export function LineSheet({
   /** v1.45 (#40): the group of lines open on the job — a new line goes into it. */
   group?: string;
   opened: boolean;
+  /** Opened by «Изменить» — its fields at once, filled or not (v1.126, №144). */
+  edit?: boolean;
+  /** «Изменить цену» of a filled line: the prices' own sheet, with what was charged before, the markups and round sums. */
+  onPrice?: () => void;
   onClose: () => void;
   onDelete?: () => void;
   suggestions?: Suggestions;
@@ -309,6 +317,9 @@ export function LineSheet({
   // stepped ‹ › to another line showed the line before's fields for a frame; before the paint, a second commit as it came up
   // (e2e/addline.cjs «line card up»). The same moments as the effect had: opened, another line or a new state of it, the language —
   // a new state of the same line is followed, not filled over what was typed (`follow`).
+  // v1.126 (№144: «поля должны быть не редактируемые, пока по три точки не нажму редактировать»): a line with all its money in opens to
+  // be read; «⋯» → «Изменить» makes it a form. Said as it opens (or is stepped to) — never while it is being filled.
+  const [locked, setLocked] = useState(false);
   const [filled, setFilled] = useState<{ opened: boolean; item?: OrderItem; lang: string; incl: boolean; service: boolean }>();
   if (!filled || filled.opened !== opened || (opened && (filled.item !== item || filled.lang !== lang || filled.incl !== incl || filled.service !== service))) {
     const was = filled;
@@ -316,6 +327,7 @@ export function LineSheet({
     if (opened && was?.opened && was.item && item && was.item.id === item.id && was.lang === lang && was.incl === incl && was.service === service) follow(was.item);
     else if (opened) {
       fill();
+      setLocked(!!item && !edit && lineFilled(item, kind === 'service'));
       setAdded([]);
       setTyping(false);
     }
@@ -545,7 +557,7 @@ export function LineSheet({
           a slip of the finger from it): back on the shelf (v1.24), «В корзину» apart, red, with «Отменить». */}
       <SheetHeadTools>
         {stepper}
-        {item && ((item.fromStock && !item.done) || onDelete) && (
+        {item && ((item.fromStock && !item.done) || onDelete || locked) && (
           <Menu position="bottom-end" width={240} shadow="md" radius="lg">
             <Menu.Target>
               <ActionIcon size={36} radius="xl" variant="subtle" color="gray" className="sheet-head-tool" aria-label={t('nav.more')} loading={busy} data-line-more>
@@ -553,6 +565,17 @@ export function LineSheet({
               </ActionIcon>
             </Menu.Target>
             <Menu.Dropdown onKeyDown={(e) => e.key === 'Escape' && e.preventDefault()}>
+              {locked && (
+                <Menu.Item leftSection={<IconPencil size={20} stroke={1.9} />} onClick={() => (haptic('selection'), setLocked(false))} data-line-unlock>
+                  {t('common.edit')}
+                </Menu.Item>
+              )}
+              {locked && onPrice && (
+                <Menu.Item leftSection={<IconTag size={20} stroke={1.9} />} onClick={onPrice} data-line-price>
+                  {t('job.changePrice')}
+                </Menu.Item>
+              )}
+              {locked && ((item.fromStock && !item.done) || onDelete) && <Menu.Divider />}
               {item.fromStock && !item.done && (
                 <Menu.Item
                   leftSection={<IconBox size={20} stroke={1.9} />}
@@ -609,6 +632,7 @@ export function LineSheet({
           pickRef={pickPhoto}
           stripless
           hideStrip={typing}
+          read={locked}
           own={[...kept.map((id) => ({ id, removable: true })), ...fresh.map((p) => ({ id: p.id, src: p.src, removable: true }))]}
           onAdd={(files) => setFresh((f) => [...f, ...files.map((file) => ({ id: uid(), file, src: URL.createObjectURL(file) }))])}
           onRemove={(p) => {
@@ -622,8 +646,9 @@ export function LineSheet({
           sampleIds={kind === 'part' ? live?.sampleIds : undefined}
         />
 
+        {locked && <LineRead title={title} partNumber={kind === 'part' ? partNumber : ''} detail={detail} follow={followFor.length ? t('follow.for', { what: followFor.join(', ') }) : undefined} />}
         {/* What it is: its photo, its name and — a part's — its number under it, as a contact's card; then its description. */}
-        <div className="ios-group">
+        {!locked && <div className="ios-group">
           <div className="ios-row left line-name" data-with-photo={!pictured || undefined} data-with-no={kind === 'part' || undefined}>
             {!pictured && (
               // v1.22.2: its first photo — a square beside its name, as the job's line shows it (the «Фото» pill stood alone above).
@@ -722,10 +747,10 @@ export function LineSheet({
               </span>
             </div>
           )}
-        </div>
+        </div>}
 
         {/* A part whose name asks for more than its quantity (v0.70): asked here, as it is typed. */}
-        {kind === 'part' && !own && !item?.customerSupplied && (() => {
+        {!locked && kind === 'part' && !own && !item?.customerSupplied && (() => {
           const n = qtyShort({ kind: 'part', qty: qty || 1, titleEn: title, qtyNoted: noted });
           return n ? <QtyAsk n={n} onFix={() => (setQty(n), haptic('selection'))} onNote={() => (setNoted(n), haptic('selection'))} /> : null;
         })()}
@@ -738,6 +763,7 @@ export function LineSheet({
           <PriceBlock
             key={item?.id ?? 'new'}
             look="full"
+            read={locked}
             costs={kind === 'part' || out}
             pays={out}
             cost={cost}
@@ -763,10 +789,18 @@ export function LineSheet({
           />
         )}
 
-        {kind === 'labor' && <WhoChips value={who} onChange={setWho} />}
+        {locked && (
+          <LineFacts
+            who={kind === 'labor' ? who : undefined}
+            supplier={kind === 'part' ? (own ? undefined : sName(supplierId)) : undefined}
+            customers={own}
+            outside={out && outsource ? { who: sName(outsource.supplierId), back: outsource.dueAt } : undefined}
+          />
+        )}
+        {!locked && kind === 'labor' && <WhoChips value={who} onChange={setWho} />}
 
         {/* Who sells it and where it is (v1.44: one group — the state changes as the supplier answers, brings, and it comes). */}
-        {kind === 'part' && (
+        {!locked && kind === 'part' && (
           <div>
             <div className="ios-group">
               {!own && (
@@ -789,7 +823,7 @@ export function LineSheet({
             </div>
           </div>
         )}
-        {service && outsource && (
+        {!locked && service && outsource && (
           // A service: who does it (a wash, a tow, a paint shop — a supplier that serves).
           <div className="ios-group">
             <div className="ios-row">
@@ -810,8 +844,8 @@ export function LineSheet({
           // The catalogues by this car's VIN (v0.66): links — the likeliest two, the rest a tap away.
           if (kind === 'part') tools.push(<ToolTile key="cats" icon={IconBook} label={t('vinCats.short')} aria={t('vinCats.title')} on={cats} onClick={() => (haptic('selection'), setCats((o) => !o))} data-line-tool="catalogs" />);
           // Work handed outside (paint, machining, alignment, a mobile electrician): who, what they charge, back when.
-          if (kind === 'labor') tools.push(<ToolTile key="out" icon={IconBuildingFactory2} label={t('outsource.title')} on={out} onClick={() => (haptic('selection'), setOutsource(out ? undefined : { state: 'todo' }))} data-line-tool="outside" />);
-          if (draftLine && live?.unconfirmed !== 'group')
+          if (kind === 'labor' && !locked) tools.push(<ToolTile key="out" icon={IconBuildingFactory2} label={t('outsource.title')} on={out} onClick={() => (haptic('selection'), setOutsource(out ? undefined : { state: 'todo' }))} data-line-tool="outside" />);
+          if (draftLine && !locked && live?.unconfirmed !== 'group')
             // Set aside (v0.88 «не подтверждена»; v1.72, the owner's note #53: «заменить кнопку на не подтвержденные на архивировать»):
             // a tap, at once — into its group's archive, out of the quote and the invoice; again — back among the lines. (Not a line
             // of a group aside: its group keeps it out.)
@@ -865,7 +899,7 @@ export function LineSheet({
                   lang={uiLang}
                   make={b.vehicle.make}
                   taken={purchaseTaken}
-                  onTake={takePurchase}
+                  onTake={locked ? undefined : takePurchase}
                   onPaper={(p) => p.paper && void paperPhoto.open({ source: 'paper', id: p.paper.id, mediaId: p.paper.mediaId, seller: shortSupplier(bought.suppliers.get(p.hint.point.supplierId ?? '')?.name ?? ''), date: p.paper.date })}
                   supplierName={(id) => (id ? bought.suppliers.get(id)?.name : undefined)}
                 />
@@ -877,10 +911,12 @@ export function LineSheet({
             ) : (
             <>
             <div className="line-offer-strip">
-              <button type="button" className="line-offer-add" data-open={!!draft || undefined} aria-expanded={!!draft} onClick={() => (haptic('selection'), setDraft((d) => (d ? null : { kind: offers.length ? 'aftermarket' : 'oem' })))}>
-                <IconPlus size={18} stroke={2.2} aria-hidden />
-                <span>{t('offer.new')}</span>
-              </button>
+              {!locked && (
+                <button type="button" className="line-offer-add" data-open={!!draft || undefined} aria-expanded={!!draft} onClick={() => (haptic('selection'), setDraft((d) => (d ? null : { kind: offers.length ? 'aftermarket' : 'oem' })))}>
+                  <IconPlus size={18} stroke={2.2} aria-hidden />
+                  <span>{t('offer.new')}</span>
+                </button>
+              )}
               {/* Two priced and more: the customer picks. (Not of the draft — v1.108.) */}
               {pricedOffers >= 2 && !inHand && (
                 <button type="button" className="line-offer-add line-offer-send" disabled={!title.trim()} aria-label={t('offer.toClient')} onClick={() => (haptic('selection'), setOffersOpen(false), showOptions())} data-offers-send>
@@ -933,8 +969,8 @@ export function LineSheet({
                 asks={b.order.asks}
                 lang={uiLang}
                 taken={offerTaken}
-                onTake={takeOffer}
-                onDrop={(o) => setOffers((list) => list.filter((x) => x.id !== o.id))}
+                onTake={locked ? undefined : takeOffer}
+                onDrop={locked ? undefined : (o) => setOffers((list) => list.filter((x) => x.id !== o.id))}
                 supplierName={sName}
                 onSource={(src) => {
                   // Its message, lit, in its chat in the app (ui/waJump.ts — older messages read until it is there).
@@ -952,7 +988,7 @@ export function LineSheet({
           </Modal>
         )}
 
-        {kind === 'labor' && out && outsource && (
+        {!locked && kind === 'labor' && out && outsource && (
           <div className="ios-group rise-enter">
             <div className="ios-row">
               <SupplierChips service value={outsource.supplierId} onChange={(s) => setOutsource({ ...outsource, supplierId: s })} label={t('outsource.who')} />
@@ -966,7 +1002,7 @@ export function LineSheet({
 
         {/* A line may be saved without a price (a part still to find): it cannot go to the customer until it has one. */}
         {/* Pinned to the bottom of the sheet: "Save" is in reach however long the form is. */}
-        <div className="sheet-footer">
+        {!locked && <div className="sheet-footer">
           {item ? (
             <Button size="lg" fullWidth loading={busy} disabled={!title.trim()} onClick={() => void save()}>
               {t('common.save')}
@@ -993,7 +1029,7 @@ export function LineSheet({
               </Button>
             </Group>
           )}
-        </div>
+        </div>}
       </Stack>
       <SendDialog customer={b.customer} request={optionsSend} onClose={() => setOptionsSend(null)} />
     </Modal>
