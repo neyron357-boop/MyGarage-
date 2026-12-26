@@ -214,7 +214,7 @@ export function oweView(d: OweData, pics: ReadonlyMap<string, string> = new Map(
               total: money(r.totalFils),
               left: money(r.leftFils),
               paid: r.paid.map((x) => {
-                const text = w(x.atPurchase ? 'paidThere' : 'paidOn', { day: formatDate(x.date), way: t(`dayReport.pdf.way.${x.method}`) });
+                const text = w(x.atPurchase ? 'paidThere' : 'paidOn', { day: formatDate(x.date), way: x.voucher ? t('voucher.from') : t(`dayReport.pdf.way.${x.method}`) });
                 const sign = d.signs.get(x.id);
                 const signature = sign && pics.get(sign.id);
                 return {
@@ -238,7 +238,7 @@ export function oweView(d: OweData, pics: ReadonlyMap<string, string> = new Map(
       date: formatDate(e.date),
       text:
         e.kind === 'paid'
-          ? [w('histPaid'), t(`dayReport.pdf.way.${e.method}`)].join(' · ')
+          ? [w('histPaid'), e.voucher ? t('voucher.from') : t(`dayReport.pdf.way.${e.method}`)].join(' · ')
           : [brief(e.items[0], 60) ?? brief(e.note, 60) ?? (kind?.nameEn || kind?.nameRu || t('ledger.out')), e.items.length > 1 ? `+${e.items.length - 1}` : ''].filter(Boolean).join(' '),
       sub: e.kind === 'paid' ? ((e.purchases ?? 1) > 1 ? w('histFor', { count: e.purchases }) : '') : [e.number ? w('invoice', { no: e.number }) : '', brief(d.beside.get(e.id)?.shop, 50), ((x) => (x ? w('histThere', { sum: money(x) }) : ''))(d.beside.get(e.id)?.thereFils)].filter(Boolean).join(' · '),
       value: `${e.kind === 'paid' ? '−' : '+'} ${money(e.fils)}`,

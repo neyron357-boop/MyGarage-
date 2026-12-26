@@ -37,6 +37,7 @@ import { ExpenseOwedTo, OwedName } from './OwedTo';
 import { PaidSignLine } from './PaidSign';
 import { ExpenseSeller } from './ExpenseSeller';
 import { Proofs } from './Proofs';
+import { VoucherOffer, VoucherUses } from './Vouchers';
 import { EntryWritten } from './WrittenAt';
 import { SalaryEntryBlock, salaryLabel } from './Salaries';
 import { SheetFor } from '../../ui/lazy';
@@ -57,7 +58,7 @@ export function useCategoryLabel(cats: ExpenseCategory[] | undefined) {
       if (e.salary) return salaryLabel(t, lang, e.salary, e.date);
       if (e.source === 'payment') return t(e.category === 'refund' ? 'cashReason.refund' : e.category === 'prepayment' ? 'cashReason.prepayment' : 'ledger.cat.order');
       if (e.source === 'income') return income(e.category);
-      if (e.source === 'credit') return t('cashReason.credit_payment');
+      if (e.source === 'credit') return t(e.voucher ? 'voucher.paid' : 'cashReason.credit_payment');
       if (e.source === 'closing') return t('ledger.cat.closing');
       if (e.source === 'movement') return t(`cashReason.${e.category}`);
       const c = cats?.find((x) => x.id === e.category);
@@ -379,6 +380,9 @@ export function EntryDetails({
         )}
         {debtGiven && live && <ExpenseOwedTo expenseId={entry.id} title={t('debtPay.to')} />}
         {entry.source === 'expense' && entry.method === 'credit' && <CreditLeft expenseId={entry.id} />}
+        {/* v1.127: the shop keeps our money — this one paid from it (a scanned receipt too: it was written as cash). */}
+        {entry.source === 'expense' && live && !salary && !debtGiven && <VoucherOffer expenseId={entry.id} onDone={onClose} />}
+        {entry.voucher && <VoucherUses id={entry.id} />}
         {debt && <DebtParts entry={entry} />}
         {entry.closing && (
           <Text size="sm">
@@ -556,6 +560,8 @@ const netOf = (list: LedgerEntry[]) => list.filter(moved).reduce((s, e) => s + (
  */
 const afterOf = (e: LedgerEntry, t: TFunction, bare = false): string =>
   e.purse === 'cash' ? `${t('ledger.cashShort')} ${formatAed(e.cashAfter, undefined, !bare).replace(/^-/, '−')}` : e.purse === 'credit' ? (e.leftFils ? t('debt.leftSum', { sum: formatAed(e.leftFils, undefined, !bare) }) : t('payment.paidFull')) : '';
+/** Bought and paid whole from the shop's voucher (v1.127): nothing on credit about it. */
+const fullyFromVoucher = (e: LedgerEntry) => !!e.vouchers && e.vouchers.reduce((s, v) => s + v.fils, 0) >= e.amountFils;
 /** A line's mark: in — green, out — red, out on credit — orange (as in the expenses), a day closing — grey. */
 const markColor = (e: LedgerEntry) => (e.kind === 'in' ? 'green' : e.purse === 'credit' ? 'orange' : 'red');
 const whoOf = (e: LedgerEntry, book: Book): string => {
@@ -575,7 +581,7 @@ const BookLine = memo(function BookLine({ e, book, label, onOpen }: LineProps) {
   const { t } = useTranslation();
   const v = e.vehicleId ? book.vehicles.get(e.vehicleId) : undefined;
   const o = e.orderId ? book.orders.get(e.orderId) : undefined;
-  const sub = [e.method ? wayLabel(t, e.method, e.kind) : '', o ? `№${o.number}` : '', whoOf(e, book)]
+  const sub = [e.method ? (fullyFromVoucher(e) ? t('voucher.from') : wayLabel(t, e.method, e.kind)) : '', o ? `№${o.number}` : '', whoOf(e, book)]
     .filter(Boolean)
     // («·» goes with what follows it: a cut line ended «Наличные ·…»; «AED» stands once a row, at the sum — v1.123)
     .join(` ·${NBSP}`);
@@ -824,7 +830,7 @@ export function LedgerTab() {
       cell: (e) => (
         <>
         <span className="dt-clip">
-          {e.method ? wayLabel(t, e.method, e.kind) : e.purse === 'outside' ? wayLabel(t, 'outside', e.kind) : t(`payment.method.${e.purse === 'credit' ? 'credit' : e.purse === 'cash' ? 'cash' : 'card'}`)}
+          {fullyFromVoucher(e) ? t('voucher.from') : e.method ? wayLabel(t, e.method, e.kind) : e.purse === 'outside' ? wayLabel(t, 'outside', e.kind) : t(`payment.method.${e.purse === 'credit' ? 'credit' : e.purse === 'cash' ? 'cash' : 'card'}`)}
         </span>
         {e.purse === 'credit' && (
           <span className="dt-sub dt-clip" style={{ color: e.leftFils ? 'var(--mantine-color-orange-7)' : undefined }}>

@@ -45,6 +45,10 @@ export interface LedgerEntry {
   credit?: { expenseId: string; categoryId: string };
   /** An expense taken on credit: what is still owed on it (v0.58). */
   leftFils?: number;
+  /** On credit and paid from the shop's vouchers (v1.127, domain/voucher.ts): when and how much — no money moved, no line of its own. */
+  vouchers?: { date: string; fils: number }[];
+  /** Our money left at a shop, of no purchase yet (v1.127): this payment is a voucher. */
+  voucher?: true;
   /** An expense paid in parts: the id its parts share (v0.58). */
   splitId?: string;
   /**
@@ -226,6 +230,11 @@ export function creditEntry(c: CreditPayment, e: Expense): Omit<LedgerEntry, 'ca
   };
 }
 
+/** Our money left at a shop — a voucher (v1.127) — as a line of the book: the money went, by the way it was paid; no purchase yet. */
+export function voucherEntry(c: CreditPayment): Omit<LedgerEntry, 'cashAfter' | 'cardAfter'> {
+  return { id: c.id, source: 'credit', at: sortKey(c.date, c.paidAt), date: c.date, kind: 'out', purse: purseOf(c.method), method: c.method, amountFils: c.amountFils, category: 'credit_payment', voucher: true, note: c.note };
+}
+
 /**
  * The line of the book a cash movement is: the job's payment, the income, the expense or the payment of a credit
  * it came with, else the movement itself (parts bought for cash, cash handed over, a correction).
@@ -292,20 +301,28 @@ export function buildLedger(input: LedgerInput): LedgerResult {
     return { owedTo: to?.name, ...(shop ? { shop } : {}) };
   };
   for (const c of input.creditPayments ?? []) if (!c.voidedAt) paid.set(c.expenseId, (paid.get(c.expenseId) ?? 0) + c.amountFils);
+  const taken = new Map<string, { date: string; fils: number }[]>();
+  for (const c of input.creditPayments ?? []) if (c.voucherId && !c.voidedAt) taken.set(c.expenseId, [...(taken.get(c.expenseId) ?? []), { date: c.date, fils: c.amountFils }]);
   const salaries = new Map((input.salaries ?? []).filter((p) => p.expenseId).map((p) => [p.expenseId!, p]));
   for (const e of input.expenses) {
     if (e.voidedAt) continue;
     // On credit (v0.58): a line of its own purse — no money moved; its payments are lines of the money that did.
     // A debt given back to a person (v1.61, «Долги»): the line names him, as it names whom a credit is owed to.
-    const left = e.method === 'credit' ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), ...owed(e) } : e.lenderId ? owed(e) : {};
+    const left = e.method === 'credit' ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), ...(taken.has(e.id) ? { vouchers: taken.get(e.id) } : {}), ...owed(e) } : e.lenderId ? owed(e) : {};
     // A salary (v1.25): the line says whose and for which month; the note written before («advance 2026-11») is not the manager's.
     const sp = salaries.get(e.id);
     const shown = sp && e.note === machineNote(sp) ? { ...e, note: undefined } : e;
     raw.push({ ...expenseEntry(shown), ...left, ...linkOf(e.orderId, e.vehicleId, e.customerId), ...(sp ? { salary: salaryOf(sp) } : {}) });
   }
   for (const c of input.creditPayments ?? []) {
+    if (c.voidedAt) continue;
+    if (c.voucher) {
+      raw.push({ ...voucherEntry(c), owedTo: (input.owed && owedToOf(c.voucher, input.owed)?.name) || c.voucher.vendor });
+      continue;
+    }
     const e = expenses.get(c.expenseId);
-    if (c.voidedAt || !e) continue;
+    // (from a voucher: the money went when the voucher was paid — said on the purchase's line)
+    if (!e || c.voucherId) continue;
     raw.push({ ...creditEntry(c, e), ...owed(e), ...linkOf(e.orderId, e.vehicleId, e.customerId) });
   }
   // Cash movements not shown through their payment, income, expense or payment of a credit: parts bought for

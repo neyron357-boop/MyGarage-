@@ -16,6 +16,8 @@ export interface OwePaid {
   /** YYYY-MM-DD */
   date: string;
   method: PayMethod;
+  /** From the shop's voucher (v1.127) — no money that day. */
+  voucher?: true;
   fils: number;
   /** The whole sum handed over then, when it went to more than this purchase (`paySupplier` spreads one sum over several). */
   wholeFils?: number;
@@ -63,7 +65,7 @@ export const MOST_ITEMS = 10;
 /** Parts of one sum are written one right after another (`payCreditsNow`); two sums typed by hand are never this close. */
 const AT_ONCE_MS = 5_000;
 
-type Paid = Pick<CreditPayment, 'id' | 'date' | 'method' | 'amountFils' | 'paidAt' | 'voidedAt'>;
+type Paid = Pick<CreditPayment, 'id' | 'date' | 'method' | 'amountFils' | 'paidAt' | 'voidedAt' | 'voucherId'>;
 type Bought = Pick<Expense, 'id' | 'date' | 'createdAt' | 'categoryId' | 'amountFils' | 'note' | 'lines' | 'receiptMediaId' | 'orderId' | 'vehicleId' | 'customerId'>;
 
 /**
@@ -91,7 +93,7 @@ function handedOver(payments: readonly Paid[]): Paid[][] {
   for (const p of payments.filter((x) => !x.voidedAt).sort((a, b) => a.paidAt.localeCompare(b.paidAt) || a.id.localeCompare(b.id))) {
     const run = runs[runs.length - 1];
     const last = run?.[run.length - 1];
-    if (last && last.date === p.date && last.method === p.method && Date.parse(p.paidAt) - Date.parse(last.paidAt) <= AT_ONCE_MS) run.push(p);
+    if (last && last.date === p.date && last.method === p.method && !last.voucherId === !p.voucherId && Date.parse(p.paidAt) - Date.parse(last.paidAt) <= AT_ONCE_MS) run.push(p);
     else runs.push([p]);
   }
   return runs.sort((a, b) => a[0].date.localeCompare(b[0].date) || a[0].paidAt.localeCompare(b[0].paidAt));
@@ -150,7 +152,7 @@ export function owePaper(credits: readonly { expense: Bought; paid: readonly Pai
         ...there.map((p) => ({ id: p.id, date: p.date, method: p.method, fils: p.amountFils, atPurchase: true })),
         ...handedOver(paid).map(([p, ...also]) => {
           const fils = [p, ...also].reduce((s, x) => s + x.amountFils, 0);
-          return { id: p.id, ...(also.length ? { also: also.map((x) => x.id) } : {}), date: p.date, method: p.method, fils, ...((whole.get(p.id) ?? 0) > fils ? { wholeFils: whole.get(p.id) } : {}) };
+          return { id: p.id, ...(also.length ? { also: also.map((x) => x.id) } : {}), date: p.date, method: p.method, ...(p.voucherId ? { voucher: true as const } : {}), fils, ...((whole.get(p.id) ?? 0) > fils ? { wholeFils: whole.get(p.id) } : {}) };
         }),
       ],
     };
@@ -182,6 +184,7 @@ export interface OweEntry {
   categoryId?: string;
   /** Paid: the way, and for how many purchases at once. */
   method?: PayMethod;
+  voucher?: true;
   purchases?: number;
 }
 
@@ -228,7 +231,7 @@ export function oweLedger(credits: readonly { expense: Bought; paid: readonly Pa
         day: p.date < last ? last : p.date,
         order: 1,
         at: p.paidAt,
-        entry: { id: p.id, kind: 'paid', date: p.date, fils: run.reduce((s, x) => s + x.amountFils, 0), leftFils: 0, items: [], method: p.method, purchases: bought.length } as OweEntry,
+        entry: { id: p.id, kind: 'paid', date: p.date, fils: run.reduce((s, x) => s + x.amountFils, 0), leftFils: 0, items: [], method: p.method, ...(p.voucherId ? { voucher: true as const } : {}), purchases: bought.length } as OweEntry,
       };
     }),
   ].sort((a, b) => a.day.localeCompare(b.day) || a.order - b.order || a.at.localeCompare(b.at) || a.entry.id.localeCompare(b.entry.id));

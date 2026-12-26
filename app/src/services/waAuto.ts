@@ -564,16 +564,22 @@ async function expenseEvent(parts: Expense[], s: WaAuto, x: MoneySince & { full?
   const order = e.orderId ? await db.orders.get(e.orderId) : undefined;
   const vehicle = order ? await db.vehicles.get(order.vehicleId) : e.vehicleId ? await db.vehicles.get(e.vehicleId) : undefined;
   const { full, ...since } = x;
+  // v1.127: paid from the shop's voucher — not «On credit»: nothing is owed for it.
+  const took = parts.some((p) => p.method === 'credit') ? (await db.creditPayments.where('expenseId').anyOf(parts.map((p) => p.id)).toArray()).filter((c) => c.voucherId && !c.voidedAt) : [];
+  const ways = parts.flatMap((p) => {
+    const fils = took.filter((c) => c.expenseId === p.id).reduce((n, c) => n + c.amountFils, 0);
+    return [...(fils ? [{ method: 'voucher', amount: fils }] : []), ...(p.amountFils > fils ? [{ method: p.method as string, amount: p.amountFils - fils }] : [])];
+  });
   return {
     kind: 'expense',
     amount: parts.reduce((n, p) => n + p.amountFils, 0),
-    method: e.method,
+    method: ways.length === 1 ? ways[0].method : e.method,
     category: cat ? (s.boss.lang === 'ru' ? cat.nameRu : cat.nameEn) : '',
     vendor: await sellerName(e),
     note: e.note,
     car: vehicle ? { make: vehicle.make, model: vehicle.model, year: vehicle.year, plate: vehicle.plate } : undefined,
     jobNumber: order?.number,
-    parts: parts.length > 1 ? parts.map((p) => ({ method: p.method, amount: p.amountFils })) : undefined,
+    parts: ways.length > 1 ? ways : undefined,
     owed: x.gone ? undefined : await owedOf(parts),
     ...(full ? { customer: (order && nameOf(await db.customers.get(order.customerId))) || undefined, lines: e.lines?.map((l) => ({ name: l.name, qty: l.qty })) } : {}),
     day: notToday(e.date),

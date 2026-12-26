@@ -167,6 +167,8 @@ async function takeIncome(t: Touch, i: Income) {
 
 async function takeCredit(t: Touch, c: CreditPayment) {
   await t.drop('creditPayments', c);
+  // A voucher (v1.127): what was paid from it was never paid — owed again.
+  if (c.voucher) for (const u of await db.creditPayments.filter((x) => x.voucherId === c.id).toArray()) await t.drop('creditPayments', u);
   await takeMediaOf(t, c.id);
   await takeMovements(t, await movementsOf('creditPaymentId', c.id));
 }
@@ -318,6 +320,7 @@ function parentOf(table: Kept, rec: Rec): [Kept, string][] {
     case 'payments':
       return r.incomeId ? [['incomes', r.incomeId]] : [];
     case 'creditPayments':
+      return [...(r.expenseId ? [['expenses', r.expenseId] as [Kept, string]] : []), ...(r.voucherId ? [['creditPayments', r.voucherId] as [Kept, string]] : [])];
     case 'salaryPayments':
       return r.expenseId ? [['expenses', r.expenseId]] : [];
     case 'cashMovements':
@@ -368,7 +371,20 @@ export async function restoreEntry(r: RemovedEntry): Promise<void> {
     }
     // A payment of a credit only while its debt still takes it: on credit, and no more paid than it is.
     const paidOf = new Map<string, number>();
+    // (from a voucher — while it still has as much)
+    const tookOf = new Map<string, number>();
     for (const c of ([...back.get('creditPayments')!.values()] as CreditPayment[]).sort((a, b) => a.paidAt.localeCompare(b.paidAt))) {
+      if (c.voucher) continue;
+      if (c.voucherId) {
+        const v = (back.get('creditPayments')!.get(c.voucherId) as CreditPayment | undefined) ?? (await db.creditPayments.get(c.voucherId));
+        if (!tookOf.has(c.voucherId)) tookOf.set(c.voucherId, (await db.creditPayments.filter((x) => x.voucherId === c.voucherId && !back.get('creditPayments')!.has(x.id)).toArray()).reduce((s, x) => s + x.amountFils, 0));
+        const took = tookOf.get(c.voucherId)! + c.amountFils;
+        if (!v || took > v.amountFils) {
+          back.get('creditPayments')!.delete(c.id);
+          continue;
+        }
+        tookOf.set(c.voucherId, took);
+      }
       const e = (back.get('expenses')!.get(c.expenseId) as Expense | undefined) ?? (await db.expenses.get(c.expenseId));
       if (!paidOf.has(c.expenseId)) paidOf.set(c.expenseId, (await db.creditPayments.where('expenseId').equals(c.expenseId).toArray()).filter((x) => !x.voidedAt && !back.get('creditPayments')!.has(x.id)).reduce((s, x) => s + x.amountFils, 0));
       const sum = paidOf.get(c.expenseId)! + (c.voidedAt ? 0 : c.amountFils);
@@ -604,9 +620,14 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<voi
       case 'credit': {
         const c = await db.creditPayments.get(ref.id);
         const e = c ? await db.expenses.get(c.expenseId) : undefined;
-        if (!c || !e || c.voidedAt || patch.method === 'credit') throw gone();
+        // (paid from a voucher: no money of its own to change — it is taken off and paid again)
+        if (!c || (!e && !c.voucher) || c.voidedAt || c.voucherId || patch.method === 'credit') throw gone();
         const amountFils = patch.amountFils ?? c.amountFils;
-        if (amountFils !== c.amountFils) {
+        if (c.voucher) {
+          const took = (await db.creditPayments.filter((x) => x.voucherId === c.id && !x.voidedAt).toArray()).reduce((s, x) => s + x.amountFils, 0);
+          if (amountFils < took) throw new AppError('err.voucherSpent');
+        }
+        if (e && amountFils !== c.amountFils) {
           const others = (await db.creditPayments.where('expenseId').equals(e.id).toArray()).filter((x) => !x.voidedAt && x.id !== c.id).reduce((s, x) => s + x.amountFils, 0);
           if (others + amountFils > e.amountFils) throw new AppError('err.creditOver');
         }
@@ -618,7 +639,7 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<voi
           t,
           'creditPaymentId',
           c.id,
-          method === 'cash' ? { at: c.paidAt, direction: 'out', amountFils, reason: 'credit_payment', creditPaymentId: c.id, orderId: e.orderId, note: [e.vendor, note ?? expenseNoteLine(e)].filter(Boolean).join(' · ') || undefined } : null,
+          method === 'cash' ? { at: c.paidAt, direction: 'out', amountFils, reason: 'credit_payment', creditPaymentId: c.id, orderId: e?.orderId, note: [e ? e.vendor : c.voucher?.vendor, note ?? (e && expenseNoteLine(e))].filter(Boolean).join(' · ') || undefined } : null,
           { becameCash: c.method !== 'cash', day: date, typedAt: c.paidAt, dayMoved: date !== c.date },
         );
         break;

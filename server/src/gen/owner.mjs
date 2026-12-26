@@ -532,6 +532,9 @@ function creditEntry(c, e) {
     customerId: e.customerId
   };
 }
+function voucherEntry(c) {
+  return { id: c.id, source: "credit", at: sortKey(c.date, c.paidAt), date: c.date, kind: "out", purse: purseOf(c.method), method: c.method, amountFils: c.amountFils, category: "credit_payment", voucher: true, note: c.note };
+}
 var salaryOf = (p) => ({ paymentId: p.id, employeeId: p.employeeId, kind: p.kind, month: p.month, signed: !!p.signatureMediaId });
 function buildLedger(input) {
   const orders = new Map(input.orders.map((o) => [o.id, o]));
@@ -569,17 +572,24 @@ function buildLedger(input) {
     return { owedTo: to?.name, ...shop ? { shop } : {} };
   };
   for (const c of input.creditPayments ?? []) if (!c.voidedAt) paid.set(c.expenseId, (paid.get(c.expenseId) ?? 0) + c.amountFils);
+  const taken = /* @__PURE__ */ new Map();
+  for (const c of input.creditPayments ?? []) if (c.voucherId && !c.voidedAt) taken.set(c.expenseId, [...taken.get(c.expenseId) ?? [], { date: c.date, fils: c.amountFils }]);
   const salaries = new Map((input.salaries ?? []).filter((p) => p.expenseId).map((p) => [p.expenseId, p]));
   for (const e of input.expenses) {
     if (e.voidedAt) continue;
-    const left = e.method === "credit" ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), ...owed2(e) } : e.lenderId ? owed2(e) : {};
+    const left = e.method === "credit" ? { leftFils: Math.max(0, e.amountFils - (paid.get(e.id) ?? 0)), ...taken.has(e.id) ? { vouchers: taken.get(e.id) } : {}, ...owed2(e) } : e.lenderId ? owed2(e) : {};
     const sp = salaries.get(e.id);
     const shown = sp && e.note === machineNote(sp) ? { ...e, note: void 0 } : e;
     raw.push({ ...expenseEntry(shown), ...left, ...linkOf(e.orderId, e.vehicleId, e.customerId), ...sp ? { salary: salaryOf(sp) } : {} });
   }
   for (const c of input.creditPayments ?? []) {
+    if (c.voidedAt) continue;
+    if (c.voucher) {
+      raw.push({ ...voucherEntry(c), owedTo: input.owed && owedToOf(c.voucher, input.owed)?.name || c.voucher.vendor });
+      continue;
+    }
     const e = expenses.get(c.expenseId);
-    if (c.voidedAt || !e) continue;
+    if (!e || c.voucherId) continue;
     raw.push({ ...creditEntry(c, e), ...owed2(e), ...linkOf(e.orderId, e.vehicleId, e.customerId) });
   }
   for (const m of input.movements) {
@@ -2376,6 +2386,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
       const p = bought2 ? paperOf(bought2) : void 0;
       const what2 = p?.lines.length ? p.lines.map((l) => l.qty !== 1 ? `${l.name} × ${l.qty}` : l.name).join(", ") : p?.note;
       if (what2) out.note = what2;
+      else if (e.voucher) out.note = ["Voucher", e.note].filter(Boolean).join(" · ");
     } else if (kind !== "count" && paper.note && paper.note !== o.counterparty) out.note = paper.note;
     if (paper.lines?.length) out.lines = paper.lines.map((l) => l.unitFils ? [l.name, l.qty, l.unitFils] : [l.name, l.qty]);
     if (kind === "expense" || kind === "salary" || kind === "credit_buy" || kind === "debt_paid") out.cat = cat(o.categoryId ?? "", expenseCat.get(o.categoryId ?? ""));

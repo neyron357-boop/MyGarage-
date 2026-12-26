@@ -45,9 +45,10 @@ export async function loadLedgerWith(): Promise<LedgerResult & { cashStartFils: 
   // Whom the credits are owed to (v0.61): the people, and the suppliers the credits were bought from — only those (the
   // base has a thousand and more); a seller written by its name is named as written.
   const credits = expenses.filter((e) => e.method === 'credit');
-  const supplierIds = owedSupplierIds(credits);
+  const vouchers = creditPayments.flatMap((p) => p.voucher ?? []);
+  const supplierIds = owedSupplierIds([...credits, ...vouchers]);
   // (A debt given back to a person — v1.61 — names him too: the people are read when one is paid to.)
-  const people = credits.length || expenses.some((e) => e.lenderId);
+  const people = credits.length || vouchers.length || expenses.some((e) => e.lenderId);
   const [lenders, suppliers] = await Promise.all([people ? db.lenders.toArray() : [], db.suppliers.bulkGet(supplierIds)]);
   const owed = owedIndex(suppliers.filter((s) => !!s), lenders);
   return {

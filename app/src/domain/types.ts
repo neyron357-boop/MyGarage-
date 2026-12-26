@@ -2272,7 +2272,12 @@ export interface Expense {
  */
 export interface CreditPayment {
   id: string;
+  /** The expense on credit it pays; '' — of no purchase yet: a voucher (below). */
   expenseId: string;
+  /** Our money kept at a shop (v1.127, domain/voucher.ts): paid over what was owed — whose shop it is at. */
+  voucher?: Pick<Expense, 'lenderId' | 'supplierId' | 'vendor'>;
+  /** Paid from this voucher (v1.127): no money moves — it went when the voucher was paid. */
+  voucherId?: string;
   method: PayMethod;
   amountFils: number;
   date: string; // YYYY-MM-DD (Dubai)

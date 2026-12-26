@@ -225,7 +225,7 @@ function wordsFor(d: DayData, lang: Lang) {
       const c = d.incomeCats.find((x) => x.code === e.category);
       return c ? incomeCategoryName(c, lang) : t(`income.category.${e.category}`, { defaultValue: t('income.category.other') });
     }
-    if (e.source === 'credit') return t('cashReason.credit_payment');
+    if (e.source === 'credit') return t(e.voucher ? 'voucher.paid' : 'cashReason.credit_payment');
     if (e.source === 'closing') return w('count');
     if (e.source === 'movement') return e.category === 'collection' ? w('handed') : t(`cashReason.${e.category}`);
     const c = d.cats.find((x) => x.id === e.category);

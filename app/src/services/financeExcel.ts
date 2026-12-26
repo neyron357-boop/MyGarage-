@@ -1,5 +1,5 @@
 import { isAdvance, type FinOp } from '../domain/finance';
-import { expenseSplit, expenseTotal, isExpenseOp } from '../domain/financeReport';
+import { expenseSplit, countedApart, expenseTotal, isExpenseOp } from '../domain/financeReport';
 import { moneyBookTotals, type MoneyWay } from '../domain/moneyBook';
 import { buildWorkbook, sheetRef, type XCell, type XChart, type XCondRule, type XSheet, type XStyle } from '../domain/xlsx';
 import { aed, cashStatus, countReason, dmy, reportFileName, splitWords, type ReportViewModel } from './financeDocs';
@@ -311,7 +311,7 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
   // Credit counted once: a repayment of a purchase on credit listed too adds nothing to the total (column R).
   const outTotal = expenseTotal(outs);
   const bought = new Set(outs.filter((o) => o.type === 'credit_purchase').map((o) => o.id));
-  const counted = (o: FinOp) => (o.type === 'credit_repayment' && o.entry?.credit?.expenseId && bought.has(o.entry.credit.expenseId) ? 0 : o.amountFils);
+  const counted = (o: FinOp) => (countedApart(o, bought) ? 0 : o.amountFils);
   const eHead = 4;
   const eFirst = eHead + 1;
   const eLast = Math.max(eFirst, eFirst + outs.length - 1);

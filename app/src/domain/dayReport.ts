@@ -170,7 +170,7 @@ export function dayReport(input: DayInput): DayReport {
     x.paysToday = true;
     c.credit = { paidTodayFils: (c.credit?.paidTodayFils ?? 0) + x.e.amountFils, leftFils: 0 };
   }
-  for (const c of credits) c.credit = { paidTodayFils: c.credit?.paidTodayFils ?? 0, leftFils: c.e.leftFils ?? c.e.amountFils };
+  for (const c of credits) c.credit = { paidTodayFils: (c.credit?.paidTodayFils ?? 0) + (c.e.vouchers ?? []).reduce((s, v) => s + (v.date === day ? v.fils : 0), 0), leftFils: c.e.leftFils ?? c.e.amountFils };
   const late = input.entries.filter((e) => e.date < day && e.source !== 'closing' && typedDay(e) === day).map(enrich);
 
   const ins = moves.filter((x) => x.e.source !== 'closing' && x.e.kind === 'in');

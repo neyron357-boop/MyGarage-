@@ -70,7 +70,7 @@ export function DebtPaymentsPage() {
   const left = who ? (owner?.leftFils ?? 0) : owners.reduce((a, o) => a + o.leftFils, 0);
   const nameOf = (key: string) => owners.find((o) => o.key === key)?.name || t(side === 'owed' ? 'customer.noName' : 'debtPays.nobody');
   const months = (r: PaymentRow) => r.months.map((m) => monthLong(m, lang)).join(', ');
-  const way = (r: PaymentRow) => wayLabel(t, r.method, side === 'owed' ? 'in' : 'out');
+  const way = (r: PaymentRow) => r.voucher ? t('voucher.from') : wayLabel(t, r.method, side === 'owed' ? 'in' : 'out');
   // One customer's statement of the period (v1.36): its sheet, on these days.
   const [stating, setStating] = useState(false);
   // Money in is green, what is owed to the garage red; what the garage paid out — plain, what it still owes orange (as «Мы должны»).

@@ -5,6 +5,7 @@ import { knowsPaper, paperMarks } from '../domain/receipt';
 import { sellerKey } from '../domain/suppliers';
 import type { Expense, Supplier } from '../domain/types';
 import { AppError } from './errors';
+import { notFromVoucher } from './lenders';
 
 /*
  * The seller of an expense put right by hand (v1.26.1, the owner's note, ZIP 02/12 #32: «иногда ИИ неправильно узнаёт
@@ -76,9 +77,10 @@ function owedAfter(e: Expense, from: Supplier | undefined, to: Supplier | undefi
  * (`undefined` back). What it changed comes back for «Отменить».
  */
 export async function setExpenseSeller(expenseId: string, supplierId: string | undefined): Promise<SellerBack | undefined> {
-  return db.transaction('rw', [db.expenses, db.suppliers, db.items, db.papers], async () => {
+  return db.transaction('rw', [db.expenses, db.suppliers, db.items, db.papers, db.creditPayments], async () => {
     const e = await db.expenses.get(expenseId);
     if (!e || e.voidedAt) throw new AppError('err.notFound');
+    await notFromVoucher(expenseId);
     // (no supplier picked while the seller is only a name written — the name goes)
     const from = e.supplierId ? await db.suppliers.get(e.supplierId) : undefined;
     // (written before v1.111 with another shop's name on the paper, he may be picked as the shop now — domain/debts.ts `payerAsShop`)

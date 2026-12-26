@@ -14,6 +14,7 @@ import {
   IconFileText,
   IconPlus,
   IconReceipt2,
+  IconTicket,
   IconTrash,
   IconUser,
   IconUserDollar,
@@ -36,6 +37,7 @@ import { formatAed } from '../../domain/money';
 import type { ExpenseMethod, IncomeCategory, PaperLine, PayMethod } from '../../domain/types';
 import { netFromGross, vatOf } from '../../domain/vat';
 import { openCreditors, owedToPick, payDebtTo, undoDebtPaid } from '../../services/debtPay';
+import { buyFromVoucher, holderKeyOf, loadVouchers } from '../../services/vouchers';
 import { loadDebtors, paysWhat, type PaysWhat } from '../../services/debts';
 import { aiOn } from '../../services/ai';
 import { loadCatStats, sortSoon } from '../../services/expenseCats';
@@ -628,6 +630,9 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const sign = useRef<SignFieldHandle>(null);
   const [signed, setSigned] = useState(false);
   const [signKey, setSignKey] = useState(0);
+  // v1.127: our money at a shop — whose voucher pays this one (a tap; `null` — none, by hand); given over a debt — a voucher or an expense.
+  const [voucherKey, setVoucherKey] = useState<string | null>();
+  const [overVoucher, setOverVoucher] = useState<boolean>();
   // A tap on «Записать» with something missing: what (v0.99, audit Ф12). A debt payment over the debt: the second tap.
   const [tried, setTried] = useState(false);
   const [overOk, setOverOk] = useState(false);
@@ -670,6 +675,8 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     setOwedByHand(false);
     setShopAsked(false);
     setPaidTo(undefined);
+    setVoucherKey(undefined);
+    setOverVoucher(undefined);
     setSigned(false);
     setSignKey((k) => k + 1);
     setMore(!!preset?.expense?.vendor || !!preset?.expense?.vatFils);
@@ -731,6 +738,10 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const owing = useLiveQuery(() => (opened && debtOut ? openCreditors(8) : undefined), [opened, debtOut]);
   const paidKey = paidTo ? pickKey(paidTo) : '';
   const known = useLiveQuery(async () => (debtOut && paidTo ? (await owedToPick(paidTo)) ?? null : null), [debtOut, paidKey]);
+  // Over what the app keeps owed (v1.127): a shop whose debt is known keeps it as our voucher; a person, or no debt known — as before,
+  // an expense of «Долги» (a debt nobody wrote down), until switched.
+  const overKnown = debtOut && known !== undefined ? Math.max(0, (amount ?? 0) - (known?.leftFils ?? 0)) : 0;
+  const asVoucher = overKnown > 0 && (overVoucher ?? (!!known && !!paidTo && !isPerson(paidTo)));
   // The VAT inside the sum (v1.18.3, audit Д6): typed — as typed; a supplier's category — 5 % of the sum by itself, off by a tap.
   const vatAutoOk = kind === 'out' && !!cat && VAT_IN_CATEGORIES.includes(cat.code ?? '') && vat === undefined;
   const vatShown = vat !== undefined ? vat : vatAutoOk && vatAuto ? vatInside(amount ?? 0) : 0;
@@ -752,12 +763,21 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   useEffect(() => {
     if (!chequeOk) setMethod((m) => (m === 'cheque' ? 'cash' : m));
   }, [chequeOk]);
-  const split = kind === 'out' && parts ? partsOf(amount, parts, typed) : undefined;
+  // The shop keeps our money (v1.127): the shops that do are offered; the shop said already is one of them — its voucher pays by itself.
+  const holders = useLiveQuery(async () => (opened && kind === 'out' ? (await loadVouchers()).filter((h) => !h.lender) : undefined), [opened, kind]);
+  const shopKey = useLiveQuery(async () => (holders?.length && vendor.trim() ? holderKeyOf({ vendor: vendor.trim(), supplierId: shopId }) : undefined), [holders?.length, vendor, shopId]);
+  const otherOwed = (parts ? parts.includes('credit') : method === 'credit') && owedByHand && !!owed && (!shop || pickKey(owed) !== pickKey(shop));
+  const voucher = debtOut || otherOwed || voucherKey === null ? undefined : holders?.find((h) => h.key === shopKey);
+  const fromVoucher = voucher ? Math.min(amount ?? 0, voucher.leftFils) : 0;
+  const toPay = amount === undefined ? undefined : amount - fromVoucher;
+  // (its voucher pays all of it: no way is asked)
+  const covered = !!voucher && !!amount && toPay === 0;
+  const split = kind === 'out' && parts && !covered ? partsOf(toPay, parts, typed) : undefined;
   // Something of it taken on credit: whom it is owed to is said before it is saved (v0.61).
-  const onCredit = kind === 'out' && !debtOut && (parts ? parts.includes('credit') : method === 'credit');
+  const onCredit = kind === 'out' && !debtOut && !covered && (parts ? parts.includes('credit') : method === 'credit');
   // What stops the button, said (v0.99, audit Ф12): a grey «Записать» did nothing and did not say why. A debt payment with
   // nobody picked (the audit of 30/11, Д2): it went in as plain income — the debt stayed, and it could not be set right later.
-  const missing = !amount ? 'amount' : debtIn && !debt.customerId ? 'customer' : byAi && !saysSomething(said) ? 'catNote' : kind === 'out' && !cat && !byAi ? 'category' : debtOut && !paidTo ? 'paidTo' : kind === 'out' && !!parts && !split ? 'parts' : onCredit && !owes ? 'owed' : overLimit && !over.trim() ? 'over' : null;
+  const missing = !amount ? 'amount' : debtIn && !debt.customerId ? 'customer' : byAi && !saysSomething(said) ? 'catNote' : kind === 'out' && !cat && !byAi ? 'category' : debtOut && !paidTo ? 'paidTo' : kind === 'out' && !!parts && !covered && !split ? 'parts' : onCredit && !owes ? 'owed' : overLimit && !over.trim() ? 'over' : null;
   // v1.111 (№127): a supplier is owed and nobody said where it was bought — he may have paid for another shop, or be the shop himself.
   const noShop = !missing && onCredit && !!owes && !isPerson(owes) && !shop;
   // A debt payment more than all the customer owes (v0.99, audit Ф16): a typo 2500 for 250 is asked once more. A job's payment
@@ -806,33 +826,34 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           note,
           signature: sign.current?.blob(),
           receipt,
+          asVoucher,
         });
         haptic('success');
         onClose();
         undoToast(`${t('debtPay.done', { sum: formatAed(amount ?? 0) })} · ${to.name}`, t('common.undo'), () => void undoDebtPaid(paid));
         return;
       } else {
-        const ex = await addExpense({
+        const input = {
           date,
           categoryId: cat?.id ?? other!.id,
           // (nobody's word yet — the AI's; «Прочее» picked by hand — his, not sorted again)
-          catAi: !cat ? 'wait' : expenseCat && cat.code === OTHER_CODE ? 'off' : undefined,
+          catAi: !cat ? ('wait' as const) : expenseCat && cat.code === OTHER_CODE ? ('off' as const) : undefined,
           amountFils: amount ?? 0,
           vatFils: vatShown,
           vendor,
           supplierId: shopId,
-          method,
-          parts: split,
           note,
           lines: preset?.expense?.lines,
           overLimitComment: over,
           receipt,
           owedTo: onCredit ? owes : undefined,
           ...link,
-        });
+        };
+        // v1.127: from the shop's voucher — the rest, if any, by the way picked.
+        const ex = fromVoucher ? await buyFromVoucher(input, fromVoucher, toPay ? (split ?? [{ method, amountFils: toPay }]) : []) : await addExpense({ ...input, method, parts: split });
         if (!cat) sortSoon();
         // Paid in parts — «Отменить» takes every part (v1.18.3, audit Д10).
-        undo = split ? () => removeSplit(ex.splitId ?? ex.id) : () => removeEntry({ source: 'expense', id: ex.id });
+        undo = ex.splitId ? () => removeSplit(ex.splitId!) : () => removeEntry({ source: 'expense', id: ex.id });
       }
       haptic('success');
       onClose();
@@ -898,7 +919,45 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
             {t(job ? 'ledger.overDue' : 'ledger.overDebt', { sum: formatAed(overDebt) })}
           </Text>
         )}
-        <PursePicker
+        {/* v1.127: our money at the shops — a tap: the shop and its voucher at once; again — not from it. */}
+        {kind === 'out' && !debtOut && !otherOwed && !!holders?.length && (
+          <div>
+            <div className="chip-row wrap" data-voucher-chips>
+              {holders.map((h) => (
+                <button
+                  key={h.key}
+                  type="button"
+                  className="chip"
+                  style={{ display: 'inline-flex', alignItems: 'center', maxWidth: '100%' }}
+                  aria-pressed={voucher?.key === h.key}
+                  data-active={voucher?.key === h.key}
+                  data-voucher-chip={h.name}
+                  onClick={() => {
+                    if (voucher?.key === h.key) return setVoucherKey(null);
+                    setVoucherKey(h.key);
+                    setShopId(h.supplier?.id);
+                    setVendor(h.name);
+                  }}
+                >
+                  <IconTicket size={17} stroke={2} aria-hidden />
+                  <span className="chip-name" style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{h.name}</span>
+                  <span className="chip-note tnum">{formatAed(h.leftFils)}</span>
+                </button>
+              ))}
+            </div>
+            {fromVoucher > 0 && (
+              <Group justify="space-between" gap="2px 8px" mt={8} style={{ whiteSpace: 'nowrap' }} data-voucher-takes={fromVoucher}>
+                <Text size="sm" fw={600} c="green.7" className="tnum">
+                  {t('voucher.done', { sum: formatAed(fromVoucher) })}
+                </Text>
+                <Text size="sm" fw={600} className="tnum" c={toPay ? undefined : 'dimmed'} data-voucher-rest={toPay}>
+                  {toPay ? `${t('voucher.rest')} ${formatAed(toPay)}` : t('voucher.left', { sum: formatAed(voucher!.leftFils - fromVoucher) })}
+                </Text>
+              </Group>
+            )}
+          </div>
+        )}
+        {!covered && <PursePicker
           value={method}
           onChange={setMethod}
           kind={kind}
@@ -906,8 +965,8 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           cheque={kind === 'in' && chequeOk}
           parts={kind === 'out' && !debtOut ? parts : undefined}
           onParts={kind === 'out' && !debtOut ? setParts : undefined}
-        />
-        {kind === 'out' && !debtOut && parts && <SplitRows amountFils={amount} ways={parts} typed={typed} onTyped={setTyped} />}
+        />}
+        {kind === 'out' && !debtOut && !covered && parts && <SplitRows amountFils={toPay} ways={parts} typed={typed} onTyped={setTyped} />}
         {/* v1.111 (№127): on credit — where it was bought and whom the garage owes, one under the other: two different ones at times. */}
         {onCredit && (
           <>
@@ -976,7 +1035,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
         </div>
         {debtOut ? (
           <Stack gap="sm" data-debt-out>
-            <OwedToField value={paidTo} onChange={setPaidTo} title={t('debtPay.to')} owing={owing} missing={!paidTo} />
+            <OwedToField value={paidTo} onChange={(p) => (setOverVoucher(undefined), setPaidTo(p))} title={t('debtPay.to')} owing={owing} missing={!paidTo} />
             {known && (
               <Group gap="xs" wrap="wrap" mt={-4} data-debt-known={known.leftFils}>
                 <Text size="sm" fw={600}>
@@ -995,6 +1054,15 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
                     {t('payment.fullDue')}
                   </Button>
                 )}
+              </Group>
+            )}
+            {/* More than is owed (v1.127): it stays there as ours — a voucher; off — a debt nobody wrote down, an expense. */}
+            {paidTo && overKnown > 0 && (
+              <Group justify="space-between" wrap="nowrap" gap="sm" data-debt-voucher>
+                <Text size="sm" fw={600} c={asVoucher ? 'green.7' : 'dimmed'}>
+                  {t('voucher.over', { sum: formatAed(overKnown) })}
+                </Text>
+                <Switch checked={asVoucher} onChange={(e) => setOverVoucher(e.currentTarget.checked)} aria-label={t('voucher.title')} />
               </Group>
             )}
             <SignField key={signKey} ref={sign} name={paidTo?.name} onChange={setSigned} />

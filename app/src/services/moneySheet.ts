@@ -96,7 +96,7 @@ export function sheetRowOf(e: LedgerEntry, { catBy, incomeBy, orderBy, carBy, cu
   const c = debt && e.customerId ? customerBy.get(e.customerId) : undefined;
   // A debt paid names its customer (it has no job of its own: it may pay several).
   const about = debt ? ['Debt payment', c ? (c.type === 'company' && c.companyName ? c.companyName : c.name) : ''].filter(Boolean).join(' ') : [o ? `#${o.number}` : '', car].filter(Boolean).join(' ');
-  const paidTo = e.source === 'credit' ? ['Credit paid', e.owedTo ? `to ${e.owedTo}` : ''].filter(Boolean).join(' ') : '';
+  const paidTo = e.source === 'credit' ? [e.voucher ? 'Voucher' : 'Credit paid', e.owedTo ? `to ${e.owedTo}` : ''].filter(Boolean).join(' ') : '';
   // The seller owed is named once (its name before the note goes — `noteBesides`).
   const credit = e.purse === 'credit';
   const shop = credit ? e.shop : undefined;

@@ -84,6 +84,11 @@ export async function owedOf(expenseId: string): Promise<{ to?: OwedTo; seller?:
   return { to: owedToOf(e, idx), seller: sellerOwed(e, idx) };
 }
 
+/** v1.127: paid from a shop's voucher — its money is that shop's: another shop or another one owed only after the voucher is taken off it. */
+export async function notFromVoucher(expenseId: string): Promise<void> {
+  if ((await db.creditPayments.where('expenseId').equals(expenseId).toArray()).some((p) => p.voucherId && !p.voidedAt)) throw new AppError('err.voucherShop');
+}
+
 /** Whom an expense was owed to before (`setOwedTo`), for «Отменить»: what it kept, and what was written over it. */
 export interface OwedBack {
   expenseId: string;
@@ -98,9 +103,10 @@ const keptOwed = (e: Expense): OwedBack['was'] => ({ lenderId: e.lenderId, owedS
  * stays (v1.111). A debt given back («Долги») — paid to that one: he is its seller, as when it was recorded.
  */
 export async function setOwedTo(expenseId: string, pick: OwedPick): Promise<OwedBack> {
-  return db.transaction('rw', db.expenses, db.lenders, db.suppliers, async () => {
+  return db.transaction('rw', db.expenses, db.lenders, db.suppliers, db.creditPayments, async () => {
     const e = await db.expenses.get(expenseId);
     if (!e || e.voidedAt) throw new AppError('err.notFound');
+    await notFromVoucher(expenseId);
     // (written before v1.111 with the payer in the shop's place: the shop is the name on the paper — it is that name from now on)
     const apart = payerAsShop(e, e.supplierId ? await db.suppliers.get(e.supplierId) : undefined);
     const f = e.method === 'credit' ? await owedFields(pick, apart ? { vendor: e.vendor } : e) : await paidFields(pick);

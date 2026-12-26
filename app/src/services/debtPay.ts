@@ -11,6 +11,7 @@ import { addExpense } from './money';
 import { signPaid } from './paidSign';
 import { addProofs } from './proofs';
 import { oneAtATime } from './serial';
+import { payOverNow, undoPayments } from './vouchers';
 
 /*
  * A debt given back from «Расход» (v1.61, domain/debtPay.ts): the category «Долги», whom it is paid to, and — when the manager
@@ -70,6 +71,8 @@ export interface DebtPayInput {
   orderId?: string;
   vehicleId?: string;
   customerId?: string;
+  /** What is over the debt kept (v1.127): our money left with him — a voucher — not an expense of «Долги». */
+  asVoucher?: boolean;
 }
 
 /** What one debt given back wrote: payments of the credits kept, and the expense of what was over them. */
@@ -85,6 +88,16 @@ export function payDebtTo(input: DebtPayInput): Promise<DebtPaid> {
     if (date > dubaiDate()) throw new AppError('err.futureDate');
     const cat = await debtsCategory();
     if (!cat) throw new AppError('err.categoryRequired');
+    if (input.asVoucher) {
+      const payments = await payOverNow(input.to, { amountFils: input.amountFils, method: input.method, date, note: input.note, signature: input.signature });
+      try {
+        if (input.receipt) for (const p of payments) await addProofs({ source: 'credit', id: p.id }, [input.receipt]);
+      } catch (e) {
+        await undoPayments(payments);
+        throw e;
+      }
+      return { payments };
+    }
     const owed = await owedToPick(input.to);
     const { toCreditsFils, restFils } = debtSplit(input.amountFils, owed?.leftFils ?? 0);
     const payments = toCreditsFils > 0 ? await payCreditsNow(owed!.expenseIds, { amountFils: toCreditsFils, method: input.method, date, note: input.note, signature: input.signature }) : [];
