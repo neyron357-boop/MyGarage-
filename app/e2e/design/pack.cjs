@@ -80,10 +80,12 @@ fs.copyFileSync('tokens.css', path.join(P, 'ds/mygarage/tokens.css'));
 fs.copyFileSync(__dirname + '/../../node_modules/@fontsource/oswald/files/oswald-latin-600-normal.woff2', path.join(P, 'ds/mygarage/fonts/oswald-latin-600-normal.woff2'));
 fs.writeFileSync(path.join(P, 'CODE.md'), `# ${SET.title}\n\nКакая доска какому файлу кода соответствует (пути — от app/src/ в репозитории MyGarage). Цвета и размеры досок — имена из ds/mygarage/tokens.css, они же переменные в коде.\n` + require('./codemap.cjs').table(SET.areas, SET.main));
 const ds = process.env.DS ? [{ title: 'MyGarage', namespace: 'mygarage', artifact: process.env.DS, version: process.env.DSV || null, copiedAt: at }] : [];
-// what the owner added on the canvas by hand stays: keep/<set>.json (pages, boards) + keep/<set>/*.dc.html
+// what the owner added on the canvas by hand, and versions made for him there, stays: keep/<set>.json (pages, boards, notes) + keep/<set>/*.dc.html, keep/<set>/assets/
 const KEEP = `keep/${process.env.SET || 'a'}`;
 const keep = fs.existsSync(`${KEEP}.json`) ? JSON.parse(fs.readFileSync(`${KEEP}.json`, 'utf8')) : { pages: [], boards: {} };
 for (const [f, b] of Object.entries(keep.boards)) { fs.copyFileSync(`${KEEP}/${f}`, path.join(P, f)); boards[f] = b; order.push(f); }
+Object.assign(notes, keep.notes);
+if (fs.existsSync(`${KEEP}/assets`)) fs.cpSync(`${KEEP}/assets`, path.join(P, 'assets'), { recursive: true });
 fs.writeFileSync(path.join(P, 'canvas.json'), require('./index.cjs').write({ v: 3, createdOnFiles: { v: 1, at }, title: SET.title, launch: { view: 'canvas', page: areas[0].id }, pages: [...areas.map((a) => ({ id: a.id, name: a.page })), ...keep.pages], boards, order, notes, designSystems: ds }));
 const files = [];
 (function walk(d) { for (const f of fs.readdirSync(d, { withFileTypes: true })) f.isDirectory() ? walk(path.join(d, f.name)) : files.push(path.join(d, f.name)); })(P);
