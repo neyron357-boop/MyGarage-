@@ -1,17 +1,17 @@
 import { db } from '../db/db';
 import { dubaiDate, formatDate, formatDateTime, monthLong, nowIso } from '../domain/dates';
-import { shopBeside, type Creditor } from '../domain/debts';
+import { owedIndex, owedToOf, shopBeside, type Creditor } from '../domain/debts';
 import { fitsCaption } from '../domain/docMessage';
 import { documentName } from '../domain/invoicePage';
 import { formatAed } from '../domain/money';
-import { oweLedger, onePaperOnce, owePaper, type OweEntry, type OweLedger, type OwePaper, type OweRow, type PaidThere } from '../domain/owePaper';
+import { ofPeriod, onCredit, oweLedger, onePaperOnce, owePaper, paidInDays, thereFils, type OweEntry, type OweLedger, type OwePaper, type OwePeriod, type OweRow, type PaidThere } from '../domain/owePaper';
 import { formatPhone } from '../domain/phone';
 import { formatPlate, hasPlate } from '../domain/plates';
 import type { CreditPayment, ExpenseCategory, Media, Settings } from '../domain/types';
 import type { DayPhoto, DayPic } from '../pdf/dayReport';
 import type { OwePaperView, OwePurchase } from '../pdf/owePaper';
 import { DAY_LANG, isPicture, pictureOf, pictureOrder } from './dayReport';
-import { companyDebtOf, loadCreditors, type CompanyDebt } from './debts';
+import { companyDebtOf, loadCreditors, loadCredits, type CompanyDebt } from './debts';
 import type { PdfFile } from './documents';
 import { AppError } from './errors';
 import { tFor } from '../i18n';
@@ -25,11 +25,16 @@ import { getSettings } from './settings';
  * invoices — the photos kept with each purchase (a paper — its scan, as in the day report). In English, as everything the owner gets.
  */
 
-/** One creditor's all (`key` — his card's), or one purchase on credit. */
-export type OwePick = { key: string } | { expenseId: string };
+/**
+ * One creditor's all (`key` — his card's), or one purchase on credit: what is still owed. With `period` (v1.128, №149: «нужен пдф для
+ * четкого понимания, когда, для чего он дал в кредит, сколько за что, инвойсы») — his purchases of those days, paid off or not.
+ */
+export type OwePick = { key: string; period?: OwePeriod } | { expenseId: string };
 
 export interface OweData {
   paper: OwePaper;
+  /** The days it is of (v1.128): the paper is of what was bought on credit, not only of what is left to pay. */
+  period?: OwePeriod;
   /** Whom it is owed to; none — the purchase names no seller. */
   to?: { name: string; phone?: string };
   /** The shop of each purchase, where he is not the shop himself. */
@@ -53,16 +58,29 @@ export interface OweData {
   settings: Settings;
 }
 
-/** What the paper is made of; nothing owed any more — none. */
+/** One the garage owes or owed, with every credit of his: «Мы должны» has no card of one paid off in full. */
+async function creditorOf(key: string): Promise<Creditor<CompanyDebt> | undefined> {
+  const [all, suppliers, lenders] = await Promise.all([loadCredits(), db.suppliers.toArray(), db.lenders.toArray()]);
+  const idx = owedIndex(suppliers, lenders);
+  const mine = all.flatMap((d) => ((to) => (to?.key === key ? [{ d, to }] : []))(owedToOf(d.expense, idx)));
+  if (!mine.length) return undefined;
+  const list = mine.map((x) => x.d);
+  return { ...mine[0].to, credits: list.filter((d) => d.leftFils > 0), settled: list.filter((d) => d.leftFils <= 0), leftFils: list.reduce((s, d) => s + Math.max(0, d.leftFils), 0) };
+}
+
+/** What the paper is made of; nothing owed any more (nothing bought in the days asked for) — none. */
 export async function loadOwe(pick: OwePick): Promise<OweData | undefined> {
-  const { creditors } = await loadCreditors();
+  const period = 'key' in pick ? pick.period : undefined;
   let c: Creditor<CompanyDebt> | undefined;
   let credits: CompanyDebt[];
-  if ('key' in pick) {
-    c = creditors.find((x) => x.key === pick.key);
+  if ('key' in pick && period) {
+    c = await creditorOf(pick.key);
+    credits = c ? [...c.credits, ...c.settled].filter((d) => ofPeriod(d, period)) : [];
+  } else if ('key' in pick) {
+    c = (await loadCreditors()).creditors.find((x) => x.key === pick.key);
     credits = c?.credits ?? [];
   } else {
-    c = creditors.find((x) => x.credits.some((d) => d.expense.id === pick.expenseId));
+    c = (await loadCreditors()).creditors.find((x) => x.credits.some((d) => d.expense.id === pick.expenseId));
     const one = c?.credits.find((d) => d.expense.id === pick.expenseId) ?? (await companyDebtOf(pick.expenseId));
     credits = one && one.leftFils > 0 ? [one] : [];
   }
@@ -71,14 +89,15 @@ export async function loadOwe(pick: OwePick): Promise<OweData | undefined> {
   // Paid at the shop, only the rest on credit (v0.58): the parts are of one paper, whose photo says the whole sum.
   const splits = new Set(('key' in pick && c ? [...c.credits, ...c.settled] : credits).map((x) => x.expense.splitId).filter((x) => !!x));
   const parts = splits.size ? await db.expenses.filter((e) => !!e.splitId && splits.has(e.splitId) && !e.voidedAt).toArray() : [];
-  const bought = onePaperOnce(credits, c ? [...c.credits, ...c.settled] : credits).map((x) => {
+  // (of a period — the purchases picked and no other: what the screen says of it)
+  const bought = onePaperOnce(credits, c && !period ? [...c.credits, ...c.settled] : credits).map((x) => {
     const others = x.expense.splitId ? parts.filter((e) => e.splitId === x.expense.splitId && !x.ids.includes(e.id)) : [];
     const there = others.flatMap(({ id, date, amountFils, method }): PaidThere[] => (method !== 'credit' ? [{ id, date, amountFils, method }] : []));
     return { ...x, others, there, apartFils: others.reduce((s, e) => s + (e.method === 'credit' ? e.amountFils : 0), 0) };
   });
   const paper = owePaper(bought, paid);
   // (a purchase paid twice over: the debt does not count it, the account would — none then)
-  const all = 'key' in pick && c ? [...c.credits, ...c.settled] : [];
+  const all = period ? credits : 'key' in pick && c ? [...c.credits, ...c.settled] : [];
   const story = all.some((x) => x.leftFils < 0) ? [] : onePaperOnce(all);
   const ledger = oweLedger(story);
   const beside: OweData['beside'] = new Map(
@@ -121,6 +140,7 @@ export async function loadOwe(pick: OwePick): Promise<OweData | undefined> {
   }
   return {
     paper,
+    ...(period ? { period } : {}),
     ...(c ? { to: { name: c.name, ...(c.phone ? { phone: c.phone } : {}) } } : {}),
     // (nobody owed is named: the shop itself, when it is written)
     shops: new Map(bought.flatMap((d) => ((s) => (s ? [[d.expense.id, s] as const] : []))(c ? shopBeside(d.expense, c) : d.expense.vendor?.trim()))),
@@ -129,7 +149,7 @@ export async function loadOwe(pick: OwePick): Promise<OweData | undefined> {
     signs,
     owners,
     mark,
-    settled: 'key' in pick && c ? onePaperOnce(c.settled).filter((d) => !bought.some((b) => b.ids.includes(d.expense.id))).length : 0,
+    settled: 'key' in pick && c && !period ? onePaperOnce(c.settled).filter((d) => !bought.some((b) => b.ids.includes(d.expense.id))).length : 0,
     ...(ledger ? { ledger } : {}),
     beside,
     cats,
@@ -176,10 +196,20 @@ function words(d: OweData) {
   return { t, w, category, what, invoice };
 }
 
+/** The days as they are printed: «All time» — from his first purchase (or the first payment) to today. */
+function daysOf(d: OweData, p: OwePeriod): string {
+  const first = d.paper.rows.flatMap((r) => (p.by === 'invoice' ? [r.date] : r.paid.filter((x) => !x.atPurchase).map((x) => x.date))).sort()[0];
+  const from = first && p.from < first && p.from <= ALL_FROM ? first : p.from;
+  return from === p.to ? formatDate(from) : `${formatDate(from)} – ${formatDate(p.to)}`;
+}
+/** Where «Всё время» starts (`periodRange`). */
+const ALL_FROM = '2000-01-01';
+
 /** The paper's every word; `pics` — the photos by their ids, those that could be had. */
 export function oweView(d: OweData, pics: ReadonlyMap<string, string> = new Map(), made = nowIso()): OwePaperView {
   const { t, w, category, what, invoice } = words(d);
   const p = d.paper;
+  const per = d.period;
   const album: DayPhoto[] = [];
   const picsOf = (id: string, title: string, sub: string): DayPic[] => {
     const out: DayPic[] = [];
@@ -200,20 +230,28 @@ export function oweView(d: OweData, pics: ReadonlyMap<string, string> = new Map(
     const of = [kind, formatDate(r.date), invoice(r)].filter(Boolean).join(' · ');
     const part = r.paid.length > 0;
     // The photo says the invoice's whole sum, whoever its other part is owed to.
-    const apart = r.apartFils ? w('ofInvoice', { sum: money(r.totalFils + r.apartFils) }) : '';
+    const there = per ? thereFils(r) : 0;
+    const apart = [r.apartFils || there ? w('ofInvoice', { sum: money(r.totalFils + (r.apartFils ?? 0)) }) : '', there ? w('histThere', { sum: money(there) }) : ''].filter(Boolean).join(' · ');
+    const slips = there ? r.paid.filter((x) => x.atPurchase) : [];
+    const paid = r.paid.filter((x) => !slips.includes(x));
     const sums = part ? w('sums', { total: money(r.totalFils), paid: money(r.paidFils), left: money(r.leftFils) }) : '';
     return {
       items: what(r),
       sub: [of, shop ? w(d.to ? 'shopPaid' : 'shop', { shop, name: d.to?.name }) : '', job ? w(job.order ? 'for' : 'forCar', { job: job.whole }) : '', r.items.length ? (r.note ?? '') : '', apart].filter(Boolean),
-      left: money(r.leftFils),
-      pics: picsOf(r.id, [invoice(r) || what(r)[0], money(r.totalFils + (r.apartFils ?? 0))].join(' · '), [formatDate(r.date), shop ?? d.to?.name, job?.whole, sums].filter(Boolean).join(' · ')),
-      ...(part
+      left: money(per ? r.totalFils - there : r.leftFils),
+      ...(per ? { state: r.leftFils <= 0 ? { text: w('statePaid'), good: true } : { text: r.leftFils < r.totalFils - there ? w('stateLeft', { sum: money(r.leftFils) }) : w('stateUnpaid'), good: false } } : {}),
+      ...(per && r.prices ? { prices: [...r.prices.fils.map(money)], ...(r.prices.vatFils ? { vat: { label: w('vat'), value: money(r.prices.vatFils) } } : {}) } : {}),
+      pics: [
+        ...picsOf(r.id, [invoice(r) || what(r)[0], money(r.totalFils + (r.apartFils ?? 0))].join(' · '), [formatDate(r.date), shop ?? d.to?.name, job?.whole, sums].filter(Boolean).join(' · ')),
+        ...slips.flatMap((x) => picsOf(x.id, `${w('paidThere', { way: t(`dayReport.pdf.way.${x.method}`) })} · ${money(x.fils)}`, [invoice(r) || what(r)[0], shop ?? d.to?.name].filter(Boolean).join(' · '))),
+      ],
+      ...(paid.length
         ? {
             part: {
-              ...(apart ? { label: w('thisPart') } : {}),
-              total: money(r.totalFils),
-              left: money(r.leftFils),
-              paid: r.paid.map((x) => {
+              ...(per ? {} : { ...(apart ? { label: w('thisPart') } : {}), total: money(r.totalFils) }),
+              // (of a period the sum is beside it, and what is left — under the sum)
+              ...(per ? {} : { left: money(r.leftFils) }),
+              paid: paid.map((x) => {
                 const text = w(x.atPurchase ? 'paidThere' : 'paidOn', { day: formatDate(x.date), way: x.voucher ? t('voucher.from') : t(`dayReport.pdf.way.${x.method}`) });
                 const sign = d.signs.get(x.id);
                 const signature = sign && pics.get(sign.id);
@@ -249,26 +287,34 @@ export function oweView(d: OweData, pics: ReadonlyMap<string, string> = new Map(
   const byId = new Map(p.rows.map((r) => [r.id, purchase(r)]));
   const times = p.rows.reduce((s, r) => s + r.paid.length, 0);
   const one = p.rows.length === 1;
+  const sums = onCredit(p.rows);
+  // Of a month — what was bought in it, as each purchase says beside it.
+  const monthSum = (ids: string[]) => onCredit(p.rows.filter((r) => ids.includes(r.id))).boughtFils;
   return {
     garage: d.settings.name,
     logo: d.settings.logoDataUrl,
-    title: w('title'),
+    title: w(!per ? 'title' : per.by === 'invoice' ? 'titleBought' : 'titlePaid'),
     asOf: w('asOf'),
     date: formatDate(dubaiDate(made)),
     made: w('made', { at: formatDateTime(made) }),
-    ...(d.to ? { to: { label: w('to'), name: d.to.name, ...(d.to.phone ? { sub: formatPhone(d.to.phone) } : {}) } } : {}),
+    ...(d.to ? { to: { label: w(per ? 'from' : 'to'), name: d.to.name, ...(d.to.phone ? { sub: formatPhone(d.to.phone) } : {}) } } : {}),
+    ...(per ? { period: { label: w(per.by === 'invoice' ? 'boughtIn' : 'paidIn'), days: daysOf(d, per) } } : {}),
     // Of these purchases only: what was paid to him for others before is not «Paid 0.00».
-    tiles: [
+    tiles: per ? [
+      { label: w('bought'), value: money(sums.boughtFils), sub: w('purchases', { count: p.rows.length }), tone: 'ink' },
+      { label: w('paid'), value: money(sums.paidFils), ...(per.by === 'payment' ? { sub: w('inDays', { sum: money(paidInDays(p.rows, per)) }) } : ((n) => (n ? { sub: w('payments', { count: n }) } : {}))(handed(d))), tone: sums.paidFils ? 'good' : 'ink' },
+      { label: w('left'), value: money(sums.leftFils), tone: sums.leftFils > 0 ? 'warn' : 'good' },
+    ] : [
       one ? { label: w(p.rows[0].apartFils ? 'thisPart' : 'total'), value: money(p.totalFils), tone: 'ink' } : { label: w('open'), value: money(p.totalFils), sub: w('purchases', { count: p.rows.length }), tone: 'ink' },
       { label: w(one ? 'paid' : 'paidOf'), value: money(p.paidFils), ...(times ? { sub: w('payments', { count: times }) } : {}), tone: p.paidFils ? 'good' : 'ink' },
       { label: w('left'), value: money(p.leftFils), tone: 'warn' },
     ],
-    cols: { what: w('what'), left: w('left') },
+    cols: { what: w('what'), left: w(per ? 'histSum' : 'left') },
     groups: p.months.length
-      ? p.months.map((m) => ({ title: monthLong(m.month, DAY_LANG), left: money(m.leftFils), rows: m.ids.map((id) => byId.get(id)!) }))
+      ? p.months.map((m) => ({ title: monthLong(m.month, DAY_LANG), left: money(per ? monthSum(m.ids) : m.leftFils), rows: m.ids.map((id) => byId.get(id)!) }))
       : [{ rows: p.rows.map((r) => byId.get(r.id)!) }],
     words: { total: w('total'), left: w('left') },
-    sum: { label: w('sum'), value: formatAed(p.leftFils, DAY_LANG) },
+    sum: per && sums.leftFils <= 0 ? { label: w('sumPaid'), value: formatAed(sums.paidFils, DAY_LANG), good: true } : { label: w('sum'), value: formatAed(per ? sums.leftFils : p.leftFils, DAY_LANG) },
     ...(d.settled ? { settled: w('settled', { count: d.settled }) } : {}),
     ...(d.ledger
       ? {
@@ -287,6 +333,9 @@ export function oweView(d: OweData, pics: ReadonlyMap<string, string> = new Map(
   };
 }
 
+/** How many times money was handed over for these purchases: one sum for several of them — once. */
+const handed = (d: OweData): number => (d.ledger ? d.ledger.payments : d.paper.rows.reduce((s, r) => s + r.paid.filter((x) => !x.atPurchase).length, 0));
+
 /** A line of the message is a line: a note with a whole receipt in it is cut (the PDF has it all). */
 const brief = (s: string | undefined, max: number) => (s && [...s].length > max ? `${[...s].slice(0, max - 1).join('').trimEnd()}…` : s);
 
@@ -302,12 +351,22 @@ export function oweText(d: OweData, got?: ReadonlySet<string>): string {
   const line = (r: OweRow) => {
     const items = what(r);
     const short = [brief(items[0], 80), items.length > 1 ? `+${r.items.length + r.more - 1}` : ''].filter(Boolean).join(' ');
-    const sum = r.paid.length ? m('part', { left: money(r.leftFils), total: money(r.totalFils), paid: money(r.paidFils) }) : money(r.leftFils);
+    const sum = d.period
+      ? [money(r.totalFils - thereFils(r)), r.leftFils <= 0 ? m('paidOff') : r.leftFils < r.totalFils - thereFils(r) ? m('leftOf', { sum: money(r.leftFils) }) : m('unpaid')].join(' · ')
+      : r.paid.length ? m('part', { left: money(r.leftFils), total: money(r.totalFils), paid: money(r.paidFils) }) : money(r.leftFils);
     return `• ${[formatDate(r.date), r.number, short, brief(d.shops.get(r.id), 60), d.jobs.get(r.id)?.car].filter(Boolean).join(' · ')} — ${sum}`;
   };
+  const sums = onCredit(p.rows);
+  const head = (per: OwePeriod) => [
+    per.by === 'invoice'
+      ? m('titleBought', { name: d.to?.name ?? '', days: daysOf(d, per) })
+      : m('titlePaid', { name: d.to?.name ?? '', days: daysOf(d, per), sum: formatAed(paidInDays(p.rows, per), DAY_LANG) }),
+    m('sums', { bought: money(sums.boughtFils), paid: money(sums.paidFils), left: money(sums.leftFils) }),
+    '',
+  ];
   const text = (n: number) =>
     [
-      d.to ? m('title', { name: d.to.name, sum: formatAed(p.leftFils, DAY_LANG) }) : m('titleNoName', { sum: formatAed(p.leftFils, DAY_LANG) }),
+      ...(d.period ? head(d.period) : [d.to ? m('title', { name: d.to.name, sum: formatAed(p.leftFils, DAY_LANG) }) : m('titleNoName', { sum: formatAed(p.leftFils, DAY_LANG) })]),
       ...p.rows.slice(0, n).map(line),
       ...(p.rows.length > n ? [m('andMore', { n: p.rows.length - n })] : []),
       ...(withInvoice ? ['', m(withInvoice === p.rows.length ? 'inFile' : 'inFileN', { count: withInvoice })] : []),
@@ -340,7 +399,7 @@ export async function oweFile(d: OweData): Promise<OweFile> {
   ]);
   const { w } = words(d);
   const blob = await renderOwePaper(oweView(d, pics));
-  return { pdf: { blob, filename: documentName([w('file'), d.to?.name, formatDate(dubaiDate()).replace(/\//g, '-')].filter(Boolean).join(' - ')) }, got: new Set(pics.keys()), missing: media.length - pics.size };
+  return { pdf: { blob, filename: documentName([w(!d.period ? 'file' : d.period.by === 'invoice' ? 'titleBought' : 'titlePaid'), d.to?.name, (d.period ? daysOf(d, d.period).replace(' – ', ' to ') : formatDate(dubaiDate())).replace(/\//g, '-')].filter(Boolean).join(' - ')) }, got: new Set(pics.keys()), missing: media.length - pics.size };
 }
 
 /** The same, straight from what is picked. */

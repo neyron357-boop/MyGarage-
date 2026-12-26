@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MOST_ITEMS, oweLedger, onePaperOnce, numberAndNote, owePaper, paidAtOnce } from './owePaper';
+import { MOST_ITEMS, oweLedger, onePaperOnce, numberAndNote, owePaper, paidAtOnce, pricesOf } from './owePaper';
 
 /* What the garage owes, laid out for the owner (v1.119, №141–№142) — on made-up purchases. */
 
@@ -159,5 +159,19 @@ describe('oweLedger (v1.126, №148)', () => {
     expect(l.before).toEqual({ count: 7, leftFils: 7_000 });
     expect(l.entries.map((e) => e.leftFils)).toEqual([8_000, 9_000, 10_000, 9_600]);
     expect(l.leftFils).toBe(9_600);
+  });
+});
+
+describe('the prices of a paper’s positions (v1.128)', () => {
+  const line = (unitFils: number | undefined, qty = 1) => ({ name: 'X', qty, ...(unitFils ? { unitFils } : {}) });
+  it('said when with the VAT they are the invoice’s sum, else not', () => {
+    expect(pricesOf({ amountFils: 14_700, vatFils: 700, lines: [line(10_000), line(2_000, 2)] })).toEqual({ fils: [10_000, 4_000], vatFils: 700 });
+    // a piece's price rounded (three for 100.00): the line is whole again, the VAT is the paper's
+    expect(pricesOf({ amountFils: 10_000, vatFils: 0, lines: [line(3_333, 3)] })).toEqual({ fils: [10_000], vatFils: 0 });
+    expect(pricesOf({ amountFils: 10_500, vatFils: 500, lines: [line(3_333, 3)] })).toEqual({ fils: [10_000], vatFils: 500 });
+    expect(pricesOf({ amountFils: 14_702, vatFils: 700, lines: [line(14_000)] })).toBeUndefined();
+    expect(pricesOf({ amountFils: 14_000, vatFils: 700, lines: [line(14_000)] })).toBeUndefined();
+    expect(pricesOf({ amountFils: 14_700, vatFils: 700, lines: [line(10_000), line(undefined)] })).toBeUndefined();
+    expect(pricesOf({ amountFils: 14_700, vatFils: 700 })).toBeUndefined();
   });
 });

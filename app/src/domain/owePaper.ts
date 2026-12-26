@@ -36,6 +36,8 @@ export interface OweRow {
   items: string[];
   /** Positions left out of `items` (they are on the invoice itself). */
   more: number;
+  /** What each of `items` came to, without VAT, and the VAT — only when they add up to the invoice's sum (v1.128). */
+  prices?: { fils: number[]; vatFils: number };
   /** What the manager typed beside the number. */
   note?: string;
   orderId?: string;
@@ -66,7 +68,42 @@ export const MOST_ITEMS = 10;
 const AT_ONCE_MS = 5_000;
 
 type Paid = Pick<CreditPayment, 'id' | 'date' | 'method' | 'amountFils' | 'paidAt' | 'voidedAt' | 'voucherId'>;
-type Bought = Pick<Expense, 'id' | 'date' | 'createdAt' | 'categoryId' | 'amountFils' | 'note' | 'lines' | 'receiptMediaId' | 'orderId' | 'vehicleId' | 'customerId'>;
+type Bought = Pick<Expense, 'id' | 'date' | 'createdAt' | 'categoryId' | 'amountFils' | 'note' | 'lines' | 'receiptMediaId' | 'orderId' | 'vehicleId' | 'customerId'> & Partial<Pick<Expense, 'vatFils'>>;
+
+/**
+ * The days of «Платежи» (v1.128, the owner's note №149): `invoice` — what was bought on credit in them, whenever it was paid;
+ * `payment` — what was paid towards in them, whenever it was bought.
+ */
+export interface OwePeriod {
+  from: string;
+  to: string;
+  by: 'invoice' | 'payment';
+}
+
+/** A purchase on credit is of these days — the screen and its PDF pick by this one rule. */
+export const ofPeriod = (c: { expense: Pick<Expense, 'date'>; paid: readonly Pick<CreditPayment, 'date'>[] }, p: OwePeriod): boolean =>
+  (p.by === 'invoice' ? [c.expense.date] : c.paid.map((x) => x.date)).some((d) => d >= p.from && d <= p.to);
+
+/** The prices on a paper are without VAT, a piece's price rounded: off by more than this from its sum — a discount, a price misread. */
+const PRICES_OFF = 5;
+
+/**
+ * What each position came to, when all of them have a price and with the VAT they are the invoice's sum. A piece's price is rounded (three
+ * for 100.00 — 33.33 each): what it lost goes back to the line of several, never into the VAT.
+ */
+export function pricesOf(e: Pick<Expense, 'amountFils' | 'lines'> & { vatFils?: number }, totalFils = e.amountFils): OweRow['prices'] {
+  const lines = e.lines ?? [];
+  if (!lines.length || lines.some((l) => !l.unitFils)) return undefined;
+  const fils = lines.map((l) => Math.round(l.qty * l.unitFils!));
+  const vatFils = e.vatFils ?? 0;
+  const off = totalFils - vatFils - fils.reduce((s, x) => s + x, 0);
+  if (off) {
+    const many = lines.map((_, i) => i).filter((i) => lines[i].qty !== 1).sort((a, b) => fils[b] - fils[a])[0];
+    if (many === undefined || Math.abs(off) > PRICES_OFF) return undefined;
+    fils[many] += off;
+  }
+  return { fils, vatFils };
+}
 
 /**
  * The purchases to lay out: two parts of one paper both on credit (an expense paid in parts, one of them put on credit later) are one
@@ -83,6 +120,25 @@ export function onePaperOnce<E extends { id: string; amountFils: number; splitId
     return [{ expense: { ...c.expense, amountFils: parts.reduce((s, x) => s + x.expense.amountFils, 0) }, paid: parts.flatMap((x) => x.paid), leftFils: parts.reduce((s, x) => s + x.leftFils, 0), ids: parts.map((x) => x.expense.id) }];
   });
 }
+
+/**
+ * What was taken on credit of these purchases, what was given back, what is left — without what was paid at the shop itself. One paid
+ * twice over (two devices at once) owes nothing: the rest of its money does not pay for another one.
+ */
+export function onCredit(rows: readonly OweRow[]): { boughtFils: number; paidFils: number; leftFils: number } {
+  const there = rows.reduce((s, r) => s + thereFils(r), 0);
+  const sum = (of: (r: OweRow) => number) => rows.reduce((s, r) => s + of(r), 0);
+  const boughtFils = sum((r) => r.totalFils) - there;
+  const leftFils = sum((r) => Math.max(0, r.leftFils));
+  return { boughtFils, paidFils: boughtFils - leftFils, leftFils };
+}
+
+/** Of what was given back for these purchases — that given in the days themselves («Платежи · По оплатам»). */
+export const paidInDays = (rows: readonly OweRow[], p: OwePeriod): number =>
+  rows.reduce((s, r) => s + r.paid.reduce((a, x) => a + (!x.atPurchase && x.date >= p.from && x.date <= p.to ? x.fils : 0), 0), 0);
+
+/** Paid at the shop, of a purchase whose rest is on credit. */
+export const thereFils = (r: Pick<OweRow, 'paid'>): number => r.paid.reduce((s, p) => s + (p.atPurchase ? p.fils : 0), 0);
 
 /** The part of a purchase paid at the shop itself (the credit is the rest of it). */
 export type PaidThere = Pick<Expense, 'id' | 'date' | 'amountFils'> & { method: PayMethod };
@@ -134,6 +190,8 @@ export function owePaper(credits: readonly { expense: Bought; paid: readonly Pai
     const items = paper.lines.map(paperLineText);
     // (one position over the limit is said, not «+1»)
     const shown = items.length > MOST_ITEMS + 1 ? items.slice(0, MOST_ITEMS) : items;
+    // (an invoice of parts: its VAT is of this part only — not added up)
+    const prices = shown.length === items.length && !there.length && !apartFils ? pricesOf(e) : undefined;
     return {
       id: e.id,
       date: e.date,
@@ -141,6 +199,7 @@ export function owePaper(credits: readonly { expense: Bought; paid: readonly Pai
       ...numberAndNote(paper.note),
       items: shown,
       more: items.length - shown.length,
+      ...(prices ? { prices } : {}),
       ...(e.orderId ? { orderId: e.orderId } : {}),
       ...(e.vehicleId ? { vehicleId: e.vehicleId } : {}),
       ...(e.customerId ? { customerId: e.customerId } : {}),
@@ -196,6 +255,8 @@ export interface OweLedger {
   boughtFils: number;
   paidFils: number;
   leftFils: number;
+  /** How many times money was given back (one sum for several purchases — once), those left out too. */
+  payments: number;
 }
 
 /** As many lines of the account as the paper says — the latest; what was before them is one sum. */
@@ -240,5 +301,5 @@ export function oweLedger(credits: readonly { expense: Bought; paid: readonly Pa
   if (left !== credits.reduce((s, c) => s + c.leftFils, 0)) return undefined;
   const cut = entries.length > most ? entries.length - most : 0;
   const sum = (kind: OweEntry['kind']) => entries.reduce((s, e) => s + (e.kind === kind ? e.fils : 0), 0);
-  return { entries: entries.slice(cut), ...(cut ? { before: { count: cut, leftFils: entries[cut - 1].leftFils } } : {}), boughtFils: sum('bought'), paidFils: sum('paid'), leftFils: left };
+  return { entries: entries.slice(cut), ...(cut ? { before: { count: cut, leftFils: entries[cut - 1].leftFils } } : {}), boughtFils: sum('bought'), paidFils: sum('paid'), leftFils: left, payments: runs.length };
 }

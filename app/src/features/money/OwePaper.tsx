@@ -8,6 +8,7 @@ import { fitsCaption } from '../../domain/docMessage';
 import { formatAed } from '../../domain/money';
 import { waAutoOf, type WaTarget } from '../../domain/waAuto';
 import { openPdf } from '../../services/documents';
+import { onCredit } from '../../domain/owePaper';
 import { loadOwe, oweFile, oweMark, oweNoInvoice, oweText, type OweData, type OweFile, type OwePick } from '../../services/owePaper';
 import { saveWaAuto } from '../../services/waAuto';
 import { sendWaFile, sendWaText, waReady } from '../../services/whatsapp';
@@ -46,7 +47,10 @@ export function OwePaperSheet({ pick, opened, onClose }: { pick: OwePick; opened
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<WaTarget>();
   const { run, busy } = useAction({ exclusive: true });
-  const what = 'key' in pick ? pick.key : pick.expenseId;
+  const period = 'key' in pick ? pick.period : undefined;
+  const what = 'key' in pick ? [pick.key, period?.from, period?.to, period?.by].join() : pick.expenseId;
+  /** A period's purchases may be many: the first ones without a photo are asked for, the rest — by a tap. */
+  const [allAsked, setAllAsked] = useState(false);
   const data = read?.data;
 
   // A photo added to a purchase or taken away (here, or on the other device), its edges set — the file is made again.
@@ -63,6 +67,7 @@ export function OwePaperSheet({ pick, opened, onClose }: { pick: OwePick; opened
     setRead(undefined);
     setMade(undefined);
     setAsked([]);
+    setAllAsked(false);
     setText('');
     written.current = '';
   }, [opened, what]);
@@ -141,14 +146,17 @@ export function OwePaperSheet({ pick, opened, onClose }: { pick: OwePick; opened
     else downloadFile(file);
   };
   const p = data?.paper;
+  // Of a period — what was taken on credit and given back, as «Платежи» say it; else the invoices still owed.
+  const sums = p && (period ? onCredit(p.rows) : { boughtFils: p.totalFils, paidFils: p.paidFils, leftFils: p.leftFils });
+  const shown = allAsked || rows.length <= FEW + 1 ? rows : rows.slice(0, FEW);
 
   return (
-    <Modal opened={opened} onClose={onClose} title={t('owePaper.title')} classNames={{ content: 'sheet-grouped' }}>
+    <Modal opened={opened} onClose={onClose} title={t(period ? 'owePaper.titleBought' : 'owePaper.title')} classNames={{ content: 'sheet-grouped' }}>
       {data === null ? (
-        <EmptyState icon={IconFileTypePdf} title={t('debt.companyNone')} />
+        <EmptyState icon={IconFileTypePdf} title={t(period ? 'owePaper.none' : 'debt.companyNone')} />
       ) : (
         <Stack gap="md" data-owe-sheet>
-          {p ? (
+          {p && sums ? (
             <div>
               {data?.to && (
                 <Text fw={600} mb={8} lineClamp={2} data-owe-to>
@@ -156,8 +164,8 @@ export function OwePaperSheet({ pick, opened, onClose }: { pick: OwePick; opened
                 </Text>
               )}
               <div className="owner-figures" data-owe-figures>
-                <Figure label={t('owePaper.pdf.left')} fils={p.leftFils} sub={t('owePaper.pdf.purchases', { count: p.rows.length })} tone="warn" />
-                <Figure label={t('owePaper.pdf.paid')} fils={p.paidFils} sub={t('debt.ofTotal', { sum: formatAed(p.totalFils, 'en', false) })} tone={p.paidFils ? 'good' : undefined} />
+                <Figure label={t('owePaper.pdf.left')} fils={sums.leftFils} sub={t('owePaper.pdf.purchases', { count: p.rows.length })} tone={sums.leftFils > 0 ? 'warn' : 'good'} />
+                <Figure label={t('owePaper.pdf.paid')} fils={sums.paidFils} sub={t('debt.ofTotal', { sum: formatAed(sums.boughtFils, 'en', false) })} tone={sums.paidFils ? 'good' : undefined} />
               </div>
             </div>
           ) : (
@@ -188,8 +196,8 @@ export function OwePaperSheet({ pick, opened, onClose }: { pick: OwePick; opened
                 </button>
               )}
               {/* A purchase given its photo keeps its place (the next one's tile does not come under the finger). */}
-              {rows.map((r) => {
-                const words = { what: [formatDate(r.date), r.number ?? r.items[0]].filter(Boolean).join(' · '), sum: formatAed(r.totalFils, 'en', false) };
+              {shown.map((r) => {
+                const words = { what: [formatDate(r.date), r.number ?? r.items[0] ?? r.note?.slice(0, 60)].filter(Boolean).join(' · '), sum: formatAed(r.totalFils, 'en', false) };
                 return (
                   <div key={r.id} data-owe-row={r.id} data-owe-no-invoice={none.includes(r) ? r.id : undefined}>
                     <div className="day-check">{none.includes(r) ? t('owePaper.check.invoice', words) : t('owePaper.check.row', words)}</div>
@@ -199,6 +207,11 @@ export function OwePaperSheet({ pick, opened, onClose }: { pick: OwePick; opened
                   </div>
                 );
               })}
+              {shown.length < rows.length && (
+                <button type="button" className="day-check" onClick={() => setAllAsked(true)} data-owe-more={rows.length - shown.length}>
+                  {t('debtPays.moreChecks', { n: rows.length - shown.length })}
+                </button>
+              )}
             </div>
           )}
           <Group gap={10} grow>
@@ -240,6 +253,8 @@ export function OwePaperSheet({ pick, opened, onClose }: { pick: OwePick; opened
     </Modal>
   );
 }
+
+const FEW = 4;
 
 function Figure({ label, fils, sub, tone }: { label: string; fils: number; sub: string; tone?: 'good' | 'warn' }) {
   return (
