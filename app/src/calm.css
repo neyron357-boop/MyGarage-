@@ -31,6 +31,8 @@
   --mantine-color-cobalt-6: #e5e5ea;
   --mantine-color-cobalt-7: #d1d1d6;
   --mantine-color-cobalt-8: #c7c7cc;
+  /* The picked day, month and year of a calendar (Mantine Dates paints them in the accent): a white figure on the light ink. */
+  --mantine-primary-color-contrast: #000000;
 }
 /* …so whatever is painted in the ink takes black words: Mantine's filled controls (their white comes from
    --mantine-color-white, set by the colour they are drawn in) and the app's own capsules. */
@@ -53,9 +55,20 @@
   ) {
   color: #000000;
 }
+/* The chosen kind of a part («Оригинал»), the warranty beside it and the line's discount are a grey tint with a ring, not the light ink:
+   their words stay white. */
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] :is(.detail-grid .chip, .chip.detail-warranty, .chip.line-opt)[data-active='true'] {
+  color: #ffffff;
+}
 /* A chip that carries its own meaning colour (money in green, out red) keeps white words on it. */
 :root[data-accent='graphite'][data-mantine-color-scheme='dark'] .chip[data-active='true'][style*='--chip-on'] {
   color: #ffffff;
+}
+
+/* v1.124.3 (the owner: «Нечитаемое — исправлю места, где текст или значок не виден»): yellow is a light fill in both themes — black words
+   («Стоит» for the picked cars was white on it, 1.5 : 1). */
+.mantine-Button-root[style*='yellow-filled'] {
+  --mantine-color-white: #000000;
 }
 
 /* v1.123 — one grey for a plain secondary button: `light` with no colour of its own was a shade darker than `default` and the chips
@@ -181,6 +194,19 @@ button.kpi-tab[data-active] {
 [data-mantine-color-scheme='dark'] :is(.note-bubble:not([data-note-ai]), .note-swipe > .note-quote) {
   background: #3a3a3c;
   color: #ffffff;
+}
+
+/* A recording in it: the bars, the dot, the microphone and the speed were drawn white for a blue bubble — on the light grey one they
+   take the ink (WhatsApp's recordings have colours of their own, the job's history — further down). */
+[data-mantine-color-scheme='light'] .note-bubble .note-voice:not(.wa-voice) .voice-bars > i {
+  background: var(--app-label-2);
+}
+[data-mantine-color-scheme='light'] .note-bubble .note-voice:not(.wa-voice) :is(.voice-played > i, .voice-dot) {
+  background: var(--mantine-color-text);
+}
+[data-mantine-color-scheme='light'] .note-bubble .note-voice:not(.wa-voice) :is(.voice-mic, .voice-rate) {
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
 }
 
 /* ---------- 7. Package 2a: the compact header (phone) ---------- */
@@ -325,14 +351,17 @@ html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.mini-list) {
   /* Mantine writes the white inline: only !important reaches it. */
   --button-color: #000000 !important;
 }
-:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .mantine-ActionIcon-root[data-variant='filled']:not([style*='--ai-bg']) {
+/* (Mantine marks only the variants it is given: «отправить» of the notes has none and is filled.) */
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .mantine-ActionIcon-root:is([data-variant='filled'], :not([data-variant])):not([style*='--ai-bg']) {
   --ai-color: #000000 !important;
 }
-:root[data-accent='graphite'][data-mantine-color-scheme='dark'] :is(.swipe-action[style*='cobalt'], .settings-tab[data-active] > svg) {
+/* (The swipe's button writes its own white: the colour is set on it, not on the strip under it.) */
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] :is(.swipe-action[style*='cobalt'] > .swipe-btn, .settings-tab[data-active] > svg) {
   color: #000000;
 }
-/* The header's filled round button (an active filter): the ink, not the glass the other circles had. */
-.screen-nav .nav-bar .mantine-ActionIcon-root[data-variant='filled'] {
+/* The header's filled round button («×» while picking cars): the ink, not the glass the other circles had. (`:root` — or the glass of
+   styles.css outweighs it: a white «×» on white.) */
+:root .screen-nav .nav-bar .mantine-ActionIcon-root[data-variant='filled'] {
   background: var(--mantine-color-cobalt-filled);
   color: var(--mantine-color-white);
   -webkit-backdrop-filter: none;
@@ -1457,6 +1486,23 @@ html:not(.desk) .section-head + .doc-none {
   background: #f2f2f7;
   color: #000000;
 }
+/* …and its small words turn over with it: the grey of «AED» and of the car's name is the other theme's, what a payment settles — a light
+   green on the black, a deep one on the light ink (the month's sign too). */
+.choice-card[data-active='true'] {
+  --mantine-color-dimmed: #98989f;
+}
+[data-mantine-color-scheme='dark'] .choice-card[data-active='true'] {
+  --mantine-color-dimmed: #6d6d72;
+}
+.choice-card[data-active='true'] .money {
+  --mantine-color-green-7: var(--mantine-color-green-4);
+}
+[data-mantine-color-scheme='dark'] .choice-card[data-active='true'] .money {
+  --mantine-color-green-7: var(--mantine-color-green-9);
+}
+[data-mantine-color-scheme='dark'] .choice-card[data-active='true'] .tabler-icon-calendar-dollar {
+  --mantine-color-green-6: var(--mantine-color-green-8);
+}
 /* Л9 — the quick sheet's prices in one column (they shifted with the marks before them), the marks one width. */
 .qa-row .qa-price {
   min-width: 72px;
@@ -1715,6 +1761,14 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
 }
 [data-mantine-color-scheme='dark'] :is(.phase-state-time[data-late], .chip .chip-count[data-late], .cl-car [data-late], .wa-side-part [data-late]) {
   color: var(--mantine-color-red-4);
+}
+/* On the chosen tab the ground turns over, and so does the red: light on the black, deep on the dark theme's light ink. */
+.chip[data-active='true'] .chip-count[data-late] {
+  color: var(--mantine-color-red-4);
+  opacity: 1;
+}
+[data-mantine-color-scheme='dark'] .chip[data-active='true'] .chip-count[data-late] {
+  color: var(--mantine-color-red-8);
 }
 
 /* v1.53 (С4): «Деталь клиента» — a row of its own, its switch at the row's end (as iOS settings). */
@@ -2937,6 +2991,10 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   border-color: var(--mantine-color-cobalt-filled, currentColor);
   background: var(--mantine-color-cobalt-filled, currentColor) center / 14px no-repeat
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E");
+}
+/* The dark theme's ink is light: a black tick on it. */
+[data-mantine-color-scheme='dark'] .shelf-radio[data-on] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12l5 5L20 7'/%3E%3C/svg%3E");
 }
 .shelf-intake-name {
   display: inline-flex;

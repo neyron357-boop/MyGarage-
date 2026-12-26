@@ -748,8 +748,9 @@ a {
   border-bottom-left-radius: 6px;
 }
 @media (prefers-color-scheme: dark) {
+  /* (a step lighter than the panel it stands on) */
   .cp-msg[data-who='a'] {
-    background: #1c1c1e;
+    background: #2c2c2e;
   }
 }
 .cp-dots {

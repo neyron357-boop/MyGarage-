@@ -436,7 +436,7 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
           {!dated && queueOpen(phase) && (
             <ListRow
               title={<span data-queue-toggle={queue ? 'out' : 'in'}>{queue ? t('queue.takeOutN', { n: queue }) : t('queue.put')}</span>}
-              left={<IconListNumbers size={20} stroke={1.8} color="var(--mantine-color-dark-6)" />}
+              left={<IconListNumbers size={20} stroke={1.8} color="var(--mantine-color-cobalt-6)" />}
               onClick={() => {
                 setMenu(false);
                 void run(async () => {

@@ -143,6 +143,8 @@ function taker(page, where) {
       }
     }
     await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline && Number.isFinite(a.effect?.getComputedTiming().endTime)).map((a) => Promise.race([a.finished.catch(() => 0), new Promise((r) => setTimeout(r, 1500))])))).catch(() => 0);
+    // a check looks at the living screen in the place of the capture (e2e/v1243.cjs)
+    if (process.env.SNAP_HOOK) { const seen = await require(process.env.SNAP_HOOK)(page, name, { raw: RAW }); if (fit || h) await page.setViewportSize(size); return seen; }
     await page.evaluate(SER().replace(toasts ? '.mantine-Notifications-root, ' : '\u0000', ''));
     const v = page.viewportSize();
     const raw = await page.evaluate((o) => window.__mgSnap(o), { links: [...links, ...(BARS[where] || [])].filter(([, n]) => n !== name) });

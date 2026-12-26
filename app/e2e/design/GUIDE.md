@@ -68,3 +68,6 @@ node codemap.cjs                      # docs/design/claude-design-map.md
 node ds.cjs                           # the design system → ds/project; look at it: node ds.look.cjs - light,dark
 ```
 What the owner added on a canvas by hand goes into `keep/<set>.json` + `keep/<set>/` before packing, so that it stays.
+
+## A release that only changes colours
+`recolor.cjs`: the boards already taken get the new colours, everything else on them stays as it was (a new capture shuffles hours, ids and the played data). Its own top says how; the rules of v1.124.3 — `recolor.rules.cjs`.

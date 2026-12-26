@@ -1040,6 +1040,9 @@ html.desk .dtool[data-tool='pin'][data-on] {
   background: var(--mantine-color-cobalt-6);
   color: #fff;
 }
+html.desk[data-mantine-color-scheme='dark'] .dtool[data-tool='pin'][data-on] {
+  color: #000;
+}
 html.desk .dtool:focus-visible,
 html.desk .dcard-doc:focus-visible {
   outline: 2px solid var(--mantine-color-cobalt-5);
