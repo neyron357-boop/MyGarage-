@@ -34,8 +34,8 @@ interface Drag {
   raf: number;
 }
 
-// The screen's own scroll, or a sheet's (rows moved in a sheet — the board's tabs in «Вид»).
-const scrollerOf = (el: HTMLElement): HTMLElement | null => el.closest<HTMLElement>('.screen-scroll, .mantine-Modal-content');
+// The screen's own scroll, or a sheet's (rows moved in a sheet — the board's tabs in «Вид»), or the job's beside the PC board's list (v1.125).
+const scrollerOf = (el: HTMLElement): HTMLElement | null => el.closest<HTMLElement>('.screen-scroll, .jp-scroll, .mantine-Modal-content');
 const scrollTop = (s: HTMLElement | null) => (s ? s.scrollTop : window.scrollY);
 
 function rowsOf(grip: HTMLElement): { rows: HTMLElement[]; ids: string[] } | null {
@@ -107,9 +107,10 @@ export function useSortable(ids: string[], onMove: (ids: string[]) => void) {
   /** Near the top or the bottom of the screen the list scrolls on by itself while the row is held there. */
   const edgeScroll = (d: Drag) => {
     const box = d.scroller ? d.scroller.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
-    // The bottom keeps clear of the bar and the tab bar that float over the list.
-    const up = d.lastY - (box.top + 90);
-    const down = d.lastY - (box.bottom - 170);
+    // The bottom keeps clear of the bar and the tab bar that float over the list (nothing floats over the PC's column of lines).
+    const [top, bottom] = d.scroller?.matches('.jp-scroll') ? [40, 40] : [90, 170];
+    const up = d.lastY - (box.top + top);
+    const down = d.lastY - (box.bottom - bottom);
     const speed = up < 0 ? Math.max(-14, up / 6) : down > 0 ? Math.min(14, down / 6) : 0;
     if (speed) {
       if (d.scroller) d.scroller.scrollTop += speed;

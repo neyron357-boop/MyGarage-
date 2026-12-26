@@ -160,6 +160,8 @@ async function run(dir, tables) {
   const ctx = await browser.newContext(DESK ? { viewport: { width: 1440, height: 900 }, locale: 'ru-RU' } : { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: 'ru-RU' });
   await ctx.route('**/*', (r) => (r.request().url().startsWith(base) ? r.continue() : r.abort()));
   await ctx.addInitScript(() => localStorage.getItem('mygarage.feedback') ?? localStorage.setItem('mygarage.feedback', '0'));
+  // (v1.125: the board opens as «Список и машина» — this one looks at the cards)
+  await ctx.addInitScript(() => localStorage.getItem('mygarage.deskBoard') ?? localStorage.setItem('mygarage.deskBoard', '{"mode":"cards","looks":3}'));
   if (READS) await ctx.addInitScript(hearReads);
   const page = await ctx.newPage();
   page.on('dialog', (d) => void d.accept().catch(() => undefined));

@@ -268,6 +268,10 @@ async function launchBrowser() {
   await dp.goto(BASE + '#/');
   await dp.waitForTimeout(1200);
   await dp.screenshot({ path: `${OUT}/desktop-01-board.png` });
+  // v1.125: it opens as «Список и машина»; the cards are one press away.
+  await dp.locator('.dboard-tab[data-mode="cards"]').click();
+  await dp.waitForTimeout(700);
+  await dp.screenshot({ path: `${OUT}/desktop-01a-board-cards.png` });
   // «Вид» (the tabs' order), then the board as a list (v0.75: «Список» in the board's bar), and back as it was.
   await dp.getByRole('button', { name: /^(Вид|View)$/ }).click();
   await dp.waitForTimeout(700);

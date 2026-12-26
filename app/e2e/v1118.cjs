@@ -47,6 +47,8 @@ async function launch() {
       localStorage.setItem('mygarage.feedback', '0');
       localStorage.setItem('mygarage.scheme', s);
       localStorage.setItem('mygarage.lang', l);
+      // (v1.125: the board opens as «Список и машина» — this one looks at the cards)
+      localStorage.getItem('mygarage.deskBoard') ?? localStorage.setItem('mygarage.deskBoard', '{"mode":"cards","looks":3}');
     },
     [SCHEME, L],
   );

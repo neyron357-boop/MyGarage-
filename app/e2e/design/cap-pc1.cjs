@@ -150,6 +150,8 @@ PARTS.board = { seed: 'day', async run({ p, page, j, ev, s, away, shut }) {
   const mode = (m) => ev(async (x) => (await import('/src/ui/deskBoard.ts')).setDeskBoard({ mode: x }), m);
   const tab = async (q) => { await page.locator(q).click(); await p.wait(800); };
   await p.go('#/', 1800);
+  await mode('cards');
+  await p.wait(900);
   await s('pc-board', 'Доска — карточки', G, { code, fit: true, links: BOARD });
   await s('pc-board-hover', 'Карточка под мышью — звезда и булавка', G, { code, fit: true, links: BOARD, hover: true }, async () => {
     await ev(async (id) => (await import('/src/ui/deskBoard.ts')).toggleImportant(id), j.xtrail);

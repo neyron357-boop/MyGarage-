@@ -61,6 +61,7 @@ export const ru = {
     newTab: 'Новая вкладка',
     openInTab: 'Открыть в новой вкладке',
     keyTabs: 'Соседняя вкладка',
+    keyCars: 'Машина выше · ниже в списке доски',
     keyMoveTab: 'Переставить вкладку',
     keyLines: 'Добавить позицию · Запчасть · Работа · Услуга в заказе',
     keyClose: 'Закрыть окно',
@@ -4745,6 +4746,10 @@ export const ru = {
     toWork: 'Очередь — в рабочую группу',
   },
   deskBoard: {
+    // v1.125: the cars down the left, the chosen one's job at the right.
+    split: 'Список и машина',
+    cars: 'Машины',
+    empty: 'Здесь машин нет',
     cards: 'Карточки',
     list: 'Список',
     pinned: 'Закреплено',

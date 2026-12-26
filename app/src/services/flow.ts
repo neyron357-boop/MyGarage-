@@ -10,7 +10,7 @@ import { followOfLine } from '../domain/followUps';
 import { byPosition, canReprice, isAwaitingClient, itemAmounts, unitGrossPrice } from '../domain/items';
 import { canBackToWork, canCloseUnpaid, canReopen, checkTransition, partsReady, reopenStage } from '../domain/stages';
 import type { DecisionVia, Order, OrderItem, SendVia, Stage } from '../domain/types';
-import { syncDiscount } from './discount';
+import { setDiscount, syncDiscount } from './discount';
 import { syncLabourNames } from './labourName';
 import { isCharge } from './labourLine';
 import { AppError } from './errors';
@@ -274,6 +274,22 @@ export async function refuseAll(orderId: string): Promise<'closed' | 'open'> {
   });
   await changeStage(orderId, 'closed');
   return 'closed';
+}
+
+/**
+ * «Отменить» of a refusal that closed the job (v1.125, the PC board's list): back on the board with the lines it took — drafts again, as
+ * one refused line comes back — and the discount they had. `were` — the job's lines as they stood before it.
+ */
+export async function undoRefuse(orderId: string, were: OrderItem[]): Promise<void> {
+  const order = await db.orders.get(orderId);
+  if (!order || order.stage !== 'closed') return;
+  const took = were.filter((i) => isAwaitingClient(i) || (i.approvalState === 'draft' && !isDraftGroup(order, i.group)));
+  const off = took.filter((i) => i.kind === 'discount');
+  const n = await restoreFromBin(orderId, took.filter((i) => !off.includes(i)).map((i) => i.id));
+  if (!n) return void (await reopenJob(orderId));
+  if (!off.length) return;
+  const pct = off[0].discountPctBp;
+  await setDiscount(orderId, pct ? { pctBp: pct } : { grossFils: -off.reduce((s, i) => s + itemAmounts(i).gross, 0) }, { quiet: true });
 }
 
 /**

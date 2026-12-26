@@ -3942,3 +3942,862 @@ html.desk .desk-form .chip[data-active='true'][data-unsure]::after {
   top: -3px;
   right: -3px;
 }
+
+/* ================= v1.125: «Список и машина» — the board's list with the chosen car's job beside it =================
+   The owner had three designs of the PC's board made and chose: «Вариант 1 / Перенесу список слева и заказ справа; телефон не
+   изменится» (e2e/design/keep/c/Board-split.dc.html). Two plates of the window's height: the list scrolls by itself, in the job
+   its lines and the car's facts do; the job's head and its foot — the total, the next step — stand. features/board/BoardSplit.tsx. */
+html.desk .page-shell:has(.dsplit) {
+  padding-bottom: 0;
+}
+html.desk .desk-twin-pane:has(.dsplit) {
+  padding-bottom: 0;
+}
+html.desk .page-enter:has(> .dsplit) {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--twin-outer, 0px) - var(--desk-tabs-h, 0px));
+  padding-bottom: 16px;
+}
+html.desk .page-enter:has(> .dsplit) > * {
+  flex: none;
+}
+html.desk .page-enter > .dsplit {
+  --line: color-mix(in srgb, var(--mantine-color-text) 10%, transparent);
+  display: flex;
+  flex: 1 1 0;
+  gap: 16px;
+  min-height: 420px;
+}
+html.desk[data-mantine-color-scheme='dark'] .page-enter > .dsplit {
+  --line: rgb(255 255 255 / 0.1);
+}
+/* The ways to see the board: a sign each. */
+html.desk .dboard-modes .dboard-tab {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+}
+
+/* The list. */
+html.desk .dsplit-list {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--app-card);
+  box-shadow: 0 0 0 1px var(--line);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+html.desk .dsplit[data-both] > .dsplit-list {
+  flex: 0 0 clamp(330px, 33%, 432px);
+}
+html.desk .dsplit-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: 76px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  scroll-margin-block: 6px;
+}
+/* (A line from the words' beginning, not beside the chosen car's plate.) */
+html.desk .dsplit-row:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  bottom: 0;
+  left: 110px;
+  border-bottom: 0.5px solid var(--app-hairline);
+}
+html.desk .dsplit-row[data-on] {
+  background: var(--app-fill);
+}
+html.desk .dsplit-row[data-on]::after,
+html.desk .dsplit-row:has(+ [data-on])::after {
+  opacity: 0;
+}
+html.desk .dsplit-row:focus-visible {
+  outline: 2px solid var(--mantine-color-cobalt-5);
+  outline-offset: -2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  html.desk .dsplit-row:not([data-on]):hover {
+    background: color-mix(in srgb, var(--app-fill) 55%, transparent);
+  }
+}
+html.desk .dsplit-pic {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 88px;
+  height: 60px;
+  border-radius: 10px;
+  background: var(--app-fill);
+  color: var(--app-label-3);
+  overflow: hidden;
+}
+html.desk .dsplit-pic > .dsplit-queue {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+}
+html.desk .dsplit-facts {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+html.desk .dsplit-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  min-width: 0;
+}
+html.desk .dsplit-line:last-child {
+  height: 22px;
+}
+html.desk .dsplit-name {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+html.desk .dsplit-sum {
+  flex: none;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+html.desk .dsplit-sum .money .cur {
+  font-size: 11px;
+}
+html.desk .dsplit-row[data-on] .dsplit-sum .money .cur {
+  color: var(--app-label-2);
+}
+html.desk .dsplit-line > .plate {
+  flex: none;
+}
+html.desk .dsplit-who {
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--app-label-2);
+  font-size: 12px;
+}
+html.desk .dsplit-pin,
+html.desk .dsplit-star {
+  flex: none;
+  color: var(--app-label-2);
+}
+html.desk .dsplit-star {
+  color: var(--mantine-color-yellow-6);
+}
+/* Where it stands: the board's one pill (calm.css §12), as low as a line of the list. */
+html.desk .dsplit-step {
+  display: inline-flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--c) 16%, #ffffff);
+  color: color-mix(in srgb, var(--c) 60%, #000000);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+  white-space: nowrap;
+}
+/* (No room — the status' name gives way: how long the car waits is what the pill is read for.) */
+html.desk .dsplit-step > .dt-clip {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+html.desk .dsplit-step > .dsplit-time {
+  flex: none;
+  white-space: pre;
+}
+/* (On the chosen car's plate a grey one — «Ждём машину» — was as grey as the plate.) */
+html.desk .dsplit-row[data-on] .dsplit-step {
+  background: color-mix(in srgb, var(--c) 25%, #ffffff);
+}
+html.desk[data-mantine-color-scheme='dark'] .dsplit-row .dsplit-step {
+  background: color-mix(in srgb, var(--c) 30%, #1c1c1e);
+  color: color-mix(in srgb, var(--c) 55%, #ffffff);
+}
+html.desk:not([data-mantine-color-scheme='dark']) .dsplit-row[data-on] .dsplit-step {
+  color: color-mix(in srgb, var(--c) 55%, #000000);
+}
+/* (…and there a grey one on the dark plate is as dark as the plate.) */
+html.desk[data-mantine-color-scheme='dark'] .dsplit-row[data-on] .dsplit-step:is([data-status='coming'], [data-status='refused'], [data-status='closed'], [data-status='cancelled']) {
+  background: color-mix(in srgb, var(--c) 45%, #1c1c1e);
+}
+html.desk .dsplit-step[data-late] > .dsplit-time {
+  color: var(--mantine-color-red-7);
+}
+/* (4.5 : 1 for a word — on the chosen car's darker pill red-7 is 4.1.) */
+html.desk:not([data-mantine-color-scheme='dark']) .dsplit-row[data-on] .dsplit-step[data-late] > .dsplit-time {
+  color: var(--mantine-color-red-9);
+}
+html.desk[data-mantine-color-scheme='dark'] .dsplit-step[data-late] > .dsplit-time {
+  color: var(--mantine-color-red-3);
+}
+html.desk .dsplit-what {
+  container-type: inline-size;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 20px;
+  margin-inline-start: -8px;
+  color: color-mix(in srgb, var(--mantine-color-text) 80%, transparent);
+  font-size: 12px;
+  line-height: 20px;
+}
+html.desk .dsplit-what > .dt-clip {
+  padding-inline-start: 8px;
+}
+/* (Two letters of the work say nothing.) */
+@container (max-width: 44px) {
+  html.desk .dsplit-what > .dt-clip {
+    display: none;
+  }
+}
+html.desk .dsplit-line > .ddue {
+  flex: none;
+}
+/* (4.5 : 1 for a word here too.) */
+html.desk:not([data-mantine-color-scheme='dark']) .dsplit-row .ddue:not([data-late]) {
+  color: var(--mantine-color-orange-7);
+}
+html.desk:not([data-mantine-color-scheme='dark']) .dsplit-row[data-on] .ddue:not([data-late]) {
+  color: var(--mantine-color-orange-9);
+}
+html.desk[data-mantine-color-scheme='dark'] .dsplit-row[data-on] .ddue[data-late] {
+  color: var(--mantine-color-red-3);
+}
+html.desk .dsplit-none {
+  margin: 0;
+  padding: 28px 16px;
+  color: var(--app-label-2);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* The job. */
+html.desk .dsplit-job {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  border-radius: 12px;
+  background: var(--app-card);
+  box-shadow: 0 0 0 1px var(--line);
+  overflow: clip;
+}
+/* The board itself has put the next car here (the one before it handed over): its main button stands where the finger has just
+   pressed — it waits, as a step just changed does (`useFreshStep`). */
+html.desk .dsplit-job[data-fresh] .jp-foot {
+  pointer-events: none;
+}
+/* The status and the main button settle in when the step changes, not with every car walked past. */
+html.desk .jp [data-still] {
+  animation: none;
+}
+/* (A click in the job gives it the arrows — they scroll its lines; nothing is drawn around it.) */
+html.desk .jp-scroll:focus {
+  outline: none;
+}
+html.desk .jp {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 24px;
+}
+html.desk .jp-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 80px;
+}
+html.desk .jp-names {
+  flex: 1 1 0;
+  min-width: 0;
+}
+html.desk .jp-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 24px;
+  letter-spacing: -0.01em;
+}
+/* (The tails of «g» and «y» are lower than the line.) */
+html.desk .jp-head .jp-title {
+  margin-bottom: -3px;
+  padding-bottom: 3px;
+}
+html.desk .jp-sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  height: 20px;
+  margin-top: 4px;
+  color: var(--app-label-2);
+  font-size: 13px;
+}
+html.desk .jp-sub > * {
+  flex: none;
+}
+html.desk .jp-sub > .jp-who {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+html.desk .jp-who:disabled {
+  cursor: default;
+}
+html.desk .jp-who-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* (The number and the day the car came are always in sight — v0.88: a long name gives way first.) */
+html.desk .jp-sub > .jp-number {
+  max-width: calc(100% - 170px);
+}
+html.desk .jp-acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+html.desk .jp-acts > .mantine-ActionIcon-root,
+html.desk .jp-acts > .jp-open {
+  border: 0;
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
+  box-shadow: none;
+}
+html.desk .jp-acts > .jp-open {
+  --button-height: 34px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+}
+html.desk .jp-open .mantine-Button-section {
+  margin-inline-start: 6px;
+}
+html.desk .jp-body {
+  flex: 1 1 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(260px, 32%, 320px);
+  gap: 0 28px;
+}
+html.desk .jp-main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* Its tabs — the board's own strip. */
+html.desk .jp .job-tabs {
+  position: static;
+  flex: none;
+  align-self: flex-start;
+  margin: 0;
+  padding: 0;
+}
+html.desk .jp .job-tabs::before,
+html.desk .jp .job-tabs::after {
+  display: none;
+}
+html.desk .jp .job-tabs .scroll-tabs {
+  gap: 2px;
+  height: 36px;
+  margin: 0;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--app-fill);
+}
+html.desk .jp .job-tabs .scroll-tabs button {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--app-label-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+html.desk .jp .job-tabs .scroll-tabs button[data-active='true'] {
+  color: var(--mantine-color-text);
+}
+html.desk .jp .job-tabs .scroll-tabs-pill {
+  top: 3px;
+  height: 30px;
+  border-radius: 7px;
+  background: var(--app-card);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.1), 0 0 0 0.5px rgb(0 0 0 / 0.06);
+}
+html.desk[data-mantine-color-scheme='dark'] .jp .job-tabs .scroll-tabs-pill {
+  background: rgb(255 255 255 / 0.14);
+  box-shadow: none;
+}
+html.desk .jp .job-tabs .scroll-tabs:not([data-ready='true']) button[data-active='true'] {
+  background: var(--app-card);
+}
+/* What is done with the lines, over them — it does not scroll away with a long job. */
+html.desk .jp-main > .add-row {
+  flex: none;
+  gap: 8px;
+  margin: 14px 0 6px;
+}
+html.desk .jp .add-row > .action-tile {
+  flex: 0 0 auto;
+  min-width: 0;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 12px;
+  gap: 6px;
+  border-radius: 10px;
+  background: var(--app-fill);
+  font-size: 13px;
+  font-weight: 500;
+}
+html.desk .jp .add-row > .action-tile > svg {
+  width: 16px;
+  height: 16px;
+}
+html.desk .jp-main > .add-row > .add-extra,
+html.desk .jp-main > .add-row .add-extra-word {
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+}
+html.desk .jp-main > .add-row > .add-btn > .tile-icon {
+  width: 16px;
+  height: 16px;
+  background: none;
+  color: inherit;
+  box-shadow: none;
+}
+html.desk .jp-main > .add-row > .add-btn > .tile-icon svg {
+  width: 16px;
+  height: 16px;
+}
+/* The lines: on the plate itself — no plate in a plate. A line is its words and its sum: the grip waits in the margin for the mouse,
+   the squares are there when a part has a photo to show, the marks when one of the lines says more than «not sent». */
+html.desk .jp-scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  margin: 0 -14px 0 -24px;
+  padding: 0 14px 16px 24px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+html.desk .jp-scroll .job-panel > .list,
+html.desk .jp-scroll .job-panel > div > .list {
+  margin: 0 -14px 0 -24px;
+  padding: 0 4px 0 14px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html.desk .jp-scroll .job-panel > .list > .list-row,
+html.desk .jp-scroll .job-panel > div > .list > .list-row {
+  padding-inline: 10px;
+}
+html.desk .jp-scroll .job-panel > .list > .list-row.clickable,
+html.desk .jp-scroll .job-panel > div > .list > .list-row.clickable {
+  border-radius: 8px;
+}
+html.desk .jp-scroll .job-panel .list > .list-row + .list-row > .body::before {
+  display: none;
+}
+html.desk .jp-scroll .job-panel .list > .list-row + .list-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 10px;
+  left: 10px;
+  border-top: 0.5px solid var(--app-hairline);
+  pointer-events: none;
+}
+html.desk .jp-scroll .job-lines:not(:has(.part-thumb:not([data-empty]))) :is(.part-thumb, .kind-thumb),
+html.desk .jp-scroll .job-lines:not(:has(.line-mark:not([data-line-state='untold']))) :is(.line-mark, .line-mark-none),
+html.desk .jp-scroll .job-lines:not(:has(.part-thumb:not([data-empty]), .line-mark:not([data-line-state='untold']))) > .list-row > .mantine-Group-root:first-of-type {
+  display: none;
+}
+/* What a click does with a line, under the mouse: between its words and its sum — the grip takes no place at the right here; in a
+   narrow column by its sign alone, its word when it asks («Согласен?»). */
+html.desk .jp-scroll .job-lines .list-row:has(> .money, > .price-add, > .price-tap-row) > .row-hover {
+  right: 0;
+  padding-right: 116px;
+  border-radius: 0 8px 8px 0;
+}
+html.desk .jp-scroll .job-lines .list-row > :is(.money, .price-add, .price-tap-row) {
+  position: relative;
+  z-index: 3;
+}
+@media (max-width: 1500px) {
+  html.desk .jp-scroll .row-hover-btn:not([data-armed]) {
+    gap: 0;
+    justify-content: center;
+    width: 28px;
+    padding: 0;
+    font-size: 0;
+  }
+}
+/* What the lines wait for («Смета не отправлена»): its sign small, at the lines' edge. */
+html.desk .jp-scroll .line-state-left,
+html.desk .jp-scroll .line-state-left[data-marked] {
+  flex-basis: auto;
+  width: auto;
+  padding: 0;
+}
+html.desk .jp-scroll .line-state-left > svg {
+  width: 16px;
+  height: 16px;
+}
+html.desk .jp-scroll .list-row > .line-state-left + .body .title {
+  font-size: 13px;
+}
+html.desk .jp-scroll .money .cur {
+  font-size: 11px;
+}
+html.desk .jp-main > .job-tabs + .jp-scroll {
+  padding-top: 14px;
+}
+html.desk .jp-main > .add-row .add-kbd {
+  display: none;
+}
+html.desk .jp-scroll .job-lines .list-row > .sort-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -12px;
+  width: 20px;
+  height: auto;
+  margin: 0;
+  opacity: 0;
+  transition: opacity var(--dur-1) ease;
+}
+html.desk .jp-scroll .job-lines .list-row > .sort-grip:focus-visible,
+html.desk .jp-scroll .job-lines .sort-lift > .sort-grip {
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  html.desk .jp-scroll .job-lines .list-row:hover > .sort-grip {
+    opacity: 1;
+  }
+  html.desk .jp-scroll .list > .list-row.clickable:hover::before,
+  html.desk .jp-scroll .list > .list-row.clickable:hover + .list-row::before {
+    opacity: 0;
+  }
+}
+/* (The total is in the foot: a box with nothing else to say is not drawn.) */
+html.desk .jp-scroll .job-panel > div:has(> .list:empty) {
+  display: none;
+}
+/* The groups of lines: one — its name; more — the same strip as the tabs above. */
+html.desk .jp .lg-row {
+  gap: 6px;
+  margin: 6px 0 2px;
+}
+html.desk .jp .lg-add {
+  --ai-size: 28px !important;
+  border: 0;
+  background: transparent;
+  color: var(--app-label-2);
+}
+html.desk .jp .lg-add:hover {
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
+}
+/* The quick ones say what a click does. */
+html.desk .jp-scroll .chip.quick-chip::before {
+  content: '+';
+  color: var(--app-label-2);
+  font-weight: 400;
+}
+/* «История» and «Расходы»: no plate in a plate there either. */
+html.desk .jp-scroll .hf-card,
+html.desk .jp-scroll .kpi-row > .kpi {
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html.desk .jp-scroll .kpi-row > .kpi {
+  padding-inline: 0;
+}
+/* (its words from the column's edge, what the mouse is on — wider than they are) */
+html.desk .jp-scroll .hf-card {
+  margin-inline: -14px;
+}
+html.desk .jp-scroll .hf-line,
+html.desk .jp-scroll .hf-small .jh-run {
+  padding-right: 14px;
+}
+html.desk .jp-scroll .hf-row + .hf-row::before {
+  right: 14px;
+}
+html.desk .jp-scroll .job-panel :is(.line-archive .fold-in, div > div) > .list {
+  margin-inline: -24px -14px;
+  padding: 0 4px 0 14px;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html.desk .jp-scroll .job-panel :is(.line-archive .fold-in, div > div) > .list > .list-row {
+  padding-inline: 10px;
+}
+html.desk .jp-scroll .job-panel :is(.line-archive .fold-in, div > div) > .list > .list-row.clickable {
+  border-radius: 8px;
+}
+html.desk .jp-scroll .lg-row + .line-archive {
+  margin-top: 8px;
+}
+/* «История»: the field for a note at the column's foot, however short the day — on the plate's own colour. */
+html.desk .jp-scroll:has(.sticky-bar) {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+html.desk .jp-scroll:has(.sticky-bar) > .job-panel {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+html.desk .jp-scroll:has(.sticky-bar) > .job-panel > * {
+  flex: none;
+}
+html.desk .jp-scroll .sticky-bar {
+  margin-top: auto !important;
+  padding: 16px 0;
+  background: linear-gradient(to top, var(--app-card) 70%, color-mix(in srgb, var(--app-card) 0%, transparent));
+}
+/* A chat in the job's place: as high as the column. */
+html.desk .jp-scroll .job-chat {
+  height: calc(100% - 8px);
+  min-height: 0;
+  margin-top: 0;
+}
+/* The car: its photo, where it stands, what the customer said, its papers. */
+html.desk .jp-side {
+  min-width: 0;
+  min-height: 0;
+  margin-inline: -8px;
+  padding: 0 8px 16px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+html.desk .jp-side > .job-cover {
+  position: relative;
+  width: 100%;
+  max-height: none;
+  margin: 0;
+  aspect-ratio: 16 / 9;
+  border-radius: 12px;
+}
+html.desk .jp-side > .job-car-status {
+  margin-top: 14px;
+}
+html.desk .jp-side > .job-complaint {
+  margin: 12px 0;
+  color: var(--mantine-color-text);
+}
+html.desk .jp-side > .job-complaint > p {
+  font-size: 13px;
+  line-height: 1.4;
+}
+html.desk .jp-side > .job-complaint[data-said] > svg {
+  display: none;
+}
+html.desk .jp-side > .job-complaint[data-said] > p {
+  font-size: 15px;
+}
+html.desk .jp-side > .job-papers {
+  margin-top: 14px;
+  border-top: 0;
+}
+/* The papers: a word and what it says — no coloured squares beside the photo. */
+html.desk .jp-side .chip.paper-row {
+  gap: 10px;
+  width: calc(100% + 16px);
+  min-height: 38px;
+  margin-inline: -8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  outline-offset: -2px;
+  font-size: 13px;
+}
+html.desk .jp-side .paper-square,
+html.desk .jp-side .paper-row:has(.paper-value) > .paper-chev {
+  display: none;
+}
+html.desk .jp-side .job-papers > .paper-row::before,
+html.desk .jp-side .jp-vin > .paper-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 8px;
+  left: 8px;
+  border-top: 0.5px solid var(--app-hairline);
+  pointer-events: none;
+}
+html.desk .jp-side .paper-label {
+  color: var(--app-label-2);
+}
+html.desk .jp-side .jp-vin {
+  position: relative;
+}
+html.desk .jp-side .jp-vin[data-vin] > .paper-row {
+  padding-right: 36px;
+}
+html.desk .jp-side .jp-vin[data-vin] > .paper-row > .paper-value {
+  color: var(--mantine-color-text);
+  font-weight: 500;
+}
+html.desk .jp-side .jp-vin[data-vin] > .paper-row > .paper-label {
+  flex-shrink: 0;
+}
+html.desk .jp-side .jp-vin-copy {
+  position: absolute;
+  top: 7px;
+  right: -4px;
+  color: var(--app-label-2);
+}
+/* (where it was made — under the VIN, in the same row) */
+html.desk .jp-side .jp-vin:has(> .vin-made) > .paper-row {
+  height: auto;
+  min-height: 58px;
+  padding-bottom: 24px;
+}
+html.desk .jp-side .jp-vin > .vin-made {
+  position: absolute;
+  right: 28px;
+  bottom: 8px;
+  margin: 0;
+  font-size: 12px;
+  pointer-events: none;
+}
+/* The last visit: its words the column's whole width, «Гарантия» under them. */
+html.desk .jp-side > .job-complaint:has(> .mantine-Badge-root) {
+  flex-wrap: wrap;
+}
+html.desk .jp-side > .job-complaint:has(> .mantine-Badge-root) > p {
+  flex: 1 0 calc(100% - 26px) !important;
+}
+html.desk .jp-side > .job-complaint > .mantine-Badge-root {
+  margin-left: 26px;
+}
+html.desk .jp-side .paper-value {
+  flex-shrink: 1;
+  font-size: 13px;
+}
+html.desk .jp-side .paper-row:not([data-empty]) > .paper-value {
+  color: var(--mantine-color-text);
+  font-weight: 500;
+}
+/* (The registration runs out: said in colour, as on the job's own screen.) */
+html.desk .jp-side .paper-row:not([data-empty]) > .paper-value[data-due='soon'] {
+  color: var(--mantine-color-orange-7);
+}
+html.desk .jp-side .paper-row:not([data-empty]) > .paper-value[data-due='past'] {
+  color: var(--mantine-color-red-7);
+}
+/* «Look at this» — a dot by the row's name: over the value it hid its «?». */
+html.desk .jp-side .chip.paper-row[data-check]::after {
+  display: none;
+}
+html.desk .jp-side .chip.paper-row[data-check] > .paper-label::after {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-inline-start: 8px;
+  border-radius: 50%;
+  background: var(--mantine-color-orange-6);
+  vertical-align: 1px;
+}
+/* The foot. */
+html.desk .jp-foot {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 76px;
+  box-shadow: 0 -0.5px 0 var(--app-hairline);
+}
+html.desk .jp-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  min-width: 0;
+  white-space: nowrap;
+}
+html.desk .jp-total-label {
+  font-size: 14px;
+  font-weight: 600;
+}
+html.desk .jp-total-sum {
+  font-size: 22px;
+  line-height: 1.1;
+}
+html.desk .jp-total-sum .money .cur {
+  font-size: 13px;
+}
+html.desk .jp-total-note {
+  color: var(--app-label-2);
+  font-size: 12px;
+}
+html.desk .jp-foot > .bar-swap {
+  flex: none;
+  min-width: 0;
+  margin-left: auto;
+}
+html.desk .jp-foot[data-full] > .bar-swap {
+  flex: 1 1 0;
+}
+html.desk .jp-foot .mantine-Button-root {
+  height: 40px;
+  min-height: 40px;
+  font-size: 14px;
+}
+html.desk .jp-foot:not([data-full]) .bar-swap > .mantine-Button-root {
+  width: auto;
+  min-width: 180px;
+}
+html.desk .jp-foot .bar-round {
+  flex-basis: 40px;
+  --ai-size: 40px !important;
+}

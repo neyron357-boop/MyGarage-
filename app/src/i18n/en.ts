@@ -54,6 +54,7 @@ export const en: typeof ru = {
     newTab: 'New tab',
     openInTab: 'Open in a new tab',
     keyTabs: 'Previous / next tab',
+    keyCars: 'Car above · below in the board’s list',
     keyMoveTab: 'Move the tab',
     keyLines: 'Add a line · Part · Work · Service on a job',
     keyClose: 'Close the window',
@@ -4635,6 +4636,9 @@ export const en: typeof ru = {
     toWork: 'Queue to the work group',
   },
   deskBoard: {
+    split: 'List and car',
+    cars: 'Cars',
+    empty: 'No cars here',
     cards: 'Cards',
     list: 'List',
     pinned: 'Pinned',

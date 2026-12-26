@@ -38,6 +38,8 @@ async function launchBrowser() {
     const height = width >= 1900 ? 1080 : 900;
     const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, locale: 'ru-RU' });
     await ctx.addInitScript(() => localStorage.getItem('mygarage.feedback') ?? localStorage.setItem('mygarage.feedback', '0'));
+    // (v1.125: the board opens as «Список и машина» — this one looks at the cards)
+    await ctx.addInitScript(() => localStorage.getItem('mygarage.deskBoard') ?? localStorage.setItem('mygarage.deskBoard', '{"mode":"cards","looks":3}'));
     const p = await ctx.newPage();
     p.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
     p.on('console', (m) => m.type() === 'error' && errors.push('console: ' + m.text().slice(0, 300)));
@@ -180,7 +182,7 @@ async function launchBrowser() {
         check('board: a line of the list opens its job', (await p.evaluate(() => location.hash)).startsWith('#/orders/'));
         await go('#/', 700);
         // Back to the cards, the marks taken off (the other sizes' pictures as before).
-        await p.evaluate(() => localStorage.removeItem('mygarage.deskBoard'));
+        await p.evaluate(() => localStorage.setItem('mygarage.deskBoard', '{"mode":"cards","looks":3}'));
         await go('#/', 300);
         await p.reload();
         await settle(1200);

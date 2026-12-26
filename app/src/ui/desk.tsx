@@ -35,6 +35,11 @@ export interface DeskPaneInfo {
   closes?: boolean;
   /** The tab's second screen (v1.43: every tab may have one) — its title is not the tab's. */
   side?: boolean;
+  /**
+   * The job at the right of the board's list (v1.125, features/board/BoardSplit.tsx): no bar of its own, a head, its lines and a
+   * foot; `open` — the same job as a screen of its own in this window, `choose` — another job in its place (a copy just made).
+   */
+  panel?: { open: () => void; choose: (id: string) => void };
 }
 export const DeskPaneContext = createContext<DeskPaneInfo | null>(null);
 export const useDeskPane = () => useContext(DeskPaneContext);
@@ -176,6 +181,13 @@ export function DeskKeys() {
       </>,
       t('desk.keyTabs'),
     ],
+    // v1.125: the board's list with the job beside it.
+    [
+      <>
+        <Kbd>↑</Kbd> <Kbd>↓</Kbd>
+      </>,
+      t('desk.keyCars'),
+    ],
     // v1.70 (PC audit М1): two keys that work and were not in the list.
     [
       <>
@@ -233,7 +245,7 @@ export function DeskKeys() {
     <Modal opened={help} onClose={() => setHelp(false)} title={t('desk.keys')} size="sm" transitionProps={{ duration: 0 }}>
       <div className="desk-keys">
         {/* On the chats N, Backspace and ← → are WhatsApp's (a letter goes into the message) — not listed as the app's. */}
-        {(wa.length ? rows.filter(([, label]) => label !== t('nav.newOrder') && label !== t('common.back') && label !== t('desk.keyTabs')) : rows).map(([k, label]) => (
+        {(wa.length ? rows.filter(([, label]) => label !== t('nav.newOrder') && label !== t('common.back') && label !== t('desk.keyTabs') && label !== t('desk.keyCars')) : rows).map(([k, label]) => (
           <div key={label} className="desk-keys-row">
             <span className="desk-keys-k">{k}</span>
             <Text span size="sm">

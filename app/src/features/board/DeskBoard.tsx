@@ -1,10 +1,7 @@
 import {
   IconArchive,
   IconBrandWhatsapp,
-  IconBuildingFactory2,
   IconCar,
-  IconCash,
-  IconClock,
   IconArrowRight,
   IconExternalLink,
   IconLayoutColumns,
@@ -13,10 +10,10 @@ import {
   IconLayoutGrid,
   IconLayoutKanban,
   IconLayoutList,
+  IconLayoutSidebar,
   IconListNumbers,
   IconPin,
   IconPinnedFilled,
-  IconRepeat,
   IconStar,
   IconStarFilled,
   IconTrash,
@@ -28,8 +25,7 @@ import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type React
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import type { Phase } from '../../domain/flow';
-import { TURN_TABS, type JobStatus, type TurnTab } from '../../domain/jobStatus';
-import { formatPhone } from '../../domain/phone';
+import { TURN_TABS, type TurnTab } from '../../domain/jobStatus';
 import type { Lang, Order } from '../../domain/types';
 import { invoicePdf, openPdf, quotationPdf } from '../../services/documents';
 import { useOpenChat } from '../whatsapp/openChat';
@@ -51,6 +47,10 @@ import { QueueBadge, QueueSheet } from './QueueSheet';
 import { queueFirst, queueOpen as queueOpenNow, queueRanks } from '../../domain/workQueue';
 import { addToQueue, takeFromQueue, undoQueue } from '../../services/workQueue';
 import type { RowSwipe } from './JobRow';
+import { BoardSplit } from './BoardSplit';
+import { Marks, toneVars, whoOf, type At, type DeskJob, type OnMenu } from './deskParts';
+
+export type { DeskJob } from './deskParts';
 
 /*
  * The board of a PC (v0.75 — the owner on v0.67's: «пересобрать этот экран полностью. Совсем не нравится»): a program
@@ -58,49 +58,27 @@ import type { RowSwipe } from './JobRow';
  * as wide in a yellow glow, a strip of every step with its zeros, a section a step with one car to a row. What it is:
  *
  * - one quiet bar: the steps that have cars as a segmented strip (a dot of the step's colour, its count), what the cars
- *   shown come to, and how to see them — «Карточки», «Список», «Холст»;
+ *   shown come to, and how to see them — «Карточки», «Список», «Список и машина»;
  * - cards all one size in one grid — the photo clean on top, under it the facts in a fixed order: where it stands and
  *   since when (red once too long), the car and what it is worth, its plate and whose it is, what the job is about;
  * - colour only where it means something (the step's dot and word, late — red), a hairline round a card instead of a
  *   shadow, a shadow only under the mouse; an important car — a star and a warm line, first in its step; a pinned one —
  *   first on the board; nothing grows, nothing glows;
- * - «Список»: the same cars as a table by step — for many cars at once; «Холст»: each card where it was put (v0.67).
+ * - «Список»: the same cars as a table by step — for many cars at once;
+ * - v1.125: «Список и машина» — what the board opens with: the cars down the left, the chosen one's job at the right, whole and
+ *   working (BoardSplit.tsx).
  *
  * The values (a 12-px card with a 1-px line, a 36-px segmented strip with a 3-px inset, 12 · 13 · 14-px words, tabular
  * figures, concentric corners, two-layer shadows) follow shadcn/ui, GitHub's Primer and Vercel's interface guidelines.
  */
 
-export type DeskJob = { b: OrderBundle; phase: Phase; st: JobStatus };
-type At = { x: number; y: number };
-type OnMenu = (j: DeskJob, at: At) => void;
-
 const turnVars = (p: TurnTab) => ({ '--c': `var(--mantine-color-${TURN_META[p].color}-6)`, '--c-ink': `var(--mantine-color-${TURN_META[p].color}-light-color)` }) as CSSProperties;
-const toneVars = (tone: string) => ({ '--c': `var(--mantine-color-${tone}-6)`, '--c-ink': `var(--mantine-color-${tone}-light-color)` }) as CSSProperties;
-
-/** Whose car it is: the company, the person, else the number to call. */
-const whoOf = (b: OrderBundle) => {
-  const c = b.customer;
-  return (c.type === 'company' && c.companyName ? c.companyName : c.name) || (c.phone ? formatPhone(c.phone) : '');
-};
-
 const own =
   <E extends SyntheticEvent>(fn?: (e: E) => void) =>
   (e: E) => {
     e.stopPropagation();
     fn?.(e);
   };
-
-/** What else to know at a glance, each a small symbol of its colour (its name under the mouse — `DeskTips`). */
-type Mark = { key: string; icon: Icon; color: string; label: string };
-function marksOf(f: JobFacts, phase: Phase, t: TFunction): Mark[] {
-  return (
-    [
-      f.outside && { key: 'outside', icon: IconBuildingFactory2, color: 'teal', label: t('flags.outside') },
-      f.flags.debt && phase !== 'debt' && { key: 'debt', icon: IconCash, color: 'red', label: t('flags.debt') },
-      f.flags.warranty && { key: 'warranty', icon: IconRepeat, color: 'grape', label: t('flags.warranty') },
-    ] as (Mark | false)[]
-  ).filter((x): x is Mark => !!x);
-}
 
 /** Where the job stands and since when: a dot of the step's colour, its word, the time — all red once too long. */
 function StepLine({ f, lang, t }: { f: JobFacts; phase: Phase; lang: Lang; t: TFunction }) {
@@ -112,27 +90,6 @@ function StepLine({ f, lang, t }: { f: JobFacts; phase: Phase; lang: Lang; t: TF
         {f.stepName}
       </span>
       <span className="dstep-time">{statusTime(f.st, lang, t, f.booked)}</span>
-    </span>
-  );
-}
-
-/** Parts to find, parts coming, work outside…, and the time promised (orange, red once it has passed). */
-function Marks({ f, phase, t }: { f: JobFacts; phase: Phase; t: TFunction }) {
-  const marks = marksOf(f, phase, t);
-  if (!marks.length && !f.due) return null;
-  return (
-    <span className="dmarks">
-      {marks.map((x) => (
-        <span key={x.key} className="dmark" data-tip={x.label} style={{ color: `var(--mantine-color-${x.color}-6)` }}>
-          <x.icon size={14} stroke={2.2} aria-label={x.label} />
-        </span>
-      ))}
-      {f.due && (
-        <span className="ddue tnum" data-late={f.dueLate || undefined} data-tip={`${t('job.due')}: ${f.dueText}`}>
-          <IconClock size={12} stroke={2.4} aria-hidden />
-          {f.dueText}
-        </span>
-      )}
     </span>
   );
 }
@@ -400,10 +357,12 @@ function DeskList({ jobs, steps, covers, onMenu, ranks }: { jobs: DeskJob[]; ste
   );
 }
 
-// v1.88 (the owner's note #71 on «Холст»: «Remove»): two ways to see the board — cards and a list.
-const MODES: { mode: DeskMode; icon: Icon; word: 'cards' | 'list' }[] = [
-  { mode: 'cards', icon: IconLayoutGrid, word: 'cards' },
-  { mode: 'list', icon: IconLayoutList, word: 'list' },
+// v1.88 (the owner's note #71 on «Холст»: «Remove»): no canvas. v1.125 (the owner chose the design: «Вариант 1 / Перенесу список
+// слева и заказ справа»): «Список и машина» — a sign each, their names under the mouse: three words did not fit beside the sum.
+const MODES: { mode: DeskMode; icon: Icon }[] = [
+  { mode: 'cards', icon: IconLayoutGrid },
+  { mode: 'list', icon: IconLayoutList },
+  { mode: 'split', icon: IconLayoutSidebar },
 ];
 
 export function DeskBoard({
@@ -467,7 +426,7 @@ export function DeskBoard({
             <span className="dboard-n">{jobs.filter((j) => j.st.kind !== 'waitPay').length}</span>
           </button>
           {steps
-            .filter((p) => count(p) > 0)
+            .filter((p) => count(p) > 0 || p === step)
             .map((p) => (
               <button key={p} type="button" className="dboard-tab" data-step={p} style={turnVars(p)} data-active={step === p || undefined} aria-pressed={step === p} onClick={() => onTab(step === p ? 'all' : p)}>
                 <i className="dstep-dot" aria-hidden />
@@ -503,10 +462,9 @@ export function DeskBoard({
             {ranks.size > 0 && <span className="dboard-n">{ranks.size}</span>}
           </button>
           <div className="dboard-tabs dboard-modes" role="group" aria-label={t('board.view')}>
-            {MODES.map(({ mode, icon: I, word }) => (
-              <button key={mode} type="button" className="dboard-tab" data-mode={mode} data-active={desk.mode === mode || undefined} aria-pressed={desk.mode === mode} onClick={() => setDeskBoard({ mode })}>
-                <I size={15} stroke={2} aria-hidden />
-                {t(`deskBoard.${word}`)}
+            {MODES.map(({ mode, icon: I }) => (
+              <button key={mode} type="button" className="dboard-tab" data-mode={mode} data-active={desk.mode === mode || undefined} aria-pressed={desk.mode === mode} aria-label={t(`deskBoard.${mode}`)} onClick={() => setDeskBoard({ mode })}>
+                <I size={16} stroke={1.9} aria-hidden />
               </button>
             ))}
           </div>
@@ -514,6 +472,8 @@ export function DeskBoard({
       </div>
       {!cars ? (
         children
+      ) : desk.mode === 'split' && jobs.length > 0 ? (
+        <BoardSplit jobs={shown} board={jobs} tab={tab} covers={covers} tick={tick} important={desk.important} pinned={desk.pinned} ranks={ranks} onMenu={onMenu} />
       ) : !shown.length ? (
         <EmptyState icon={IconLayoutKanban} title={t('board.emptyTitle')} />
       ) : desk.mode === 'list' ? (

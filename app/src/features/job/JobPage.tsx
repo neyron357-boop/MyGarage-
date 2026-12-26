@@ -5,6 +5,7 @@ import { CarCheckPill } from '../ai/CarCheck';
 import { ActionTiles, JobActionsSheet, type Tile } from './JobActions';
 import { CarTab, MechanicChip, useCarLook } from './CarTab';
 import { JobHead } from './JobHead';
+import { PanelFoot, PanelHead, type PanelTotal } from './PanelParts';
 import { IconArchive,
   IconStack2,
   IconX,
@@ -114,7 +115,7 @@ import { untouched as untouchedFollow } from '../../domain/followUps';
 import { onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
-import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
+import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack, undoRefuse } from '../../services/flow';
 import { chatGreeting, invoiceSend, optionsMessage, partNamesText, quoteReminder, reportText, whatsappUrl } from '../../services/messages';
 import { waReady } from '../../services/whatsapp';
 import { useWaSel } from '../../ui/waSel';
@@ -140,7 +141,7 @@ import { shortSupplier } from '../../domain/suppliers';
 import { historyOffersFor, priceFromHistory, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
 import { putOnStock, removeStockPart, retakeStock, returnToStock, stockForJob, stockNo, takeFromStock, undoStockNo, undoTakeFromStock } from '../../services/stock';
 import { stockCar, type StockFit } from '../../domain/stock';
-import { DeskMenu, useDesk, useDeskHotkeys, type DeskMenuItem } from '../../ui/desk';
+import { DeskMenu, useDesk, useDeskHotkeys, useDeskPane, type DeskMenuItem } from '../../ui/desk';
 import { Fold } from '../../ui/Fold';
 import { openTwin, useTwin } from '../../ui/deskTwin';
 import { useDeskTab } from '../../ui/deskTabs';
@@ -550,6 +551,7 @@ function AgreedCost({ item }: { item: OrderItem }) {
 function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: OrderItem | null; onClose: () => void; onEdit: (i: OrderItem) => void }) {
   const { t } = useTranslation();
   const { run, busy } = useAction();
+  const inPanel = !!useDeskPane()?.panel;
   // The sheet keeps showing the line while it slides away — as it is now (a chip tapped here changes it).
   const last = useRef(item);
   if (item) last.current = b.items.find((x) => x.id === item.id) ?? item;
@@ -573,6 +575,8 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
   const invoiced = !!activeInvoice(b.invoices);
   const repriceable = canReprice(i) && !invoiced;
   const part = i.kind === 'part' && !i.customerSupplied;
+  // (Beside the PC board's list, v1.125, a line without a photo has no empty square to take one by: its first photo is taken here.)
+  const photo = inPanel && i.kind === 'part' && !invoiced ? <PartThumb item={i} editable /> : null;
   const act = (fn: () => Promise<unknown>) =>
     run(async () => {
       await fn();
@@ -583,6 +587,7 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
     <>
     <Modal opened={!!item} onClose={onClose} title={itemTitle(i, b.order.docLanguage)}>
       <Stack gap="md">
+        {photo}
         {pricing && repriceable ? (
           <PriceField
             item={i}
@@ -1263,15 +1268,22 @@ export function JobPage() {
   const quickActs = useRef<() => JobPlus>(() => ({ list: [], wait: true }));
   useJobQuick(quickActs);
   const screen = useScreen();
+  // v1.125: the job at the right of the PC board's list (features/board/BoardSplit.tsx) — a head, its lines and a foot of its own.
+  const inPanel = useDeskPane()?.panel;
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const toTop = () => (inPanel ? bodyRef.current?.querySelector('.jp-scroll')?.scrollTo({ top: 0 }) : scrollToTop());
   // Opened (v0.81): the board puts it on top — remembered on this device only, nothing of the job is written.
   // v1.82: the news about it is known now («Зам» does not say it again) — of the job itself nothing is written.
+  // (Not beside the board's list, v1.125: a car looked at there does not go to the top under the hand, and one the board shows by itself
+  // is not read by anybody yet — BoardSplit says so when it is chosen.)
+  const looked = !inPanel;
   useEffect(() => {
-    if (!id) return;
+    if (!id || !looked) return;
     markJobOpened(id);
     void seeNewsOf(id).catch(() => undefined);
     // (and what comes about it while it is in front)
     return onNewsHere((n) => n.url === `#/orders/${id}` && screen?.front() !== false && void seeNewsOf(id).catch(() => undefined));
-  }, [id, screen]);
+  }, [id, screen, looked]);
   // The garage's WhatsApp is linked (v0.78): the customer's chat — «＋» → «Чат» (a PC: the «…» tile), opened in «WhatsApp».
   const waLinked = useWaSel(waReady);
   const phone = usePhone();
@@ -1326,7 +1338,7 @@ export function JobPage() {
       },
       { replace: true },
     );
-    if (v === 'main') scrollToTop();
+    if (v === 'main') toTop();
   };
   // The tabs move like pages: the page follows the finger sideways, the other one comes in beside it.
   const sw = useTabSwipe(tabs, tab, pickTab);
@@ -1403,7 +1415,7 @@ export function JobPage() {
   const [act, setAct] = useState<OrderItem | null>(null);
   const [more, setMore] = useState(false);
   // v1.108: a phone shares the job from its actions — the car's photo read as they open (a PC — the round button of its head).
-  const share = useShareJob(b, phone && more);
+  const share = useShareJob(b, (phone || !!inPanel) && more);
   const [finish, setFinish] = useState(false);
   // The parts short of their names, before the quote goes (v0.70).
   const [qtyCheck, setQtyCheck] = useState(false);
@@ -1533,7 +1545,6 @@ export function JobPage() {
   // Once on a device: the first line peeks to the left — lines can be swiped.
   useSwipeHint(!!b && !activeInvoice(b.invoices) && !['closed', 'cancelled', 'booked'].includes(b.order.stage) && jobLines(b.items).some((i) => i.kind !== 'discount'));
   // The screen glows in the colour of the job's step.
-  const bodyRef = useRef<HTMLDivElement>(null);
   useStuck(tabsMark, tabsBar, !!b);
   // v1.52: in the colours of its one status.
   useMetaGlow(bodyRef, b ? metaOf(statusOf(b)) : undefined);
@@ -1607,6 +1618,12 @@ export function JobPage() {
     !phone && addable && tab === 'main',
   );
 
+  // (At the right of the board's list its status and its main button do not hop in with every car walked past — only when its step changes.)
+  const born = useRef<Phase>();
+  if (phase) born.current ??= phase;
+  const still = !!inPanel && phase === born.current;
+  // (At the right of the board's list a job is there in a blink, and one deleted gives its place to the next car: nothing is drawn between.)
+  if (inPanel && (!b || !phase)) return null;
   if (b === undefined) return <PageSkeleton variant="detail" />;
   if (!b || !phase) return <NotFound />;
   if (locked === b.order.id) return <ClientView b={b} />;
@@ -2125,9 +2142,10 @@ export function JobPage() {
   if (editable && phase !== 'booked' && phase !== 'wait' && !reissue) tiles.push({ key: 'refuse', icon: IconUserX, color: 'gray', onClick: () => setRefuse(true) });
   if (binOf(b.order, b.items).length && !jobLocked) tiles.push({ key: 'bin', icon: IconArrowBackUp, color: 'gray', onClick: () => setBinOpen(true) });
   // v1.93: 🔒 locks the job (on a PC — in the head); «Показать клиенту» (v0.67) is a tile of its own now.
-  if (phone) tiles.push(jobLocked ? { key: 'unlock', icon: IconLockOpen, color: 'orange', onClick: () => setUnlockAsk(true) } : { key: 'lock', icon: IconLock, color: 'gray', onClick: () => lockJob() });
-  tiles.push({ key: 'show', icon: IconEye, color: 'gray', onClick: () => (haptic('light'), lockForClient(b.order.id)) });
-  if (phone) tiles.push({ key: 'share', icon: IconShare2, onClick: share });
+  // (The board's job, v1.125: its head has no room for the lock and the sharing either.)
+  if (phone || inPanel) tiles.push(jobLocked ? { key: 'unlock', icon: IconLockOpen, color: 'orange', onClick: () => setUnlockAsk(true) } : { key: 'lock', icon: IconLock, color: 'gray', onClick: () => lockJob() });
+  tiles.push({ key: 'show', icon: IconEye, color: 'gray', onClick: () => (haptic('light'), inPanel?.open(), lockForClient(b.order.id)) });
+  if (phone || inPanel) tiles.push({ key: 'share', icon: IconShare2, onClick: share });
   if (pagesOn()) tiles.push({ key: 'carPage', icon: IconWorldShare, color: 'teal', onClick: () => setCarPageOpen(true) });
   if (!lockedMonth && !jobLocked) tiles.push({ key: 'remove', icon: IconTrash, color: 'red', onClick: () => setRemove(true) });
 
@@ -2155,11 +2173,14 @@ export function JobPage() {
       const c = await duplicateJob(oid, itemIds);
       haptic('success');
       setCopyOpen(false);
-      navigate(`/orders/${c.id}`);
+      // (Beside the board's list, v1.125, the copy takes the job's place there.)
+      if (inPanel) inPanel.choose(c.id);
+      else navigate(`/orders/${c.id}`);
       undoToast(t('jobCopy.made', { n: c.number }), t('common.undo'), () =>
         void run(async () => {
           await undoDuplicate(c.id);
-          if (stackBack) stackBack(`/orders/${oid}`);
+          if (inPanel) inPanel.choose(oid);
+          else if (stackBack) stackBack(`/orders/${oid}`);
           else navigate(`/orders/${oid}`, { replace: true });
         }),
       );
@@ -2558,16 +2579,16 @@ export function JobPage() {
   );
   // v1.52: the job's one status — what we wait for, from whom, since when; a tap — «Стоит» (features/board/PlaceSheet.tsx).
   // v1.70 (PC audit З1): on a PC — a line of its own under the row (beside the name it was cut: «Сказать цену ·»).
-  const carCard = phone ? null : (
-    <Box className="surface job-car-card" px="md" pt={0} pb="md" mb="lg">
-      {carRow}
-      <div key={phase} className="pop-in job-car-status" data-job-car-status>
-        <JobStatusPill b={b} />
-      </div>
-      <PhaseTrack phase={phase} />
+  const carStatus = (
+    <div key={phase} className="pop-in job-car-status" data-job-car-status data-still={still || undefined}>
+      <JobStatusPill b={b} />
+    </div>
+  );
+  const carFacts = phone ? null : (
+    <>
       <DriverLine driver={b.order.driver} company={c.type === 'company'} open={open} onOpen={() => setDriverOpen(true)} />
       {(open || !!b.order.complaint) && (
-        <UnstyledButton className="job-line job-complaint" mt="sm" onClick={open ? () => setComplaintOpen(true) : undefined} aria-label={t('job.complaint')}>
+        <UnstyledButton className="job-line job-complaint" mt="sm" onClick={open ? () => setComplaintOpen(true) : undefined} aria-label={t('job.complaint')} data-said={!!b.order.complaint || undefined}>
           <IconMessage2 size={18} stroke={1.8} style={{ flexShrink: 0, marginTop: 2 }} aria-hidden />
           <Text size="sm" c={b.order.complaint ? undefined : 'dimmed'} lineClamp={3}>
             {b.order.complaint || t('job.complaint')}
@@ -2585,7 +2606,24 @@ export function JobPage() {
       {/* design/calm (the owner's calibration): the car's papers — VIN, Mulkiya, Job card, the mileage (v0.44: the odometer's
           photo, read on the phone) — rows as in the iPhone's Settings, not chips; a tap and a hold do what the chips did. */}
       <div className="job-papers">
-        <VinTile vehicleId={b.vehicle.id} vin={b.vehicle.vin} year={b.vehicle.year} hideEmpty={!open} />
+        {inPanel ? (
+          // (Beside the board's list, v1.125, the head has no line for the VIN: it is in its row, the copy one tap away as before.)
+          <div className="jp-vin" data-vin={!!vin || undefined}>
+            <VinTile vehicleId={b.vehicle.id} vin={b.vehicle.vin} year={b.vehicle.year} hideEmpty={!open} full />
+            {vin && (
+              <ActionIcon variant="subtle" color="gray" size={24} radius="md" className="jp-vin-copy" aria-label={t('job.copyVin')} onClick={() => void copyVin()} data-vin-copy>
+                <IconCopy size={15} stroke={2} />
+              </ActionIcon>
+            )}
+            {made && (
+              <span className="vin-made" data-vin-made={made}>
+                {t('made.line', { country: t(`country.${made}`) })}
+              </span>
+            )}
+          </div>
+        ) : (
+          <VinTile vehicleId={b.vehicle.id} vin={b.vehicle.vin} year={b.vehicle.year} hideEmpty={!open} />
+        )}
         <MulkiyaTile vehicleId={b.vehicle.id} hideEmpty={!open} />
         <JobCardChip orderId={oid} open={open} />
         <OdometerChip order={b.order} open={open} />
@@ -2604,8 +2642,17 @@ export function JobPage() {
             />
           ))}
       </div>
-    </Box>
+    </>
   );
+  const carCard =
+    phone || inPanel ? null : (
+      <Box className="surface job-car-card" px="md" pt={0} pb="md" mb="lg">
+        {carRow}
+        {carStatus}
+        <PhaseTrack phase={phase} />
+        {carFacts}
+      </Box>
+    );
 
   // v1.45 (#40): the groups' tabs over the lines — once the job has lines to group (or two groups); not beside the options of before.
   const groupsShown = !toChoose.length && !sentOptions.length && (multi || (editable && lines.length + archived.length > 0));
@@ -2665,7 +2712,7 @@ export function JobPage() {
 
   // The tabs and what they show: the job (its lines, money, next step), a phone's car and its customer (v1.108), its history — what
   // happened, and the notes (v1.35), its expenses.
-  const panel = (
+  const tabsRow = (
     <>
     <div ref={tabsMark} aria-hidden />
     <div ref={tabsBar} className="job-tabs">
@@ -2682,6 +2729,32 @@ export function JobPage() {
         ]}
       />
     </div>
+    </>
+  );
+  const amendBar =
+    inv && amendable ? (
+    // Something forgotten or to change after the invoice: the same tiles, the invoice itself is opened (v1.107). "%" — a
+    // discount on the invoice out, while money is due.
+    <AddBar onAdd={(kind) => setAmend({ then: () => setQuick(kind) })}>
+      {due > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
+      <AddExtra icon={IconPencil} label={t('job.amend')} word={t('job.amend')} onClick={() => setAmend({})} />
+    </AddBar>
+    ) : null;
+  const addBar =
+    editable && phase !== 'booked' ? (
+    // Under the lines: work, a part, a service (done by others, the garage pays) — then the discount and the copy.
+    <AddBar onAdd={openQuick} flush={!lines.length}>
+      {onChosen && !onAdvice && lines.length > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
+      {/* v0.82 (#22, in «Копия»'s place — the copy is in its sheet): the parts to the suppliers that fit, by WhatsApp. */}
+      {(onChosen || onDraft) && parts.length > 0 && <AddExtra icon={IconTruck} label={t('ask.title')} word={t('ask.title')} onClick={() => setAskOpen(onDraft ? 'draft' : 'job')} />}
+      {/* Audit 27/11, v1.108 (№118): the parts still to buy — any of them, from whom is picked there («Заказать»). */}
+      {/* v1.118 (№137): from the draft too — its own parts. */}
+      {((onChosen && !onAdvice && parts.some(toBuy)) || (onDraft && draftParts.some(toBuy))) && <AddExtra icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} onClick={openBuy} />}
+      {onChosen && !onAdvice && parts.length > 0 && <AddExtra icon={IconUserCheck} label={t('job.more.owner')} word={t('job.more.owner')} onClick={() => setOwnerOpen(true)} />}
+      {/* v0.90 (#72) «Варианты» — the job's groups of lines since v1.45 (#40: «убрать кнопку «Варианты», вместо этого это группы»). */}
+    </AddBar>
+    ) : null;
+  const panel = (
     <div key={tab} ref={sw.panel} className="job-panel">
     {tab === 'notes' ? (
       <JobHistory b={b} editable={open} />
@@ -2770,22 +2843,17 @@ export function JobPage() {
             ))}
           {invOff.length > 0 && discountRow(undefined, invOff[0].description, invOff.reduce((a, l) => a + l.gross, 0), amendable && due > 0 ? () => setDiscountOpen(true) : undefined)}
         </List>
-        {amendable && (
-          // Something forgotten or to change after the invoice: the same tiles, the invoice itself is opened (v1.107). "%" — a
-          // discount on the invoice out, while money is due.
-          <AddBar onAdd={(kind) => setAmend({ then: () => setQuick(kind) })}>
-            {due > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
-            <AddExtra icon={IconPencil} label={t('job.amend')} word={t('job.amend')} onClick={() => setAmend({})} />
-          </AddBar>
-        )}
+        {!inPanel && amendBar}
         <Box mt="lg">
           <List>
-            <ListRow
-              title={<Text span fw={700} inherit>{t('job.total')}</Text>}
-              // v1.70 (PC audit З7): the VAT in it after the invoice as before it (a PC).
-              subtitle={!phone && inv.vatFils ? t('job.vatIn', { vat: formatAed(inv.vatFils, lang) }) : undefined}
-              right={<Text fz={24} lh={1.1}><Money fils={inv.totalFils} display roll /></Text>}
-            />
+            {!inPanel && (
+              <ListRow
+                title={<Text span fw={700} inherit>{t('job.total')}</Text>}
+                // v1.70 (PC audit З7): the VAT in it after the invoice as before it (a PC).
+                subtitle={!phone && inv.vatFils ? t('job.vatIn', { vat: formatAed(inv.vatFils, lang) }) : undefined}
+                right={<Text fz={24} lh={1.1}><Money fils={inv.totalFils} display roll /></Text>}
+              />
+            )}
             {paid > 0 && <ListRow title={<Text span c="dimmed" inherit>{t('qi.paid')}</Text>} right={<Money fils={paid} c="green.7" />} />}
             {due > 0 && paid > 0 && !openDebt && <ListRow title={<Text span c="dimmed" inherit>{t('qi.due')}</Text>} right={<Money fils={due} c="red.7" />} />}
             {lockRow}
@@ -2967,19 +3035,7 @@ export function JobPage() {
             />
           </List>
         )}
-        {editable && phase !== 'booked' && (
-          // Under the lines: work, a part, a service (done by others, the garage pays) — then the discount and the copy.
-          <AddBar onAdd={openQuick} flush={!lines.length}>
-            {onChosen && !onAdvice && lines.length > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
-            {/* v0.82 (#22, in «Копия»'s place — the copy is in its sheet): the parts to the suppliers that fit, by WhatsApp. */}
-            {(onChosen || onDraft) && parts.length > 0 && <AddExtra icon={IconTruck} label={t('ask.title')} word={t('ask.title')} onClick={() => setAskOpen(onDraft ? 'draft' : 'job')} />}
-            {/* Audit 27/11, v1.108 (№118): the parts still to buy — any of them, from whom is picked there («Заказать»). */}
-            {/* v1.118 (№137): from the draft too — its own parts. */}
-            {((onChosen && !onAdvice && parts.some(toBuy)) || (onDraft && draftParts.some(toBuy))) && <AddExtra icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} onClick={openBuy} />}
-            {onChosen && !onAdvice && parts.length > 0 && <AddExtra icon={IconUserCheck} label={t('job.more.owner')} word={t('job.more.owner')} onClick={() => setOwnerOpen(true)} />}
-            {/* v0.90 (#72) «Варианты» — the job's groups of lines since v1.45 (#40: «убрать кнопку «Варианты», вместо этого это группы»). */}
-          </AddBar>
-        )}
+        {!inPanel && addBar}
         {editable && phase === 'booked' && lines.length > 0 && onChosen && (
           // A booked car's quote (its lines brought in from a PDF): its discount too — "%" is the only way to one. (Its options — the
           // groups' tabs above, v1.45.)
@@ -3010,7 +3066,7 @@ export function JobPage() {
             </Text>
           ) : null;
         })}
-        {!onChosen && lines.length > 0 && (
+        {!onChosen && lines.length > 0 && !inPanel && (
           // Another group's tab (v1.45): its own sum — not the job's, said so.
           <Box mt="lg">
             <List>
@@ -3074,11 +3130,13 @@ export function JobPage() {
                     const fils = groupGross(b.order, b.items, g.id);
                     return fils ? <ListRow key={g.id} title={<Text span c="dimmed" inherit data-group-sum={g.id}>{groupLabel(g.id)}</Text>} right={<Money fils={fils} />} /> : null;
                   })}
-                <ListRow
-                  title={<Text span fw={700} inherit>{t(multiWork && !lgChoice ? 'lg.jobTotal' : 'job.total')}</Text>}
-                  subtitle={sum.vat ? t('job.vatIn', { vat: formatAed(sum.vat, lang) }) : undefined}
-                  right={<Text fz={24} lh={1.1}><Money fils={sum.gross} display roll /></Text>}
-                />
+                {!inPanel && (
+                  <ListRow
+                    title={<Text span fw={700} inherit>{t(multiWork && !lgChoice ? 'lg.jobTotal' : 'job.total')}</Text>}
+                    subtitle={sum.vat ? t('job.vatIn', { vat: formatAed(sum.vat, lang) }) : undefined}
+                    right={<Text fz={24} lh={1.1}><Money fils={sum.gross} display roll /></Text>}
+                  />
+                )}
                 </>
               )}
               {/* v1.54 (the status audit, С7 · К3): money paid before the invoice is said — and what is left of the total. */}
@@ -3095,7 +3153,7 @@ export function JobPage() {
 
     {(phase === 'pay' || phase === 'out') && <HandoverChecks order={b.order} />}
 
-    {bar && (
+    {bar && !inPanel && (
       <StickyBar full={picking}>
         {/* The button of the new step settles in on a spring. */}
         <div key={picking ? 'pick' : phase} className="bar-swap">
@@ -3106,7 +3164,6 @@ export function JobPage() {
     </>
     )}
     </div>
-    </>
   );
 
   // v1.70 (PC audit З6): «Тихо» (no reminders of this car) said on the job itself — a crossed bell by its number (a PC).
@@ -3124,44 +3181,60 @@ export function JobPage() {
   // The day the car came (v0.88, the owner: «первоначальная дата должна сохраниться… какой день физически машина
   // приезжала»): always in sight — work continued later, the job closed and opened again, it stays the first one.
   const numberLine = [phase === 'booked' ? `№${b.order.number}` : activeInvoice(b.invoices) ? `№${b.order.number} · ${t('debt.workOn', { date: formatDate(b.order.arrivedAt ?? b.order.createdAt) })}` : `№${b.order.number} · ${formatDate(b.order.arrivedAt ?? b.order.createdAt)}`, b.order.copyOf ? t('jobCopy.of', { n: b.order.copyOf.number }) : ''].filter(Boolean).join(' · ');
+  // v1.125: what the job at the right of the board's list says at its foot — the total of what is open on its tab, as the row under the
+  // lines says it on the job's own screen (options to choose between, the recommendations — none).
+  const footTotal: PanelTotal | undefined =
+    picking || (!inv && (onAdvice || (onChosen && toChoose.length)))
+      ? undefined
+      : inv && (onChosen || onAdvice)
+        ? { label: t('job.total'), fils: inv.totalFils, note: inv.vatFils ? t('job.vatIn', { vat: formatAed(inv.vatFils, lang) }) : undefined }
+        : !onChosen
+          ? lines.length
+            ? { label: t('job.total'), fils: onDraft ? draftGross(b.order, b.items) : groupGross(b.order, b.items, openG), note: t(onDraft ? 'lg.draftAside' : 'lg.aside') }
+            : undefined
+          : live.length
+            ? { label: t(multiWork && !lgChoice ? 'lg.jobTotal' : 'job.total'), fils: sum.gross, note: sum.vat ? t('job.vatIn', { vat: formatAed(sum.vat, lang) }) : undefined }
+            : undefined;
+  // The VIN alone, one tap (v0.70) — small, under the car's name (v0.71, «переместить наверх под названием авто мелко»).
+  const vinLine =
+    !phone && !inPanel && (vin || b.vehicle.carCheck) ? (
+      <>
+        {vin && (
+          <button type="button" className="vin-line" onClick={() => void copyVin()} aria-label={t('job.copyVin')} data-vin-copy>
+            <span className="vin-line-text">VIN {vin}</span>
+            <IconCopy size={14} stroke={2} aria-hidden />
+          </button>
+        )}
+        {made && (
+          <span className="vin-made" data-vin-made={made}>
+            {t('made.line', { country: t(`country.${made}`) })}
+          </span>
+        )}
+        {/* The photo and the VIN say different cars (v0.89): the person chooses. */}
+        <CarCheckPill vehicle={b.vehicle} />
+      </>
+    ) : undefined;
+  const carTitle = (
+    <>
+      {[b.vehicle.make, b.vehicle.model].filter(Boolean).join(' ') || t('order.title')}{' '}
+      {b.vehicle.year && (
+        <Text span inherit c="dimmed" fw={500}>
+          {b.vehicle.year}
+        </Text>
+      )}
+    </>
+  );
   return (
     <>
+      {!inPanel && (
       <PageHeader
         back="/"
         // A phone (v1.108, note №120): the car's name and its number in the bar, the photo, the status, the customer, the plate and the
         // VIN right under it (JobHead.tsx); a PC — its toolbar.
         eyebrow={phone ? undefined : quietMark(numberLine)}
         under={phone ? numberLine : undefined}
-        // The VIN alone, one tap (v0.70) — small, under the car's name (v0.71, «переместить наверх под названием авто мелко»).
-        subtitle={
-          !phone && (vin || b.vehicle.carCheck) ? (
-            <>
-              {vin && (
-                <button type="button" className="vin-line" onClick={() => void copyVin()} aria-label={t('job.copyVin')} data-vin-copy>
-                  <span className="vin-line-text">VIN {vin}</span>
-                  <IconCopy size={14} stroke={2} aria-hidden />
-                </button>
-              )}
-              {made && (
-                <span className="vin-made" data-vin-made={made}>
-                  {t('made.line', { country: t(`country.${made}`) })}
-                </span>
-              )}
-              {/* The photo and the VIN say different cars (v0.89): the person chooses. */}
-              <CarCheckPill vehicle={b.vehicle} />
-            </>
-          ) : undefined
-        }
-        title={
-          <>
-            {[b.vehicle.make, b.vehicle.model].filter(Boolean).join(' ') || t('order.title')}{' '}
-            {b.vehicle.year && (
-              <Text span inherit c="dimmed" fw={500}>
-                {b.vehicle.year}
-              </Text>
-            )}
-          </>
-        }
+        subtitle={vinLine}
+        title={carTitle}
         right={
           <>
             {/* Shown to the customer (v0.67): the lock — on a PC in the head; on a phone a tile of «…» (v0.99, audit З34: the
@@ -3200,12 +3273,55 @@ export function JobPage() {
           </>
         }
       />
+      )}
 
       {phone ? (
         // On a phone: the car and whose it is, then the tabs and what they show (the job keeps a readable width).
         <div className="job-body" ref={bodyRef}>
           <JobHead b={b} vin={vin} open={open} onCopyVin={() => void copyVin()} onCustomer={() => setCustomerOpen(true)} onPlate={() => setPlateEdit(true)} />
+          {tabsRow}
           {panel}
+        </div>
+      ) : inPanel ? (
+        // v1.125: at the right of the PC board's list — the head and the foot stand, the lines and the car's facts scroll between them.
+        <div className="jp job-desk-main" ref={bodyRef} data-job-panel={oid}>
+          <PanelHead
+            title={carTitle}
+            plate={hasPlate(b.vehicle.plate) ? <PlateText plate={b.vehicle.plate} size="xs" /> : <NoPlateButton order={b.order} onType={() => setPlateEdit(true)} />}
+            who={who || (c.phone ? formatPhone(c.phone) : '')}
+            onWho={who || c.phone || open ? () => setCustomerOpen(true) : undefined}
+            number={quietMark(numberLine)}
+            tel={c.phone}
+            wa={waPhone ? (waLinked ? openChat : whatsappUrl(waPhone, '')) : undefined}
+            paper={tiles.find((x) => x.key === 'invoice') ?? tiles.find((x) => x.key === 'quote')}
+            onMore={() => setMore(true)}
+            route={`/orders/${oid}${params.size ? `?${params}` : ''}`}
+            onOpen={inPanel.open}
+          />
+          <div className="jp-body">
+            <div className="jp-main">
+              {tabsRow}
+              {tab === 'main' && (inv && onChosen ? amendBar : addBar)}
+              <div className="jp-scroll" data-jp-scroll={tab} tabIndex={-1}>
+                {panel}
+              </div>
+            </div>
+            <aside className="jp-side">
+              <CarCover order={b.order} make={b.vehicle.make} model={b.vehicle.model} hideEmpty={!open} />
+              {carStatus}
+              <CarCheckPill vehicle={b.vehicle} />
+              {carFacts}
+            </aside>
+          </div>
+          {tab === 'main' && (bar || footTotal) && (
+            <PanelFoot total={footTotal} full={picking}>
+              {bar && (
+                <div key={picking ? 'pick' : phase} className="bar-swap" data-still={(still && !picking) || undefined}>
+                  {bar}
+                </div>
+              )}
+            </PanelFoot>
+          )}
         </div>
       ) : (
         // On a PC (v0.41): the lines — or the notes — in a wide column; the car and the job's actions beside it.
@@ -3216,7 +3332,10 @@ export function JobPage() {
               <DeskTiles tiles={tiles} />
             </section>
           </aside>
-          <div className="job-desk-main">{panel}</div>
+          <div className="job-desk-main">
+            {tabsRow}
+            {panel}
+          </div>
         </div>
       )}
 
@@ -3377,7 +3496,7 @@ export function JobPage() {
             // Saved: «… открыт для правок · Отменить» has nothing to take back any more.
             if (amending) notifications.clean();
             haptic('success');
-            scrollToTop();
+            toTop();
             // (Audit 27/11: no sheet pops up here — the customer is often at the counter to pay; «Клиенту не сказано ·
             // Отправить» under the invoice says it, one tap.)
             return true;
@@ -3442,8 +3561,11 @@ export function JobPage() {
         color="red"
         onConfirm={() =>
           run(async () => {
-            await refuseAll(oid);
+            const were = b.items;
+            const left = await refuseAll(oid);
             haptic('light');
+            // (Beside the board's list, v1.125, the job closed goes and the next car takes its place: said which one went, with «Отменить».)
+            if (inPanel && left === 'closed') undoToast(t('job.refusedOne', { name: [b.vehicle.make, b.vehicle.model].filter(Boolean).join(' ') || t('payment.jobNo', { n: b.order.number }) }), t('common.undo'), () => void run(() => undoRefuse(oid, were)));
             return true;
           })
         }

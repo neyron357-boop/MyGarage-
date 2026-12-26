@@ -34,6 +34,8 @@ async function launch() {
   try {
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ru-RU' });
     await ctx.addInitScript(() => localStorage.setItem('mygarage.feedback', '0'));
+    // (v1.125: the board opens as «Список и машина» — this one looks at the cards)
+    await ctx.addInitScript(() => localStorage.getItem('mygarage.deskBoard') ?? localStorage.setItem('mygarage.deskBoard', '{"mode":"cards","looks":3}'));
     const page = await ctx.newPage();
     page.on('pageerror', (e) => errors.push(`page: ${e.message}`));
     page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && errors.push(`console: ${m.text()}`));

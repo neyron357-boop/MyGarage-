@@ -4,6 +4,8 @@ paths:
   - "app/src/ui/desk*"
   - "app/src/App.tsx"
   - "app/src/features/board/DeskBoard.tsx"
+  - "app/src/features/board/BoardSplit.tsx"
+  - "app/src/features/job/PanelParts.tsx"
   - "app/src/features/board/JobRow.tsx"
   - "app/src/features/board/jobFacts.ts"
   - "app/src/features/search/DeskPalette.tsx"

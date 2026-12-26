@@ -1159,7 +1159,9 @@ export function ScrollTabs({
     ro.observe(root);
     root.querySelectorAll(':scope > button').forEach((b) => ro.observe(b));
     if (!el) return () => ro.disconnect();
-    const left = el.offsetLeft - root.offsetLeft;
+    // (On a PC the strip is the tabs' own offset parent: their place is in it already — with its own taken off, the tab just chosen at the
+    // end of a long strip went out of sight.)
+    const left = desktop ? el.offsetLeft : el.offsetLeft - root.offsetLeft;
     if (left < root.scrollLeft + 8 || left + el.offsetWidth > root.scrollLeft + root.clientWidth - 8) {
       root.scrollTo({ left: Math.max(0, left - 24), behavior: 'smooth' });
     }

@@ -837,6 +837,8 @@ let current = null;
     await desk.addInitScript((s) => {
       localStorage.getItem('mygarage.feedback') ?? localStorage.setItem('mygarage.feedback', '0');
       localStorage.setItem('mygarage.scheme', s);
+      // (v1.125: the board opens as «Список и машина» — this one looks at the cards)
+      localStorage.getItem('mygarage.deskBoard') ?? localStorage.setItem('mygarage.deskBoard', '{"mode":"cards","looks":3}');
     }, scheme);
     const p = await desk.newPage();
     current = p;
