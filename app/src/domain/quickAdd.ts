@@ -45,13 +45,14 @@ const NEAR: Record<Suggestion['from'], number> = { car: 5, customer: 4, model: 3
 export function quickMatches(set: Suggestions | undefined, query: string, limit = 8): string[] {
   if (!set) return [];
   const q = query.trim();
-  if (!q) return pairSides(set.top, set.list).slice(0, limit);
+  if (!q) return pairSides(set.top.filter(offered), set.list).slice(0, limit);
   const tokens = tokenize(q);
   if (!tokens.length) return [];
   const terms = tokens.map((tk) => ({ tk, terms: expandToken(tk) }));
   const typed = normalizeText(q);
   const scored: { title: string; score: number }[] = [];
   for (const [title, s] of set.list) {
+    if (!offered(title)) continue;
     const x = indexText(`${title} ${s.titleEn ?? ''} ${s.titleRu ?? ''}`);
     if (!terms.every(({ tk, terms }) => matchToken(tk, terms, x))) continue;
     const own = normalizeText(title);
@@ -159,6 +160,10 @@ export function guessKind(title: string, sets?: { part: Suggestions; work: Sugge
   return { kind: 'part', sure: known };
 }
 const LABOUR = /^(LABOU?R|LABOUER|LABOUT|WORKMANSHIP|MAN ?HOURS?|ОПЛАТА ТРУДА|РАБОТА|РАБОТЫ|ТРУД)(?![A-ZА-ЯЁ0-9])/;
+/** A title that may be a suggestion: never a labour charge (v1.129, note №150: «в подсказках вообще не должно быть labour charge»). */
+function offered(title: string): boolean {
+  return !LABOUR.test(title);
+}
 
 export interface AutoMatch {
   title: string;
@@ -177,7 +182,7 @@ export function autoMatches(sets: { part: Suggestions; work: Suggestions; servic
   if (!q) {
     const all = [
       ...sets.part.top.map((title) => ({ title, from: 'part' as const, uses: sets.part.list.get(title)?.uses ?? 0 })),
-      ...sets.work.top.map((title) => ({ title, from: 'work' as const, uses: sets.work.list.get(title)?.uses ?? 0 })),
+      ...sets.work.top.filter(offered).map((title) => ({ title, from: 'work' as const, uses: sets.work.list.get(title)?.uses ?? 0 })),
     ];
     all.sort((a, b) => b.uses - a.uses || a.title.localeCompare(b.title));
     return uniq(all.map((x) => ({ title: x.title, kind: kindOf(x.title, x.from) }))).slice(0, limit);
@@ -220,6 +225,7 @@ function scoreMatches(set: Suggestions, query: string): { title: string; score: 
   const typed = normalizeText(query);
   const out: { title: string; score: number }[] = [];
   for (const [title, s] of set.list) {
+    if (!offered(title)) continue;
     const x = indexText(`${title} ${s.titleEn ?? ''} ${s.titleRu ?? ''}`);
     if (!terms.every(({ tk, terms }) => matchToken(tk, terms, x))) continue;
     const own = normalizeText(title);

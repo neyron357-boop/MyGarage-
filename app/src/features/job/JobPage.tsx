@@ -155,6 +155,7 @@ import { WarrantySheet, type CardTarget } from '../warranty/WarrantySheet';
 import { ClientDocsSheet, type DocsOf } from '../docs/ClientDocs';
 import { jobWarranties, wantsCard } from '../../services/warranties';
 import { markJobOpened } from '../../ui/recentJobs';
+import { LabourPin, LabourSheet } from './LabourPin';
 import { QuickAddSheet, type QuickKind } from './QuickAdd';
 import { ComplaintAi } from './ComplaintAi';
 import { offLabel } from './LineOff';
@@ -1388,6 +1389,8 @@ export function JobPage() {
     holdKeyboard();
     setQuick(k);
   };
+  // v1.129 (№150): the labour charge described by hand, from its place under the lines (LabourPin.tsx).
+  const [labourOpen, setLabourOpen] = useState(false);
   // «+ Цена» on a draft line (v0.81, PriceSheet.tsx): its row's price — a tap; its name — its card.
   const [priceFor, setPriceFor] = useState<OrderItem | null>(null);
   // «Поставщики» (v0.82): the parts to the suppliers that fit, picked in one sheet.
@@ -1700,6 +1703,9 @@ export function JobPage() {
   // unlocked on purpose; it is seen, copied, its documents sent, its money taken as ever.
   const jobLocked = orderLocked(b.order);
   const editable = open && !inv && !jobLocked;
+  // v1.129 (№150): no labour charge on the open group — its place under the lines; taken off (×) — not on this job.
+  const labourPin =
+    addable && editable && picked === null && !onAdvice && !onDraft && !b.order.labourOff && !b.order.imported && !optionsToChoose(b.items, b.order.quoteOptions).length && ![...listed, ...refusedLines].some((i) => i.kind === 'labor' && isLabourCharge(i.titleEn || i.titleRu || ''));
   // A job of a closed month of its customer (v0.69): nothing of it changes — the services refuse too.
   const lockedMonth = lockedMonthOf(b.order, b.invoices, b.customer);
   // The invoice is out, the job open: its lines can be changed (credit note, then a new invoice) — the car here or
@@ -2885,7 +2891,7 @@ export function JobPage() {
             {onDraft ? <span className="job-empty-said">{t('lg.draftEmpty')}</span> : b.order.complaint && <span className="job-empty-said">{b.order.complaint}</span>}
           </div>
         )}
-        {(lines.length > 0 || refusedLines.length > 0) && (
+        {(lines.length > 0 || refusedLines.length > 0 || labourPin) && (
           // `job-lines` (v1.22.2): the lines' own rhythm — the rows a breath taller than their square, the names a step smaller
           // (capitals), the history's panel where the words begin (`-marked`: after the marks' column too).
           <List animate={!picking} className={marked ? 'job-lines job-lines-marked' : 'job-lines'}>
@@ -2916,6 +2922,17 @@ export function JobPage() {
               />
             )}
             <FirstRows rows={lines.map(row)} />
+            {labourPin && (
+              <LabourPin
+                orderId={oid}
+                docLang={docLang}
+                marked={marked}
+                onOpen={() => {
+                  holdKeyboard();
+                  setLabourOpen(true);
+                }}
+              />
+            )}
             {discounts.length > 0 && discountRow(discounts[0], itemTitle(discounts[0], docLang), discounts.reduce((a, i) => a + itemAmounts(i).gross, 0), editable ? () => setDiscountOpen(true) : undefined)}
             {refusedLines.map(row)}
             {/* The quote's state (v0.81, the user's brief: «убрать автоматические уведомления «Нужно отправить цену».
@@ -3363,6 +3380,7 @@ export function JobPage() {
       <LazySheet opened={!!quickKind} warm={editable}>
         {(o) => <QuickAddSheet b={b} kind={quickKind ?? lastQuick.current} opened={o} onClose={() => setQuick(null)} suggestions={suggestions} group={multi ? openG : undefined} />}
       </LazySheet>
+      <LazySheet opened={labourOpen}>{(o) => <LabourSheet b={b} group={multi ? openG : undefined} opened={o} onClose={() => setLabourOpen(false)} />}</LazySheet>
       <LazySheet opened={askOpen === 'job'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} />}</LazySheet>
       <LazySheet opened={askOpen === 'draft'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} draft />}</LazySheet>
       <LazySheet opened={buyOpen === 'job'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} />}</LazySheet>

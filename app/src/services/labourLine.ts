@@ -5,7 +5,7 @@ import { activeInvoice } from '../domain/invoice';
 import { byPosition, lineName } from '../domain/items';
 import { withRemoved } from '../domain/bin';
 import { nowIso } from '../domain/dates';
-import { labourWords, plainLabour, workOfParts } from '../domain/labourName';
+import { labourWords, plainLabour, workOfParts, workSaid } from '../domain/labourName';
 import { labourGuess, type LabourJob } from '../domain/labourPrice';
 import { labourClassOf, labourPhrase, labourWork, listGuess, listPrice, ownRow, rateOf, LABOUR_WORKS, workOfLine, worksInWords, workToAsk, type LabourClass, type LabourRates, type LearntRates, type ListPrice, type PartLine } from '../domain/labourRates';
 import { likeJobs, type LearnJob, type LikeJob } from '../domain/labourLearn';
@@ -122,7 +122,12 @@ async function labourHistory(orderId = ''): Promise<LabourJob[]> {
   const jobs: LabourJob[] = [];
   const past: LearnJob[] = [];
   const said = new Map<string, number>();
-  for (const i of items) if (isCharge(i)) said.set(labourWords(i.titleEn || i.titleRu || ''), (said.get(labourWords(i.titleEn || i.titleRu || '')) ?? 0) + 1);
+  // (v1.129: plain labour words only — «LABOUR CHARGE FOR CHECKING», the most used, would name every job's charge by another job's work)
+  // (…and English ones: they are put as the English title)
+  for (const i of items) {
+    const title = i.titleEn ?? '';
+    if (isCharge(i) && plainLabour(title) && !/[а-яё]/i.test(title)) said.set(labourWords(title), (said.get(labourWords(title)) ?? 0) + 1);
+  }
   for (const o of orders) {
     if (o.stage === 'cancelled') continue;
     const lines = byJob.get(o.id) ?? [];
@@ -166,6 +171,30 @@ async function labourHistory(orderId = ''): Promise<LabourJob[]> {
 export async function usualLabourWords(): Promise<string> {
   await labourHistory();
   return history?.words || 'LABOUR CHARGES';
+}
+
+/** A labour charge wanted on this job, or kept off it (v1.129, №150: «возможность его убрать, потому что бывает работы без оплаты труда»). */
+export async function keepLabour(orderId: string, on: boolean): Promise<void> {
+  await db.orders.update(orderId, { labourOff: on ? undefined : true });
+}
+
+/** What a labour charge would cost with these words (v1.129): shown while they are typed. */
+export interface LabourPreview {
+  guess?: NonNullable<OrderItem['labourGuess']>;
+  /** Something in it neither the list nor the history knows: the garage's AI says its labour once the line is saved. */
+  asks: boolean;
+}
+
+/** The price of a labour charge not on the job yet: by the job's parts and what is typed of the work, as `settleLabour` would put it. */
+export async function labourPreview(orderId: string, text: string, group?: string): Promise<LabourPreview> {
+  const [order, all] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray()]);
+  if (!order) return { asks: false };
+  const items = linesOfGroup(order, all, group);
+  const said = workSaid(text);
+  if (!said && !partsOf(items).length) return { asks: false };
+  const line = { id: '', orderId, kind: 'labor', block: 'A', approvalState: 'draft', qty: 1, unitPriceFils: 0, titleEn: said ? `LABOUR CHARGES: ${said}` : 'LABOUR CHARGES', ...(said ? { ownName: true } : {}) } as OrderItem;
+  const { guess, before, unknown } = await priceOf(order, items, line);
+  return { ...(guess ? { guess } : {}), asks: unknown.length > 0 && before?.basis !== 'same' };
 }
 
 /**
@@ -254,10 +283,40 @@ function aiSum(i: OrderItem, names: string[]): number | undefined {
   return said.every((x) => x !== undefined && x >= 0) ? said.reduce<number>((s, x) => s + x!, 0) : undefined;
 }
 
+/** A labour charge's price as the app counts it (none — nothing says its labour), and the names the list does not know. */
+async function priceOf(order: Order, items: OrderItem[], line: OrderItem) {
+  const settings = await getSettings();
+  const rate = line.vatRateBp ?? settings.vatRateBp;
+  const vehicle = await db.vehicles.get(order.vehicleId);
+  const cls = labourClassOf(vehicle);
+  const { list, unknown } = await listed(items, line, cls, settings.labourRates);
+  // The parts the list does not know: the same part alone before — its labour then; else the AI's word for them (v1.85, asked after the
+  // line is saved — `labourUnknown`); else by the history, those alone (all of them: the history prices the job, as before v1.66).
+  const ctx = { orderId: order.id, vehicleId: order.vehicleId, customerId: order.customerId, make: vehicle?.make, model: vehicle?.model };
+  const before = list.unknown.length ? labourGuess(list.unknown, await labourHistory(order.id), ctx, rate, settings.pricesIncludeVat) : undefined;
+  const ai = before?.basis === 'same' ? undefined : aiSum(line, unknown);
+  const guess = listGuess(list, cls, ai === undefined ? before : { fils: ai, jobs: 0, ai: true }, rate, settings.pricesIncludeVat) ?? (ai === undefined ? before : undefined);
+  return { guess, before, unknown };
+}
+
+/** A charge that counts (v1.129): one taken off or refused stays among the lines, and stopped the price of the one put after it. */
+const liveCharge = (i: OrderItem) => isCharge(i) && i.approvalState !== 'cancelled' && i.approvalState !== 'declined';
+
+/**
+ * A described charge called otherwise (v1.129: its English name put, its spelling put right): what the AI said it costs is said of the
+ * new words too — else its price would go with the old ones. None — nothing to carry.
+ */
+export function labourSaidAs(was: OrderItem, now: OrderItem): Record<string, number> | undefined {
+  if (!was.labourSaid || !isCharge(was) || !isCharge(now)) return undefined;
+  const [from, to] = [was, now].map((i) => aiKey(workToAsk(ownWords(i))));
+  const fils = from ? was.labourSaid[from] : undefined;
+  return fils === undefined || !to || was.labourSaid[to] !== undefined ? undefined : { ...was.labourSaid, [to]: fils };
+}
+
 /** True — it changed the lines. */
 async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
   const orderId = order.id;
-  const charges = items.filter(isCharge);
+  const charges = items.filter(liveCharge);
   if (!charges.length) return false;
   const parts = partsOf(items);
 
@@ -278,17 +337,7 @@ async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
 
   // Its price from the price list (v1.66) and the history, while it is the app's.
   if (!lone || !priced(lone) || (!parts.length && !ownWords(lone))) return false;
-  const settings = await getSettings();
-  const rate = lone.vatRateBp ?? settings.vatRateBp;
-  const vehicle = await db.vehicles.get(order.vehicleId);
-  const cls = labourClassOf(vehicle);
-  const { list, unknown } = await listed(items, lone, cls, settings.labourRates);
-  // The parts the list does not know: the same part alone before — its labour then; else the AI's word for them (v1.85, asked after the
-  // line is saved — `labourUnknown`); else by the history, those alone (all of them: the history prices the job, as before v1.66).
-  const ctx = { orderId, vehicleId: order.vehicleId, customerId: order.customerId, make: vehicle?.make, model: vehicle?.model };
-  const before = list.unknown.length ? labourGuess(list.unknown, await labourHistory(orderId), ctx, rate, settings.pricesIncludeVat) : undefined;
-  const ai = before?.basis === 'same' ? undefined : aiSum(lone, unknown);
-  const guess = listGuess(list, cls, ai === undefined ? before : { fils: ai, jobs: 0, ai: true }, rate, settings.pricesIncludeVat) ?? (ai === undefined ? before : undefined);
+  const { guess } = await priceOf(order, items, lone);
   if (!guess) {
     // What it was priced for is gone and nothing says the new work's labour (v1.85): no price of the other work left on it — «+ Цена».
     if (!lone.labourGuess || !lone.unitPriceFils) return false;
@@ -331,7 +380,7 @@ export async function labourUnknown(orderId: string): Promise<LabourUnknown[]> {
   if (!order || order.stage === 'closed' || order.stage === 'cancelled' || activeInvoice(invoices)) return [];
   const out: LabourUnknown[] = [];
   for (const items of linesByGroup(order, all)) {
-    const charges = items.filter(isCharge);
+    const charges = items.filter(liveCharge);
     const lone = charges.length === 1 ? charges[0] : undefined;
     if (!lone || !priced(lone)) continue;
     const settings = await getSettings();

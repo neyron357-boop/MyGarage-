@@ -1787,6 +1787,7 @@ export const en: typeof ru = {
   job: {
     addedLine: 'Added: {{name}}',
     labourGone: 'Labour charge taken off',
+    labourPin: { name: 'LABOUR CHARGE', describe: 'Describe', off: 'No labour charge', title: 'Labour charge', what: 'What work', example: 'Water pump replacement', byAi: 'The AI will price it' },
     byReply: 'reply · {{who}} · {{time}}',
     priceMovedBy: 'Price updated from {{who}}’s reply',
     priceMovedByAny: 'Price updated from a supplier’s reply',

@@ -4841,3 +4841,8 @@ html.desk .job-sums-sum {
     background: color-mix(in srgb, var(--app-press) 50%, transparent);
   }
 }
+
+/* v1.129: the labour charge's place as tall as the lines above it. */
+html.desk .labour-pin-left {
+  padding: 4px 0;
+}

@@ -98,7 +98,7 @@ const key = (s?: string) => (s ?? '').toLowerCase().replace(/[^a-zа-яё0-9]+/g
 
 /** The labour charge itself, not a named job: a title that starts with the word for labour. */
 export function isLabourCharge(title: string): boolean {
-  return /^(LABOU?R|LABOUER|LABOUT|WORKMANSHIP|MAN ?HOURS?|РАБОТА|РАБОТЫ|ТРУД)(?![A-ZА-ЯЁ0-9])/.test(lineName(title.trim()));
+  return /^(LABOU?R|LABOUER|LABOUT|WORKMANSHIP|MAN ?HOURS?|ОПЛАТА ТРУДА|РАБОТА|РАБОТЫ|ТРУД)(?![A-ZА-ЯЁ0-9])/.test(lineName(title.trim()));
 }
 
 /** How near a job is to this one: 5 — this car, 4 — this customer, 3 — the same model, 2 — the same make, 1 — any. */
@@ -169,12 +169,10 @@ export function buildSuggestions(lines: HistLine[], jobs: Map<string, HistJob>, 
       .slice(0, 12)
       .map(([k]) => k),
   });
-  return {
-    labor: pack(maps.work, isLabourCharge),
-    service: pack(maps.work, (t) => !isLabourCharge(t)),
-    part: pack(maps.part),
-    work: pack(maps.work),
-  };
+  // v1.129 (note №150, the owner: «в подсказках оплата труда не нужны!»): a labour charge is offered nowhere — it has its own place under
+  // the lines (features/job/LabourPin.tsx). The history still knows its titles (`list`: what kind a typed name is).
+  const work = pack(maps.work, (t) => !isLabourCharge(t));
+  return { labor: { list: maps.work, top: [] }, service: work, part: pack(maps.part), work };
 }
 
 /**

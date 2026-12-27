@@ -20,9 +20,9 @@ import { syncLabourNames } from './labourName';
 import { ensureFollowUps, ensureLabourLine } from './estimate';
 import { FOLLOW_NEEDS, followScopes, followUnknown, nameOf, type FollowNeed } from '../domain/followUps';
 import { liveLines } from '../domain/flow';
-import { LABOUR_AI_V, namedByParts, partNames, partsKey } from '../domain/labourName';
+import { LABOUR_AI_V, LABOUR_JOIN, labourWords, namedByParts, partNames, partsKey, plainLabour, workSaid } from '../domain/labourName';
 import { linesByGroup } from '../domain/lineGroups';
-import { keepLabourSaid, labourUnknown } from './labourLine';
+import { keepLabourSaid, labourSaidAs, labourUnknown } from './labourLine';
 import { tFor } from '../i18n';
 
 /*
@@ -419,6 +419,23 @@ export function aiFixPartName(itemId: string, { quiet = false }: { quiet?: boole
     // not the labour charge named by the parts.
     if (!item || item.kind === 'discount' || namedByParts(item) || item.approvalState !== 'draft' || !typed || item.aiName?.from === typed || item.aiName?.to === typed) return false;
     const russian = !!item.titleRu;
+    // v1.129 (№150): a labour charge described by hand — only what the work is goes to the AI; its labour words stay before it (without
+    // them it would be a service).
+    const said = item.kind === 'labor' && plainLabour(typed) && typed.includes(':') ? workSaid(typed) : '';
+    if (said) {
+      // (the dictionary first, as for any line)
+      const m = matchPartName(said);
+      let own: { title?: string; english?: string } = { ...(m.changed && m.fixed !== said ? { title: m.fixed } : {}), ...(russian && !item.titleEn && m.english ? { english: m.english } : {}) };
+      if (!m.known) {
+        if (!aiOn()) return false;
+        const car = await carOf(item);
+        own = nameFix(said, await askAi<AiName>('part-name', { name: said, make: car?.make ?? '', model: car?.model ?? '', year: car?.year ?? '' }, `name:${itemId}`), !!item.titleEn);
+      }
+      return putName(itemId, typed, russian, {
+        ...(own.title ? { title: `${labourWords(typed)}${LABOUR_JOIN}${own.title}` } : {}),
+        ...(own.english ? { english: `LABOUR CHARGES${LABOUR_JOIN}${own.english}` } : {}),
+      }, undefined, quiet);
+    }
     const was = lineName(typed.trim());
     let fix: { title?: string; english?: string } | undefined;
     // v0.91.7: a kind the app only guessed (one «Добавить» for every kind) — the AI is asked whatever the dictionary knows.
@@ -462,46 +479,55 @@ export function aiFixPartName(itemId: string, { quiet = false }: { quiet?: boole
         }
       }
     }
-    const now = await db.items.get(itemId);
-    if (!now || now.approvalState !== 'draft' || (now.titleRu || now.titleEn) !== typed) return false;
-    const patch: Partial<OrderItem> = { aiName: { from: typed, to: fix.title ?? typed, at: nowIso() } };
-    // The kind put right (a guess of the app; not changed since): a part or work; the guess's mark goes either way.
-    if (now.autoKind) {
-      patch.autoKind = undefined;
-      if (kind && kind !== now.kind) patch.kind = kind;
-    }
-    if (fix.title) patch[russian ? 'titleRu' : 'titleEn'] = fix.title;
-    if (fix.english) patch.titleEn = fix.english;
-    await db.items.update(itemId, patch);
-    lookedNow({ id: itemId, aiName: patch.aiName, titleEn: patch.titleEn ?? now.titleEn, titleRu: patch.titleRu ?? now.titleRu });
-    // The part's name put right — the labour charge says it so (v0.80). A part that is work after all (v0.91.7) — the
-    // labour line follows the parts (it comes with the first part, a line of its own without any goes).
-    if (patch.kind === 'part') await ensureLabourLine(now.orderId);
-    // v1.76: its name put right — the services it brings (a typo «TIE RAD END» now known as a tie rod's end)
-    else if (fix.title || fix.english) await ensureFollowUps(now.orderId);
-    if (fix.title || fix.english || patch.kind) await syncLabourNames(now.orderId);
-    if ((fix.title || fix.english) && !quiet) {
-      const before = { titleRu: now.titleRu, titleEn: now.titleEn };
-      // Said as the line now shows it: in the job's documents' language (an English name, once there is one).
-      const lang = (await db.orders.get(now.orderId))?.docLanguage ?? 'en';
-      notify({
-        kind: 'name',
-        itemId,
-        from: itemTitle(now, lang),
-        to: itemTitle({ ...now, ...patch }, lang),
-        undo: async () => {
-          const cur = await db.items.get(itemId);
-          if (!cur || cur.approvalState !== 'draft') return;
-          // The name as typed comes back — and is not asked about again.
-          const aiName = { from: typed, to: typed, at: nowIso() };
-          await db.items.update(itemId, { titleRu: before.titleRu, titleEn: before.titleEn, aiName });
-          lookedNow({ id: itemId, aiName, titleEn: before.titleEn, titleRu: before.titleRu });
-          await syncLabourNames(cur.orderId);
-        },
-      });
-    }
-    return !!(fix.title || fix.english);
+    return putName(itemId, typed, russian, fix, kind, quiet);
   });
+}
+
+/** A line's name put right (the dictionary's or the AI's word), while it is still a draft called as it was asked about. */
+async function putName(itemId: string, typed: string, russian: boolean, fix: { title?: string; english?: string }, kind: 'part' | 'labor' | undefined, quiet: boolean): Promise<boolean> {
+  const now = await db.items.get(itemId);
+  if (!now || now.approvalState !== 'draft' || (now.titleRu || now.titleEn) !== typed) return false;
+  const patch: Partial<OrderItem> = { aiName: { from: typed, to: fix.title ?? typed, at: nowIso() } };
+  // The kind put right (a guess of the app; not changed since): a part or work; the guess's mark goes either way.
+  if (now.autoKind) {
+    patch.autoKind = undefined;
+    if (kind && kind !== now.kind) patch.kind = kind;
+  }
+  if (fix.title) patch[russian ? 'titleRu' : 'titleEn'] = fix.title;
+  if (fix.english) patch.titleEn = fix.english;
+  const labourSaid = labourSaidAs(now, { ...now, ...patch });
+  if (labourSaid) patch.labourSaid = labourSaid;
+  await db.items.update(itemId, patch);
+  lookedNow({ id: itemId, aiName: patch.aiName, titleEn: patch.titleEn ?? now.titleEn, titleRu: patch.titleRu ?? now.titleRu });
+  // The part's name put right — the labour charge says it so (v0.80). A part that is work after all (v0.91.7) — the
+  // labour line follows the parts (it comes with the first part, a line of its own without any goes).
+  if (patch.kind === 'part') await ensureLabourLine(now.orderId);
+  // v1.76: its name put right — the services it brings (a typo «TIE RAD END» now known as a tie rod's end)
+  else if (fix.title || fix.english) await ensureFollowUps(now.orderId);
+  if (fix.title || fix.english || patch.kind) await syncLabourNames(now.orderId);
+  if ((fix.title || fix.english) && !quiet) {
+    const before = { titleRu: now.titleRu, titleEn: now.titleEn };
+    // Said as the line now shows it: in the job's documents' language (an English name, once there is one).
+    const lang = (await db.orders.get(now.orderId))?.docLanguage ?? 'en';
+    notify({
+      kind: 'name',
+      itemId,
+      from: itemTitle(now, lang),
+      to: itemTitle({ ...now, ...patch }, lang),
+      undo: async () => {
+        const cur = await db.items.get(itemId);
+        if (!cur || cur.approvalState !== 'draft') return;
+        // The name as typed comes back — and is not asked about again.
+        const aiName = { from: typed, to: typed, at: nowIso() };
+        // (v1.129: a described labour charge keeps what the AI said it costs — its words as typed have it too)
+        const said = labourSaidAs(cur, { ...cur, ...before });
+        await db.items.update(itemId, { titleRu: before.titleRu, titleEn: before.titleEn, aiName, ...(said ? { labourSaid: said } : {}) });
+        lookedNow({ id: itemId, aiName, titleEn: before.titleEn, titleRu: before.titleRu });
+        await syncLabourNames(cur.orderId);
+      },
+    });
+  }
+  return !!(fix.title || fix.english);
 }
 
 /**
@@ -564,14 +590,16 @@ export function aiAfterLine(itemId: string) {
     // v1.19.5: a look that failed (the AI away) is remembered here — `sweepNames` asks again for it, and for nothing else
     if ((await aiFixPartName(itemId)) === undefined) namePending(itemId, true);
     else namePending(itemId, false);
-    // v1.33: its description too
-    await aiFixDetail(itemId);
     const item = await db.items.get(itemId);
-    // v1.76: a line the rules do not know — the services it needs after it (an alignment, a skimming, the AC's gas)
-    if (item) await aiFollowUps(item.orderId);
-    if (item) await aiLabourName(item.orderId);
-    // v1.85: the labour of what the garage's price list does not know
-    if (item) await aiLabourPrice(item.orderId);
+    // v1.129 (№150: «быстро сформировался описания работ по ИИ»): the labour charge's words and price do not wait for the rest —
+    // they come of the parts' names alone.
+    await Promise.all([
+      // v1.33: its description too; v1.76: a line the rules do not know — the services it needs after it (an alignment, a skimming…)
+      aiFixDetail(itemId).then(() => (item ? aiFollowUps(item.orderId) : undefined)),
+      item && aiLabourName(item.orderId),
+      // v1.85: the labour of what the garage's price list does not know
+      item && aiLabourPrice(item.orderId),
+    ]);
   })();
 }
 
@@ -754,29 +782,39 @@ export function aiLabourName(orderId: string): Promise<boolean | undefined> {
       return order ? linesByGroup(order, items) : [items];
     };
     let put = false;
-    for (const lines of await groupsNow()) {
-      const charges = lines.filter(namedByParts);
-      const parts = partNames(lines, 'en');
-      if (!charges.length || !parts.length) continue;
-      const key = partsKey(lines);
-      if (charges.every((c) => c.labourAi?.parts === key && c.labourAi.v === LABOUR_AI_V)) continue;
-      // (not a service the parts brought by themselves — v1.76: an alignment is its own line, not the labour's words)
-      const work = liveLines(lines)
-        .filter((i) => i.kind !== 'part' && i.kind !== 'discount' && !namedByParts(i) && !i.follow)
-        .map((i) => lineName((i.titleEn || i.titleRu || '').trim()))
-        .filter(Boolean);
-      const r = await askAi<{ text: string; v?: number }>('labour', { parts, work }, `labour:${orderId}`);
-      const text = lineName(String(r?.text ?? '').trim()).slice(0, 80);
-      if (!text) continue;
-      // The same group's lines now: its parts as they were asked about.
-      const now = (await groupsNow()).find((g) => g.some((i) => charges.some((c) => c.id === i.id)));
-      if (!now || partsKey(now) !== key) continue;
-      // (the server's version: a server not restarted since says it the old way — asked again once it is)
-      const v = typeof r?.v === 'number' ? r.v : undefined;
-      // (the same words again — nothing written, nothing counted)
-      const fresh = now.filter(namedByParts).filter((c) => c.labourAi?.parts !== key || c.labourAi.text !== text || c.labourAi.v !== v);
-      for (const c of fresh) await db.items.update(c.id, { labourAi: { parts: key, text, ...(v ? { v } : {}) } });
-      if (fresh.length) put = true;
+    // v1.129 (№150): parts added while it was asked (three in a row) — asked again for them all; until then such an answer was dropped and
+    // the charge stayed a bare list of its parts. The same parts — once.
+    const asked = new Set<string>();
+    for (let pass = 0; pass < 3; pass++) {
+      const before = asked.size;
+      for (const lines of await groupsNow()) {
+        const charges = lines.filter(namedByParts);
+        const parts = partNames(lines, 'en');
+        if (!charges.length || !parts.length) continue;
+        const key = partsKey(lines);
+        if (charges.every((c) => c.labourAi?.parts === key && c.labourAi.v === LABOUR_AI_V)) continue;
+        const ask = `${charges[0].id}|${key}`;
+        if (asked.has(ask)) continue;
+        asked.add(ask);
+        // (not a service the parts brought by themselves — v1.76: an alignment is its own line, not the labour's words)
+        const work = liveLines(lines)
+          .filter((i) => i.kind !== 'part' && i.kind !== 'discount' && !namedByParts(i) && !i.follow)
+          .map((i) => lineName((i.titleEn || i.titleRu || '').trim()))
+          .filter(Boolean);
+        const r = await askAi<{ text: string; v?: number }>('labour', { parts, work }, `labour:${orderId}`);
+        const text = lineName(String(r?.text ?? '').trim()).slice(0, 80);
+        if (!text) continue;
+        // The same group's lines now: its parts as they were asked about.
+        const now = (await groupsNow()).find((g) => g.some((i) => charges.some((c) => c.id === i.id)));
+        if (!now || partsKey(now) !== key) continue;
+        // (the server's version: a server not restarted since says it the old way — asked again once it is)
+        const v = typeof r?.v === 'number' ? r.v : undefined;
+        // (the same words again — nothing written, nothing counted)
+        const fresh = now.filter(namedByParts).filter((c) => c.labourAi?.parts !== key || c.labourAi.text !== text || c.labourAi.v !== v);
+        for (const c of fresh) await db.items.update(c.id, { labourAi: { parts: key, text, ...(v ? { v } : {}) } });
+        if (fresh.length) put = true;
+      }
+      if (asked.size === before) break;
     }
     if (!put) return false;
     await syncLabourNames(orderId);

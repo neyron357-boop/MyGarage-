@@ -35,6 +35,7 @@ import { aiGroupPhotos, aiOn, notifyAi } from './ai';
 import { claimWork, LEASE_MS, releaseClaim } from './claim';
 import { madeJob, undoMade } from './aiJobUndo';
 import { addItem, updateItem } from './estimate';
+import { placeLabourLast } from './labourLine';
 import { removeLines } from './flow';
 import { checkIn } from './orders';
 import { getSettings } from './settings';
@@ -351,6 +352,7 @@ async function putOil(r: OilRead, p: PhotoPiece, chat: string): Promise<number> 
   const title = oilTitle(r, items);
   const price = servicePriceFor(servicePrices(items, jobs, { lang: 'en', orderId: job.id, vehicleId: job.vehicleId, customerId: job.customerId, make: v?.make, model: v?.model, type: v?.type }), title);
   const item = await muteLocalWrites(() => addItem(job.id, { kind: 'labor', block: 'A', qty: 1, titleEn: title, ...(detail ? { detail } : {}), ...(price ? servicePatch(price) : {}), fromPhoto: mark }));
+  await muteLocalWrites(() => placeLabourLast(job.id));
   const whole = made ? await madeJob(job.id) : undefined;
   notifyAi({
     kind: 'oil',
@@ -409,6 +411,7 @@ async function putWash(r: WashRead, p: PhotoPiece, chat: string): Promise<number
   const item = await muteLocalWrites(() =>
     addItem(job.id, { kind: 'labor', block: 'A', qty: 1, titleEn: words.caption.trim() || 'CAR WASH', unitPriceFils, costPriceFils: costFils, ...(detail ? { detail } : {}), fromPhoto: mark }),
   );
+  await muteLocalWrites(() => placeLabourLast(job.id));
   notifyAi({ kind: 'wash', ...said, line: item.titleEn ?? '', detail, undo: async () => void (await removeLines([item.id])) });
   return 1;
 }

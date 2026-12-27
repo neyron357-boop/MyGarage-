@@ -99,9 +99,12 @@ describe('one «Добавить» for every kind (v0.91.7)', () => {
       { title: 'FRONT BRAKE PADS', kind: 'part' },
     ]);
     expect(autoMatches(sets, 'head').map((x) => x.title)).toEqual(['HEADLIGHT LH', 'HEADLIGHT RH']);
-    expect(autoMatches(sets, 'labor')).toEqual([{ title: 'LABOR CHARGE', kind: 'labor' }]);
+    // A labour charge is no suggestion (v1.129, №150) — typed whole, it is still known as one.
+    expect(autoMatches(sets, 'labor')).toEqual([]);
+    expect(quickMatches(sets.work, 'labor')).toEqual([]);
+    expect(guessKind('LABOR CHARGE', sets)).toEqual({ kind: 'labor', sure: true });
     // Nothing typed: the most used of both.
-    expect(autoMatches(sets, '', 3).map((x) => x.title)).toEqual(['OIL FILTER', 'LABOR CHARGE', 'FRONT BRAKE PADS']);
+    expect(autoMatches(sets, '', 3).map((x) => x.title)).not.toContain('LABOR CHARGE');
     // «BRAKS» found nothing; «BRAKE» (put right) did.
     expect(autoMatches(sets, 'braks', 8, 'BRAKE').map((x) => x.title)).toContain('FRONT BRAKE PADS');
   });

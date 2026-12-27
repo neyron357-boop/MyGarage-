@@ -494,6 +494,8 @@ export async function restoreLines(items: OrderItem[]): Promise<void> {
   await syncDiscount(items[0].orderId);
   await syncLabourNames(items[0].orderId);
   await ensureFollowUps(items[0].orderId);
+  // v1.129: «Отменить» of a labour charge taken off — wanted on this job again.
+  if (order?.labourOff && items.some((i) => isCharge(i) && !isApart(order, i.group))) await db.orders.update(order.id, { labourOff: undefined });
   await syncStage(items[0].orderId);
 }
 
@@ -528,6 +530,8 @@ export async function restoreFromBin(orderId: string, ids: string[]): Promise<nu
     const offChanged = (followOff?.length ?? 0) !== (job.followOff?.length ?? 0);
     if (deleted.length || offChanged) await db.orders.update(orderId, { ...(deleted.length ? { removedLines: withoutRemoved(job, deleted) } : {}), ...(offChanged ? { followOff: followOff?.length ? followOff : undefined } : {}) });
   });
+  // v1.129 (№150): its labour charge brought back — wanted on this job after all.
+  if (job.labourOff && back.some((l) => isCharge(l.item) && !isApart(job, l.item.group))) await db.orders.update(orderId, { labourOff: undefined });
   await syncDiscount(orderId);
   await syncLabourNames(orderId);
   await ensureFollowUps(orderId);

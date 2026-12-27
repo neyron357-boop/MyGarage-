@@ -22,6 +22,15 @@ export const labourWords = (title: string): string => lineName(title.split(':')[
 /** A name of plain labour words, with or without the parts after them. */
 export const plainLabour = (title: string): boolean => PLAIN.test(labourWords(title));
 
+/** The labour words a typed charge begins with («LABOUR CHARGE FOR», «ОПЛАТА ТРУДА:»). */
+const HEAD = /^(?:(?:LABOU?R|LABOUER|LABOUT)(?: (?:CHARGES?|COSTS?|FEES?))?|WORKMANSHIP|MAN ?HOURS?|ОПЛАТА ТРУДА|ТРУД|РАБОТА|РАБОТЫ)(?![A-ZА-ЯЁ0-9])\s*(?:FOR(?![A-Z])|ЗА(?![А-ЯЁ]))?\s*[:\-–—]*\s*/;
+
+/**
+ * What a labour charge typed by hand is for, in the manager's own words (v1.129, note №150): «LABOUR CHARGE FOR WIPER MOTOR», «WIPER
+ * MOTOR» — «WIPER MOTOR». Plain labour words — nothing.
+ */
+export const workSaid = (text: string): string => lineName(text.trim()).replace(HEAD, '').trim();
+
 /** What is left of «BEARING (ORIGINAL)» without its kind. */
 const EMPTY_BRACKETS = /\s*\([\s,/·-]*\)/g;
 /** Which kind of a part a name says (v0.90: an original and its copy side by side are one part to the labour charge). */

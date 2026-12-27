@@ -11,7 +11,7 @@ import { lineFigures } from '../../domain/lineFigures';
 import { lineFilled } from '../../domain/lineFilled';
 import { enteredPrice, priceFromEntered, rateFor, vatModeOf, type VatMode } from '../../domain/vat';
 import { servicePrices } from '../../domain/servicePrice';
-import { buildSuggestions, withBought, type HistJob, type PriceContext, type PriceListLine, type Suggestion, type Suggestions, type SuggestionSet } from '../../domain/linePrices';
+import { isLabourCharge, buildSuggestions, withBought, type HistJob, type PriceContext, type PriceListLine, type Suggestion, type Suggestions, type SuggestionSet } from '../../domain/linePrices';
 import type { JobTemplate, OrderItem, Outsource, PartOffer, PricePoint, RelatedRule, Supplier } from '../../domain/types';
 import { buildTogether } from '../../domain/together';
 import { aiAfterLine } from '../../services/ai';
@@ -332,7 +332,7 @@ export function LineSheet({
       setTyping(false);
     }
   }
-  const names = useMemo(() => [...(suggestions?.list.keys() ?? [])], [suggestions]);
+  const names = useMemo(() => [...(suggestions?.list.keys() ?? [])].filter((name) => !isLabourCharge(name)), [suggestions]);
   /**
    * One tap on a frequent line: its name — without a price (v1.69, PC audit З2: a suggestion put the history's or the price
    * list's price into a line with none, as the owner had said no to in v1.62 — «а я ещё актуальную цену не разузнал»). The

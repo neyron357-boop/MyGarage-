@@ -13128,3 +13128,45 @@ html:not(.desk) .job-lines .price-add {
   -webkit-line-clamp: 2;
   overflow: hidden;
 }
+
+/* The labour charge's place under the job's lines (v1.129, note №150): a line's own shape, quieter — nothing is on the job yet. */
+.labour-pin-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.labour-pin-name {
+  color: var(--app-label-2);
+}
+.labour-pin-right {
+  display: inline-flex;
+  align-items: center;
+  margin-right: -12px;
+}
+.price-add.labour-pin-add {
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+  color: var(--mantine-color-text);
+}
+.labour-pin-x {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-label-3);
+  cursor: pointer;
+}
+.labour-pin-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+@media (max-width: 359px) {
+  .labour-pin-word {
+    display: none;
+  }
+}

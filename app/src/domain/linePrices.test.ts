@@ -71,17 +71,17 @@ describe('which lines come first', () => {
 });
 
 describe('labour and services', () => {
-  it('the labour sheet offers the labour charges; the services everything else that is not a part', () => {
+  it('a labour charge is offered nowhere (v1.129, №150); the services everything that is not a part', () => {
     const lines = [line('any', 'Labour charges', 45_000, '2026-11-01'), line('any', 'Change oil & filter', 20_000, '2026-11-01'), line('any', 'Car wash', 18_000, '2026-11-01'), line('any', 'Oil filter', 3_000, '2026-11-01', { kind: 'part' })];
     const set = buildSuggestions(lines, jobs, [], ctx);
-    expect(set.labor.top).toEqual(['LABOUR CHARGES']);
+    expect(set.labor.top).toEqual([]);
     expect(set.service.top.sort()).toEqual(['CAR WASH', 'CHANGE OIL & FILTER']);
-    expect(set.work.top).toHaveLength(3);
-    // Typed, any of them is found in either sheet.
-    expect(set.labor.list.has('CAR WASH') && set.service.list.has('LABOUR CHARGES')).toBe(true);
+    expect(set.work.top.sort()).toEqual(['CAR WASH', 'CHANGE OIL & FILTER']);
+    // Its title is still known: what kind a typed name is.
+    expect(set.labor.list.has('CAR WASH') && set.work.list.has('LABOUR CHARGES')).toBe(true);
   });
   it('knows a labour charge by its first word', () => {
-    expect(['LABOUR CHARGES', 'labor', 'Labouer charge', 'Работа мастера', 'MAN HOURS 2'].every(isLabourCharge)).toBe(true);
+    expect(['LABOUR CHARGES', 'labor', 'Labouer charge', 'Работа мастера', 'Оплата труда: замена насоса', 'MAN HOURS 2'].every(isLabourCharge)).toBe(true);
     expect(['DOOR HANDLE REPAIR WITH LABOUR', 'LABOURER', 'CHANGE OIL', 'ЗАМЕНА МАСЛА'].some(isLabourCharge)).toBe(false);
   });
 });
