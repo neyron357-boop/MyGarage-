@@ -14,7 +14,7 @@ import { papersWithInvoicePdf } from '../../services/documents';
 import { cardBlob, mediaBlob } from '../../services/media';
 import { paidSignatureOf } from '../../services/paidSign';
 import { onScanChoice, paperKindOf, scanChoice, type PaperKind } from '../../services/paperScan';
-import { proofsOf } from '../../services/proofs';
+import { entryProofs } from '../../services/proofs';
 import { copyText } from '../../ui/clipboard';
 import { haptic } from '../../ui/haptics';
 import { useLang, useScreenLiveQuery } from '../../ui/hooks';
@@ -37,7 +37,7 @@ export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: 
     const vehicleId = order?.vehicleId ?? entry.vehicleId;
     const customerId = order?.customerId ?? entry.customerId;
     const [proofs, vehicle, customer, invoices, sig] = await Promise.all([
-      proofsOf(entry.id),
+      entryProofs(entry),
       vehicleId ? db.vehicles.get(vehicleId) : undefined,
       customerId ? db.customers.get(customerId) : undefined,
       // v1.68: an expense on a job too — its papers and the job's invoice go as one file.
@@ -46,7 +46,7 @@ export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: 
       entry.kind === 'out' ? paidSignatureOf(entry.id) : undefined,
     ]);
     return { proofIds: proofs.map((m) => m.id), proofKinds: proofs.map((m) => paperKindOf(m)) as (PaperKind | undefined)[], order, vehicle, customer, invoiceId: activeInvoice(invoices)?.id, signatureId: sig?.id };
-  }, [entry.id, entry.orderId, entry.vehicleId, entry.customerId, entry.kind]);
+  }, [entry.id, entry.orderId, entry.vehicleId, entry.customerId, entry.kind, entry.credit?.expenseId]);
   const [files, setFiles] = useState<File[]>();
   // «Скан» / «Фото» picked for a photo (v1.67) — its file follows.
   const [picked, setPicked] = useState(0);

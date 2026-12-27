@@ -5229,6 +5229,8 @@ export const en: typeof ru = {
     aiTitle: 'Labour charge',
     aiFor: 'AI estimate: {{what}}',
     byListTitle: 'Labour by the garage price list',
+    time: '{{time}} of work',
+    timeTitle: 'AI estimate: hands-on time of one mechanic — without waiting for parts or work done elsewhere',
     how: 'How it was priced',
     pieces: '×\u00a0{{n}}',
     shared: 'same place',

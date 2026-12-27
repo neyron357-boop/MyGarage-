@@ -36,6 +36,9 @@ const EMPTY_BRACKETS = /\s*\([\s,/·-]*\)/g;
 /** Which kind of a part a name says (v0.90: an original and its copy side by side are one part to the labour charge). */
 const KIND_WORDS = /\s*(?<![A-ZА-ЯЁ])(ORIGINAL|GENUINE|OEM|DUPLICATE|AFTERMARKET|COPY|ОРИГИНАЛ|КОПИЯ|ДУБЛИКАТ)(?![A-ZА-ЯЁ])/g;
 
+/** A part's name without its kind («WHEEL BEARING (ORIGINAL)» — «WHEEL BEARING»). */
+export const bareName = (name: string): string => name.replace(KIND_WORDS, '').replace(EMPTY_BRACKETS, '').trim();
+
 /** The job's parts by name, in the lines' order, each once (the language asked, else the other). */
 export function partNames(items: OrderItem[], lang: 'en' | 'ru'): string[] {
   const out: string[] = [];
@@ -43,7 +46,7 @@ export function partNames(items: OrderItem[], lang: 'en' | 'ru'): string[] {
     .filter((i) => i.kind === 'part')
     .sort(byPosition);
   for (const p of parts) {
-    const name = lineName(((lang === 'ru' ? p.titleRu || p.titleEn : p.titleEn || p.titleRu) ?? '').trim()).replace(KIND_WORDS, '').replace(EMPTY_BRACKETS, '').trim();
+    const name = bareName(lineName(((lang === 'ru' ? p.titleRu || p.titleEn : p.titleEn || p.titleRu) ?? '').trim()));
     if (name && !out.includes(name)) out.push(name);
   }
   return out;

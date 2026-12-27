@@ -38,6 +38,28 @@ export async function proofsOf(entryId: string): Promise<Media[]> {
   return (await db.media.where('ownerId').equals(entryId).toArray()).filter(isProof).sort(byOrder);
 }
 
+/**
+ * The invoice of what a payment of a credit pays for (v1.130, note №151): the purchase's own photos; none — those of another part of the
+ * same purchase (paid partly at the shop: the paper is kept with one of them).
+ */
+export async function purchaseProofs(expenseId: string): Promise<Media[]> {
+  const own = await proofsOf(expenseId);
+  const splitId = own.length ? undefined : (await db.expenses.get(expenseId))?.splitId;
+  if (!splitId) return own;
+  const parts = await db.expenses.filter((e) => e.splitId === splitId && e.id !== expenseId && !e.voidedAt).toArray();
+  for (const e of parts) {
+    const list = await proofsOf(e.id);
+    if (list.length) return list;
+  }
+  return own;
+}
+
+/** The photos an operation's sheet shows and shares: a credit's payment — its purchase's invoice first, then its own (one paper — once). */
+export async function entryProofs(e: Pick<LedgerEntry, 'id' | 'credit'>): Promise<Media[]> {
+  const [own, invoice] = await Promise.all([proofsOf(e.id), e.credit ? purchaseProofs(e.credit.expenseId) : []]);
+  return [...invoice.filter((m) => !own.some((x) => !!m.sha256 && x.sha256 === m.sha256)), ...own];
+}
+
 /** For lists of entries: the entries that have photos, each with its first one. */
 export async function proofIndex(entryIds: string[]): Promise<Map<string, string>> {
   const index = new Map<string, string>();

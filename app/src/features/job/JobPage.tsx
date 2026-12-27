@@ -135,6 +135,8 @@ import { useLongPress } from '../../ui/longPress';
 import { useSortable } from '../../ui/sortable';
 import { useAction, useLang, useOrderBundle, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { labourByWords, labourHowText } from './LabourHow';
+import { useLabourTime } from './useLabourTime';
+import { timeText } from '../../domain/labourTime';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { comingOf } from '../../domain/shopTalk';
 import { shortSupplier } from '../../domain/suppliers';
@@ -891,6 +893,7 @@ const JobLine = memo(function JobLine({
   gripOn,
   who,
   twin,
+  time,
   stock,
   shelf,
   shelfJs,
@@ -916,6 +919,8 @@ const JobLine = memo(function JobLine({
   who: string;
   /** v1.101: the job counts it twice — «Повтор» and where the other is. */
   twin?: string;
+  /** v1.130 (№152): how long the work takes, by the garage's AI — on the labour charge. */
+  time?: string;
   /** The shelf's parts for it (v1.24). */
   stock?: StockFit[];
   /** What it uses off the standing stock (v1.79), and the plan they are of. */
@@ -1044,6 +1049,14 @@ const JobLine = memo(function JobLine({
       <AppSet key="by-reply" from="reply" title={i.costAi ? t('ai.costByAi') : t('appSet.reply')} ai={!!i.costAi}>
         <span className="line-by-reply" data-by-reply>
           {t('job.byReply', { who: shortSupplier(i.costBy.who), time: i.costBy.at ? dubaiTime(i.costBy.at) : '' })}
+        </span>
+      </AppSet>
+    ),
+    // How long the work takes (v1.130, note №152) — the garage's AI's range for these parts and this car.
+    time && (
+      <AppSet key="time" from="name" title={t('labourList.timeTitle')} ai>
+        <span className="labour-time tnum" data-labour-time>
+          {t('labourList.time', { time })}
         </span>
       </AppSet>
     ),
@@ -1609,6 +1622,8 @@ export function JobPage() {
   const onDraft = !!b && isDraftGroup(b.order, openG);
   const onChosen = !onDraft && (!lgChoice || openG === lgOn || onAdvice);
   const inOpen = (i: OrderItem) => lgGroups.length < 2 || (i.kind === 'discount' ? onChosen : groupOf(i, lgGroups) === openG);
+  // v1.130 (№152): how long the work of each group takes, on its labour charge.
+  const times = useLabourTime(b, (itemId) => !!b?.items.some((i) => i.id === itemId && inOpen(i)));
   // (Not the archived lines (v1.72): they are in their archive, not moved among the lines.)
   const sortIds = b ? jobLines(b.items).filter((i) => i.kind !== 'discount' && !isUnconfirmed(i) && inOpen(i)).map((i) => i.id) : [];
   const sortGrip = useSortable(sortIds, (ids) => {
@@ -1930,6 +1945,7 @@ export function JobPage() {
       gripOn={!aside && lines.length > 1}
       who={whoNote(i)}
       twin={aside ? undefined : twinNote(i)}
+      time={aside || !times.has(i.id) ? undefined : timeText(times.get(i.id)!, lang)}
       stock={aside ? undefined : stockOf(i)}
       shelf={aside || picking ? undefined : shelfByLine.get(i.id)}
       shelfJs={shelfJs}

@@ -184,7 +184,7 @@ const TTL = 365 * DAY;
  * other). The store lets go of every other answer at the server's start: a question asked anew (`name:1:` → `name:2:`) or gone (the
  * part search's `find:` and `catalog:` held 19 of the 20 MB, gone since v0.85) — kept no longer in the base and its daily copies.
  */
-export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'plate1:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:', 'dtc:1:', 'diag:1:', 'linecheck:2:', 'detailauto:1:'];
+export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'plate1:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour-time:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:', 'dtc:1:', 'diag:1:', 'linecheck:2:', 'detailauto:1:'];
 
 /*
  * The questions, ready-made («заготовки»): short, every word earning its tokens, the facts the app already knows put
@@ -391,6 +391,13 @@ ${prices.map((p) => `${p.name}: ${p.aed}`).join('\n')}
 What it has no price for, numbered (a part to fit, or a work in the manager's own words):
 ${names.map((x, k) => `${k + 1}. "${x}"`).join('\n')}
 For each: what this garage would charge for that work alone, by the same measure — find the works on the list that take about as long and as much taking apart, and answer near them. aed: 0 for a part that clips on, is poured in or is fitted in a minute; an adjustment, a cleaning, a small wiring fix — about 100; never above the list's dearest comparable work. sure: 0 to 1, how sure you are; words that name no work on a car — sure 0. ${DATA}`,
+  // v1.130 (the owner's note №152: «ИИ мастерской должен анализировать объём работы и выдать примерное время работы в диапазонах. Умное
+  // время, исходя из автомобиля»): the hands-on time of all the garage itself does on the car, a range.
+  labourTime: (car, parts, work) =>
+    `You plan the work of a small independent garage in Dubai: a two-post lift, hand and air tools, a scanner, skilled mechanics. Car: ${car || 'not said'}.
+${parts.length ? `Parts to fit: ${parts.join('; ')}.\n` : ''}${work.length ? `Work: ${work.join('; ')}.\n` : ''}How long does ONE mechanic work on this car to do all of it, start to finish, in minutes — min when nothing resists, max with the usual trouble of a car of this age (seized bolts, a tight engine bay)?
+Think of this very car: how its engine sits, what must come off to reach each part, front, rear or all-wheel drive, a frame or a unibody. What is taken apart once is counted once: parts of the same corner, axle or side of the engine share it; a part fitted while another job has it open adds only its own minutes. "2 x" — two pieces. Count lifting the car, taking apart, fitting, filling and bleeding, a short test drive. Do not count waiting for parts, finding the fault, nor what another shop does (wheel alignment, disc skimming, machining, painting). A part that clips on or is poured in — a few minutes.
+min and max: an honest working range, max at most about one and a half times min. sure: 0 to 1, how sure you are what the work is; words that name no work on a car — sure 0. ${DATA}`,
   // v0.86: the labour line said by the job's parts and work, as a garage writes it on an invoice.
   // v1.87 (the owner's note #66: «вставляет тупо все позиции и детали… исходя из позиций описать работу коротко — ENGINE GASKET KIT
   // значит снять мотор и заменить прокладки»): the work the parts mean, in a few words — not the parts listed again.
@@ -2272,6 +2279,28 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
           .map((l) => ({ name: list[(Number(l?.n) || 0) - 1], aed: Math.min(most, Math.max(0, Math.round((Number(l?.aed) || 0) / 5) * 5)), sure: Math.max(0, Math.min(1, Number(l?.sure) || 0)) }))
           .filter((l) => l.name);
         return { lines, by: model };
+      });
+    },
+
+    /**
+     * v1.130 (note №152): how long all this takes one mechanic on this car — a range in minutes (0–0: nothing to say). Kept a year for the
+     * same car and work, in whatever order; a strong model thinking a little, as the labour's price.
+     */
+    async labourTime({ car = '', parts = [], work = [] } = {}) {
+      const list = (a, most) => [...new Set((Array.isArray(a) ? a : []).map((x) => String(x).replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 100)).filter(Boolean))].sort().slice(0, most);
+      const p = list(parts, 60);
+      const w = list(work, 20);
+      const c = String(car ?? '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 100);
+      if (!p.length && !w.length) throw httpError(400, 'no work');
+      const h = createHash('sha256').update(JSON.stringify([c, p, w])).digest('hex').slice(0, 32);
+      return cached(`labour-time:1:${h}`, 'labourTime', async () => {
+        const { value, model } = await json(
+          P.labourTime(c, p, w),
+          { type: 'object', properties: { min: { type: 'number' }, max: { type: 'number' }, sure: { type: 'number' } }, required: ['min', 'max', 'sure'] },
+          { kind: 'labourTime', models: STRONG_EARS, thinking: 'low', timeout: 40_000, hedge: hedgeMs },
+        );
+        const [a, b] = [value.min, value.max].map((x) => Math.max(0, Math.round(Number(x) || 0)));
+        return { min: Math.min(a, b), max: Math.max(a, b), sure: Math.max(0, Math.min(1, Number(value.sure) || 0)), by: model };
       });
     },
 

@@ -1242,6 +1242,11 @@ export interface OrderItem {
    * refused by hand: not asked again) — kept on the labour charge, its price counts it (services/labourLine.ts).
    */
   labourSaid?: Record<string, number>;
+  /**
+   * v1.130 (note №152): how long the work takes as the garage's AI says it, on the labour charge — a range in minutes, for this work and
+   * car (`key`, domain/labourTime.ts); 0–0 — it could not say. Only shown on the job: in no document, message or price.
+   */
+  labourTime?: { key: string; lo: number; hi: number };
   /** The cost was put by the AI from a supplier's WhatsApp answer (v0.86): shown with the AI's mark. */
   costAi?: true;
   /**

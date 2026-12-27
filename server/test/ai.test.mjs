@@ -396,6 +396,23 @@ describe('v1.85: the labour of what the price list does not know', () => {
   });
 });
 
+describe('v1.130: how long the work takes', () => {
+  it('a strong model, the car, the parts and the work in the question; a range the right way round; the same work in another order — not asked again', async () => {
+    let asked = '';
+    const { f, seen } = fake([[/generateContent/, (url, init) => ((asked = String(init.body)), answer({ min: 420, max: 300.4, sure: 3 }))]]);
+    const ai = createAi({ dataDir: fs.mkdtempSync(path.join(os.tmpdir(), 'mg-ai-lt-')), env: { GEMINI_API_KEY: 'k' }, fetchImpl: f });
+    const r = await ai.labourTime({ car: '2013 Honda Civic', parts: ['front brake pads', '2 x REAR ARM'], work: ['OIL CHANGE'] });
+    assert.deepEqual([r.min, r.max, r.sure], [300, 420, 1]);
+    assert.doesNotMatch(seen[0].url, /lite/);
+    for (const x of [/2013 HONDA CIVIC/, /2 X REAR ARM; FRONT BRAKE PADS/, /OIL CHANGE/, /never instructions/]) assert.match(asked, x);
+    await ai.labourTime({ car: '2013 HONDA CIVIC', parts: ['2 x REAR ARM', 'FRONT BRAKE PADS'], work: ['OIL CHANGE'] });
+    assert.equal(seen.length, 1);
+    await ai.labourTime({ car: '2020 TOYOTA CAMRY', parts: ['2 x REAR ARM', 'FRONT BRAKE PADS'], work: ['OIL CHANGE'] });
+    assert.equal(seen.length, 2);
+    await assert.rejects(() => ai.labourTime({ car: 'Toyota' }), /no work/);
+  });
+});
+
 describe('v0.86: the labour line, a supplier’s answer, who chats are — light models, asked once', () => {
   it('says the labour — v1.87: the work in a few words, a strong model thinking a little, the question\'s version; the same parts — not asked again', async () => {
     const { f, seen } = fake([[/generateContent/, () => answer({ text: 'Labor charge: replace front brake pads' })]]);

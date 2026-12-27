@@ -11495,6 +11495,14 @@ button.supplier-papers .supplier-stats {
   color: inherit;
   min-width: 0;
 }
+/* v1.130: how long the work takes — «1.5–2 h of work»: the same, wrapped inside its fact, never clipped. */
+.line-meta-item:has(> .app-set > .labour-time) {
+  white-space: normal;
+}
+.app-set > .labour-time {
+  color: inherit;
+  min-width: 0;
+}
 
 /* v1.18.9 (stress audit 30/11, И6): the touch of 44 pt where an iPhone 12 found less — the job card's «Жалоба» and «Водитель»
    rows (20 pt), the job's «Основная / Заметки» (32 pt), a board card's «Смета» (21 pt), the chips (36–38 pt). */

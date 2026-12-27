@@ -26,7 +26,7 @@ import { oneAtATime } from './serial';
  */
 
 /** A line's fields the app changes by itself — a change of these is nobody's work. Its name and description — `sameWords`. */
-const BY_ITSELF = new Set<string>([STAMP, 'position', 'titleEn', 'titleRu', 'detail', 'aiName', 'aiDetail', 'autoDetail', 'autoKind', 'followAi', 'labourAi', 'labourSaid', 'qtyByName']);
+const BY_ITSELF = new Set<string>([STAMP, 'position', 'titleEn', 'titleRu', 'detail', 'aiName', 'aiDetail', 'autoDetail', 'autoKind', 'followAi', 'labourAi', 'labourSaid', 'labourTime', 'qtyByName']);
 /** A service the parts brought: its count, causes and price are the app's (domain/followUps.ts `untouched` looks at them). */
 const FOLLOW = new Set<string>(['qty', 'follow', 'unitPriceFils', 'unitGrossFils', 'histPrice', 'group', 'unconfirmed']);
 const PRICE = new Set<string>(['unitPriceFils', 'unitGrossFils', 'labourGuess']);
