@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { onLocalWrites } from '../db/syncHooks';
+import { dubaiDate } from '../domain/dates';
 import type { OilRead, WashRead } from '../domain/groupPhotos';
 import { onAiNotice, setAiTransport, type AiNotice } from './ai';
 import { setClaimTransport } from './claim';
@@ -34,6 +35,8 @@ let claims: Set<string>;
 const stop: (() => void)[] = [];
 
 beforeEach(async () => {
+  // noon in Dubai: a job is made only for today's photo, and «9 minutes ago» just after midnight is yesterday (v1.132.1, the build of 00:06)
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${dubaiDate()}T12:00:00+04:00`) });
   db.close();
   setDb(new GarageDB(`test-${uid()}`));
   await ensureSeed();
@@ -69,6 +72,7 @@ beforeEach(async () => {
   heard = 0;
 });
 afterEach(() => {
+  vi.useRealTimers();
   setAiTransport(undefined);
   setClaimTransport(undefined);
   while (stop.length) stop.pop()!();
