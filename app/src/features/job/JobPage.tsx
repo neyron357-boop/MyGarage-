@@ -3417,7 +3417,7 @@ export function JobPage() {
       <LazySheet opened={statementOpen}>
         {(o) => <StatementSheet customerId={b.customer.id} orderId={oid} day={inv ? dubaiDate(inv.issuedAt) : undefined} opened={o} onClose={() => setStatementOpen(false)} />}
       </LazySheet>
-      <LazySheet opened={copyOpen}>{(o) => <DuplicateSheet b={b} opened={o} onClose={() => setCopyOpen(false)} onMake={makeCopy} busy={busy} />}</LazySheet>
+      <LazySheet opened={copyOpen}>{(o) => <DuplicateSheet b={b} opened={o} onClose={() => setCopyOpen(false)} onMake={makeCopy} busy={busy} draftFirst={onDraft} />}</LazySheet>
       <ClientLinkSheet
         vehicleId={b.vehicle.id}
         opened={carPageOpen}

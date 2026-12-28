@@ -2524,6 +2524,8 @@ export const en: typeof ru = {
     add: 'Add expense',
     category: 'Category',
     parts: 'In parts',
+    split: 'Split',
+    splitDo: 'Split',
     vat: 'VAT on receipt',
     vatFromGross: 'calculate 5%',
     totalVat: 'Total with VAT',

@@ -2371,8 +2371,8 @@ async function launchBrowser() {
       const quiet = await page.evaluate(async (id) => {
         const { db } = await import('/src/db/db.ts');
         const i = (await db.items.where('orderId').equals(id).toArray()).find((x) => x.kind === 'part');
-        // (v1.106: the look at the job's lines — not a part looked up)
-        return { no: i.partNumber, find: !!i.aiFind, asked: window.__aiAsked.filter((p) => p !== 'line-check').join() };
+        // (v1.106: the look at the job's lines — not a part looked up; v1.130: how long the work takes)
+        return { no: i.partNumber, find: !!i.aiFind, asked: window.__aiAsked.filter((p) => !['line-check', 'labour-time'].includes(p)).join() };
       }, job.id);
       // (v0.90: the part brought the labour charge — the AI is asked what it is for, as v0.86.)
       if (quiet.no || quiet.find || !['vin', 'vin,labour'].includes(quiet.asked)) throw new Error('the AI looked the part up: ' + JSON.stringify(quiet));
@@ -2456,7 +2456,7 @@ async function launchBrowser() {
       await dlg.waitFor({ state: 'detached' });
       const line = await page.evaluate(async (id) => {
         const i = await (await import('/src/db/db.ts')).db.items.get(id);
-        return { ru: i.titleRu, en: i.titleEn, no: i.partNumber, diagrams: i.diagramIds?.length, photos: i.mediaIds?.length ?? 0, asked: window.__aiAsked };
+        return { ru: i.titleRu, en: i.titleEn, no: i.partNumber, diagrams: i.diagramIds?.length, photos: i.mediaIds?.length ?? 0, asked: window.__aiAsked.filter((p) => p !== 'labour-time') };
       }, itemId);
       if (line.ru !== 'КОЛОДКИ ТОРМОЗНЫЕ ПЕРЕДНИЕ' || line.en !== 'FRONT BRAKE PADS' || line.no !== undefined || line.diagrams !== 1 || line.photos !== 0 || !['vin', 'vin,labour'].includes(line.asked.filter((p) => p !== 'line-check').join()))
         throw new Error('the line after the AI: ' + JSON.stringify(line));

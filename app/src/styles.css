@@ -4843,6 +4843,8 @@ html.kb .screen-bottom > .sticky-bar {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.3);
 }
 .pdfv-page canvas {
+  /* drawn again under the fingers: the touch belongs to the page, not to the canvas that goes */
+  pointer-events: none;
   position: absolute;
   inset: 0;
   display: block;
@@ -4936,6 +4938,52 @@ html.kb .screen-bottom > .sticky-bar {
 }
 .cam[data-phase='live'] .cam-video {
   opacity: 1;
+}
+/* v1.132 (№155): 0,5 · 1 · 2 · 3 at the foot of the picture, as the phone's camera — the lit one says the zoom it stands at. A finger's 44 px
+   each, the circle in it smaller. */
+.cam-finder {
+  touch-action: none;
+}
+.cam-zoom {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  transform: translateX(-50%);
+}
+/* (over the plate's pill, not on it) */
+.cam-zoom[data-over] {
+  bottom: 66px;
+}
+.cam-zoom button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  cursor: pointer;
+}
+.cam-zoom button span {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 15px;
+  background: rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  font-weight: 600;
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.cam-zoom button[aria-checked='true'] span {
+  color: #ffd60a;
+  transform: scale(1.2);
+}
+.cam-zoom button:active span {
+  transform: scale(0.95);
 }
 @keyframes cam-flash {
   from {

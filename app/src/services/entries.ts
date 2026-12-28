@@ -3,12 +3,17 @@ import { dubaiDate, nowIso, onDubaiDay } from '../domain/dates';
 import { isCustomerDebt, orderDue } from '../domain/debts';
 import { amountDue } from '../domain/invoice';
 import { summarize } from '../domain/items';
+import { DEBTS_CODE } from '../domain/debtPay';
+import { partsFit, shareVat, type ExpensePart } from '../domain/expenseParts';
+import type { OwedPick } from '../domain/lenders';
 import { opKey, writtenAtOf } from '../domain/finance';
 import type { LedgerSource } from '../domain/ledger';
 import { cleanPaperLines, expenseNoteLine } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CreditPayment, Expense, ExpenseMethod, Income, Media, PaperLine, PayMethod, Payment } from '../domain/types';
 import { closingFor, closingOfPayment, recountClosing } from './cashDays';
 import { AppError } from './errors';
+import { owedFields } from './lenders';
+import { copyMedia } from './media';
 import { settleIfPaid } from './money';
 import { logEvent } from './orders';
 
@@ -673,6 +678,95 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<voi
   });
   // Paid in full now: the job settles as after any payment (its debt paid; a car already gone — closed).
   for (const id of t.orders) await settleIfPaid(id);
+}
+
+/**
+ * An expense recorded already may be split into parts (v1.132, note №158): one of its own — not a part of a split, not a salary, not
+ * a contractor's pay (its line's cost is this sum), not a debt given back, nothing paid towards it yet.
+ */
+export async function canSplitExpense(id: string): Promise<boolean> {
+  const e = await db.expenses.get(id);
+  if (!e || e.voidedAt || e.splitId || e.amountFils < 2) return false;
+  if ((await db.expenseCategories.get(e.categoryId))?.code === DEBTS_CODE) return false;
+  if (await db.creditPayments.where('expenseId').equals(id).filter((c) => !c.voidedAt).count()) return false;
+  if (await db.salaryPayments.filter((s) => s.expenseId === id).count()) return false;
+  return !(await db.items.filter((i) => i.outsource?.expenseId === id).count());
+}
+
+/** What splitting an expense changed, for «Отменить». */
+export interface SplitBack {
+  id: string;
+  was: Partial<Expense>;
+  now: Partial<Expense>;
+  added: string[];
+}
+
+const expenseCash = (e: Expense): Omit<CashMovement, 'id'> | null =>
+  e.method === 'cash' ? { at: e.createdAt, direction: 'out', amountFils: e.amountFils, reason: 'expense', expenseId: e.id, note: e.vendor ?? e.note } : null;
+
+/**
+ * An expense recorded already, paid in parts after all (v1.132, note №158, the owner: «20 дирхамов я не из кассы оплатил, а своего
+ * кармана… нужно разделить как долг для оплаты»): it stays, with its photos, as the part of the way it had — less the others; each
+ * other part is an expense of its own, as `addExpense` makes them (the same purchase, day, job; its share of the VAT; `splitId`).
+ * The part on credit is owed to `owedTo`. The cash box and the day's count follow. All or nothing.
+ */
+export async function splitExpense(id: string, parts: ExpensePart[], owedTo?: OwedPick): Promise<SplitBack> {
+  const t = new Touch();
+  const back = await db.transaction('rw', db.tables, async () => {
+    const e = await db.expenses.get(id);
+    if (!e || !(await canSplitExpense(id))) throw new AppError('err.notFound');
+    if (!partsFit(e.amountFils, parts)) throw new AppError('err.partsSum');
+    const vats = shareVat(e.vatFils, parts);
+    const own = Math.max(0, parts.findIndex((p) => p.method === e.method));
+    const nobody = { lenderId: undefined, owedSupplierId: undefined, owedName: undefined };
+    const owed = { lenderId: e.lenderId, owedSupplierId: e.owedSupplierId, owedName: e.owedName };
+    const owe = parts.some((p) => p.method === 'credit') ? (owedTo ? await owedFields(owedTo, e) : e.method === 'credit' ? owed : nobody) : nobody;
+    const { receiptMediaId: _photo, toBoss: _told, ...bought } = e;
+    const added: string[] = [];
+    let now: Partial<Expense> = {};
+    for (const [i, p] of parts.entries()) {
+      const mine = { amountFils: p.amountFils, vatFils: vats[i], method: p.method, splitId: e.id, ...(p.method === 'credit' ? owe : nobody) };
+      const x: Expense = i === own ? { ...e, ...mine } : { ...bought, ...mine, id: uid() };
+      if (i === own) {
+        now = mine;
+        await db.expenses.update(e.id, mine);
+      } else {
+        added.push(x.id);
+        await db.expenses.add(x);
+      }
+      await syncCash(t, 'expenseId', x.id, expenseCash(x), { becameCash: i !== own || e.method !== 'cash', day: x.date, typedAt: x.createdAt, dayMoved: false });
+    }
+    await followUp(t.closings, t.orders);
+    return { id, was: { amountFils: e.amountFils, vatFils: e.vatFils, method: e.method, splitId: undefined, ...owed }, now, added };
+  });
+  // The receipt with each part, as `addExpense` keeps it: a part is an operation of its own (deleted with its photos).
+  const photos = (await db.media.where('ownerId').equals(id).toArray()).filter((m) => m.kind === 'photo' && (m.slot === 'receipt' || m.slot === 'proof'));
+  for (const part of back.added)
+    for (const m of photos)
+      await copyMedia(
+        m,
+        part,
+        async () => !!(await db.expenses.get(part)),
+        async (copy) => (m.slot === 'receipt' ? db.expenses.update(part, { receiptMediaId: copy.id }) : undefined),
+      ).catch(() => undefined);
+  return back;
+}
+
+/** «Отменить» right after: one expense again — unless a part was changed or paid since (then all stays as it is now). */
+export async function undoSplitExpense(back: SplitBack): Promise<void> {
+  const t = new Touch();
+  await db.transaction('rw', db.tables, async () => {
+    const e = await db.expenses.get(back.id);
+    const others = (await db.expenses.bulkGet(back.added)).filter((x): x is Expense => !!x);
+    const total = [e, ...others].reduce((s, x) => s + (x?.amountFils ?? 0), 0);
+    if (await db.creditPayments.where('expenseId').anyOf([back.id, ...back.added]).filter((c) => !c.voidedAt).count()) throw new AppError('err.creditPaid');
+    if (!e || e.voidedAt || others.length !== back.added.length || total !== back.was.amountFils || !(Object.keys(back.now) as (keyof Expense)[]).every((k) => same(e[k], back.now[k]))) throw new AppError('err.notFound');
+    for (const x of others) await takeExpense(t, x);
+    await db.expenses.update(e.id, back.was);
+    const x = { ...e, ...back.was } as Expense;
+    await syncCash(t, 'expenseId', e.id, expenseCash(x), { becameCash: e.method !== 'cash', day: x.date, typedAt: x.createdAt, dayMoved: false });
+    await followUp(t.closings, t.orders);
+  });
 }
 
 /**

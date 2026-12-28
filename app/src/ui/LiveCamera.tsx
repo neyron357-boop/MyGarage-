@@ -3,8 +3,11 @@ import { IconBolt, IconBoltOff, IconCameraOff, IconPhoto, IconX } from '@tabler/
 import { useCallback, useEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { cameraErrorKind, captureFrame, openBackCamera, releaseCamera, setTorch, torchSupported, waitForFrames, type CameraError } from './camera';
+import { zoomWords } from '../domain/cameraZoom';
+import { cameraErrorKind, captureFrame, openBackCamera, openCamera, releaseCamera, setTorch, torchSupported, waitForFrames, type CameraError } from './camera';
 import { haptic } from './haptics';
+import { useLang } from './hooks';
+import { useCameraZoom } from './useCameraZoom';
 import { useHistoryLayer, useLockScroll } from './historyLayer';
 import { letMicIn } from './recorder';
 import { wholeVideo } from '../domain/mp4Flat';
@@ -45,6 +48,8 @@ export function LiveCamera({
   accept?: string;
 }) {
   const { t } = useTranslation();
+  const lang = useLang();
+  const finder = useRef<HTMLDivElement>(null);
   const video = useRef<HTMLVideoElement>(null);
   const photos = useRef<HTMLInputElement>(null);
   const system = useRef<HTMLInputElement>(null);
@@ -68,6 +73,16 @@ export function LiveCamera({
   const onShotRef = useRef(onShot);
   onShotRef.current = onShot;
 
+  // v1.132 (№155): two fingers, 0,5 · 1 · 2 · 3. Without a zoom of the camera's own — photos only, and not where the frames are read (the plate).
+  const zoom = useCameraZoom({
+    video,
+    finder,
+    crop: mode === 'photo' && !overlay,
+    toWide: (id) => wideRef.current(id),
+  });
+  const { attach } = zoom;
+  const wideRef = useRef<(deviceId: string) => Promise<boolean>>(async () => false);
+
   /** Each opening counts: a camera that comes after it was let go (stopped, closed, opened again) is let go at once. */
   const opening = useRef(0);
   // Let go (v0.50.2): kept a few minutes, its picture and torch off, for the next camera (ui/camera.ts) — the app away: at once.
@@ -78,11 +93,12 @@ export function LiveCamera({
     if (r && r.state !== 'inactive') r.stop();
     const s = stream.current;
     stream.current = null;
+    attach();
     const track = s?.getVideoTracks()[0];
     if (track && torchSupported(track)) void setTorch(track, false).catch(() => undefined);
     releaseCamera(s);
     setTorchOn(false);
-  }, []);
+  }, [attach]);
 
   const start = useCallback(async () => {
     const mine = ++opening.current;
@@ -96,6 +112,7 @@ export function LiveCamera({
       }
       stream.current = s;
       setCanTorch(torchSupported(s.getVideoTracks()[0]));
+      attach(s.getVideoTracks()[0]);
       const v = video.current;
       if (v) {
         v.srcObject = s;
@@ -108,10 +125,46 @@ export function LiveCamera({
       if (stale()) return;
       releaseCamera(stream.current, true);
       stream.current = null;
+      attach();
       setError(cameraErrorKind(e));
       setPhase('error');
     }
-  }, []);
+  }, [attach]);
+
+  /** 0,5×: the phone's wide camera in place of this one (not while a video records — its picture would end). It did not come — this one again. */
+  wideRef.current = async (deviceId) => {
+    const old = stream.current;
+    const v = video.current;
+    if (!old || !v || phase !== 'live' || busy || recorder.current) return false;
+    const mine = ++opening.current;
+    const stale = () => mine !== opening.current || closing.current;
+    stream.current = null;
+    setTorchOn(false);
+    setPhase('starting');
+    let s: MediaStream | undefined;
+    try {
+      s = await openCamera(deviceId, old);
+      if (stale()) {
+        releaseCamera(s);
+        return false;
+      }
+      stream.current = s;
+      v.srcObject = s;
+      void v.play().catch(() => undefined);
+      await waitForFrames(v);
+      if (stale()) return false;
+      setCanTorch(torchSupported(s.getVideoTracks()[0]));
+      attach(s.getVideoTracks()[0]);
+      setPhase('live');
+      return true;
+    } catch {
+      if (stale()) return false;
+      releaseCamera(s, true);
+      stream.current = null;
+      await start();
+      return false;
+    }
+  };
 
   // The camera is let go while the app is away (the phone takes it anyway) and taken again when it is back.
   useEffect(() => {
@@ -188,7 +241,7 @@ export function LiveCamera({
     haptic('medium');
     setFlash((n) => n + 1);
     try {
-      const file = await captureFrame(v);
+      const file = await captureFrame(v, zoom.closer());
       if (!burst) return leave(file);
       onShot(file);
       // the next sheet a moment later (the shutter does not take two of one)
@@ -299,9 +352,18 @@ export function LiveCamera({
           <span className="cam-icon-spacer" />
         )}
       </div>
-      <div className="cam-finder">
+      <div className="cam-finder" ref={finder}>
         <video ref={video} playsInline muted autoPlay className="cam-video" />
         {overlay?.(video.current, phase === 'live' && !busy, () => void shoot())}
+        {phase === 'live' && zoom.stops.length > 0 && (
+          <div className="cam-zoom" role="radiogroup" aria-label={t('notes.circleZoom')} data-cam-zoom={zoom.zoom} data-over={overlay ? '' : undefined}>
+            {zoom.stops.filter((s) => !(recording && zoom.swaps(s))).map((s) => (
+              <button key={s} type="button" role="radio" aria-checked={zoom.on === s} aria-label={`${zoomWords(s, lang)}×`} onClick={() => zoom.go(s)} data-zoom-to={s}>
+                <span className="tnum">{zoom.on === s ? `${zoomWords(zoom.zoom, lang)}×` : zoomWords(s, lang)}</span>
+              </button>
+            ))}
+          </div>
+        )}
         {flash > 0 && <div className="cam-flash" key={flash} aria-hidden />}
         {phase === 'starting' && (
           <div className="cam-center">

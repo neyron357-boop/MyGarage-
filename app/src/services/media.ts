@@ -212,6 +212,24 @@ export async function filesNotSent(ids: string[]): Promise<Set<string>> {
   return new Set(ids.filter((_, i) => rows[i]?.up === 0 && rows[i]?.ready !== 1));
 }
 
+/**
+ * The same photo with another record (v1.132: an expense split — its receipt with each part, each deleted with its own). The file here at
+ * once; one kept on the garage's server only — when it has come, if `wanted` still (the record may be gone by then).
+ */
+export async function copyMedia(m: Media, ownerId: string, wanted: () => Promise<boolean>, done?: (copy: Media) => Promise<unknown>): Promise<void> {
+  const add = async (file: Blob) => {
+    if (!(await wanted())) return;
+    const thumb = await kept(m.id, (r) => r.thumb);
+    const copy = await addMedia({ ownerType: m.ownerType, ownerId, slot: m.slot, kind: m.kind, file, thumb, takenAt: m.takenAt, name: m.name, compress: false });
+    await done?.(copy);
+  };
+  const own = await kept(m.id, (r) => r.blob);
+  if (own) return add(own);
+  void remoteMedia(m.id, 'blob')
+    .then((file) => (file ? add(file) : undefined))
+    .catch(() => undefined);
+}
+
 export async function deleteMedia(id: string): Promise<void> {
   await db.transaction('rw', db.media, db.mediaBlobs, async () => {
     await db.media.delete(id); // throws ImmutableError when locked

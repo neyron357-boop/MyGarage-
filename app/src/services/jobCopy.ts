@@ -1,6 +1,6 @@
 import { db, uid } from '../db/db';
 import { nowIso } from '../domain/dates';
-import { copyableLines, lineCopy } from '../domain/jobCopy';
+import { copyableDraft, copyableLines, lineCopy } from '../domain/jobCopy';
 import { jobDay } from '../domain/jobDay';
 import type { Order, OrderItem } from '../domain/types';
 import { setDiscount } from './discount';
@@ -20,7 +20,7 @@ import { jobMadeHere } from './sync/numbers';
 
 /**
  * A new job of the same customer and car, of the same visit (its day; typed in after the fact — so is the copy), with the lines
- * picked (`itemIds`; none given — all of them) as drafts in the same order: their names, prices, costs and suppliers; the
+ * picked (`itemIds` — of the job's draft too, v1.132; none given — all but the draft's) as drafts in the same order: their names, prices, costs and suppliers; the
  * job's percentage discount on them; its mechanics, driver, mileage and complaint. Nothing of what was sent, agreed, invoiced
  * or paid — the copy goes its own way («Готово» issues its own invoice). The original is not touched.
  */
@@ -31,8 +31,11 @@ export async function duplicateJob(orderId: string, itemIds?: string[]): Promise
   // Not into a month closed for this customer (v0.69).
   assertDayOpen(customer, jobDay(from));
   const items = await db.items.where('orderId').equals(orderId).toArray();
-  const all = copyableLines(from, items);
-  const lines = all.filter((i) => !itemIds || itemIds.includes(i.id));
+  const work = copyableLines(from, items);
+  const draft = copyableDraft(from, items);
+  const lines = itemIds ? [...work, ...draft].filter((i) => itemIds.includes(i.id)) : work;
+  // Whose labour charge was left behind: the tabs' the lines were picked from (none picked — the job's).
+  const left = [...(!lines.length || lines.some((i) => work.includes(i)) ? work : []), ...(lines.some((i) => draft.includes(i)) ? draft : [])];
   const now = nowIso();
   const copy = await db.transaction('rw', [db.orders, db.items, db.counters, db.events], async () => {
     const order: Order = {
@@ -57,7 +60,7 @@ export async function duplicateJob(orderId: string, itemIds?: string[]): Promise
       ...(from.boardTab ? { boardTab: from.boardTab } : {}),
       ...(from.notifyOff ? { notifyOff: true } : {}),
       // its labour charge left on the original (or taken off by hand there) — the app does not add one to the copy
-      ...(from.labourOff || (all.some(isCharge) && !lines.some(isCharge)) ? { labourOff: true as const } : {}),
+      ...(from.labourOff || (left.some(isCharge) && !lines.some(isCharge)) ? { labourOff: true as const } : {}),
       copyOf: { id: from.id, number: from.number, itemIds: lines.map((i) => i.id) },
       stageChangedAt: now,
       // typed in after the fact: made on its day, as the original (the board and «Был N д назад» read the day it came)

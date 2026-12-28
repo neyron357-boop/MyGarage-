@@ -1,6 +1,6 @@
 import { db } from '../db/db';
 import type { Lang } from '../domain/types';
-import { aiKindOf, type AiDetail, type AiName, type AiVin, detailFix, nameFix, vinFill } from '../domain/ai';
+import { aiKindOf, type AiDetail, type AiName, type AiVin, detailFix, nameFix, onlyTypos, vinFill } from '../domain/ai';
 import type { AiAnswer } from '../domain/customerReply';
 import type { AiTodoChat } from '../domain/todos';
 import { onlyChips } from '../domain/lineDetail';
@@ -258,12 +258,19 @@ const asking = new Set<string>();
  * while the next line waited to be written. Now one read of the lines, once, and what this device puts right after it.
  */
 type Looked = Pick<OrderItem, 'id' | 'aiName' | 'titleEn' | 'titleRu'>;
+/**
+ * v1.132 (№156): until then an answer with one word said another way was thrown away whole, and the line kept «nothing to put right» —
+ * that is no answer for the next line typed so: it is asked about again (the garage's server has the AI's answer kept, no tokens). Of
+ * that answer only the mistakes beside a reworded word are taken: a whole one would have been put in then — it was, and «Отменить» took it.
+ */
+const TYPOS_APART_SINCE = '2026-12-28T16:00:00.000Z';
+const answered = (i: Looked): boolean => !!i.aiName && (i.aiName.at >= TYPOS_APART_SINCE || (!!i.aiName.to && i.aiName.to !== i.aiName.from) || (!!i.titleRu && !!i.titleEn && i.titleEn !== i.titleRu));
 let looked: { db: string; names: Promise<Map<string, Looked>> } | undefined;
 function lookedAt(): Promise<Map<string, Looked>> {
   if (looked?.db === db.name) return looked.names;
   const names = db.items.toArray().then((all) => {
     const m = new Map<string, Looked>();
-    for (const i of all) if (i.kind !== 'discount' && i.aiName?.from && !m.has(i.aiName.from)) m.set(i.aiName.from, { id: i.id, aiName: i.aiName, titleEn: i.titleEn, titleRu: i.titleRu });
+    for (const i of all) if (i.kind !== 'discount' && i.aiName?.from && (!m.has(i.aiName.from) || (answered(i) && !answered(m.get(i.aiName.from)!)))) m.set(i.aiName.from, { id: i.id, aiName: i.aiName, titleEn: i.titleEn, titleRu: i.titleRu });
     return m;
   });
   const here = { db: db.name, names };
@@ -448,10 +455,12 @@ export function aiFixPartName(itemId: string, { quiet = false }: { quiet?: boole
       if (russian && !item.titleEn && m.english) fix.english = m.english;
     }
     // 2. A line typed exactly the same before, already looked at: its answer again.
+    let asTyped = false;
     if (!fix) {
       const seen = (await lookedAt()).get(typed);
       const memo = seen && seen.id !== itemId ? seen : undefined;
-      if (memo?.aiName) {
+      asTyped = !!memo && !answered(memo);
+      if (memo?.aiName && !asTyped) {
         fix = {};
         if (memo.aiName.to && memo.aiName.to !== was) fix.title = memo.aiName.to;
         if (russian && !item.titleEn && memo.titleEn && memo.titleEn !== memo.titleRu) fix.english = memo.titleEn;
@@ -472,9 +481,10 @@ export function aiFixPartName(itemId: string, { quiet = false }: { quiet?: boole
           fix = nameFix(typed, r, !!item.titleEn);
           kind = aiKindOf(r);
           // the AI kept it as typed while the dictionary knows better
-          if (!fix.title && own) fix = { ...own, ...fix, title: own.title };
+          if (asTyped) fix = fix.title && !onlyTypos(typed, r.fixed ?? '') ? { title: fix.title } : {};
+          else if (!fix.title && own) fix = { ...own, ...fix, title: own.title };
         } catch (e) {
-          if (!own) throw e;
+          if (!own || asTyped) throw e;
           fix = own;
         }
       }

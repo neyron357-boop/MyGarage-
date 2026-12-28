@@ -1,6 +1,6 @@
 import { jobLines } from './flow';
 import { byPosition } from './items';
-import { notDraft } from './lineGroups';
+import { draftLines, notDraft } from './lineGroups';
 import type { Order, OrderItem } from './types';
 
 /*
@@ -12,12 +12,20 @@ import type { Order, OrderItem } from './types';
 
 /**
  * The lines a copy can take, in the job's order: those its screen lists (drafts, sent, agreed) — not the discount (it is set anew),
- * not the manager's draft (v1.108: a copy has no such tab — its lines would count).
+ * not the manager's draft: those are offered apart (`copyableDraft`), copied only when picked.
  */
 export function copyableLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[]): OrderItem[] {
   return jobLines(notDraft(order, items))
     .filter((i) => i.kind !== 'discount')
     .sort(byPosition);
+}
+
+/**
+ * The lines of the manager's draft a copy can take (v1.132, note №154: «чтобы можно было перенести позиции не только из главной
+ * вкладки, но и с черновика») — in the copy they are lines of the job as any other: priced by it, counted.
+ */
+export function copyableDraft(order: Pick<Order, 'lineGroups'>, items: OrderItem[]): OrderItem[] {
+  return draftLines(order, items);
 }
 
 /**

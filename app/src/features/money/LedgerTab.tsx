@@ -13,10 +13,10 @@ import { DEBTS_CODE } from '../../domain/debtPay';
 import { moved, noteBesides, periodTotals, type LedgerEntry, type Purse } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { keepGrade, NBSP } from '../../domain/nbsp';
-import type { ExpenseCategory } from '../../domain/types';
+import type { ExpenseCategory, ExpenseMethod } from '../../domain/types';
 import { companyDebtOf, debtPaymentHistory, debtPaymentParts } from '../../services/debts';
 import { debtReceiptPdf, receiptPdf, viewPdf } from '../../services/documents';
-import { removeEntry, restoreEntry, updateEntry, type EntryPatch } from '../../services/entries';
+import { canSplitExpense, removeEntry, restoreEntry, updateEntry, type EntryPatch } from '../../services/entries';
 import { loadLedger, setOpeningBalances, updateExpense, updateIncome, type Links } from '../../services/ledger';
 import { proofIndex } from '../../services/proofs';
 import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PlateLine, PlateText, SearchField, undoToast } from '../../ui/components';
@@ -31,7 +31,7 @@ import { CreditSheet } from './Debts';
 import { ShareEntryButton } from './ShareEntry';
 import { PaperLines } from './PaperLines';
 import { AiMark } from '../ai/Ai';
-import { EntrySheet, expenseCatOrder, IncomeChips, PURSE_ICON, PursePicker, SplitParts, useCompany, useIncomeCategories, useIncomeLabel, wayLabel, type EntryPreset } from './MoneyEntry';
+import { EntrySheet, expenseCatOrder, IncomeChips, PURSE_ICON, PursePicker, SplitExpense, SplitParts, useCompany, useIncomeCategories, useIncomeLabel, wayLabel, type EntryPreset } from './MoneyEntry';
 import { LinkPicker } from './LinkPicker';
 import { ExpenseOwedTo, OwedName } from './OwedTo';
 import { PaidSignLine } from './PaidSign';
@@ -268,6 +268,10 @@ export function EntryDetails({
   // The note saves on its own (on leaving the field): «Удалить» tapped right after it is not held up by that save.
   const noteSave = useAction();
   const [pricing, setPricing] = useState(false);
+  /** The ways it is being split into (v1.132, №158); none — not being split. */
+  const [ways, setWays] = useState<ExpenseMethod[]>();
+  const splittable = useLiveQuery(async () => entry.source === 'expense' && !entry.cancelled && (await canSplitExpense(entry.id)), [entry.source, entry.id, entry.cancelled]) ?? false;
+  const splitting = splittable ? ways : undefined;
   const ref = { source: entry.source, id: entry.id };
   const debt = entry.source === 'income' && entry.category === 'debt';
   const live = !entry.cancelled && entry.source !== 'closing';
@@ -363,13 +367,14 @@ export function EntryDetails({
         <Proofs entry={entry} />
         {entry.lines && <PaperLines lines={entry.lines} />}
         {/* v1.79: a receipt's oils and filters — onto the shelf by a tap */}
-        {live && entry.source === 'expense' && entry.lines && <ShelfIntake seen={receiptSeen(entry.lines)} keyOf={(n) => `expense:${entry.id}:${n}`} expenseId={entry.id} />}
+        {live && entry.source === 'expense' && entry.lines && <ShelfIntake seen={receiptSeen(entry.lines)} keyOf={(n) => `expense:${entry.splitId ?? entry.id}:${n}`} expenseId={entry.splitId ?? entry.id} />}
         {/* The receiver's signature (v1.61): a debt paid — taken with the money, or here later. */}
         {live && (entry.source === 'credit' || debtGiven) && <PaidSignLine owner={entry.source === 'credit' ? 'credit' : 'expense'} id={entry.id} name={entry.owedTo} />}
         {wayable && (
           // A job's refund leaves the card account (no "it does not reduce the card" note under it): passed as money in.
-          <PursePicker value={entry.method ?? 'cash'} onChange={(method) => method !== entry.method && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} cheque={chequeOk} />
+          <PursePicker value={entry.method ?? 'cash'} onChange={(method) => !splitting && method !== entry.method && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} cheque={chequeOk} parts={splitting} onParts={splittable ? setWays : undefined} />
         )}
+        {splitting && <SplitExpense id={entry.id} amountFils={entry.amountFils} method={entry.method ?? 'cash'} ways={splitting} onDone={() => setWays(undefined)} />}
         {entry.source === 'expense' && entry.splitId && <SplitParts splitId={entry.splitId} current={entry.id} />}
         {/* v1.111 (№127): where it was bought, then whom the garage owes — the one who brought it is not always the one who paid. */}
         {entry.source === 'expense' && entry.method === 'credit' && live && (

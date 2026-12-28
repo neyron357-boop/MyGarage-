@@ -419,7 +419,10 @@ export function reportOf(book: ProfitBook, from: string, to: string): Report {
     r.otherGross += j.received - work - parts;
   }
 
-  const stock = new Set(input.stockExpenseIds ?? []);
+  // (a purchase in parts: put on the shelf once, from any of them — all of them are it)
+  const onShelf = new Set(input.stockExpenseIds ?? []);
+  const stock = new Set(book.placed.filter(({ e }) => onShelf.has(e.id)).map(({ e }) => e.splitId ?? e.id));
+  onShelf.forEach((id) => stock.add(id));
   const byCat = new Map<string, { categoryId: string; gross: number; expenseIds: string[] }>();
   const cat = (categoryId: string) => {
     let c = byCat.get(categoryId);
@@ -443,7 +446,7 @@ export function reportOf(book: ProfitBook, from: string, to: string): Report {
     const c = cat(e.categoryId);
     c.gross += e.amountFils;
     c.expenseIds.push(e.id);
-    if (!orderId && (e.categoryId === input.partsCategoryId || !!input.outsideCategoryIds?.includes(e.categoryId)) && !stock.has(e.id)) {
+    if (!orderId && (e.categoryId === input.partsCategoryId || !!input.outsideCategoryIds?.includes(e.categoryId)) && !stock.has(e.splitId ?? e.id)) {
       r.loose.ids.push(e.id);
       r.loose.gross += e.amountFils;
     }

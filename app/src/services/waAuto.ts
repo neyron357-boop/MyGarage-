@@ -899,7 +899,10 @@ function moneyHeard(writes: LocalWrite[], s: WaAuto) {
     const r = w.obj as unknown as MoneyRec;
     if (!isNews(kind, r)) continue;
     if (w.kind === 'create') {
-      add(kind, rootOf(r), { created: true });
+      // v1.132: an old expense split (its first part changed in the same writes) — no news of its own: told before, a change of it; not told — still not.
+      const root = rootOf(r);
+      const split = root !== r.id && writes.some((x) => x.table === w.table && x.kind !== 'create' && String(x.obj.id) === root && !(x.was as unknown as Expense | undefined)?.splitId);
+      add(kind, root, split ? { moved: true } : { created: true });
       continue;
     }
     const was = w.was as unknown as MoneyRec;

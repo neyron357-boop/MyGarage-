@@ -44,7 +44,7 @@ import { loadCatStats, sortSoon } from '../../services/expenseCats';
 import { addIncomeCategory, loadIncomeCategories, removeIncomeCategory, restoreIncomeCategory, saveIncomeCategory } from '../../services/incomeCategories';
 import { addIncome, type Links } from '../../services/ledger';
 import { addExpense, addPayment, categoryMonthSpent } from '../../services/money';
-import { removeEntry, removeSplit } from '../../services/entries';
+import { removeEntry, removeSplit, splitExpense, undoSplitExpense } from '../../services/entries';
 import { CaptureButton } from '../../ui/CaptureButton';
 import { FormRow, Money, MoneyInput, PersonAvatar, PlateText, SelectCard, undoToast } from '../../ui/components';
 import { useKeepTyped } from '../../ui/keepTyped';
@@ -262,10 +262,10 @@ export function PursePicker({
  * The sums of an expense paid in parts (v0.58): a row a way — typed, but the last one: it takes what is left of the
  * whole (on credit, when it is one of them — what is not paid now is owed; domain/expenseParts.ts).
  */
-function SplitRows({ amountFils, ways, typed, onTyped }: { amountFils: number | undefined; ways: ExpenseMethod[]; typed: Partial<Record<ExpenseMethod, number>>; onTyped: (typed: Partial<Record<ExpenseMethod, number>>) => void }) {
+function SplitRows({ amountFils, ways, typed, onTyped, keep }: { keep?: ExpenseMethod; amountFils: number | undefined; ways: ExpenseMethod[]; typed: Partial<Record<ExpenseMethod, number>>; onTyped: (typed: Partial<Record<ExpenseMethod, number>>) => void }) {
   const { t } = useTranslation();
-  const rows = partRows(ways);
-  const rest = partsRest(amountFils, ways, typed);
+  const rows = partRows(ways, keep);
+  const rest = partsRest(amountFils, ways, typed, keep);
   return (
     <div className="ios-group" data-split-rows>
       {rows.map((w, i) => {
@@ -290,6 +290,43 @@ function SplitRows({ amountFils, ways, typed, onTyped }: { amountFils: number | 
         );
       })}
     </div>
+  );
+}
+
+/**
+ * An expense recorded already, split (v1.132, note №158: «20 дирхамов я не из кассы оплатил, а своего кармана… разделить как долг»): the
+ * sum of the part paid another way is typed, what is left stays by the way it had; on credit — whom the garage owes is picked (nobody
+ * is offered as picked: the seller has his money). «Разделить» — with «Отменить» (services/entries.ts `splitExpense`).
+ */
+export function SplitExpense({ id, amountFils, method, ways, onDone }: { id: string; amountFils: number; method: ExpenseMethod; ways: ExpenseMethod[]; onDone: () => void }) {
+  const { t } = useTranslation();
+  const { run, busy } = useAction();
+  const [typed, setTyped] = useState<Partial<Record<ExpenseMethod, number>>>({});
+  const [owed, setOwed] = useState<OwedPick>();
+  const parts = partsOf(amountFils, ways, typed, method);
+  const credit = ways.includes('credit');
+  return (
+    <Stack gap="md" data-split-expense>
+      <SplitRows amountFils={amountFils} ways={ways} typed={typed} onTyped={setTyped} keep={method} />
+      {credit && <OwedToField value={owed} onChange={setOwed} missing={!owed} />}
+      <Button
+        size="lg"
+        loading={busy}
+        disabled={!parts || (credit && !owed)}
+        leftSection={<IconArrowsSplit2 size={20} />}
+        data-split-save
+        onClick={() =>
+          void run(async () => {
+            const back = await splitExpense(id, parts!, credit ? owed : undefined);
+            haptic('success');
+            onDone();
+            undoToast(`${t('expense.split')} · ${parts!.map((p) => formatAed(p.amountFils)).join(' + ')}`, t('common.undo'), () => void run(() => undoSplitExpense(back)));
+          })
+        }
+      >
+        {t('expense.splitDo')}
+      </Button>
+    </Stack>
   );
 }
 
