@@ -23,7 +23,8 @@ import path from 'node:path';
  * no answer four times in a row (some eight minutes) — a new one too. A check that fails once does nothing (v0.62.3).
  */
 
-const ADDRESS = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/;
+/** v1.132.1: not `api.` — with no internet cloudflared writes «failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel"». */
+const ADDRESS = /https:\/\/(?!api\.)[a-z0-9-]+\.trycloudflare\.com/;
 
 /** The tunnel's address in a line of cloudflared's output, if there is one. */
 export function tunnelAddress(text) {
