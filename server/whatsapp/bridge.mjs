@@ -47,7 +47,7 @@ import { createAskLimit, GONE_MS, PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_M
 import { FORWARD_PARTS, forwardMark, NOT_FORWARDED, PAGE_FORWARD } from './forward.mjs';
 import { flatVideo } from './mp4.mjs';
 import { createOnce } from './once.mjs';
-import { CHAT_ID, chatRow, lastRow, mentionIds, mentionName, MESSAGE_ID, messageRow, phoneOf, sortChats } from './rows.mjs';
+import { CHAT_ID, chatRow, lastRow, mentionIds, mentionName, MESSAGE_ID, messageRow, phoneOf, ser, sortChats } from './rows.mjs';
 import { oggOpus, pageOpusCall } from './voice.mjs';
 import { PAGE_ROUND, PAGE_ROUND_DONE, roundName } from './round.mjs';
 import { createShooter, SHOT } from './shot.mjs';
@@ -383,7 +383,7 @@ function wire(c) {
   c.on(
     'message_reaction',
     mine(async (r) => {
-      const id = r?.msgId?._serialized;
+      const id = ser(r?.msgId);
       if (!id || !MESSAGE_ID.test(id)) return;
       const m = await within(c.getMessageById(id), 20_000, 'message').catch(() => null);
       if (!m?._data) return;
@@ -864,7 +864,7 @@ const PAGE_HISTORY = async (chatId, limit, before) => {
   return {
     more,
     end: typeof chat.endOfHistoryTransferType === 'number' ? chat.endOfHistoryTransferType : null,
-    rows: msgs.map((m) => ({ id: m.id?._serialized || '', t: (Number(m.t) || 0) * 1000, me: !!m.id?.fromMe, type: m.type || '', text: words(m) })),
+    rows: msgs.map((m) => ({ id: m.id?._serialized || m.id?.$1 || '', t: (Number(m.t) || 0) * 1000, me: !!m.id?.fromMe, type: m.type || '', text: words(m) })),
   };
 };
 

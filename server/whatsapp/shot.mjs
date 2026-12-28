@@ -16,8 +16,8 @@
  * No dependency: the server's tests read it.
  */
 
-/** A phone's screen (an iPhone's points) and its density. */
-export const SHOT = { w: 390, h: 844, scale: 3 };
+/** A phone’s screen — a large iPhone’s points: on a smaller one WhatsApp Web cuts a wide photo and the name — and its density. */
+export const SHOT = { w: 430, h: 932, scale: 3 };
 const HOLD_MS = 8000;
 /** A chat that would not close: tried again after this, so many times. */
 const AGAIN_MS = 15_000;
@@ -154,7 +154,11 @@ export const PAGE_SHOT_PLACE = (msgId, by) => {
   if (!box || box === main) return { ok: false, row: false };
   // This very chat's messages, not those of one still (or again) on the screen: a picture may be somebody's «yes».
   const chat = window.require('WAWebCollections').Chat.get(g.chat);
-  const its = new Set((chat?.msgs?.getModelsArray?.() ?? []).flatMap((m) => [m.id._serialized, m.id._serialized.split('_')[2]]));
+  const its = new Set((chat?.msgs?.getModelsArray?.() ?? []).flatMap((m) => {
+    // (a message's id says itself as `_serialized`, lately as `$1`)
+    const id = String(m.id?._serialized || m.id?.$1 || '');
+    return id ? [id, id.split('_')[2]] : [];
+  }));
   if (!rows.some((r) => its.has(r.dataset.id) || r.dataset.id.split('_').some((x) => its.has(x)))) return { ok: false, row: false };
   // A row says its message's whole id, or only the key in it («true_<chat>_<key>[_<who>]»).
   const key = msgId ? msgId.split('_')[2] : '';

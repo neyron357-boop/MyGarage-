@@ -41,10 +41,10 @@ const draw=(chat,a,b)=>{const p=document.getElementById('pane');p.innerHTML='<di
  box.addEventListener('scroll',()=>{if(box.scrollTop<5&&from>0){const h=box.scrollHeight;const to=from;from=Math.max(0,from-10);for(let n=to-1;n>=from;n--)rows.prepend(add(n));if(!from)chat.msgs.msgLoadState.noEarlierMsgs=true;box.scrollTop+=box.scrollHeight-h;}});
  // WhatsApp Web's own «read», as a chat is opened
  mods.WAWebUpdateUnreadChatAction.sendSeen({chat});mods.WAWebUpdateUnreadChatAction.sendSeenDebounced(chat);};
-const msgs={};for(const c in chats)for(let n=0;n<60;n++)msgs[idOf(c,n)]={n,id:{_serialized:idOf(c,n),remote:c}};
+const msgs={};for(const c in chats)for(let n=0;n<60;n++)msgs[idOf(c,n)]={n,id:{$1:idOf(c,n),remote:c}};
 const mods={
  WAWebCollections:{Chat:{get:(x)=>chats[x]},Msg:{get:(x)=>msgs[x],getMessagesById:async()=>({messages:[]})}},
- WAWebChatMessageSearch:{getSearchContext:({chat,msgKey})=>({msg:msgs[msgKey._serialized],highlightMsg:true})},
+ WAWebChatMessageSearch:{getSearchContext:({chat,msgKey})=>({msg:msgs[msgKey.$1],highlightMsg:true})},
  WAWebUpdateUnreadChatAction:{sendSeen:async(a)=>{window.__seen.push(a.chat.id._serialized)},sendSeenDebounced:(a)=>{window.__seen.push(a.id._serialized)}},
  WAWebCmd:{Cmd:{openChatBottom:async({chat})=>{window.__opened.push('end');draw(chat,30,60)},openChatAt:async({chat,msgContext})=>{window.__opened.push('at');if(msgContext.highlightMsg)throw new Error('lit');const n=msgContext.msg.n;draw(chat,Math.max(0,n-10),n+10)},closeChat:()=>{document.getElementById('pane').innerHTML=''},closeActiveChat:()=>{document.getElementById('pane').innerHTML=''}}},
 };
