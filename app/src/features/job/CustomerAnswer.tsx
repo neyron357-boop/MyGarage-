@@ -7,6 +7,7 @@ import { NBSP } from '../../domain/nbsp';
 import type { Customer } from '../../domain/types';
 import { waDigits } from '../../domain/whatsapp';
 import { acceptCustomerAnswer, customerAnswerOf, dismissCustomerAnswer, undoCustomerAnswer, unseeAnswer, whichCarRequest, type AnswerChoice, type AnswerProposal } from '../../services/customerReply';
+import { keepAnswerShot } from '../../services/waShot';
 import { onWaEvent } from '../../services/whatsapp';
 import { ListRow, Money, undoToast } from '../../ui/components';
 import { AiMark } from '../ai/Ai';
@@ -85,6 +86,8 @@ export function CustomerAnswerRow({ orderId, phone, marked }: { orderId: string;
       });
       haptic('success');
       setP(undefined);
+      // v1.131 (№153): the chat at his answer, photographed by itself — kept with the job; nothing waits for it
+      void keepAnswerShot(u).catch(() => undefined);
       undoToast(t('answer.saved', { what: picked ? `${what} · ${picked.map((w) => w.job.car || carOf(w)).join(', ')}` : what }), t('common.undo'), () =>
         void undo.run(async () => {
           await undoCustomerAnswer(u);

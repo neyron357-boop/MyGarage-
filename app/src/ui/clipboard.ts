@@ -25,3 +25,23 @@ export async function copyText(text: string): Promise<boolean> {
     return false;
   }
 }
+
+/** Copy a picture (v1.131), to paste it into another window. A browser takes only PNG there. False — it cannot. */
+export async function copyImage(file: Blob): Promise<boolean> {
+  if (!window.isSecureContext || !navigator.clipboard?.write || typeof ClipboardItem === 'undefined') return false;
+  const png = async (): Promise<Blob> => {
+    if (file.type === 'image/png') return file;
+    const bmp = await createImageBitmap(file);
+    const c = Object.assign(document.createElement('canvas'), { width: bmp.width, height: bmp.height });
+    c.getContext('2d')!.drawImage(bmp, 0, 0);
+    bmp.close();
+    return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error('png'))), 'image/png'));
+  };
+  try {
+    // (the promise itself, not its answer: the write starts inside the click)
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png() })]);
+    return true;
+  } catch {
+    return false;
+  }
+}

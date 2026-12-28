@@ -39,6 +39,7 @@ import { createOutbox } from './waOutbox.mjs';
  *        everyone — while WhatsApp allows it)
  *   POST /api/wa/file?chat=&name=&caption=      — a file (the body is its bytes)
  *        `key` on a send or a file (v0.84) — the app's own: the same key again is the same message, never a second one
+ *   GET  /api/wa/shot?chat=&id=&by=             — a screenshot of a chat, WhatsApp Web's own, a phone's size (v1.131); kept nowhere
  *   GET  /api/wa/media?id= · /avatar?id=        — a message's file, a chat's picture: by the device's key, or by
  *                                                 `?d=<device>&k=<media key>` (a picture element sends no key)
  *
@@ -309,6 +310,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
       turns: true,
       // v1.120: «скиньте локацию» answered by this server itself (placeAsk.mjs) — the app shows its switch.
       placeAsk: !!ai?.on?.(),
+      // v1.131: a chat's screenshot (`shot`) — the app offers it only to a server that takes it.
+      shot: true,
       // Started and not heard yet: starting, not off.
       ...(!last && (child || given) && turnedOn() ? { phase: 'starting' } : {}),
     };
@@ -485,6 +488,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
       const body = await readJson(req, 4096);
       return send(res, 200, await call('/chat-op', { method: 'POST', body: { chat: body.chat, op: body.op }, timeout: 25_000 })), true;
     }
+    // v1.131 (№153): the chat as WhatsApp Web shows it, a phone's size — taken when a person asks, given to them, kept nowhere.
+    if (get && what === 'shot') return send(res, 200, await call(`/shot${query(url, ['chat', 'id', 'by'])}`, { timeout: 90_000 })), true;
     if (get && what === 'number') return send(res, 200, await call(`/number${query(url, ['phone'])}`, { timeout: 40_000 })), true;
     // v0.91.1 (the owner: «чтобы ИИ посмотрел абсолютно все истории»): a chat read deep, and its older messages asked of the phone.
     if (get && what === 'history-state') return send(res, 200, history.summary()), true;

@@ -31,6 +31,7 @@ import {
   IconPlayerStopFilled,
   IconPlus,
   IconRefresh,
+  IconScreenshot,
   IconShare2,
   IconTrash,
   IconX,
@@ -111,6 +112,8 @@ import { SendPlane } from './icons';
 import { Call, Doc, DocMeta, Film, goingUp, LinkCard, PersonCard, Picture, Place, Progress, QuoteBody, Quoted } from './MessageParts';
 import { Sound } from './Voice';
 import { ReactorsSheet } from './Reactors';
+import { ShotSheet } from './ShotSheet';
+import { waShotCan } from '../../services/waShot';
 import { QuickReplyRow } from './QuickReplies';
 import { GaragePlaceSheet } from './GaragePlace';
 import { slashOf } from '../../domain/garagePlace';
@@ -2104,6 +2107,13 @@ export function ChatThread({
     },
     [errorText],
   );
+  // v1.131 (№153): the chat photographed as WhatsApp Web shows it — at a message (its menu), or at the end («⋮», «＋», the head's button).
+  const [shotAt, setShotAt] = useState<{ id?: string } | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => (e as CustomEvent<{ chat: string }>).detail?.chat === chatId && setShotAt({});
+    window.addEventListener('mg-wa-shot', on);
+    return () => window.removeEventListener('mg-wa-shot', on);
+  }, [chatId]);
   const [reactedAt, setReactedAt] = useState<WaMessage | null>(null);
   const onWho = useCallback((m: WaMessage) => {
     haptic('light');
@@ -2162,6 +2172,7 @@ export function ChatThread({
       ...(desk && !m.pending && !m.failed && kindOf(m.type) !== 'gone' ? [{ key: 'react', label: t('wa.react'), icon: IconMoodSmile, onClick: () => menu?.at && setReactAt({ m, at: menu.at }) }] : []),
       ...(canEditWa(m) ? [{ key: 'edit', label: t('wa.edit.action'), icon: IconPencil, onClick: () => setEditing(m) }] : []),
       ...(canForward(m) ? [{ key: 'forward', label: t('wa.forward'), icon: IconArrowForwardUp, onClick: () => setForwarding([m]) }] : []),
+      ...(waShotCan() && !m.pending && !m.failed ? [{ key: 'shot', label: t('wa.shot.title'), icon: IconScreenshot, onClick: () => setShotAt({ id: m.id }) }] : []),
       ...(!m.pending ? [{ key: 'select', label: t('wa.select.action'), icon: IconSquareCheck, onClick: () => setPickedIds(new Set([m.id])) }] : []),
       // v1.101 (note №99): a customer's photo or PDF — into their documents (whose: the chat's customer), looked over before it is kept.
       ...(hasFile && quick?.customerId && (kindOf(m.type) === 'photo' || kindOf(m.type) === 'file')
@@ -2397,6 +2408,7 @@ export function ChatThread({
         />
       )}
       <SheetFor value={reactedAt}>{(m, opened) => <ReactorsSheet m={(list ?? []).find((x) => x.id === m.id) ?? m} opened={opened} onClose={() => setReactedAt(null)} people={people} onTakeBack={onReact} />}</SheetFor>
+      <SheetFor value={shotAt}>{(x, opened) => <ShotSheet opened={opened} onClose={() => setShotAt(null)} chat={chatId} at={x.id} title={t('wa.shot.title')} />}</SheetFor>
       <SheetFor value={picking}>
         {(text, opened) => (
           <Modal opened={opened} onClose={() => setPicking(null)} title={t('wa.pickText')}>

@@ -1,5 +1,5 @@
 import { Group, Loader, Modal, Stack, Text } from '@mantine/core';
-import { IconBuildingCommunity, IconCar, IconFileDollar, IconFileInvoice, IconFileText, IconPaperclip, IconPlus, IconUser, type Icon } from '@tabler/icons-react';
+import { IconBuildingCommunity, IconCar, IconFileDollar, IconFileInvoice, IconFileText, IconPaperclip, IconPlus, IconScreenshot, IconUser, type Icon } from '@tabler/icons-react';
 import { garageSigner } from '../../domain/signature';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { formatPlate } from '../../domain/plates';
 import { formatDate } from '../../domain/dates';
 import { chatJobs, findJobs, type ChatJobs } from '../../services/chatJobs';
+import { waShotCan } from '../../services/waShot';
 import { invoicePdf, quotationPdf } from '../../services/documents';
 import { activeInvoice } from '../../domain/invoice';
 import { statusOf, syncStage } from '../../services/flow';
@@ -112,6 +113,12 @@ function AnyQuick({ chatId, opened, onClose, onFiles }: { chatId: string; opened
           <IconPaperclip size={20} stroke={1.9} aria-hidden />
           {t('wa.quick.files')}
         </button>
+        {waShotCan() && (
+          <button type="button" className="wa-quick-files" onClick={() => (onClose(), askShot(chatId))} data-wa-quick-act="shot">
+            <IconScreenshot size={20} stroke={1.9} aria-hidden />
+            {t('wa.shot.title')}
+          </button>
+        )}
         <SearchField value={query} onChange={setQuery} placeholder={t('wa.quick.find')} />
         {jobs === null ? (
           <Group justify="center" py="md">
@@ -172,6 +179,9 @@ function AnyQuick({ chatId, opened, onClose, onFiles }: { chatId: string; opened
   );
 }
 
+/** The chat on the screen is asked for its screenshot. */
+export const askShot = (chat: string) => window.dispatchEvent(new CustomEvent('mg-wa-shot', { detail: { chat } }));
+
 export function ChatQuick(props: { chatId: string; quick: QuickFor; desk: boolean; at: { x: number; y: number } | null; opened: boolean; onClose: () => void; onFiles: () => void }) {
   // Not a customer's chat (nor a company's own group): any job's documents, found.
   if (!props.quick.customerId && !props.quick.jobId) return <AnyQuick chatId={props.chatId} opened={props.opened} onClose={props.onClose} onFiles={props.onFiles} />;
@@ -228,6 +238,8 @@ function CustomerQuick({ chatId, quick, desk, at, opened, onClose, onFiles }: { 
   const jobs = data?.jobs ?? [];
   const tops: Act[] = [
     { key: 'files', label: t('wa.quick.files'), icon: IconPaperclip, color: 'blue', run: onFiles },
+    // v1.131 (№153): the chat photographed — its sheet is the chat's (ChatThread.tsx)
+    ...(waShotCan() ? [{ key: 'shot', label: t('wa.shot.title'), icon: IconScreenshot, color: 'teal', run: () => askShot(chatId) }] : []),
     ...(customer ? [{ key: 'newJob', label: t('wa.quick.newJob'), icon: IconPlus, color: 'cobalt', run: () => navigate(`/orders/new?customerId=${customer.id}`) }] : []),
     ...(customer ? [{ key: 'customer', label: t('wa.quick.customer'), icon: IconUser, color: 'indigo', run: () => navigate(`/customers/${customer.id}`) }] : []),
     // The statement with its invoices (v1.36): owed or not — once there is an invoice; never into a company's group (its prices).

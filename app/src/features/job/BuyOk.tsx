@@ -65,10 +65,12 @@ export type Who = 'client' | 'owner';
 export interface StepsHandle {
   /** Opens the gallery for that row's screenshot (inside a tap). */
   pick: (who: Who) => void;
+  /** The gallery itself (v1.131: from the screenshot's sheet). */
+  gallery: (who: Who) => void;
 }
 
 /** «Подтверждение»: the customer, then the owner. */
-export function BuySteps({ client, of, owner, onWay, noPrice, turn, lit, busy, onShot, onSpoken, onOff, handle }: {
+export function BuySteps({ client, of, owner, onWay, noPrice, turn, lit, busy, onTake, onShot, onSpoken, onOff, handle }: {
   client: ClientStep;
   /** How many parts are picked. */
   of: number;
@@ -82,6 +84,8 @@ export function BuySteps({ client, of, owner, onWay, noPrice, turn, lit, busy, o
   /** The row the big button pointed at. */
   lit?: Who;
   busy: boolean;
+  /** v1.131 (№153): «Скрин» takes it of the chat itself — true; false — from the gallery. */
+  onTake?: (who: Who) => boolean;
   onShot: (who: Who, files: File[]) => void;
   onSpoken: (who: Who) => void;
   onOff: (who: Who) => void;
@@ -90,7 +94,9 @@ export function BuySteps({ client, of, owner, onWay, noPrice, turn, lit, busy, o
   const { t } = useTranslation();
   const [view, setView] = useState<{ ids: string[]; at: number } | null>(null);
   const inputs = useRef<Partial<Record<Who, HTMLInputElement | null>>>({});
-  useImperativeHandle(handle, () => ({ pick: (who) => inputs.current[who]?.click() }), []);
+  const gallery = (who: Who) => inputs.current[who]?.click();
+  const pick = (who: Who) => void (onTake?.(who) || gallery(who));
+  useImperativeHandle(handle, () => ({ pick, gallery }));
   const now = nowIso();
   const sub = (words: (string | undefined | false)[]) => words.filter(Boolean).join(' · ');
   const clientDone = client.state === 'ok' || client.state === 'free';
@@ -150,7 +156,7 @@ export function BuySteps({ client, of, owner, onWay, noPrice, turn, lit, busy, o
               <span className="buy-ok-side">
                 {act && (
                   <>
-                    <Button size="compact-md" radius="xl" variant="default" disabled={busy} onClick={() => inputs.current[who]?.click()} data-buy-shot>
+                    <Button size="compact-md" radius="xl" variant="default" disabled={busy} onClick={() => pick(who)} data-buy-shot>
                       {t('buyOk.shot')}
                     </Button>
                     <Button size="compact-md" radius="xl" variant="default" disabled={busy} onClick={() => onSpoken(who)} data-buy-spoken>

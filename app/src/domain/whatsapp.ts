@@ -41,6 +41,8 @@ export interface WaStatus {
   turns?: boolean;
   /** v1.120: the server answers «send location» itself (its AI is on). */
   placeAsk?: boolean;
+  /** v1.131: the server takes a chat's screenshot of its WhatsApp Web. */
+  shot?: boolean;
 }
 
 export interface WaLast {

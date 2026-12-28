@@ -669,6 +669,7 @@ export const ru = {
     needPrice: 'Нужна цена · {{n}}',
     copied: 'Скопировано — отправьте владельцу',
     done: { client: 'Клиент согласен', owner: 'Владелец согласен' },
+    yes: { client: 'Клиент согласен', owner: 'Владелец подтвердил' },
     // (v1.118: детали черновика с этим «да» — в заказе)
     inJob: 'детали в заказе',
     offQ: { client: 'Снять согласие клиента?', owner: 'Снять подтверждение владельца?' },
@@ -4134,6 +4135,8 @@ export const ru = {
     pickTo: 'Кому: {{who}}',
     pickThis: 'Выбрать',
     forwarded2: 'Переслано: {{name}}',
+    // v1.131: снимок чата из самого WhatsApp Web
+    shot: { title: 'Скриншот', up: 'Выше', down: 'Ниже', gallery: 'Из галереи', failed: 'Не вышло снять', noChat: 'Нет в WhatsApp', noCopy: 'Не вышло скопировать' },
     forwarding: 'Отправляется: {{name}}',
     photoJob: 'Создать заказ',
     photoJobNone: 'Машину на фото не нашли — ни номера, ни VIN',
@@ -4495,6 +4498,7 @@ export const ru = {
     withdrawnN: 'Отозвано у клиента строк: {{n}}',
     revised: 'Снова черновик: {{names}}',
     answerUndone: 'Ответ клиента отменён',
+    answerShot: 'Скрин ответа клиента',
     done: 'Сделано: {{names}}',
     undone: 'Снова не сделано: {{names}}',
     unconfirmed: 'Строк в архив: {{n}}',

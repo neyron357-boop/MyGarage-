@@ -28,7 +28,10 @@ import { orderedByHand, orderFromSupplier, type BuyPick, type OrderByHand } from
 import { saveWaAuto } from '../../services/waAuto';
 import { useWaAsks } from '../../services/waConfirm';
 import { useHeldMarks } from '../../services/waSentMarks';
-import { waCan, waReady } from '../../services/whatsapp';
+import { waShotCan } from '../../services/waShot';
+import { chatOfNumber, waCan, waReady } from '../../services/whatsapp';
+import { SheetFor } from '../../ui/lazy';
+import { ShotSheet } from '../whatsapp/ShotSheet';
 import { copyText } from '../../ui/clipboard';
 import { ConfirmModal, Money, MoneyInput, undoToast } from '../../ui/components';
 import { Fold } from '../../ui/Fold';
@@ -279,6 +282,14 @@ export function BuySheet({ b, opened, onClose, only, onTab }: { b: OrderBundle; 
     took.current = took.current.filter((x) => !mine.includes(x) || x.moved.were.lines.some((l) => now.get(l.id) && !isAside(now.get(l.id)!)));
     const back = mine.find((x) => x.moved.were.lines.some((l) => now.get(l.id) && isAside(now.get(l.id)!)));
     if (back) onTab?.(back.moved.draft.id);
+  };
+  // v1.131 (№153): «Скрин» — the chat of the one whose yes it is, photographed of WhatsApp Web; no such server, no number — the gallery.
+  const [taking, setTaking] = useState<Who | null>(null);
+  const hisPhone = b.customer?.whatsapp || b.customer?.phone;
+  const take = (who: Who): boolean => {
+    if (!waShotCan() || !(who === 'owner' ? boss : hisPhone)) return false;
+    setTaking(who);
+    return true;
   };
   // A screenshot pasted on a computer — for the row whose turn it is.
   usePasteFiles(opened && !!turn, (files) => turn && shot(turn, files));
@@ -545,6 +556,7 @@ export function BuySheet({ b, opened, onClose, only, onTab }: { b: OrderBundle; 
             turn={turn}
             lit={lit}
             busy={busy}
+            onTake={take}
             onShot={shot}
             onSpoken={(who) => yes.current(who, { by: 'spoken' })}
             onOff={setOff}
@@ -591,6 +603,18 @@ export function BuySheet({ b, opened, onClose, only, onTab }: { b: OrderBundle; 
           <Text size="sm">{chosen.filter(({ i }) => client.here.includes(i.id)).map(({ i }) => itemTitle(i, docLang)).join(', ')}</Text>
         )}
       </ConfirmModal>
+      <SheetFor value={taking}>
+        {(who, o) => (
+          <ShotSheet
+            opened={o}
+            onClose={() => setTaking(null)}
+            chat={who === 'owner' && boss ? boss.chat : () => chatOfNumber(hisPhone)}
+            title={t(`buyOk.${who}`)}
+            use={{ label: t(`buyOk.yes.${who}`), run: (file) => shot(who, [file]) }}
+            onGallery={() => steps.current?.gallery(who)}
+          />
+        )}
+      </SheetFor>
       {ready && <ChatPicker opened={picking} onClose={() => setPicking(false)} onPick={pickOwner} kind="person" title={t('ownerCheck.pickOwner')} confirmLabel={t('wa.pickThis')} />}
     </Modal>
   );
