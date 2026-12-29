@@ -5,9 +5,10 @@ import { db, GarageDB, setDb } from '../../../app/src/db/db';
 import { loadOrderBundle, loadRowBundles } from '../../../app/src/services/orders';
 import { openExpoSqlite } from '../db/idb/driverExpo';
 import { garageIdb, newFactory, nextTask } from '../platform/install';
-import { AppBlob } from '../platform/blob';
+import { AppBlob, appBlobs } from '../platform/blob';
 import { demoPhoto } from '../platform/demoPhotos';
 import { makeHistory, wholeJob, writeHistory } from './history';
+import { writeCost } from './writeCost';
 
 /*
  * The database tried where it is to live: real Hermes, real expo-sqlite, the app's own schema, hooks and services. Built in only by CI
@@ -23,6 +24,13 @@ export function report(name: string, what: unknown) {
 
 const JOBS = Number(process.env.EXPO_PUBLIC_CHECK_JOBS ?? 1500);
 const FILE = 'check.db';
+const COST = 'cost.db';
+const drop = (file: string) => {
+  for (const end of ['', '-wal', '-shm']) {
+    const f = new File(Paths.document, 'SQLite', file + end);
+    if (f.exists) f.delete();
+  }
+};
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const round = (n: number) => +n.toFixed(3);
 
@@ -113,10 +121,7 @@ export async function dbCheck() {
   about.turns = await turns();
   about.statementMs = statementMs();
 
-  for (const end of ['', '-wal', '-shm']) {
-    const f = new File(Paths.document, 'SQLite', FILE + end);
-    if (f.exists) f.delete();
-  }
+  drop(FILE);
   let idb = newFactory(FILE);
   // Dexie keeps what it found at its loading: the check's own file is given to it by hand.
   const use = () => {
@@ -216,9 +221,11 @@ export async function dbCheck() {
     same(await Promise.all(db.tables.map((t) => t.count())), was);
     same((await loadOrderBundle(first))?.items.length, 6);
   });
+  let history = new Map<string, unknown[]>();
   await test(`история ${JOBS} заказов: записать, прочитать, замерить`, async () => {
     const { rows, orders, total } = await makeHistory(JOBS);
     about.records = total;
+    history = rows;
     await time('записать историю', 1, () => writeHistory(rows));
     await time('закрыть и открыть базу', 3, async () => {
       db.close();
@@ -237,23 +244,11 @@ export async function dbCheck() {
     same(await db.orders.count(), JOBS + 1 + 7);
     about.fileMb = round(new File(Paths.document, 'SQLite', FILE).size / 2 ** 20);
   });
-  await test('цена записи: сколько разом, с хуками приложения и без', async () => {
-    const plain = new Dexie('plain', { indexedDB: idb as never, cache: 'disabled' });
-    plain.version(1).stores({ t: 'id, orderId, at' });
-    const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `${n}-${i}`, orderId: `o${i % 50}`, at: `2026-01-01T00:00:00.${i}Z`, type: 'note', payload: { text: 'Note' } }));
-    const each: Record<string, number> = {};
-    for (const n of [1000, 4000, 16000]) {
-      const [a, b] = [rows(n), rows(n)];
-      let t = performance.now();
-      await plain.table('t').bulkAdd(a);
-      each[`${n} без хуков`] = round((performance.now() - t) / n);
-      t = performance.now();
-      await db.events.bulkAdd(b as never);
-      each[`${n} с хуками`] = round((performance.now() - t) / n);
-    }
-    about.writeMsPerRecord = each;
-    plain.close();
-    await db.events.bulkDelete([1000, 4000, 16000].flatMap((n) => rows(n).map((r) => r.id))).catch(() => undefined);
+  // In a file of its own: the journal lets nothing be taken off, so nothing of a trial goes into the database checked here.
+  await test('цена записи по частям и первая синхронизация', async () => {
+    drop(COST);
+    about.write = await writeCost(openExpoSqlite(openDatabaseSync(COST)), { blobs: appBlobs, nextTask }, history, JOBS - 1);
+    drop(COST);
   });
   about.left = { orders: await db.orders.count(), items: await db.items.count(), events: await db.events.count() };
   db.close();
