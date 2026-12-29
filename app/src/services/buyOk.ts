@@ -10,6 +10,7 @@ import type { Customer, EstimateVersion, ItemDecision, Order, OrderEvent, OrderI
 import { waAutoOf, type WaTarget } from '../domain/waAuto';
 import { neverSent, shownQuote } from '../domain/wholeQuote';
 import { AppError } from './errors';
+import { needMechanic } from './partChecks';
 import { agreeLines, reviseLine, syncStage } from './flow';
 import { draftBack, draftToJob, linesBack, onlyMoved, type DraftMoved } from './lineGroups';
 import { addMedia, deleteMedia } from './media';
@@ -111,6 +112,8 @@ export async function buyGate(orderId: string, asks: BuyAsk[], pay: BuyPay): Pro
   if (asks.some((a) => !f.items.some((i) => i.id === a.itemId && orderable(i)))) throw new AppError('buyOk.err.gone');
   const words = buyWords(f.events);
   needClient(f, words);
+  // v1.133: which part it is — said by the mechanic, its number checked; or ordered without it, with a reason (services/partChecks.ts).
+  await needMechanic(f.order, f.vehicle, f.items, names);
   const lines = dealLines(f.items, asks);
   const left = lines.filter((l) => !okFor(words.oks, l, pay)).map((l) => l.itemId);
   if (left.length) throw new AppError('buyOk.err.owner', { names: names(f.items.filter((i) => left.includes(i.id))) });

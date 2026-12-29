@@ -74,6 +74,8 @@ export interface OutItem {
   chat?: string;
   phone?: string;
   parts: OutPart[];
+  /** v1.133: an order to a shop — the job's lines it is for: the server holds it against the parts' confirmations. */
+  items?: string[];
   title?: string;
   /** Seconds to pause before this chat (suppliers one after another). */
   gap?: number;

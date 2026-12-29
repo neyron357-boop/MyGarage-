@@ -230,6 +230,9 @@ import { JobStatusPill } from '../board/PlaceSheet';
 import { DeclinedBefore, PrevVisit } from './PrevVisit';
 import { CustomerAnswerRow } from './CustomerAnswer';
 import { MechanicRow } from './MechanicFound';
+import { lineWord, PartBadge, PartsCheckSheet, PartsRow } from './PartsCheck';
+import { askable, jobParts } from '../../services/partChecks';
+import type { PartStatus } from '../../domain/parts/types';
 import { PaymentShotRow } from './PaymentShot';
 import { AutopilotRow } from './Autopilot';
 import { AskTurnsRow } from './AskTurns';
@@ -869,6 +872,8 @@ interface LineApi {
   shelf: (u: PlannedUse) => void;
   /** A battery's warranty card (v1.75). */
   card: (i: OrderItem) => void;
+  /** v1.133: the part's confirmations — its card. */
+  part: (id: string) => void;
   grip: ReturnType<typeof useSortable>;
   /** Drafts into their group's archive (with «Отменить») or back out of it (v1.72, note #53). */
   archive: (ids: string[], on: boolean) => void;
@@ -898,6 +903,7 @@ const JobLine = memo(function JobLine({
   shelf,
   shelfJs,
   card,
+  pc,
   make,
   docLang,
   lang,
@@ -928,6 +934,8 @@ const JobLine = memo(function JobLine({
   shelfJs?: JobShelf;
   /** A battery's warranty card (v1.75): undefined — not a battery; null — no card kept yet. */
   card?: BatteryWarranty | null;
+  /** v1.133: what the mechanic said of the part, while there is something to say. */
+  pc?: PartStatus | 'issue';
   make?: string;
   docLang: Lang;
   lang: Lang;
@@ -1089,6 +1097,22 @@ const JobLine = memo(function JobLine({
     who,
     i.vatRateBp === 0 && !i.customerSupplied ? t('item.noVat') : '',
     // v1.75: a battery — its warranty card: «Гарантия?» while none is kept, then until when (a tap — the card).
+    // v1.133: the mechanic's word on it; a tap — the part's card.
+    pc && !picking && (
+      <button
+        key="pc"
+        type="button"
+        className="line-pc"
+        data-line-pc={pc}
+        data-pc-of={i.id}
+        onClick={(e) => {
+          e.stopPropagation();
+          api.current.part(i.id);
+        }}
+      >
+        <PartBadge status={pc === 'issue' ? 'wrong' : pc} short word={pc} />
+      </button>
+    ),
     card !== undefined && !picking && <LineWarranty key="warranty" card={card} onOpen={() => api.current.card(i)} />,
   ];
   /**
@@ -1458,6 +1482,9 @@ export function JobPage() {
   const [complaintOpen, setComplaintOpen] = useState(false);
   const [send, setSend] = useState<SendRequest | null>(null);
   const [mechanicOpen, setMechanicOpen] = useState(false);
+  // v1.133: the parts' confirmations — their sheet, and a part's card in it.
+  const [partsOpen, setPartsOpen] = useState<{ part?: string } | null>(null);
+  const jp = useScreenLiveQuery(() => (id ? jobParts(id) : undefined), [id]);
   const [dueOpen, setDueOpen] = useState(false);
   const [remindOpen, setRemindOpen] = useState(false);
   const [dayOpen, setDayOpen] = useState(false);
@@ -1901,6 +1928,10 @@ export function JobPage() {
   /** The shelf's parts for a part to find (v1.24) — while the job is open; not while lines are being picked. */
   const stockOf = (i: OrderItem): StockFit[] | undefined => (!picking && open ? inStock?.get(i.id) : undefined);
   // What a line's row asks of the screen at a tap (v1.65, `JobLine`): the latest of these, never compared.
+  const openParts = () => {
+    setBuyOpen(null);
+    setPartsOpen({});
+  };
   lineApi.current = {
     run,
     oid,
@@ -1917,6 +1948,7 @@ export function JobPage() {
     stockNo: noStock,
     shelf: (u) => setShelfUse(u),
     card: (i) => setCardOf({ itemId: i.id }),
+    part: (pid) => setPartsOpen({ part: pid }),
     grip: sortGrip,
     // v1.72 (note #53): into the archive — out of sight, so said with «Отменить»; out of it — it is back among the lines, seen.
     archive: (ids, on) =>
@@ -1950,6 +1982,7 @@ export function JobPage() {
       shelf={aside || picking ? undefined : shelfByLine.get(i.id)}
       shelfJs={shelfJs}
       card={aside || !wantsCard(i) ? undefined : (cards?.get(i.id) ?? null)}
+      pc={aside ? undefined : lineWord(jp?.by.get(i.id))}
       make={b.vehicle.make}
       docLang={docLang}
       lang={lang}
@@ -2129,6 +2162,8 @@ export function JobPage() {
   if (canDue && !phone) tiles.push({ key: 'due', icon: IconClock, onClick: () => setDueOpen(true) });
   // A reminder about this job, on the phone at its time (v0.74); and the job kept quiet — a car that stands for weeks
   // is not said again every hour («Сегодня» lists it all the same).
+  // v1.133: the parts and the mechanic's word on them (while the garage's server keeps it).
+  if (jp && (jp.by.size || askable(b.order, b.items).length)) tiles.push({ key: 'parts', icon: IconTool, color: 'orange', onClick: () => setPartsOpen({}) });
   if (open) tiles.push({ key: 'remind', icon: IconAlarm, onClick: () => setRemindOpen(true) });
   if (open) {
     const quiet = !!b.order.notifyOff;
@@ -2916,6 +2951,8 @@ export function JobPage() {
             {onChosen && (phase === 'wait' || (phase === 'booked' && waiting.length > 0) || sentOptions.length > 0 || groupsWait.length > 0) && <CustomerAnswerRow orderId={oid} phone={c?.whatsapp || c?.phone} marked={marked} />}
             {/* v1.49 (AI audit Н9, Н10): what the mechanics found and finished, said in the work group — a proposal, one tap puts it. */}
             {onChosen && phase !== 'out' && <MechanicRow orderId={oid} lang={b.order.docLanguage ?? 'en'} />}
+            {/* v1.133: what the mechanic has not confirmed yet, or what is out of step — a tap: the parts. */}
+            {onChosen && phase !== 'out' && <PartsRow b={b} jp={jp} onOpen={() => setPartsOpen({})} />}
             {/* v0.98: a request's autopilot — its one next step (ask the suppliers, the quote ready). */}
             {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && b.order.fromChat && <AutopilotRow b={b} onSend={toClient} />}
             {/* v1.10: suppliers asked in turn — whom it waits for, the next one and when, «Следующему сейчас» / «Стоп». */}
@@ -3399,8 +3436,8 @@ export function JobPage() {
       <LazySheet opened={labourOpen}>{(o) => <LabourSheet b={b} group={multi ? openG : undefined} opened={o} onClose={() => setLabourOpen(false)} />}</LazySheet>
       <LazySheet opened={askOpen === 'job'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} />}</LazySheet>
       <LazySheet opened={askOpen === 'draft'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} draft />}</LazySheet>
-      <LazySheet opened={buyOpen === 'job'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} />}</LazySheet>
-      <LazySheet opened={buyOpen === 'draft'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} only={draftBuy} onTab={pickGroup} />}</LazySheet>
+      <LazySheet opened={buyOpen === 'job'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} onParts={openParts} />}</LazySheet>
+      <LazySheet opened={buyOpen === 'draft'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} onParts={openParts} only={draftBuy} onTab={pickGroup} />}</LazySheet>
       <LazySheet opened={!!priceFor}>
         {(o) => <PriceSheet b={b} item={lastPrice.current} opened={o} onClose={() => setPriceFor(null)} serviceOf={(x) => sheetKind(x) === 'service'} seq={priceSeq} />}
       </LazySheet>
@@ -3431,6 +3468,9 @@ export function JobPage() {
       <LazySheet opened={remindOpen} keyboard>{(o) => <ReminderSheet opened={o} onClose={() => setRemindOpen(false)} orderId={oid} />}</LazySheet>
       <JobDaySheet job={b} opened={dayOpen} onClose={() => setDayOpen(false)} />
       <DriverSheet order={b.order} opened={driverOpen} onClose={() => setDriverOpen(false)} />
+      <LazySheet opened={!!partsOpen} keyboard>
+        {(o) => <PartsCheckSheet b={b} jp={jp} opened={o} onClose={() => setPartsOpen(null)} part={partsOpen?.part} onPart={(pid) => setPartsOpen({ part: pid })} />}
+      </LazySheet>
       <LazySheet opened={mechanicOpen}>
         {(o) => (
           <MechanicSheet b={b} opened={o} onClose={() => setMechanicOpen(false)} />

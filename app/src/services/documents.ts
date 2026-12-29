@@ -371,3 +371,11 @@ export async function openPdf(file: PdfFile): Promise<void> {
     await downloadBlob(file.blob, file.filename);
   } else setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
 }
+
+/** «Parts confirmation report» (v1.133, pdf/partsReport.tsx): what the garage's server has on record of these parts, nothing else. Not stored. */
+export async function partsReportPdf(orderId: string, parts: string[]): Promise<PdfFile> {
+  const order = await db.orders.get(orderId);
+  if (!order) throw new AppError('err.notFound');
+  const { renderPartsReport } = await import('../pdf/partsReportJob');
+  return { blob: await renderPartsReport(orderId, parts), filename: documentFileName(`Parts confirmation ${order.number}`, await carOf(orderId)) };
+}

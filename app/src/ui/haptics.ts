@@ -169,6 +169,8 @@ const TAPPABLE = [
   // v1.75: a battery line's warranty, the card's camera
   'button.line-warranty',
   'button.warranty-shoot',
+  // v1.133: the mechanic's word on a line
+  'button.line-pc',
   // v1.79: the shelf — a job's use of it, «Готово»'s rows, a product picked, the camera of a stocktaking
   'button.shelf-chip',
   'button.shelf-out-row',

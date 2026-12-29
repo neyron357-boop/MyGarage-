@@ -70,7 +70,7 @@ export interface StepsHandle {
 }
 
 /** «Подтверждение»: the customer, then the owner. */
-export function BuySteps({ client, of, owner, onWay, noPrice, turn, lit, busy, onTake, onShot, onSpoken, onOff, handle }: {
+export function BuySteps({ client, of, owner, onWay, noPrice, turn, lit, busy, onTake, onShot, onSpoken, onOff, handle, mechanic }: {
   client: ClientStep;
   /** How many parts are picked. */
   of: number;
@@ -90,6 +90,8 @@ export function BuySteps({ client, of, owner, onWay, noPrice, turn, lit, busy, o
   onSpoken: (who: Who) => void;
   onOff: (who: Who) => void;
   handle?: Ref<StepsHandle>;
+  /** v1.133: the parts' confirmations by the mechanic — how many of the picked are held; a tap opens them. */
+  mechanic?: { left: number; open?: () => void };
 }) {
   const { t } = useTranslation();
   const [view, setView] = useState<{ ids: string[]; at: number } | null>(null);
@@ -137,6 +139,15 @@ export function BuySteps({ client, of, owner, onWay, noPrice, turn, lit, busy, o
     <div data-buy-steps>
       <div className="group-title">{t('buyOk.title')}</div>
       <div className="ios-group buy-ok">
+        {mechanic && (
+          <button type="button" className="buy-ok-row buy-ok-mech" data-buy-step="mechanic" data-state={mechanic.left ? 'asked' : 'ok'} onClick={mechanic.open}>
+            <span className="buy-ok-mark" aria-hidden>
+              {mechanic.left ? <IconClock size={22} stroke={1.8} /> : <IconCircleCheckFilled size={22} />}
+            </span>
+            <span className="buy-ok-name">{t('pc.seal.mechanicName')}</span>
+            <span className="buy-ok-sub">{mechanic.left ? t('pc.buyLeft', { n: mechanic.left }) : t('pc.buyOk')}</span>
+          </button>
+        )}
         {(['client', 'owner'] as const).map((who) => {
           const s = said[who];
           const act = turn === who;

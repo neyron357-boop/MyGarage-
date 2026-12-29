@@ -184,7 +184,7 @@ const TTL = 365 * DAY;
  * other). The store lets go of every other answer at the server's start: a question asked anew (`name:1:` → `name:2:`) or gone (the
  * part search's `find:` and `catalog:` held 19 of the 20 MB, gone since v0.85) — kept no longer in the base and its daily copies.
  */
-export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'plate1:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour-time:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:', 'dtc:1:', 'diag:1:', 'linecheck:2:', 'detailauto:1:'];
+export const CACHE_KEYS = ['vin:2:', 'receipt:9:', 'car:2:', 'vinphoto:1:', 'plate:1:', 'plate1:1:', 'label:1:', 'shelf:1:', 'warranty:1:', 'oil:1:', 'wash:1:', 'request:6:', 'follow:1:', 'labour-price:1:', 'labour-time:1:', 'parts:1:', 'partword:1:', 'labour:2:', 'reply:2:', 'group:2:', 'client:1:', 'turn:1:', 'suppliers:2:', 'answer:2:', 'roles:3:', 'name:2:', 'story:1:', 'detail:1:', 'dtc:1:', 'diag:1:', 'linecheck:2:', 'detailauto:1:'];
 
 /*
  * The questions, ready-made («заготовки»): short, every word earning its tokens, the facts the app already knows put
@@ -398,6 +398,29 @@ For each: what this garage would charge for that work alone, by the same measure
 ${parts.length ? `Parts to fit: ${parts.join('; ')}.\n` : ''}${work.length ? `Work: ${work.join('; ')}.\n` : ''}How long does ONE mechanic work on this car to do all of it, start to finish, in minutes — min when nothing resists, max with the usual trouble of a car of this age (seized bolts, a tight engine bay)?
 Think of this very car: how its engine sits, what must come off to reach each part, front, rear or all-wheel drive, a frame or a unibody. What is taken apart once is counted once: parts of the same corner, axle or side of the engine share it; a part fitted while another job has it open adds only its own minutes. "2 x" — two pieces. Count lifting the car, taking apart, fitting, filling and bleeding, a short test drive. Do not count waiting for parts, finding the fault, nor what another shop does (wheel alignment, disc skimming, machining, painting). A part that clips on or is poured in — a few minutes.
 min and max: an honest working range, max at most about one and a half times min. sure: 0 to 1, how sure you are what the work is; words that name no work on a car — sure 0. ${DATA}`,
+  // v1.133 (mechanic parts confirmation): what is not said about each part, for this very car. Only questions — which part it is, the
+  // mechanic says; a number, a price or a chance of fitting has no place in the answer (domain/parts/guide.ts drops one anyway).
+  partClarify: (car, vin, complaint, lines) =>
+    `A mechanic of a car repair garage in Dubai asks for spare parts. Before they are bought, find what is still NOT SAID that a parts shop must know to give the one right part for this car. Car: ${car || 'not said'}${vin ? `, VIN ${vin}` : ''}.${complaint ? ` The customer's complaint: "${complaint}".` : ''}
+Parts:
+${lines.map((l) => `${l.n}. ${l.name}${l.qty !== 1 ? ` × ${l.qty}` : ''}${l.first && l.first.toUpperCase() !== l.name.toUpperCase() ? ` (asked as "${l.first}")` : ''}${l.notes ? ` — notes: "${l.notes}"` : ''}`).join('\n')}
+For each line: "questions" — only characteristics that really change WHICH part is bought for THIS car and that a mechanic can see or measure at the car. None left — an empty list: most plainly named parts need none. Never ask what the name already says, what does not apply to this part or this car, what is the same on every car of this model, nor the colour, brand, price, urgency or part number. At most 3 a part, the most important first. If one name means several different parts of this car ("GEAR FILTER": is there one, or a gearbox oil filter and a cabin filter?), the first question is which of them, role "which", with the real parts as options — never a part this car does not have.
+A question: "k" — a short key in lower case letters; "label" — a short English question a mechanic understands; "kind" — "pick" (2–6 options), "number" (with "unit", "min", "max") or "text"; "role" — "spot" (its place on the car: options are bare place words such as FRONT, REAR, LEFT, RIGHT, UPPER, LOWER, INNER, OUTER), "which" (which of different parts: options are full part names), "spec" (anything else: a size, a type, teeth, a connector), "qty" (how many); "need": true — it cannot be bought without it; false — good to know; options: "label" in capitals, "where" — in a few words where on the car or how to tell it, "" when plain.
+"note": "" or, in up to 15 words, something in the car's data that does not go with the part as named (never a part number, never a percentage). ${DATA}`,
+  // v1.133: the questions' words for the mechanic's page.
+  partWords: (lang, words) =>
+    `Translate these words of a car parts form for a mechanic in a garage in Dubai into ${lang}, as mechanics there really say it, short; a name of a part may stay in English letters where they use the English word. "words": the translations, exactly ${words.length}, in the same order.
+${words.map((w, i) => `${i + 1}. ${w}`).join('\n')}
+${DATA}`,
+  // v1.133: a mechanic says aloud which parts he needs. (No part named as an example — a light model gives an example back.)
+  partVoice: (car) =>
+    `A mechanic of a car repair garage in Dubai says which spare parts he needs${car ? ` for a ${car}` : ''} — in English, Hindi, Urdu, Russian, Tajik, Arabic or a mix of them. ${TAJIK} ${TAJIK_WRITE} "text": what was said, word for word, a word that cannot be made out — "…"; "" when no words are said. "lang": the main language, its two-letter code. "english": the same in plain English. "parts": each part asked for, in the order said: "name" — its usual trade name in English capitals, with its place only when it was SAID (front/rear, left/right, upper/lower) — never add a place, a size or a part that was not said; "qty" — as said (a pair, both, left and right — 2; a set of four — 4), else 1; "note" — anything else he said about this part, in English, else "". Words that ask for no part — an empty list. ${DATA}`,
+  // v1.133: the story of a disputed part, read from its events only.
+  partStory: (car, events) =>
+    `A spare part of a car (${car || 'not said'}) turned out wrong or its request was changed. Below is everything the garage recorded about it, numbered, oldest first (JSON lines). Say what the records show — nothing else: who was right is not yours to say, a person is never called guilty, a thing not recorded is said to be not recorded.
+${events.map((e) => JSON.stringify(e)).join('\n')}
+"text": 2–5 short neutral English sentences: what was asked, confirmed, ordered, received, and where the records first differ. No chances, no percentages, no part number that is not in the records.
+"causes": which of these the records support, none when they do not: A — the mechanic changed the request after confirming; B — what was ordered is not what was confirmed; C — the shop sent another part than ordered; D — the catalogue number or the fitment to this car was wrong or not checked; E — the request did not say enough; F — there are too few records to tell; G — the car has a unit of another version; H — the box or label did not match the part in it. "events": the numbers of the records each one stands on (at least one). ${DATA}`,
   // v0.86: the labour line said by the job's parts and work, as a garage writes it on an invoice.
   // v1.87 (the owner's note #66: «вставляет тупо все позиции и детали… исходя из позиций описать работу коротко — ENGINE GASKET KIT
   // значит снять мотор и заменить прокладки»): the work the parts mean, in a few words — not the parts listed again.
@@ -2301,6 +2324,92 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
         );
         const [a, b] = [value.min, value.max].map((x) => Math.max(0, Math.round(Number(x) || 0)));
         return { min: Math.min(a, b), max: Math.max(a, b), sure: Math.max(0, Math.min(1, Number(value.sure) || 0)), by: model };
+      });
+    },
+
+    /**
+     * v1.133 (mechanic parts confirmation): what is not said about these parts, for this car — questions for the mechanic, each with
+     * its own answers. Kept for the same car, words and notes. The app's rules clean them (domain/parts/guide.ts `cleanQuestions`).
+     */
+    async partClarify({ car = '', vin = '', complaint = '', lines = [] } = {}) {
+      const one = (x, n) => String(x ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
+      const list = (Array.isArray(lines) ? lines : []).slice(0, 30).map((l, i) => ({ n: i + 1, name: one(l?.name, 120), qty: Number(l?.qty) || 1, first: one(l?.first, 200), notes: one(l?.notes, 400) })).filter((l) => l.name);
+      if (!list.length) throw httpError(400, 'no parts');
+      const c = one(car, 100);
+      const v = one(vin, 17).toUpperCase();
+      const said = one(complaint, 400);
+      const option = { type: 'object', properties: { label: { type: 'string' }, where: { type: 'string' } }, required: ['label', 'where'] };
+      const question = {
+        type: 'object',
+        properties: { k: { type: 'string' }, label: { type: 'string' }, kind: { type: 'string', enum: ['pick', 'number', 'text'] }, role: { type: 'string', enum: ['spot', 'which', 'spec', 'qty'] }, need: { type: 'boolean' }, options: { type: 'array', items: option }, unit: { type: 'string' }, min: { type: 'number' }, max: { type: 'number' } },
+        required: ['k', 'label', 'kind', 'role', 'need', 'options'],
+      };
+      return cached(`parts:1:${hashOf('clarify', JSON.stringify([c, v, said, list]))}`, 'partClarify', async () => {
+        const { value, model } = await json(
+          P.partClarify(c, v, said, list),
+          { type: 'object', properties: { lines: { type: 'array', items: { type: 'object', properties: { n: { type: 'number' }, note: { type: 'string' }, questions: { type: 'array', items: question } }, required: ['n', 'note', 'questions'] } } }, required: ['lines'] },
+          { kind: 'partClarify', models: STRONG_EARS, thinking: 'low', timeout: 60_000, maxOut: 8192 },
+        );
+        const seen = new Set();
+        const answers = (Array.isArray(value.lines) ? value.lines : [])
+          .filter((l) => list.some((x) => x.n === l?.n) && !seen.has(l.n) && seen.add(l.n))
+          .map((l) => ({ n: l.n, note: one(l.note, 160), questions: Array.isArray(l.questions) ? l.questions.slice(0, 4) : [] }));
+        return { lines: answers, by: model };
+      });
+    },
+
+    /** v1.133: words of the parts form in the mechanic's language (kept one by one — parts.mjs). */
+    async partWords({ lang, words = [] } = {}) {
+      const name = { ru: 'Russian', hi: 'Hindi (Devanagari letters)', ur: 'Urdu (Arabic letters)', ar: 'Arabic' }[lang];
+      const list = (Array.isArray(words) ? words : []).map((w) => String(w ?? '').replace(/\s+/g, ' ').trim().slice(0, 160)).slice(0, 40);
+      if (!name || !list.length) throw httpError(400, 'no words');
+      const { value } = await json(P.partWords(name, list), { type: 'object', properties: { words: { type: 'array', items: { type: 'string' } } }, required: ['words'] }, { kind: 'partWords', thinking: 'minimal', timeout: 30_000 });
+      const said = Array.isArray(value.words) ? value.words : [];
+      // One missing — whose is whose is not known any more.
+      if (said.length !== list.length) throw httpError(502, 'gemini: another number of words');
+      return { words: said.map((w) => String(w ?? '').replace(/\s+/g, ' ').trim().slice(0, 200)) };
+    },
+
+    /** v1.133: a mechanic's voice — his words, their English, the parts he asked for. Never kept on disk by the AI (his recording is). */
+    async partVoice({ audio, car = '' } = {}) {
+      const type = String(audio?.type ?? '').split(';')[0].trim().toLowerCase();
+      const data = String(audio?.data ?? '');
+      if (!/^audio\/(ogg|opus|mpeg|mp3|mp4|m4a|aac|wav|webm|x-m4a)$/.test(type) || data.length < 200) throw httpError(400, 'no voice');
+      const mime = type === 'audio/mp4' || type === 'audio/x-m4a' ? 'audio/m4a' : type;
+      const c = String(car ?? '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      return briefly(`partvoice:1:${hashOf(mime, data)}`, 'partVoice', async () => {
+        const part = { type: 'object', properties: { name: { type: 'string' }, qty: { type: 'number' }, note: { type: 'string' } }, required: ['name', 'qty', 'note'] };
+        const schema = { type: 'object', properties: { text: { type: 'string' }, lang: { type: 'string' }, english: { type: 'string' }, parts: { type: 'array', items: part } }, required: ['text', 'lang', 'english', 'parts'] };
+        const { value, model } = await json(P.partVoice(c), schema, { kind: 'partVoice', audio: { type: mime, data }, models: STRONG_EARS, thinking: 'low', timeout: 90_000, maxOut: 4096 });
+        const text = String(value.text ?? '').trim().slice(0, 4000);
+        const heard = /[\p{L}\p{N}]/u.test(text);
+        const parts = (heard && Array.isArray(value.parts) ? value.parts : [])
+          .map((p) => ({ name: String(p?.name ?? '').replace(/\s+/g, ' ').trim().toUpperCase().slice(0, 120), qty: Math.min(99, Math.max(1, Math.round((Number(p?.qty) || 1) * 100) / 100)), note: String(p?.note ?? '').replace(/\s+/g, ' ').trim().slice(0, 300) }))
+          .filter((p) => p.name)
+          .slice(0, 30);
+        return { text: heard ? text : '', lang: heard ? String(value.lang ?? '').trim().toLowerCase().slice(0, 8) : '', english: heard ? String(value.english ?? '').trim().slice(0, 4000) : '', parts, by: model };
+      });
+    },
+
+    /** v1.133: what the records of a disputed part show, in a few neutral words, each finding with the records it stands on. */
+    async partStory({ car = '', events = [] } = {}) {
+      const list = (Array.isArray(events) ? events : []).slice(-80);
+      if (!list.length) throw httpError(400, 'no events');
+      const c = String(car ?? '').slice(0, 100);
+      return cached(`parts:1:${hashOf('story', JSON.stringify([c, list]))}`, 'partStory', async () => {
+        const { value, model } = await json(
+          P.partStory(c, list),
+          { type: 'object', properties: { text: { type: 'string' }, causes: { type: 'array', items: { type: 'object', properties: { cause: { type: 'string', enum: ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'] }, events: { type: 'array', items: { type: 'number' } } }, required: ['cause', 'events'] } } }, required: ['text', 'causes'] },
+          { kind: 'partStory', models: STRONG_EARS, thinking: 'low', timeout: 60_000 },
+        );
+        const known = new Set(list.map((e) => e.n));
+        return {
+          text: String(value.text ?? '').trim().slice(0, 1500),
+          causes: (Array.isArray(value.causes) ? value.causes : [])
+            .map((x) => ({ cause: String(x?.cause ?? ''), events: [...new Set((Array.isArray(x?.events) ? x.events : []).filter((n) => known.has(n)))] }))
+            .filter((x) => /^[A-H]$/.test(x.cause) && x.events.length),
+          by: model,
+        };
       });
     },
 

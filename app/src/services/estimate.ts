@@ -50,7 +50,8 @@ export type NewItem = Partial<OrderItem> & Pick<OrderItem, 'kind' | 'block'>;
 
 const LOCKED_FIELDS: (keyof OrderItem)[] = ['kind', 'block', 'qty', 'unitPriceFils', 'unitGrossFils', 'lineOff', 'priceMinFils', 'priceMaxFils', 'titleRu', 'titleEn', 'customerSupplied', 'vatRateBp'];
 
-export async function addItem(orderId: string, input: NewItem): Promise<OrderItem> {
+/** `id` — v1.133: a part a mechanic asked for himself keeps its own story's number (services/partChecks.ts). */
+export async function addItem(orderId: string, input: NewItem, { id }: { id?: string } = {}): Promise<OrderItem> {
   const settings = await getSettings();
   const now = nowIso();
   const item: OrderItem = {
@@ -60,7 +61,7 @@ export async function addItem(orderId: string, input: NewItem): Promise<OrderIte
     vatRateBp: settings.vatRateBp,
     done: false,
     ...input,
-    id: uid(),
+    id: id ?? uid(),
     orderId,
     approvalState: 'draft',
     procurementStatus: input.kind === 'part' && !input.customerSupplied ? input.procurementStatus ?? 'needed' : undefined,

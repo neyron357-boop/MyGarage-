@@ -588,7 +588,7 @@ export function findServer(now = false): Promise<boolean> {
 }
 
 /** Records: send, take — once at a time (asked again meanwhile: once more after). */
-function syncRecords(): Promise<void> {
+export function syncRecords(): Promise<void> {
   if (recRun) {
     recAgain = true;
     return recRun;

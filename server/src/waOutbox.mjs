@@ -128,10 +128,12 @@ export function cleanItem(x) {
   const until = Number(x.until) || 0;
   if (until && !Number.isFinite(until)) throw httpError(400, 'bad time');
   const gate = cleanGate(x.gate);
-  return { key, chat, phone, parts, gap, title, ...(after > Date.now() ? { after } : {}), ...(until ? { until } : {}), ...(gate ? { gate } : {}), ...(x.reply ? { reply: true } : {}) };
+  // v1.133: the job's lines an order to a shop is for (parts.mjs `mayOrder`)
+  const items = Array.isArray(x.items) && key.startsWith('buy:') ? x.items.filter((i) => typeof i === 'string' && /^[A-Za-z0-9_-]{6,80}$/.test(i)).slice(0, 200) : [];
+  return { key, chat, phone, parts, gap, title, ...(items.length ? { items } : {}), ...(after > Date.now() ? { after } : {}), ...(until ? { until } : {}), ...(gate ? { gate } : {}), ...(x.reply ? { reply: true } : {}) };
 }
 
-export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log = () => {}, now = () => Date.now(), pace = { message: [1200, 2200], chats: [4000, 8000] }, waitMedia = 2 * 60 * 60_000, think = null }) {
+export function createOutbox({ may, dir, store, bridge, ready, tell = () => {}, log = () => {}, now = () => Date.now(), pace = { message: [1200, 2200], chats: [4000, 8000] }, waitMedia = 2 * 60 * 60_000, think = null }) {
   fs.mkdirSync(dir, { recursive: true });
   const sentFile = path.join(dir, 'sent.json');
   const fileOf = (key) => path.join(dir, `${crypto.createHash('sha1').update(key).digest('hex')}.json`);
@@ -171,6 +173,15 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     // Failed or taken off, then asked again (v1.18.7, stress audit 30/11, Е2: the same key was answered «failed» and nothing
     // went — the app said «sent»): queued anew.
     if (have && have.state !== 'failed' && have.state !== 'dropped') return { key: x.key, state: have.state, at: have.at };
+    // v1.133: an order to a shop with a part nobody has confirmed is not taken (parts.mjs `mayOrder`).
+    const stop = may?.(x);
+    // (said as «failed» with its reason, not thrown: a batch after a lost connection would never go because of one of it)
+    if (stop) {
+      const no = { ...x, at: now(), state: 'failed', error: stop, tries: 0, done: 0, next: 0, by: by || '' };
+      save(no);
+      tell({ t: 'outbox', item: face(no) });
+      return { key: no.key, state: 'failed', at: no.at, error: stop };
+    }
     const item = { ...x, at: now(), state: 'queued', tries: 0, done: 0, next: x.after || 0, by: by || '' };
     save(item);
     tell({ t: 'outbox', item: face(item) });
@@ -419,6 +430,9 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
   }
 
   async function sendOne(it) {
+    // Taken in time, but the part has been changed or refused while it waited: it does not go.
+    const stop = !it.done && may?.(it);
+    if (stop) return fail(it, stop, { final: true });
     let chat = it.chat;
     if (!chat) {
       const r = await bridge.json(`/number?phone=${it.phone}`);
