@@ -12,6 +12,8 @@ import type { OrderItem, PartAsk } from './types';
  *   left   — the parts are priced (by the suppliers' answers, the sale price by the garage's markup), a line still has no price
  *            (a work the history knows no price of): it is named;
  *   quote  — every line priced: «Смета готова · 1 250 AED → Отправить».
+ * v1.134 (the owner, 29/12: «Готовая смета во всех заказах с запросом цен; отправляете вы касанием»): so goes every job whose suppliers
+ * were asked, not only a request's.
  * Pure: the job's lines and its requests to suppliers → the step.
  */
 
@@ -19,9 +21,9 @@ export type AutopilotStep = 'ask' | 'wait' | 'left' | 'quote' | 'none';
 
 type Line = Pick<OrderItem, 'id' | 'kind' | 'approvalState' | 'customerSupplied' | 'offers' | 'costPriceFils' | 'unitPriceFils' | 'unitGrossFils' | 'qty' | 'vatRateBp' | 'unconfirmed' | 'lineOff'> & Partial<OrderItem>;
 
-/** The parts a supplier is to price: bought by the garage, still drafts, no price of a supplier on them yet. */
+/** The parts a supplier is to price: bought by the garage, still drafts, no price on them yet — a supplier's, or the customer's typed by hand. */
 export function partsToPrice<T extends Line>(items: T[]): T[] {
-  return items.filter((i) => i.kind === 'part' && !i.customerSupplied && i.approvalState === 'draft' && !i.unconfirmed && i.costPriceFils === undefined && !(i.offers ?? []).some((o) => !o.na && (o.costFils ?? 0) > 0));
+  return items.filter((i) => i.kind === 'part' && !i.customerSupplied && i.approvalState === 'draft' && !i.unconfirmed && i.costPriceFils === undefined && !i.zeroByHand && !(i.unitPriceFils > 0) && !(i.offers ?? []).some((o) => !o.na && (o.costFils ?? 0) > 0));
 }
 
 export function autopilotStep(items: Line[], asks: Pick<PartAsk, 'items' | 'at'>[] = []): AutopilotStep {

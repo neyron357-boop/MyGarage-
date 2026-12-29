@@ -28,6 +28,8 @@ import { cleanOff, type LineOff } from './LineOff';
 import { isLabourCharge } from '../../domain/linePrices';
 import { LabourBefore, LabourHow } from './LabourHow';
 import { PriceBlock } from './PriceBlock';
+import { roughText } from './rough';
+import { wantsRough, type RoughSale } from '../../domain/roughPrice';
 
 /** Has no price yet: what «+ Цена» goes on to with «Дальше». */
 const unpriced = (x: OrderItem | undefined) => !!x && x.approvalState === 'draft' && !freeLine(x) && x.kind !== 'discount' && itemAmounts(x).gross === 0;
@@ -48,7 +50,7 @@ const unpriced = (x: OrderItem | undefined) => !!x && x.approvalState === 'draft
  * on a computer; Ctrl+Enter — saved and closed; Alt+↑ ↓ or PgUp PgDn — the line before or after). Typed and not saved — the sheet
  * does not shut by a tap beside it, and asks before it closes.
  */
-export function PriceSheet({ b, item, opened, onClose, serviceOf, seq }: { b: OrderBundle; item: OrderItem | null; opened: boolean; onClose: () => void; serviceOf: (i: OrderItem) => boolean; seq: string[] }) {
+export function PriceSheet({ b, roughs, item, opened, onClose, serviceOf, seq }: { b: OrderBundle; /** v1.134: about what its parts will cost the customer. */ roughs?: Map<string, RoughSale>; item: OrderItem | null; opened: boolean; onClose: () => void; serviceOf: (i: OrderItem) => boolean; seq: string[] }) {
   const { t } = useTranslation();
   const phone = usePhone();
   const { run } = useAction();
@@ -151,6 +153,8 @@ export function PriceSheet({ b, item, opened, onClose, serviceOf, seq }: { b: Or
     setCost(p.costFils);
     setPicked(p);
   };
+  // v1.134: the rough price — a tap makes it the customer's price; the cost stays empty (nobody has said it), a supplier's answer puts it.
+  const rough = wantsRough(i) && cost === undefined && mode === shown?.mode ? roughs?.get(i.id) : undefined;
   const lineQty = counts ? qty || 1 : (i.qty ?? 1);
   const pricedNow = { ...priceFromEntered(price ?? 0, taxRate, mode), vatRateBp: rateFor(mode, taxRate) };
   /** The seller's VAT the line keeps (v1.87): none — he charged none; at the rate — unless a figure of his stays as it was. */
@@ -308,6 +312,16 @@ export function PriceSheet({ b, item, opened, onClose, serviceOf, seq }: { b: Or
         {i.labourGuess && i.unitPriceFils === i.labourGuess.fils && <LabourHow g={i.labourGuess} />}
         {/* v1.85: what the garage charged for this work before — beside the app's price and beside one typed by hand. */}
         {i.kind === 'labor' && !i.outsource && isLabourCharge(i.titleEn || i.titleRu || '') && <LabourBefore itemId={i.id} />}
+        {rough && (
+          <button type="button" className="price-hint-row price-rough-row" data-active={price === rough.entered || undefined} aria-pressed={price === rough.entered} onClick={() => (haptic('selection'), setPrice(rough.entered))} data-rough-take>
+            <span className="price-hint-top">
+              {price === rough.entered && <IconCheck size={15} stroke={2.8} aria-hidden />}
+              <span className="price-hint-who">{t('price.rough')}</span>
+              <span className="price-hint-price tnum">{roughText(rough.entered)}</span>
+            </span>
+            <span className="price-hint-note tnum">{t('price.roughNote', { lo: Math.round(rough.lo / 100).toLocaleString('en-US'), hi: Math.round(rough.hi / 100).toLocaleString('en-US') })}</span>
+          </button>
+        )}
         {!!hints?.hints.length && (
           <div className="price-hints" data-price-hints>
             <span className="price-hints-title">{t('priceBook.hint')}</span>

@@ -614,6 +614,10 @@ export const en: typeof ru = {
     quote: 'Quote ready · {{sum}}',
     quoteOptions: 'Options ready · {{sums}}',
     quoteHint: 'Suppliers’ prices with the markup',
+    // v1.134
+    rough: 'total {{sum}}',
+    noLabour: 'No labour charge on it',
+    newsQuoteLook: 'Look and send for approval',
     send: 'Send',
     newsQuote: '📋 Quote ready · {{car}} · {{sum}}',
     newsQuoteBody: 'Suppliers’ prices with the markup → send for approval',
@@ -788,7 +792,12 @@ export const en: typeof ru = {
     },
   },
   qa: { title: 'Add', addedN: 'Added · {{n}}', undo: 'Remove {{name}}', addTyped: 'Add “{{name}}”', add: 'Add', labor: 'Labour', kind: 'What to add', auto: 'Auto', autoPlaceholder: 'Part, labour or service', fixed: 'fixed', templates: 'Templates', together: 'Often together', voice: 'Dictate', stop: 'Done', listening: 'Speak… {{time}}', hearing: 'The AI is listening…', voiceNone: 'Didn’t catch that — say it again', have: '✓ on the job', again: 'Add again?', twinAdded: 'Was on the job already — × removes it', twinShort: 'again', recording: 'Recording the conversation', rec: 'Record', recStart: 'Record the conversation', recStop: 'Stop recording', micNo: 'No access to the microphone', micNoShort: 'No access', recSaving: 'Saving…', recSaved: 'Saved', often: 'Frequent', found: 'Found', none: 'Not in the history', autoLabour: 'Added by itself — the labour charge', autoFollow: 'Added by itself — a service for a part', kindNext: 'next kind', addAll: 'Add · {{n}}', tplN_one: '{{count}} line', tplN_few: '{{count}} lines', tplN_many: '{{count}} lines', tplN_other: '{{count}} lines' },
-  price: { add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Customer price', withVat: 'incl. VAT', noCarN: 'No car · {{n}}', grossEach: 'each · with VAT', isGross: '= {{sum}} with VAT each', markupChip: '+{{n}}%', round: 'Round', next: 'Next', prevLine: 'Previous line', nextLine: 'Next line', lines: 'The job’s lines', leftN: '{{n}} without a price' },
+  // v1.134: rough — примерная цена по истории, не цена
+  price: {
+    rough: 'About',
+    roughAdd: 'About {{sum}} — set the price',
+    roughNote: 'To the customer, by past prices · usually {{lo}}–{{hi}}',
+    add: 'Add a price', word: 'Price', cost: 'Cost', sell: 'Customer price', withVat: 'incl. VAT', noCarN: 'No car · {{n}}', grossEach: 'each · with VAT', isGross: '= {{sum}} with VAT each', markupChip: '+{{n}}%', round: 'Round', next: 'Next', prevLine: 'Previous line', nextLine: 'Next line', lines: 'The job’s lines', leftN: '{{n}} without a price' },
   // v0.82: a line's own discount; the job's «Suppliers» sheet.
   lineOff: { title: 'Discount', amount: 'Amount', amountLabel: 'Discount, AED', none: 'none' },
   ask: { title: 'Suppliers', parts: 'Parts', who: 'To', search: 'Find a supplier', noParts: 'No parts', noSuppliers: 'Nobody found', send: 'Send · {{n}}', noWa: 'WhatsApp is not linked', sent: 'Sent to suppliers: {{n}}', queuedReview: 'Check and send · {{n}}', best: 'Best · {{n}}', textTitle: 'The request', photos: 'Photos of the parts · {{n}}', noNumber: 'No number: {{names}}', noWaFor: 'Not sent — no WhatsApp: {{names}}. Enter a working number on the supplier’s card.', used: 'used', answersFor: '{{make}} · answered {{n}}', replies: 'answers in ~{{time}}', top: 'Main', soldFor: 'Bought {{part}} for {{model}}', sold: 'Bought: {{part}}', asked: 'Already asked', askedAt: 'asked {{when}}', answered: 'answered', noAnswer: 'no answer yet', inReview: 'waiting in “Check and send”', goesAt: 'goes {{when}}', newOf: '{{n}} new', onlyNew: 'Only the new ones go · {{n}}', again: 'Will be sent again', sendAgain: 'Send again · {{n}}', already: 'Already asked — not sent again: {{names}}', partAsked: 'asked {{n}}', saidNo: 'Out of stock · {{part}} · {{when}}', notForMake: 'Not for {{make}}', onlyMakes: 'Only {{makes}}', aiPicking: 'AI is picking', aiPicked: 'Picked by AI', aiWhy: 'AI: {{why}}' },

@@ -90,7 +90,7 @@ import { jobCrew } from '../../services/payroll';
 import { addDays, dayShort, dubaiDate, dubaiTime, dueShort, formatDate, hoursBetween, monthLong, nowIso, shortDuration } from '../../domain/dates';
 import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
-import { discountBase } from '../../domain/discount';
+import { currentDiscount, discountBase } from '../../domain/discount';
 import { freeLine, isAside, isToSend, isUnconfirmed, jobLines, liveLines, type Phase } from '../../domain/flow';
 import { liveOptions, optionGross, optionName, optionsToChoose } from '../../domain/quoteOptions';
 import { chooseQuoteOption, putQuoteOptions } from '../../services/quoteOptions';
@@ -140,7 +140,9 @@ import { timeText } from '../../domain/labourTime';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { comingOf } from '../../domain/shopTalk';
 import { shortSupplier } from '../../domain/suppliers';
-import { historyOffersFor, priceFromHistory, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
+import { historyOffersFor, priceFromHistory, roughPricesFor, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
+import { hasAutopilot } from '../../services/autopilot';
+import { wantsRough, type RoughSale } from '../../domain/roughPrice';
 import { putOnStock, removeStockPart, retakeStock, returnToStock, stockForJob, stockNo, takeFromStock, undoStockNo, undoTakeFromStock } from '../../services/stock';
 import { stockCar, type StockFit } from '../../domain/stock';
 import { DeskMenu, useDesk, useDeskHotkeys, useDeskPane, type DeskMenuItem } from '../../ui/desk';
@@ -235,6 +237,7 @@ import { askable, jobParts } from '../../services/partChecks';
 import type { PartStatus } from '../../domain/parts/types';
 import { PaymentShotRow } from './PaymentShot';
 import { AutopilotRow } from './Autopilot';
+import { roughText } from './rough';
 import { AskTurnsRow } from './AskTurns';
 import { ShareJobButton, useShareJob } from './ShareJob';
 import { ClientView } from './ClientView';
@@ -900,6 +903,7 @@ const JobLine = memo(function JobLine({
   twin,
   time,
   stock,
+  rough,
   shelf,
   shelfJs,
   card,
@@ -929,6 +933,8 @@ const JobLine = memo(function JobLine({
   time?: string;
   /** The shelf's parts for it (v1.24). */
   stock?: StockFit[];
+  /** v1.134: about what it will cost the customer (its sum with VAT), while it has no price. */
+  rough?: number;
   /** What it uses off the standing stock (v1.79), and the plan they are of. */
   shelf?: PlannedUse[];
   shelfJs?: JobShelf;
@@ -1225,16 +1231,19 @@ const JobLine = memo(function JobLine({
           // a tap to change it (the row's name opens its card).
           <button
             type="button"
-            className={noPrice ? 'price-add' : 'price-tap-row tnum'}
+            className={!noPrice ? 'price-tap-row tnum' : rough ? 'price-add price-rough tnum' : 'price-add'}
             // In the archive (v0.88, v1.72): its sum is out of the total — grey.
             data-off={isUnconfirmed(i) || undefined}
-            aria-label={noPrice ? t('price.add') : t('job.changePrice')}
+            aria-label={!noPrice ? t('job.changePrice') : rough ? t('price.roughAdd', { sum: roughText(rough) }) : t('price.add')}
+            data-rough={noPrice && rough ? rough : undefined}
             onClick={(e) => {
               e.stopPropagation();
               api.current.price(i);
             }}
           >
-            {noPrice ? (
+            {noPrice && rough ? (
+              roughText(rough)
+            ) : noPrice ? (
               <>
                 <IconPlus size={15} stroke={2.6} aria-hidden />
                 {t('price.word')}
@@ -1522,6 +1531,12 @@ export function JobPage() {
     .map((i) => `${i.id}:${i.titleEn ?? i.titleRu ?? ''}:${i.costFrom?.point ?? ''}:${i.partNumber ?? ''}`)
     .join('|');
   const history = useCalmQuery(['priceBook', 'suppliers'], () => (id && partsKey ? historyOffersFor(id) : Promise.resolve(new Map<string, { offers: HistoryOffer[]; best?: string }>())), [id, partsKey]);
+  // v1.134: about what a part without a price will cost the customer, by the garage's own prices — «≈ 240» on its row. Nothing is written.
+  const roughKey = (b?.items ?? [])
+    .filter(wantsRough)
+    .map((i) => `${i.id}:${i.titleEn ?? i.titleRu ?? ''}:${i.partNumber ?? ''}:${i.qty}:${i.vatRateBp}`)
+    .join('|');
+  const roughs = useCalmQuery(['priceBook'], () => (id && roughKey ? roughPricesFor(id) : Promise.resolve(new Map<string, RoughSale>())), [id, roughKey, b?.vehicle.make, b?.vehicle.model, b?.settings.defaultMarkupBp]);
   // «Цены из истории · N»: the parts without a cost that have a price bought for this very car.
   const fromHistory = [...(history?.entries() ?? [])].filter(([itemId, o]) => !!o.best && b?.items.find((i) => i.id === itemId)?.costPriceFils === undefined).length;
 
@@ -1979,6 +1994,7 @@ export function JobPage() {
       twin={aside ? undefined : twinNote(i)}
       time={aside || !times.has(i.id) ? undefined : timeText(times.get(i.id)!, lang)}
       stock={aside ? undefined : stockOf(i)}
+      rough={!aside && wantsRough(i) ? roughs?.get(i.id)?.grossFils : undefined}
       shelf={aside || picking ? undefined : shelfByLine.get(i.id)}
       shelfJs={shelfJs}
       card={aside || !wantsCard(i) ? undefined : (cards?.get(i.id) ?? null)}
@@ -2083,6 +2099,17 @@ export function JobPage() {
   );
   const hasAgreed = live.some((i) => i.kind !== 'discount' && i.approvalState === 'approved');
   // A booked car's lines all priced and not sent yet (v1.126, №146): they go to the customer before the car comes.
+  // v1.134: the whole quote, about — only when every line without a price has a rough one (else the sum would say less than it is).
+  const roughSum = (() => {
+    // (options to choose between are alternatives: their sum is no one's total)
+    if (optionsToChoose(b.items, b.order.quoteOptions).length) return undefined;
+    const out = live.filter((i) => isToSend(i) && i.kind !== 'discount' && !i.customerSupplied && !freeLine(i) && itemAmounts(i).gross === 0);
+    if (!out.length || !out.every((i) => wantsRough(i) && roughs?.has(i.id))) return undefined;
+    // (a discount in per cent is taken off them too)
+    const d = currentDiscount(b.items);
+    const guess = out.reduce((n, i) => n + roughs!.get(i.id)!.grossFils, 0);
+    return live.reduce((n, i) => n + itemAmounts(i).gross, 0) + (d && 'pctBp' in d && d.pctBp ? Math.round((guess * (10_000 - d.pctBp)) / 10_000) : guess);
+  })();
   const canSendBooked = phase === 'booked' && editable && !unpriced.length && !optionsFirst && live.some((i) => i.kind !== 'discount' && isToSend(i));
   // «Клиенту · …» says the quote's total: every quote is the whole job (v1.51, the owner 05/12 — «в смете… не вся сумма»; the sum
   // of the new lines alone, v1.18.5 В9, is not what the customer gets any more).
@@ -2313,7 +2340,7 @@ export function JobPage() {
     bar = (
       <Group gap={10} wrap="nowrap">
         {/* v1.126 (№146): its quote goes before the car comes — round, beside. (A request's autopilot has its own «Отправить».) */}
-        {canSendBooked && !b.order.fromChat && (
+        {canSendBooked && !hasAutopilot(b.order) && (
           <ActionIcon variant="default" size={48} radius="xl" loading={busy} onClick={toClient} aria-label={t('job.toClient')} title={t('job.toClient')} className="bar-round" data-to-client>
             <IconSend size={20} />
           </ActionIcon>
@@ -2954,7 +2981,7 @@ export function JobPage() {
             {/* v1.133: what the mechanic has not confirmed yet, or what is out of step — a tap: the parts. */}
             {onChosen && phase !== 'out' && <PartsRow b={b} jp={jp} onOpen={() => setPartsOpen({})} />}
             {/* v0.98: a request's autopilot — its one next step (ask the suppliers, the quote ready). */}
-            {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && b.order.fromChat && <AutopilotRow b={b} onSend={toClient} />}
+            {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && hasAutopilot(b.order) && <AutopilotRow b={b} rough={roughSum} onSend={toClient} />}
             {/* v1.10: suppliers asked in turn — whom it waits for, the next one and when, «Следующему сейчас» / «Стоп». */}
             {(onChosen || onDraft) && !!b.order.askTurns?.length && <AskTurnsRow b={b} draft={onDraft} />}
             {/* v1.06 (the owner's dream): every part priced from what the garage paid for it for this car — the quote without waiting. */}
@@ -3439,7 +3466,7 @@ export function JobPage() {
       <LazySheet opened={buyOpen === 'job'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} onParts={openParts} />}</LazySheet>
       <LazySheet opened={buyOpen === 'draft'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} onParts={openParts} only={draftBuy} onTab={pickGroup} />}</LazySheet>
       <LazySheet opened={!!priceFor}>
-        {(o) => <PriceSheet b={b} item={lastPrice.current} opened={o} onClose={() => setPriceFor(null)} serviceOf={(x) => sheetKind(x) === 'service'} seq={priceSeq} />}
+        {(o) => <PriceSheet b={b} roughs={roughs} item={lastPrice.current} opened={o} onClose={() => setPriceFor(null)} serviceOf={(x) => sheetKind(x) === 'service'} seq={priceSeq} />}
       </LazySheet>
       <LineActions b={b} item={act} onClose={() => setAct(null)} onEdit={(i) => setSheet({ kind: sheetKind(i), item: i, edit: true })} />
       <LazySheet opened={more}>

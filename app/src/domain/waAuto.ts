@@ -129,7 +129,8 @@ export const WASH_WORDS = ['CAR WASH', 'WASH', 'WASHING', 'МОЙКА'];
  * v0.86 (the owner: «если поставщик дал цены… в этом заказе заполнять цены закупок»): an answer's prices are the line's
  * cost by default — settings kept before that said only variants: once put to the cost.
  */
-export const ASK_V = 2;
+// v1.134 (the owner: «готовая смета во всех заказах с запросом цен»): and the customer's price by the markup — settings kept before: once.
+export const ASK_V = 3;
 
 export const WA_AUTO: WaAuto = {
   work: { on: true, lang: 'en', checkin: false, agreed: true, done: false, complaint: true, lines: true, mechanics: true, notes: true, photos: true },
@@ -138,7 +139,7 @@ export const WA_AUTO: WaAuto = {
   todo: { on: true, personal: true, groups: true },
   boss: { on: true, lang: 'en', estimate: true, invoice: true, payment: true, income: true, expense: true, pdf: true, photo: true, daily: true },
   wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false, read: true, markup: 10 },
-  ask: { gapSec: 8, max: 15, read: true, prices: 'cost', vat: 'net', prefer: 'oem', turnMin: 20, noDays: 7, v: ASK_V },
+  ask: { gapSec: 8, max: 15, read: true, prices: 'price', vat: 'net', prefer: 'oem', turnMin: 20, noDays: 7, v: ASK_V },
   self: WA_SELF,
 };
 
@@ -164,7 +165,9 @@ export function waAutoOf(kept?: Deep<WaAuto> | null): WaAuto {
   out.ask.gapSec = Math.min(60, Math.max(3, Math.round(out.ask.gapSec)));
   out.ask.max = Math.min(30, Math.max(1, Math.round(out.ask.max)));
   out.ask.noDays = Math.min(30, Math.max(0, Math.round(Number(out.ask.noDays) || 0)));
-  if ((k.ask?.v ?? 0) < ASK_V && out.ask.prices === 'offers') out.ask.prices = 'cost';
+  // (v1.134: «Варианты» picked since v0.86 — the manager's own choice — stays)
+  if ((k.ask?.v ?? 0) < 2 && out.ask.prices === 'offers') out.ask.prices = 'cost';
+  if ((k.ask?.v ?? 0) < ASK_V && out.ask.prices === 'cost') out.ask.prices = 'price';
   out.ask.v = ASK_V;
   return out;
 }

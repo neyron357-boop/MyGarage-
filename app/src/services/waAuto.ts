@@ -69,7 +69,9 @@ export function saveWaAuto<K extends keyof WaAuto>(section: K, patch: Partial<Wa
   // The suppliers' section kept with its version (v0.86): a choice made now is not set again.
   const stamp = section === 'ask' ? { v: ASK_V } : {};
   return changeWaAuto((kept) => {
-    const next = { ...(kept[section] ?? {}), ...patch, ...stamp } as Partial<WaAuto['self']>;
+    // (v1.134: what an older version kept is brought to this one first — else another field's change stamped it as a choice made now)
+    const now = section === 'ask' && kept.ask?.prices ? { prices: waAutoOf(kept).ask.prices } : {};
+    const next = { ...(kept[section] ?? {}), ...now, ...patch, ...stamp } as Partial<WaAuto['self']>;
     return { ...kept, [section]: section === 'self' && kept.self?.paused && !next.paused ? fromNow(next) : next };
   });
 }

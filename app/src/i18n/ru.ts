@@ -633,6 +633,10 @@ export const ru = {
     quote: 'Смета готова · {{sum}}',
     quoteOptions: 'Варианты готовы · {{sums}}',
     quoteHint: 'Цены поставщиков с наценкой',
+    // v1.134
+    rough: 'всего {{sum}}',
+    noLabour: 'Без оплаты труда',
+    newsQuoteLook: 'Посмотреть и отправить на согласование',
     send: 'Отправить',
     newsQuote: '📋 Смета готова · {{car}} · {{sum}}',
     newsQuoteBody: 'Цены поставщиков с наценкой → отправить на согласование',
@@ -808,7 +812,12 @@ export const ru = {
     },
   },
   qa: { title: 'Добавить', addedN: 'Добавлено · {{n}}', undo: 'Убрать {{name}}', addTyped: 'Добавить «{{name}}»', add: 'Добавить', labor: 'Работа', kind: 'Что добавить', auto: 'Авто', autoPlaceholder: 'Запчасть, работа или услуга', fixed: 'исправлено', templates: 'Шаблоны', together: 'Часто вместе', voice: 'Надиктовать', stop: 'Готово', listening: 'Говорите… {{time}}', hearing: 'ИИ слушает…', voiceNone: 'Не расслышал — скажите ещё раз', have: '✓ уже есть', again: 'Ещё раз?', twinAdded: 'Уже была на заказе — × уберёт', twinShort: 'повтор', recording: 'Идёт запись разговора', rec: 'Запись', recStart: 'Записать разговор', recStop: 'Остановить запись', micNo: 'Нет доступа к микрофону', micNoShort: 'Нет доступа', recSaving: 'Сохраняю…', recSaved: 'Сохранено', often: 'Частые', found: 'Найдено', none: 'Нет в истории', autoLabour: 'Добавлено само — оплата труда', autoFollow: 'Добавлено само — услуга к детали', kindNext: 'другой вид', addAll: 'Добавить · {{n}}', tplN_one: '{{count}} строка', tplN_few: '{{count}} строки', tplN_many: '{{count}} строк', tplN_other: '{{count}} строки' },
-  price: { add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Цена клиенту', withVat: 'с VAT', noCarN: 'Без машины · {{n}}', grossEach: 'за шт. · с VAT', isGross: '= {{sum}} с VAT за шт.', markupChip: '+{{n}} %', round: 'Округлить', next: 'Дальше', prevLine: 'Предыдущая позиция', nextLine: 'Следующая позиция', lines: 'Позиции заказа', leftN: 'без цены · {{n}}' },
+  // v1.134: rough — примерная цена по истории, не цена
+  price: {
+    rough: 'Примерно',
+    roughAdd: 'Примерно {{sum}} — назвать цену',
+    roughNote: 'Клиенту по прошлым ценам · обычно {{lo}}–{{hi}}',
+    add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Цена клиенту', withVat: 'с VAT', noCarN: 'Без машины · {{n}}', grossEach: 'за шт. · с VAT', isGross: '= {{sum}} с VAT за шт.', markupChip: '+{{n}} %', round: 'Округлить', next: 'Дальше', prevLine: 'Предыдущая позиция', nextLine: 'Следующая позиция', lines: 'Позиции заказа', leftN: 'без цены · {{n}}' },
   // v0.82: скидка строки; лист «Поставщики» заказа.
   lineOff: { title: 'Скидка', amount: 'Сумма', amountLabel: 'Скидка, AED', none: 'нет' },
   ask: { title: 'Поставщики', parts: 'Детали', who: 'Кому', search: 'Найти поставщика', noParts: 'Нет деталей', noSuppliers: 'Никого не нашлось', send: 'Отправить · {{n}}', noWa: 'WhatsApp не подключён', sent: 'Отправлено поставщикам: {{n}}', queuedReview: 'Проверьте и отправьте · {{n}}', best: 'Лучшие · {{n}}', textTitle: 'Текст заявки', photos: 'Фото деталей · {{n}}', noNumber: 'Без номера: {{names}}', noWaFor: 'Не отправлено — нет WhatsApp: {{names}}. Впишите рабочий номер в карточке поставщика.', used: 'б/у', answersFor: '{{make}} · ответил {{n}}', replies: 'отвечает за ~{{time}}', top: 'Главный', soldFor: 'Брали {{part}} для {{model}}', sold: 'Брали: {{part}}', asked: 'Уже спрошены', askedAt: 'спрошен {{when}}', answered: 'ответил', noAnswer: 'ждём ответа', inReview: 'ждёт в «Проверить и отправить»', goesAt: 'уйдёт {{when}}', newOf: 'новых {{n}}', onlyNew: 'Уйдут только новые · {{n}}', again: 'Отправим ещё раз', sendAgain: 'Отправить ещё раз · {{n}}', already: 'Уже спрошены — повторно не отправлено: {{names}}', partAsked: 'спрошено у {{n}}', saidNo: 'Нет в наличии · {{part}} · {{when}}', notForMake: 'Не для {{make}}', onlyMakes: 'Только {{makes}}', aiPicking: 'ИИ подбирает', aiPicked: 'Выбрал ИИ', aiWhy: 'ИИ: {{why}}' },

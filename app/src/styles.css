@@ -9554,6 +9554,11 @@ html:not(.desk) .ios-group > .wa-steps {
   background: var(--mantine-color-orange-light);
   color: var(--mantine-color-orange-7);
 }
+/* v1.134: a rough price — quiet, not the orange of «+ Цена» nor the ink of a price: it is neither. */
+.price-rough {
+  background: var(--mantine-color-default-hover);
+  color: var(--app-label-2);
+}
 .price-tap-row {
   margin-right: -12px;
   background: transparent;

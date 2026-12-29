@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { muteLocalWrites } from '../db/syncHooks';
-import type { Order } from '../domain/types';
+import type { Order, OrderItem } from '../domain/types';
 import { createCustomer } from './customers';
 import { addItem, updateItem } from './estimate';
 import { setAiTransport } from './ai';
@@ -25,8 +25,9 @@ import { SyncError } from './sync/api';
 import { loadChats, refreshWa, setWaTransport, waStore, type WaCallInit } from './whatsapp';
 import type { WaMessage } from '../domain/whatsapp';
 import { setNewsTransport, type NewsItem } from './news';
-import { askForPrices, autopilotOf } from './autopilot';
-import { saveSettings } from './settings';
+import { askForPrices, autopilotOf, quoteOut } from './autopilot';
+import { waAutoOf } from '../domain/waAuto';
+import { getSettings, saveSettings } from './settings';
 import { notifyOf } from '../domain/notify';
 
 /*
@@ -728,6 +729,57 @@ describe('suppliers', () => {
     setNewsTransport(undefined);
   });
 
+  it('v1.134: a job made by hand — quoted by itself too; a 0 typed by hand stays 0; a company not asked, options already sent — no «Смета готова»', async () => {
+    const run = async (over: { zero?: true; company?: true; booked?: true; sent?: true }) => {
+      const told: NewsItem[] = [];
+      setNewsTransport(async (n) => void told.push(n));
+      const { o } = await job();
+      // (the same car is made for each case)
+      await db.vehicles.update(o.vehicleId, { plateSearch: uid() });
+      await db.customers.update(o.customerId, { type: over.company ? 'company' : 'individual', consent: undefined });
+      if (over.sent) await db.orders.update(o.id, { quoteOptions: [{ id: 'a', name: 'A', itemIds: [], sentAt: '2026-12-01T00:00:00Z' }] as never });
+      if (over.booked) await db.orders.update(o.id, { stage: 'booked' });
+      const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Brake pads', unitPriceFils: 0 });
+      if (over.zero) await db.items.update(pads.id, { zeroByHand: true });
+      const supId = (await db.suppliers.add({ id: uid(), name: 'Noor Parts LLC', phone: '+971507776655' } as never)) as string;
+      await recordLinkAsk(o.id, supId, [pads], 'BRAKE PADS');
+      chatMsgs['55512345678901@lid'] = [{ id: `false_x_${uid()}`, chat: '55512345678901@lid', t: Date.now() + 5000, me: false, type: 'chat', text: '180', ack: 0 }];
+      await loadChats(true);
+      expect(await readReplies()).toBe(1);
+      await wait(() => told.some((n) => n.key.startsWith('prices:')));
+      if (!Object.keys(over).length) await wait(() => told.some((n) => n.key.startsWith('quote:')));
+      else await new Promise((r) => setTimeout(r, 150));
+      const i = (await db.items.get(pads.id))!;
+      const step = (await autopilotOf(o.id))?.step;
+      // a part added while he chooses is still asked about; agreed another way — the wait is over
+      const spark = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Spark plug', unitPriceFils: 0 });
+      const more = (await autopilotOf(o.id))?.step;
+      await db.items.delete(spark.id);
+      await db.orders.update(o.id, { asks: [] });
+      setNewsTransport(undefined);
+      return { step, more, cost: i.costPriceFils, price: i.unitPriceFils, quote: told.filter((n) => n.key.startsWith('quote:')).length };
+    };
+    const byHand = await run({});
+    expect([byHand.cost, byHand.price > 18000, byHand.quote]).toEqual([18000, true, 1]);
+    expect(await run({ zero: true })).toMatchObject({ cost: 18000, price: 0 });
+    expect(await run({ company: true })).toMatchObject({ cost: 18000, quote: 0 });
+    expect(await run({ company: true, booked: true })).toMatchObject({ cost: 18000, quote: 0 });
+    expect(await run({ sent: true })).toMatchObject({ quote: 0, step: 'none', more: 'ask' });
+    const o = { quoteOptions: [{ id: 'a', name: '', itemIds: ['x'], createdAt: '', sentAt: '2026-12-01' }] } as unknown as Order;
+    expect(quoteOut(o, [{ id: 'x', approvalState: 'draft' } as OrderItem])).toBe(true);
+    expect(quoteOut(o, [{ id: 'x', approvalState: 'approved' } as OrderItem])).toBe(false);
+  });
+
+  it('v1.134: «закупка» kept by an older version becomes the customer’s price too — and another field changed does not bring it back', async () => {
+    await saveSettings({ waAuto: { ask: { prices: 'cost', v: 2 } } as never });
+    expect(waAutoOf((await getSettings()).waAuto).ask.prices).toBe('price');
+    await saveWaAuto('ask', { gapSec: 12 });
+    expect(waAutoOf((await getSettings()).waAuto).ask).toMatchObject({ prices: 'price', gapSec: 12 });
+    await saveWaAuto('ask', { prices: 'cost' });
+    await saveWaAuto('ask', { gapSec: 9 });
+    expect(waAutoOf((await getSettings()).waAuto).ask.prices).toBe('cost');
+  });
+
   it('v0.97: a supplier’s prices told at once as news — the supplier, the car, the lines with their prices; off — not told', async () => {
     const told: NewsItem[] = [];
     setNewsTransport(async (n) => void told.push(n));
@@ -1003,12 +1055,14 @@ describe('a supplier’s chat read as a conversation (v1.04)', () => {
     expect(kept.map((r) => r.id)).toEqual(chatMsgs[CHAT].slice(-12).map((m) => m.id));
     const p = (await db.items.get(pads.id))!;
     expect([p.costPriceFils, p.offers?.map((x) => x.costFils)]).toEqual([33000, [33000]]);
-    expect(told).toHaveLength(14);
+    expect(told.filter((x) => x.key.startsWith('prices:'))).toHaveLength(14);
+    // v1.134: a job made by hand, its suppliers asked — its quote is ready too, said once
+    expect(told.filter((x) => x.key.startsWith('quote:'))).toHaveLength(1);
     // read again (the app opened again, the way back, every 5 min): the two answers that fell out of the list stay read
     for (let k = 0; k < 3; k++) expect(await readReplies()).toBe(0);
     const q = (await db.items.get(pads.id))!;
     expect([q.costPriceFils, q.offers?.map((x) => x.costFils)]).toEqual([33000, [33000]]);
-    expect(told).toHaveLength(14);
+    expect(told.filter((x) => x.key.startsWith('prices:'))).toHaveLength(14);
     // a list kept before v1.72.1 (one old answer read again put at its end, two dropped): read once more at most — his old
     // price does not come back, nothing is told, and the list settles to his newest twelve
     const all = chatMsgs[CHAT];
@@ -1020,7 +1074,7 @@ describe('a supplier’s chat read as a conversation (v1.04)', () => {
     expect([r.costPriceFils, r.offers?.map((x) => x.costFils)]).toEqual([33000, [33000]]);
     expect((await db.orders.get(one.id))!.asks![0].replies!.map((x) => x.id)).toEqual(all.slice(-12).map((m) => m.id));
     expect(await readReplies()).toBe(0);
-    expect(told).toHaveLength(14);
+    expect(told.filter((x) => x.key.startsWith('prices:'))).toHaveLength(14);
     setNewsTransport(undefined);
   });
 });
