@@ -14,9 +14,12 @@ import { addMedia, mediaBlob } from '../media';
 import { quickInvoice } from '../money';
 import { checkIn } from '../orders';
 import { ensureSeed } from '../seed';
-import { forgetSyncMemory, installId, resetSyncState, restoreInstallId, setSyncConfig, syncConfig, syncState, type SyncConfig, type SyncState } from './config';
+import { forgetSyncMemory, installId, refilled, resetSyncState, restoreInstallId, setSyncConfig, setSyncState, syncConfig, syncState, type SyncConfig, type SyncState } from './config';
 import { SyncError } from './api';
-import { applyChanges, changeServerAddress, eventRev, findServer, finishPairing, lastingError, listenForTests, makeMain, onServerSaid, pairDevice, syncNow } from './engine';
+import { getSettings, saveSettings } from '../settings';
+import { baseLost, markLost, watchBaseLost } from './lost';
+import { loadDemoData } from '../demo';
+import { applyChanges, changeServerAddress, eventRev, findServer, finishPairing, forgetSync, lastingError, listenForTests, makeMain, onServerSaid, pairDevice, syncNow } from './engine';
 
 /*
  * Two devices and the garage's own server (server/src/main.mjs, started here as it runs on the computer): what one
@@ -632,6 +635,175 @@ describe('syncing with the garage’s server (v0.40)', () => {
     }
     // (WhatsApp's words come the same way: the server's own test says them; here nothing of WhatsApp was said.)
     expect(heardWa).toEqual([]);
+  });
+
+  it('v1.133.1: a paired device whose database is gone takes everything again — its own records too — and never puts starter data over the garage’s', async () => {
+    as('phone');
+    await saveSettings({ phone: '+971500000001', cashStartFils: 123_400 });
+    await syncNow();
+    const d = as('pc');
+    await syncNow();
+    // Made on the computer itself: the server gives a device only the others' changes.
+    await db.notes.put({ id: 'n-own', orderId, text: 'made on the pc', createdAt: '2026-12-29T09:00:00.000Z' } as never);
+    await syncNow();
+    // (`pc-new` was sent in the computer's name above, past its database: with its own records it comes too)
+    expect(await db.orders.get('pc-new')).toBeUndefined();
+    const jobs = (await db.orders.count()) + 1;
+    const lists = await db.jobTemplates.count();
+    expect(await baseLost()).toBe(false);
+    // The browser drops the database; the pairing and the cursor stay.
+    const cursor = syncState().cursor;
+    const wipe = async () => {
+      db.close();
+      await GarageDB.delete(d.db.name);
+      d.db = new GarageDB(d.db.name);
+      setDb(d.db);
+    };
+    await wipe();
+    expect(syncState().cursor).toBe(cursor);
+    await ensureSeed();
+    expect(syncState()).toMatchObject({ refill: true, cursor: 0, initialDone: true, replacing: false });
+    expect([await db.settings.count(), await db.employees.count(), await db.jobTemplates.count()]).toEqual([0, 0, 0]);
+    // Nothing of the app's own goes over the garage's meanwhile.
+    await expect(saveSettings({ phone: '+971509999999' })).rejects.toThrow('err.dataComing');
+    await expect(loadDemoData()).rejects.toThrow('err.demoPaired');
+    let whole = false;
+    void refilled().then(() => (whole = true));
+    await Promise.resolve();
+    expect(whole).toBe(false);
+    await syncNow();
+    expect(whole).toBe(true);
+    expect(syncState().refill).toBe(false);
+    expect(await db.orders.count()).toBe(jobs);
+    expect(await db.jobTemplates.count()).toBe(lists);
+    expect((await db.notes.get('n-own'))?.text).toBe('made on the pc');
+    expect(await getSettings()).toMatchObject({ phone: '+971500000001', cashStartFils: 123_400 });
+    expect(store.record('settings', 'main')).toMatchObject({ phone: '+971500000001', cashStartFils: 123_400 });
+    await ensureSeed('ru', true);
+    expect(await db.jobTemplates.count()).toBe(lists);
+
+    // Under a running app: marked the moment the database is made from nothing.
+    let told = 0;
+    db.close();
+    await GarageDB.delete(d.db.name);
+    d.db = new GarageDB(d.db.name);
+    setDb(d.db);
+    watchBaseLost(() => told++);
+    await db.open();
+    expect(told).toBe(1);
+    expect(syncState()).toMatchObject({ refill: true, cursor: 0 });
+    // Lost while a round was on its way: that round does not end the taking.
+    await syncNow();
+    expect(await db.orders.count()).toBe(jobs);
+
+    // (gone without a deletion of its own: nothing goes to the server)
+    const dropJobs = async () => applyChanges((await db.orders.toCollection().primaryKeys()).map((k) => ({ t: 'orders', k, d: null })));
+    // As the owner's computer was (a loss from before this version): the starter data in, two jobs, an old cursor.
+    await dropJobs();
+    setSyncState({ cursor: 78_276, looked: undefined });
+    await ensureSeed();
+    expect(syncState()).toMatchObject({ refill: true, cursor: 0 });
+    await syncNow();
+    expect(await db.orders.count()).toBe(jobs);
+    // Once: a garage with few jobs is not taken again at every start.
+    await dropJobs();
+    setSyncState({ cursor: 78_276 });
+    expect(await baseLost()).toBe(false);
+    setSyncState({ cursor: 0 });
+    await syncNow();
+  });
+
+  it('v1.133.1: a loss noticed while the server’s answer is on its way — the old answer does not end the taking', async () => {
+    as('pc');
+    const real = globalThis.fetch;
+    let hit = false;
+    globalThis.fetch = (async (...a: Parameters<typeof fetch>) => {
+      const res = await real(...a);
+      if (!hit && `${String(a[0])} ${JSON.stringify(a[1]?.headers ?? {})}`.includes('/api/sync/pull')) {
+        hit = true;
+        markLost();
+      }
+      return res;
+    }) as typeof fetch;
+    try {
+      await applyChanges([{ t: 'orders', k: orderId, d: null }]);
+      await syncNow();
+    } finally {
+      globalThis.fetch = real;
+    }
+    expect(hit).toBe(true);
+    expect(syncState().refill).toBe(false);
+    expect(await db.orders.get(orderId)).toBeDefined();
+  });
+
+  it('v1.133.1: the main phone’s database lost while it was making its data the garage’s — nothing is deleted on the server', async () => {
+    const d = as('phone');
+    await syncNow();
+    const had = (await db.orders.toArray()).map((o) => o.id);
+    expect(had.length).toBeGreaterThan(1);
+    expect(syncState().main?.id).toBe(syncConfig()!.deviceId);
+    // Its answer «who is the main one» comes, and the database is gone before anything is sent.
+    db.close();
+    await GarageDB.delete(d.db.name);
+    d.db = new GarageDB(d.db.name);
+    setDb(d.db);
+    watchBaseLost(() => undefined);
+    resetSyncState({ replacing: true });
+    await syncNow();
+    expect(syncState()).toMatchObject({ refill: false, replacing: false });
+    for (const id of had) expect(store.record('orders', id)).toBeDefined();
+    expect((await db.orders.toArray()).map((o) => o.id).sort()).toEqual([...had].sort());
+    // Asked for by hand while a part of it is here: refused, taken on instead.
+    await applyChanges(had.slice(1).map((k) => ({ t: 'orders', k, d: null })));
+    markLost();
+    await makeMain();
+    for (const id of had) expect(store.record('orders', id)).toBeDefined();
+    expect(await db.orders.count()).toBe(had.length);
+  });
+
+  it('v1.133.1: starter data put in after a loss and not sent yet never goes up; disconnected half way and paired again — neither', async () => {
+    const d = as('phone');
+    const real = JSON.stringify(store.record('settings', 'main'));
+    const starter = async () => {
+      db.close();
+      await GarageDB.delete(d.db.name);
+      d.db = new GarageDB(d.db.name);
+      setDb(d.db);
+      // as the version before did: not asked whether it is paired
+      await ensureSeed('ru', true);
+    };
+    const jobs = await db.orders.count();
+    await starter();
+    setSyncState({ cursor: 78_276, looked: undefined });
+    await ensureSeed();
+    expect(syncState().refill).toBe(true);
+    await expect(saveSettings({ phone: '+971509999999' })).rejects.toThrow('err.dataComing');
+    await syncNow();
+    expect(JSON.stringify(store.record('settings', 'main'))).toBe(real);
+    expect(await db.orders.count()).toBe(jobs);
+    // Half way through, the server gone: disconnected, the app started again unpaired (its starter data in), paired again.
+    markLost();
+    setSyncConfig(null);
+    forgetSync();
+    expect(syncState()).toMatchObject({ part: true, cursor: 0 });
+    await starter();
+    const own = await checkIn({ plate: { emirate: 'DXB', code: 'Q', number: '70707' }, make: 'Toyota', model: 'Camry', name: '', phone: '', docLanguage: 'en', complaint: 'made meanwhile', arrivedNow: true });
+    const names = Object.keys(await getSettings()).length;
+    expect(names).toBeGreaterThan(5);
+    await finishPairing(await pairDevice(url, await newCode(), 'iPhone'), 'send');
+    expect(syncState().part).toBeUndefined();
+    expect(syncState().refill).toBe(false);
+    expect(JSON.stringify(store.record('settings', 'main'))).toBe(real);
+    expect(store.record('orders', own.id)?.complaint).toBe('made meanwhile');
+    expect(await db.orders.count()).toBe(jobs + 1);
+  });
+
+  it('v1.133.1: a device not paired is a new one: the starter data is put in, the demo is offered', async () => {
+    as('new-one');
+    await ensureSeed();
+    expect(await db.settings.count()).toBe(1);
+    expect(await db.employees.count()).toBe(2);
+    expect(syncState().refill).toBeUndefined();
   });
 
   it('a device cut off on the server stops, and says why', async () => {

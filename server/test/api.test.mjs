@@ -93,6 +93,11 @@ describe('MyGarage server', () => {
     const pa = await (await call('/api/sync/pull?since=0', { token: a })).json();
     assert.equal(pa.changes.length, 0);
     assert.equal(pa.cursor, pb.cursor);
+    // v1.133.1: its database lost — asked with `own=1`, in pages too, its own come back.
+    const mine = await (await call('/api/sync/pull?since=0&own=1&limit=1', { token: a })).json();
+    assert.deepEqual([mine.changes.length, mine.changes[0].k, mine.more], [1, 'o1', true]);
+    const rest = await (await call(`/api/sync/pull?since=${mine.cursor}&own=1`, { token: a })).json();
+    assert.deepEqual([rest.changes.map((c) => c.k), rest.more, rest.cursor], [['c1'], false, pb.cursor]);
   });
 
   it('a deletion goes as a tombstone; the last write wins', async () => {

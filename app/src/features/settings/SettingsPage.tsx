@@ -62,6 +62,7 @@ import { saveBackupFile, wipeAll } from '../../services/backup';
 import { RestoreModal } from './RestoreModal';
 import { ServerCard } from './ServerCard';
 import { loadDemoData } from '../../services/demo';
+import { syncConfig } from '../../services/sync/config';
 import { addIncomeCategory, loadIncomeCategories, saveIncomeCategory } from '../../services/incomeCategories';
 import { AiMark } from '../ai/Ai';
 import { blobToDataUrl } from '../../services/media';
@@ -683,7 +684,7 @@ function DataTab() {
       </Card>
       <EaglecartImportCard />
       <DeviceCard />
-      {counts?.orders === 0 && (
+      {counts?.orders === 0 && !syncConfig() && (
         <Card title={t('settings.demo')} description={t('settings.demoHint')}>
           <Button variant="light" loading={busy} onClick={() => run(loadDemoData, 'settings.demoLoaded')}>
             {t('settings.loadDemo')}

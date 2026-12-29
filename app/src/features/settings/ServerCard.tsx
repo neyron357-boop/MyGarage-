@@ -237,7 +237,8 @@ export function ServerCard() {
   const status = problem ?? (state.live ? t('sync.live') : state.busy ? t('sync.syncing') : when);
   const isMain = !!state.main && state.main.id === config.deviceId;
   // A phone may make its data the garage's while there is no main device (or it is the main one: sent again).
-  const mayMain = mobile(config.deviceName) && (!state.main || isMain);
+  // Never while its own data is being taken again after a loss (v1.133.1): a part of it would replace the whole.
+  const mayMain = mobile(config.deviceName) && (!state.main || isMain) && !state.refill;
   return (
     <>
       <RowGroup title={t('sync.title')} mt={0} note={state.pending ? t('sync.pending', { count: state.pending }) : undefined}>

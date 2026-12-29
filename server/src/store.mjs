@@ -333,8 +333,9 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   }
 
   /** What changed after `since` (other devices' changes), oldest first. */
-  function pull(deviceId, since, limit = 500) {
-    const rows = pullRows.all(Number(since) || 0, deviceId, Math.min(Math.max(Number(limit) || 500, 1), 2000));
+  /** `own` (v1.133.1): this device's own changes too — its database was lost and they are nowhere else on it. */
+  function pull(deviceId, since, limit = 500, own = false) {
+    const rows = pullRows.all(Number(since) || 0, own ? '' : deviceId, Math.min(Math.max(Number(limit) || 500, 1), 2000));
     const changes = rows.map((r) => ({ r: Number(r.rev), t: r.tbl, k: r.id, d: r.deleted ? null : JSON.parse(r.data) }));
     const more = rows.length === Math.min(Math.max(Number(limit) || 500, 1), 2000);
     // Nothing more: the device is up to date with everything, its own changes included.

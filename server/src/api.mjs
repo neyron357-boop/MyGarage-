@@ -719,7 +719,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       }
 
       if (req.method === 'GET' && url.pathname === '/api/sync/pull') {
-        return send(res, 200, { ...store.pull(device.id, url.searchParams.get('since'), url.searchParams.get('limit')), main: store.mainDevice(), mediaKey: store.mediaKey(device.id), relay: relay?.info() });
+        return send(res, 200, { ...store.pull(device.id, url.searchParams.get('since'), url.searchParams.get('limit'), url.searchParams.get('own') === '1'), main: store.mainDevice(), mediaKey: store.mediaKey(device.id), relay: relay?.info() });
       }
 
       if (parts[0] === 'api' && parts[1] === 'media' && parts.length === 4) {

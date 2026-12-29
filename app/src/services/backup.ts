@@ -5,7 +5,9 @@ import type { Settings } from '../domain/types';
 import { pausedCopy } from '../domain/waSelf';
 import { AppError } from './errors';
 import { dataUrlToBlob } from './media';
+import { setSyncState } from './sync/config';
 import { forgetSync } from './sync/engine';
+import { onPurpose } from './sync/lost';
 
 const FORMAT = 'mygarage-backup';
 /** First bytes of a v2 backup file. */
@@ -141,10 +143,12 @@ async function restoreBackup(file: Blob, onProgress?: (done: number, total: numb
   });
   globalThis.localStorage?.removeItem('mygarage.wa.self.todo');
   const name = db.name;
-  db.close();
-  await GarageDB.delete(name);
   const fresh = new GarageDB(name);
-  await fresh.open();
+  await onPurpose(async () => {
+    db.close();
+    await GarageDB.delete(name);
+    await fresh.open();
+  });
   const total = data.blobs.length;
   let lost = 0;
   try {
@@ -185,12 +189,15 @@ async function restoreBackup(file: Blob, onProgress?: (done: number, total: numb
 
 export async function wipeAll(): Promise<void> {
   const name = db.name;
-  db.close();
-  await GarageDB.delete(name);
-  forgetBackup();
-  globalThis.localStorage?.removeItem('mygarage.wa.self.todo');
-  // Everything here is gone: this device is no longer paired with the garage's server (its data there stays).
-  forgetSync();
+  await onPurpose(async () => {
+    db.close();
+    await GarageDB.delete(name);
+    forgetBackup();
+    globalThis.localStorage?.removeItem('mygarage.wa.self.todo');
+    // Everything here is gone: this device is no longer paired with the garage's server (its data there stays).
+    forgetSync();
+    setSyncState({ part: undefined });
+  });
 }
 
 /* ---------------- Backup reminder ---------------- */

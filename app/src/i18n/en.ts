@@ -161,6 +161,8 @@ export const en: typeof ru = {
     notReady: 'A car can only be handed over at the “Ready” stage',
   },
   err: {
+    dataComing: 'The garage’s data is still coming',
+    demoPaired: 'Demo data — only without the garage’s server',
     emptyNote: 'The note is empty',
     notSupplierList: 'No suppliers found in the file',
     copy: 'Could not copy',
@@ -303,6 +305,7 @@ export const en: typeof ru = {
     emptyTitle: 'No jobs yet',
     all: 'All',
     tryDemo: 'Demo data',
+    filling: 'Getting the garage’s data',
     archive: 'Archive',
     toArchive: 'Archive',
     unarchive: 'Restore',

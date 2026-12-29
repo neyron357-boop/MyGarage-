@@ -11,6 +11,8 @@ import { addInspectionPhoto, getOrCreateInspection, signInspection, updateInspec
 import { addExpense, addPayment, createDebt, issueInvoice } from './money';
 import { assignMechanic, changeStage, completeQc, createOrder } from './orders';
 import { saveSupplier, setProcurement } from './parts';
+import { AppError } from './errors';
+import { syncConfig } from './sync/config';
 
 const hoursAgo = (h: number) => addDays(nowIso(), -h / 24);
 const at = <T,>(hAgo: number, fn: () => Promise<T>) => runAt(hoursAgo(hAgo), fn);
@@ -81,6 +83,8 @@ async function receiveParts(orderId: string, supplierId: string, paidCash = fals
  */
 /** The demo, quietly: nothing of it is news for WhatsApp (v0.79). */
 export function loadDemoData(): Promise<void> {
+  // On a paired device it would go to the garage's real data (v1.133.1).
+  if (syncConfig()) return Promise.reject(new AppError('err.demoPaired'));
   return muteLocalWrites(() => loadDemo());
 }
 async function loadDemo(): Promise<void> {

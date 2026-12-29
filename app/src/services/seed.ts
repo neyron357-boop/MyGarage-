@@ -2,6 +2,7 @@ import { db, uid } from '../db/db';
 import type { ExpenseCategory, IncomeCategory, JobTemplate, RelatedRule, TemplateItem } from '../domain/types';
 import { DEBTS_CATEGORY_ID, DEBTS_CODE } from '../domain/debtPay';
 import { DEFAULT_SETTINGS, withGarageIdentity } from './settings';
+import { baseLost } from './sync/lost';
 
 const aed = (n: number) => Math.round(n * 100);
 
@@ -128,8 +129,13 @@ const INCOME_CATEGORIES: Omit<IncomeCategory, 'id' | 'active'>[] = [
 /** Placeholder names of the two starter mechanics (renamed by the manager in Settings → Staff). */
 export const PLACEHOLDER_STAFF = /^(Механик|Mechanic) \d$/;
 
-/** Create default reference data on first start. Safe to call repeatedly. */
-export async function ensureSeed(lang: 'ru' | 'en' = 'ru'): Promise<void> {
+/**
+ * Create default reference data on first start. Safe to call repeatedly. A paired device whose database is gone is not a new one
+ * (v1.133.1): nothing is put in — its starter settings went to the server over the garage's own. `whole` — everything the server has
+ * is here: what it does not have (a server never given any) is put in.
+ */
+export async function ensureSeed(lang: 'ru' | 'en' = 'ru', whole = false): Promise<void> {
+  if (!whole && (await baseLost())) return;
   const mechanic = lang === 'en' ? 'Mechanic' : 'Механик';
   await db.transaction('rw', [db.settings, db.jobTemplates, db.relatedRules, db.expenseCategories, db.incomeCategories, db.employees], async () => {
     const current = await db.settings.get('main');

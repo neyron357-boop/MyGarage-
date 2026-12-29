@@ -56,6 +56,17 @@ export interface SyncState {
    * `fillHoles`): records an old version skipped while its list of tables already said it took them.
    */
   holes?: 1;
+  /**
+   * This device's database was found empty while it is paired (v1.133.1, services/sync/lost.ts): everything is being taken from
+   * the server again, this device's own records too. Until it is done nothing starter is put in and no settings are written.
+   */
+  refill?: boolean;
+  /** When the loss was found (ms): another window tells a new loss from this one's progress. */
+  lostAt?: number;
+  /** Disconnected in the middle of a `refill`: what is here is a part of the garage's data, never the whole of it. */
+  part?: true;
+  /** An empty database with an old cursor was looked for once here (v1.133.1: a loss from before this version). */
+  looked?: 1;
   /** Job numbers the server keeps for this device, not taken yet (v0.84.2, sync/numbers.ts). */
   numbers?: number[];
   /** Jobs made here whose number the server has not had yet — the device's guess (v0.84.2). */
@@ -145,6 +156,39 @@ export function resetSyncState(patch: Partial<SyncState> = {}) {
   const { busy: _b, pending: _p, live: _l, ...lasting } = stateCache;
   kv.set(STATE_KEY, JSON.stringify(lasting));
   notify();
+}
+
+/** Another window of this app found the database lost (v1.133.1): its word taken instead of this window's own, older one. */
+export function onLossElsewhere(fn: () => void): void {
+  globalThis.addEventListener?.('storage', (e: Event) => {
+    const { key, newValue } = e as StorageEvent;
+    if (key !== STATE_KEY || !newValue) return;
+    let theirs: Partial<SyncState> = {};
+    try {
+      theirs = JSON.parse(newValue) as Partial<SyncState>;
+    } catch {
+      return;
+    }
+    // (only a new loss: the other window's progress of the one both know is not one)
+    if (!theirs.refill || (theirs.lostAt ?? 0) <= (syncState().lostAt ?? 0)) return;
+    stateCache = undefined;
+    notify();
+    fn();
+  });
+}
+
+/** The garage's data all here: at once, unless it is being taken again after a loss (`refill`) — then when it is, or disconnected. */
+export function refilled(): Promise<void> {
+  const here = () => !syncConfig() || !syncState().refill;
+  if (here()) return Promise.resolve();
+  return new Promise((done) => {
+    const f = () => {
+      if (!here()) return;
+      subs.delete(f);
+      done();
+    };
+    subs.add(f);
+  });
 }
 
 /** Photos and PDFs sent to the server leave this device (their small previews stay) — on by default. */
