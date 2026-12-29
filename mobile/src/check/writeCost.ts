@@ -15,22 +15,25 @@ const round = (n: number) => +n.toFixed(4);
 
 /** The same SQLite, its time and the tasks of the queue counted. */
 function metered(sql: SqlDatabase, o: IdbOptions) {
-  const spent = { sql: 0, statements: 0, tasks: 0 };
-  const count = <T>(fn: () => T): T => {
+  const spent = { sql: 0, statements: 0, tasks: 0, commit: 0, select: 0 };
+  const count = <T>(text: string, fn: () => T): T => {
     const t = performance.now();
     try {
       return fn();
     } finally {
-      spent.sql += performance.now() - t;
+      const ms = performance.now() - t;
+      spent.sql += ms;
+      if (text === 'COMMIT') spent.commit += ms;
+      else if (text.startsWith('SELECT')) spent.select += ms;
       spent.statements++;
     }
   };
   const idb = new IdbFactory(
     {
-      exec: (text) => count(() => sql.exec(text)),
+      exec: (text) => count(text, () => sql.exec(text)),
       prepare(text) {
         const st = sql.prepare(text);
-        return { run: (p) => count(() => st.run(p)), all: (p) => count(() => st.all(p)) };
+        return { run: (p) => count(text, () => st.run(p)), all: (p) => count(text, () => st.all(p)) };
       },
       close: () => sql.close(),
     },
@@ -51,18 +54,31 @@ export function pagesOf(rows: Map<string, unknown[]>, jobs: number): Change[][] 
   return pages;
 }
 
-export async function writeCost(sql: SqlDatabase, o: IdbOptions, rows: Map<string, unknown[]>, jobs: number) {
+/** A page written as it was before portion 2б, record by record: read beside the new way in one run — two runs of CI differ by more than half. */
+async function oneByOne(changes: Change[]) {
+  await db.syncTombs.toArray();
+  await db.transaction('rw', [...new Set(changes.map((c) => c.t))].map((t) => db.table(t)), async () => {
+    markRemote(Dexie.currentTransaction);
+    for (const c of changes) {
+      await db.table(c.t).get(c.k);
+      await db.table(c.t).put({ ...c.d, id: c.k, _t: 0 });
+    }
+  });
+}
+
+/** `rawSet` — localStorage as the system gives it, without what is in front of it here (platform/storage.ts). */
+export async function writeCost(sql: SqlDatabase, o: IdbOptions, rows: Map<string, unknown[]>, jobs: number, rawSet?: (k: string, v: string) => void) {
   const { idb, spent } = metered(sql, o);
   const Own = Dexie as unknown as { dependencies: { indexedDB: unknown } };
   const [was, wasIdb] = [db, Own.dependencies.indexedDB];
   const out: Record<string, unknown> = {};
-  /** Milliseconds a record: all of it, of it in SQLite; the statements and the tasks of the queue a record. */
+  /** Milliseconds a record: all of it, of it in SQLite, and of that — reading and the commits; the statements and the tasks of the queue a record. */
   const cost = async (what: string, n: number, fn: () => unknown) => {
-    Object.assign(spent, { sql: 0, statements: 0, tasks: 0 });
+    Object.assign(spent, { sql: 0, statements: 0, tasks: 0, commit: 0, select: 0 });
     const t = performance.now();
     await fn();
     const all = performance.now() - t;
-    out[what] = { n, totalMs: Math.round(all), ms: round(all / n), sqlMs: round(spent.sql / n), statements: round(spent.statements / n), tasks: round(spent.tasks / n) };
+    out[what] = { n, totalMs: Math.round(all), ms: round(all / n), sqlMs: round(spent.sql / n), selectMs: round(spent.select / n), commitMs: round(spent.commit / n), statements: round(spent.statements / n), tasks: round(spent.tasks / n) };
   };
   try {
     Own.dependencies.indexedDB = idb;
@@ -70,6 +86,10 @@ export async function writeCost(sql: SqlDatabase, o: IdbOptions, rows: Map<strin
     await db.open();
 
     const store = globalThis.localStorage as Storage | undefined;
+    if (rawSet)
+      await cost('localStorage системы: setItem', 1000, () => {
+        for (let i = 0; i < 1000; i++) rawSet('check.cost', String(i));
+      });
     if (store) {
       await cost('localStorage.setItem', 1000, () => {
         for (let i = 0; i < 1000; i++) store.setItem('check.cost', String(i));
@@ -106,6 +126,15 @@ export async function writeCost(sql: SqlDatabase, o: IdbOptions, rows: Map<strin
     const pages = pagesOf(rows, jobs);
     const total = pages.reduce((n, p) => n + p.length, 0);
     const few = pages.slice(0, 10);
+    db.close();
+    setDb(new GarageDB('one'));
+    await db.open();
+    await cost('синхронизация: вся история с нуля, по записи, как раньше', total, async () => {
+      for (const p of pages) await oneByOne(p);
+    });
+    db.close();
+    setDb(new GarageDB('cost'));
+    await db.open();
     const bring = async (list: Change[][]) => {
       for (const p of list) await applyChanges(p);
     };

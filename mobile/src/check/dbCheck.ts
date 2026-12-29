@@ -1,6 +1,7 @@
 import Dexie, { liveQuery } from 'dexie';
 import { File, Paths } from 'expo-file-system';
 import { openDatabaseSync } from 'expo-sqlite';
+import { Storage } from 'expo-sqlite/kv-store';
 import { db, GarageDB, setDb } from '../../../app/src/db/db';
 import { loadOrderBundle, loadRowBundles } from '../../../app/src/services/orders';
 import { openExpoSqlite } from '../db/idb/driverExpo';
@@ -247,7 +248,7 @@ export async function dbCheck() {
   // In a file of its own: the journal lets nothing be taken off, so nothing of a trial goes into the database checked here.
   await test('цена записи по частям и первая синхронизация', async () => {
     drop(COST);
-    about.write = await writeCost(openExpoSqlite(openDatabaseSync(COST)), { blobs: appBlobs, nextTask }, history, JOBS - 1);
+    about.write = await writeCost(openExpoSqlite(openDatabaseSync(COST)), { blobs: appBlobs, nextTask }, history, JOBS - 1, (k, v) => Storage.setItemSync(k, v));
     drop(COST);
   });
   about.left = { orders: await db.orders.count(), items: await db.items.count(), events: await db.events.count() };
