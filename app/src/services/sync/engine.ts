@@ -144,30 +144,47 @@ export async function applyChanges(changes: Change[]): Promise<void> {
   setTimeout(dataChanged, 0);
   await db.transaction('rw', tables, async () => {
     markRemote(Dexie.currentTransaction);
-    for (const c of changes) {
-      const table = tableOf(c.t);
-      if (!table) continue;
-      const local = (await table.get(c.k)) as Row | undefined;
-      // Changed here and not sent yet: this device's goes up next (and wins).
-      if (local && Number(local[STAMP] ?? 0) > pushedT) continue;
-      if (!local && gone.has(`${c.t}\u0000${c.k}`)) continue;
-      if (c.d === null) {
-        if (local) await table.delete(c.k);
-        continue;
+    // A table's records are read together and written together (the iPhone's app, 30/12): one by one, a first sync waited for three
+    // answers of the database a record. What each change does is decided one by one, in their order, on the record as it then stands.
+    for (const table of tables) {
+      const list = changes.filter((c) => c.t === table.name);
+      const keys = [...new Set(list.map((c) => c.k))];
+      const found = (await table.bulkGet(keys)) as (Row | undefined)[];
+      const now = new Map(keys.map((k, i) => [k, found[i]]));
+      const put = new Map<string, Row>();
+      const off = new Set<string>();
+      const take = (k: string, row: Row) => {
+        off.delete(k);
+        put.set(k, row);
+        now.set(k, row);
+      };
+      for (const c of list) {
+        const local = now.get(c.k);
+        // Changed here and not sent yet: this device's goes up next (and wins).
+        if (local && Number(local[STAMP] ?? 0) > pushedT) continue;
+        if (!local && gone.has(`${c.t}\u0000${c.k}`)) continue;
+        if (c.d === null) {
+          if (local) off.add(c.k);
+          put.delete(c.k);
+          now.set(c.k, undefined);
+          continue;
+        }
+        // Put under the change's own key (v0.45): a record the server wrote without its id inside (its renumbering of
+        // v0.42.3 did) went nowhere — and stopped every change after it on this device.
+        const key = table.schema.primKey.keyPath as string;
+        if (c.t === 'counters') {
+          // Numbers only go up — unless the main device's own are given (`reset`): taken as they are.
+          const { reset, ...counter } = c.d;
+          if (local && Number(local.value) > Number(counter.value) && !reset) continue;
+          // The main device's numbers (v0.84.2): those kept for this device went with the data before — asked anew.
+          if (reset && c.k === 'order') setSyncState({ numbers: [] });
+          take(c.k, { ...counter, [key]: c.k, [STAMP]: 0 });
+          continue;
+        }
+        take(c.k, { ...c.d, [key]: c.k, [STAMP]: 0 });
       }
-      // Put under the change's own key (v0.45): a record the server wrote without its id inside (its renumbering of
-      // v0.42.3 did) went nowhere — and stopped every change after it on this device.
-      const key = table.schema.primKey.keyPath as string;
-      if (c.t === 'counters') {
-        // Numbers only go up — unless the main device's own are given (`reset`): taken as they are.
-        const { reset, ...counter } = c.d;
-        if (local && Number(local.value) > Number(counter.value) && !reset) continue;
-        // The main device's numbers (v0.84.2): those kept for this device went with the data before — asked anew.
-        if (reset && c.k === 'order') setSyncState({ numbers: [] });
-        await table.put({ ...counter, [key]: c.k, [STAMP]: 0 });
-        continue;
-      }
-      await table.put({ ...c.d, [key]: c.k, [STAMP]: 0 });
+      if (off.size) await table.bulkDelete([...off]);
+      if (put.size) await table.bulkPut([...put.values()]);
     }
   });
 }

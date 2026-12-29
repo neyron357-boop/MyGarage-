@@ -9,6 +9,7 @@ import { AppBlob, AppFile, AppFileReader, appBlobs } from './blob';
 import { earsOf, PlainEvent } from './events';
 import { blobUrl, emptyBlobFiles, forgetUrl } from './files';
 import { openPicture } from './jpegEncode';
+import { calmStorage } from './storage';
 
 /*
  * What the app's shared logic (app/src) finds on a web page and React Native has not — thin stand-ins, put in place before that logic
@@ -17,6 +18,7 @@ import { openPicture } from './jpegEncode';
 const g = globalThis as Record<string, any>;
 const put = (name: string, value: unknown) => Object.defineProperty(g, name, { value, configurable: true, writable: true, enumerable: true });
 
+put('localStorage', calmStorage(g.localStorage));
 put('Blob', AppBlob);
 put('File', AppFile);
 put('FileReader', AppFileReader);

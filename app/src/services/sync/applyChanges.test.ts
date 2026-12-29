@@ -100,3 +100,43 @@ describe('what the server sends that this app does not have', () => {
     expect((await drivers().get('d1')).name).toBe('MADE UP');
   });
 });
+
+describe('a page of changes is read and written together — each still decided on its own, in order', () => {
+  const put = (k: string, name: string) => ({ t: 'drivers', k, d: { id: k, name, phone: '' } });
+  const names = async () => Object.fromEntries((await drivers().toArray()).map((d) => [d.id, d.name]));
+
+  it('one record several times in a page: the last word stands, each looks at what the one before left', async () => {
+    await drivers().bulkAdd([
+      { id: 'd1', name: 'OLD', phone: '' },
+      { id: 'd2', name: 'OLD', phone: '' },
+    ]);
+    setSyncState({ pushedT: SENT_ALL });
+    await applyChanges([
+      put('d1', 'FIRST'), put('d1', 'SECOND'),
+      { t: 'drivers', k: 'd2', d: null }, put('d2', 'BACK'),
+      put('d3', 'NEW'), { t: 'drivers', k: 'd3', d: null },
+      { t: 'counters', k: 'order', d: { name: 'order', value: 9000 } }, { t: 'counters', k: 'order', d: { name: 'order', value: 8000 } },
+    ]);
+    expect(await names()).toEqual({ d1: 'SECOND', d2: 'BACK' });
+    expect((await db.counters.get('order'))!.value).toBe(9000);
+    expect(await tombs()).toEqual([]);
+  });
+
+  it('typed here, deleted here, new, changed, deleted there — in one page, among other tables', async () => {
+    await applyChanges([put('sent', 'OLD'), put('off', 'OLD'), put('mine', 'OLD'), put('gone', 'OLD')]);
+    await drivers().update('mine', { name: 'TYPED HERE' });
+    await drivers().delete('gone');
+    await new Promise((r) => setTimeout(r, 20));
+    await applyChanges([
+      put('mine', 'THEIRS'), put('new', 'NEW'), { t: 'customers', k: 'c1', d: { name: 'MADE UP', phone: '' } },
+      put('gone', 'THEIRS'), { t: 'drivers', k: 'off', d: null }, { t: 'drivers', k: 'never', d: null }, put('sent', 'THEIRS'),
+    ]);
+    expect(await names()).toEqual({ sent: 'THEIRS', mine: 'TYPED HERE', new: 'NEW' });
+    expect(await db.customers.get('c1')).toMatchObject({ id: 'c1', name: 'MADE UP', _t: 0 });
+  });
+
+  it('a page goes in whole or not at all', async () => {
+    await expect(applyChanges([put('d1', 'GOOD'), { t: 'customers', k: 'c1', d: { name: (() => 1) as never } }])).rejects.toThrow();
+    expect(await drivers().count()).toBe(0);
+  });
+});
