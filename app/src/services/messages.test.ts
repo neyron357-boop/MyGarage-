@@ -127,12 +127,31 @@ describe('the words with the invoice (audit 27/11)', () => {
 
   it('v1.56.1: the car here — «ready» or only the invoice, chosen when sending; otherwise one message', () => {
     const ctx = { customer: { name: 'Musa Khan' } as Customer, vehicle: { make: 'Nissan', model: 'Sunny', plate: { emirate: 'DXB', code: 'A', number: '12345' } } as Vehicle, order: { number: 7 } as Order, garageName: 'G' };
-    const r = invoiceSend('ready', 12500, ctx, 'en', 'INV-2026-7', 'AED 125.00');
+    const inv = { number: 'INV-2026-7', buyer: { name: 'Musa Khan' } };
+    const r = invoiceSend('ready', 12500, ctx, 'en', inv, 'AED 125.00');
     expect(r.template).toBe('carReady');
     expect(r.variants?.map((v) => v.template)).toEqual(['carReady', 'invoice']);
     expect(r.variants?.[1].text).toContain('INV-2026-7');
     expect(r.variants?.[1].text).not.toMatch(/ready/i);
-    expect(invoiceSend('delivered', 12500, ctx, 'en', 'INV-2026-7', 'AED 125.00').variants).toBeUndefined();
+    expect(invoiceSend('delivered', 12500, ctx, 'en', inv, 'AED 125.00').variants).toBeUndefined();
+  });
+
+  it('v1.135 (№160): a company is named as on its invoice, whatever its card says; a person — as on the card', () => {
+    const say = (customer: Partial<Customer>, buyer: string, stage: Order['stage'] = 'ready') => {
+      const ctx = { customer: customer as Customer, vehicle: { make: 'Nissan', model: 'Sunny', plate: { emirate: 'DXB', code: 'A', number: '12345' } } as Vehicle, order: { number: 7 } as Order, garageName: 'G' };
+      const r = invoiceSend(stage, 12500, ctx, 'en', { number: 'INV-2026-7', buyer: { name: buyer } }, 'AED 125.00');
+      return [r.text, ...(r.variants ?? []).map((v) => v.text)];
+    };
+    // the card shortened after the invoice was issued: every wording names what the PDF bears
+    const texts = say({ type: 'company', name: 'EX Tours' }, 'EXAMPLE DESERT TOURS LLC');
+    expect(texts).toHaveLength(3);
+    for (const x of texts) expect(x.startsWith('EXAMPLE DESERT TOURS LLC, ')).toBe(true);
+    expect(say({ type: 'company', name: 'EX Tours' }, 'EXAMPLE DESERT TOURS LLC', 'closed')[0]).toContain('EXAMPLE DESERT TOURS LLC');
+    // a trade name beside the legal one; a card still a person's by its type
+    expect(say({ type: 'company', name: 'EX Tours', companyName: 'EXAMPLE DESERT TOURS LLC' }, 'EXAMPLE DESERT TOURS LLC')[0]).toMatch(/^EXAMPLE DESERT TOURS LLC, /);
+    expect(say({ type: 'individual', name: 'EX Tours' }, 'EXAMPLE DESERT TOURS LLC')[0]).toMatch(/^EXAMPLE DESERT TOURS LLC, /);
+    expect(say({ type: 'company', name: 'EX Tours' }, '')[0]).toMatch(/^EX Tours, /);
+    expect(say({ type: 'individual', name: 'Mr Examplov' }, 'Examplov')[0]).toMatch(/^Mr Examplov, /);
   });
 });
 

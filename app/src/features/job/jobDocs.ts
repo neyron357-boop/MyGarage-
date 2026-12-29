@@ -75,7 +75,7 @@ export function jobDocs(b: OrderBundle): JobDocs {
   const due = Math.max(0, bundleAmountDue(b));
   const invoice = inv
     ? (): SendRequest => ({
-        ...invoiceSend(b.order.stage, due, ctx, docLang, inv.number, formatAed(due, docLang)),
+        ...invoiceSend(b.order.stage, due, ctx, docLang, inv, formatAed(due, docLang)),
         lang: docLang,
         orderId: oid,
         pdf: () => invoicePdf(inv.id),

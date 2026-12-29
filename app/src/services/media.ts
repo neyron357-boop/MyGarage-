@@ -469,6 +469,9 @@ export async function mediaDataUrl(id: string, thumb = true): Promise<string | u
   return blob ? blobToDataUrl(blob) : undefined;
 }
 
+/** What of a photo is on this device: itself and its copy at a card's size (v1.135: a file of many photos asks the server only for the rest). */
+export const mediaHere = async (id: string): Promise<{ blob?: Blob; card?: Blob }> => ({ blob: await kept(id, (r) => r.blob), card: await kept(id, (r) => r.card) });
+
 /** The file itself (here, or from the server): none when neither has it. */
 export async function mediaBlob(id: string): Promise<Blob | undefined> {
   return (await kept(id, (r) => r.blob)) ?? (await remoteMedia(id, 'blob'));

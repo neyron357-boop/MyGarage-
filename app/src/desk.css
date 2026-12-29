@@ -355,7 +355,7 @@ html.desk .page-shell[data-page='board'] {
 }
 /* A job (its lines and the car beside them) and the lists (their tables): wide, still read in one sweep — and as wide
    as a 1920 window gives, so on the garage's screen they end where the toolbar's buttons do. */
-html.desk .page-shell:is([data-page='job'], [data-page='customers'], [data-page='parts'], [data-page='money'], [data-page='search'], [data-page='customers-one'], [data-page='vehicles-one']) {
+html.desk .page-shell:is([data-page='job'], [data-page='customers'], [data-page='parts'], [data-page='money'], [data-page='search'], [data-page='customers-one'], [data-page='vehicles-one'], [data-page='diagnostics']) {
   --page-max: 1600px;
 }
 /* The notes, a single screen of a job: a readable column. A new job is a form. */
@@ -4845,4 +4845,77 @@ html.desk .job-sums-sum {
 /* v1.129: the labour charge's place as tall as the lines above it. */
 html.desk .labour-pin-left {
   padding: 4px 0;
+}
+
+/* ---------- «Диагностика» — the list (v1.135, the owner's note №159: «уродливый список, переделай») ----------
+   A row is read at once: the car with its photo, its codes by name, its job and customer, the time; the day stands over its rows. */
+html.desk .scan-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+html.desk .scan-tools > :first-child {
+  flex: 0 1 340px;
+  min-width: 220px;
+}
+html.desk .scan-tools > .chip-row {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+html.desk .scan-day-line {
+  display: flex;
+  gap: 8px;
+}
+html.desk .scan-day-line > .tnum {
+  font-weight: 500;
+}
+html.desk .dt tr[data-row]:has(.scan-cell-car) td {
+  height: 76px;
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+html.desk .scan-cell-car {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+html.desk .scan-cell > .job-mini-who {
+  font-size: 14px;
+}
+html.desk .scan-cell-name > .dim {
+  color: var(--app-label-2);
+}
+html.desk .scan-cell-car > .job-mini-pic {
+  flex: none;
+}
+html.desk .scan-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+}
+html.desk .scan-cell-name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+html.desk .scan-cell-name > .dim {
+  font-weight: 400;
+}
+html.desk .scan-cell-sub {
+  max-width: 100%;
+  color: var(--app-label-2);
+  font-size: 13px;
+  line-height: 1.35;
+}
+html.desk .scan-cell-sub:not(.dt-clip) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+html.desk .scan-cell-sub > .dt-clip {
+  min-width: 0;
 }

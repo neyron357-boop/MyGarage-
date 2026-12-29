@@ -22,9 +22,10 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { setPdfViewer, type PdfFile } from "../services/documents";
+import { AppError } from "../services/errors";
 import { loadPdfjs } from "../services/pdfText";
 import { useHistoryLayer, useLockScroll } from "./historyLayer";
-import { usePhone } from "./hooks";
+import { useErrorText, usePhone } from "./hooks";
 import { canShareFile, downloadFile, shareOrDownload } from "./share";
 
 /*
@@ -103,6 +104,9 @@ export function PdfViewer({
   const phone = usePhone();
   const [file, setFile] = useState<PdfFile>();
   const [broken, setBroken] = useState(false);
+  // v1.135: why, when the app knows (no connection — the photos are at the garage), else «PDF не открывается».
+  const [why, setWhy] = useState<string>();
+  const errorText = useRef(useErrorText());
   const [doc, setDoc] = useState<PDFDocumentProxy>();
   const [sizes, setSizes] = useState<PageSize[]>([]);
   const [page, setPage] = useState(1);
@@ -128,7 +132,11 @@ export function PdfViewer({
     let alive = true;
     Promise.resolve(source).then(
       (f) => alive && (f ? setFile(f) : setBroken(true)),
-      () => alive && setBroken(true),
+      (e) => {
+        if (!alive) return;
+        if (e instanceof AppError) setWhy(errorText.current(e));
+        setBroken(true);
+      },
     );
     return () => {
       alive = false;
@@ -724,7 +732,7 @@ export function PdfViewer({
         {broken ? (
           <div className="pdfv-none">
             <IconFileOff size={44} stroke={1.5} aria-hidden />
-            <span>{t("pdfView.broken")}</span>
+            <span>{why ?? t("pdfView.broken")}</span>
           </div>
         ) : !doc ? (
           <div className="pdfv-none">

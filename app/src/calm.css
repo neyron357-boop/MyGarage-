@@ -4787,10 +4787,7 @@ button.ios-row.scan-prev {
   opacity: 0.45;
 }
 
-/* A PC: the car, its job and its facts on the left, the codes and the comparison on the right; the table's car in its weight. */
-html.desk .scan-cell-car {
-  font-weight: 600;
-}
+/* A PC: the car, its job and its facts on the left, the codes and the comparison on the right (the list — desk.css). */
 html.desk .scan-split .scan-head .job-mini-pic.scan-head-pic {
   width: 132px;
   height: 90px;
@@ -6299,6 +6296,25 @@ html .buy-sheet .group-title:nth-child(n) {
   content: '';
   position: absolute;
   inset: -12px -12px -4px -4px;
+}
+/* v1.135: the head of the photos — the gallery on the left, all of them as one PDF on the right (a finger's room around both). */
+.hf-media-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hf-media-pdf {
+  position: relative;
+  gap: 4px;
+  cursor: pointer;
+}
+.hf-media-pdf::after {
+  content: '';
+  position: absolute;
+  inset: -12px -4px -12px -12px;
+}
+.hf-media-pdf:active {
+  opacity: 0.6;
 }
 .hf-media-open > svg {
   margin-left: -2px;

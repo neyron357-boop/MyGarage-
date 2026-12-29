@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanUnits, compareDiags, diagCar, dtcState, earlierOf, exactYear, isHistory, mileageKm, mileageOf, normalVin, planLink, scannerOf, statusKey, statusWords, unitsWithCodes, yearOf } from './scanDiag';
+import { cleanUnits, codesInRow, compareDiags, diagCar, dtcState, earlierOf, exactYear, isHistory, mileageKm, mileageOf, normalVin, planLink, scannerOf, statusKey, statusWords, unitsWithCodes, yearOf } from './scanDiag';
 import type { ScanDiag } from './types';
 
 // Made-up sessions shaped like LAUNCH's own (the real databases never enter the repo).
@@ -162,5 +162,16 @@ describe('v1.105: a code listed twice in one unit', () => {
     expect([c.persistent.length, c.statusChanged.length]).toEqual([1, 0]);
     expect(c.persistent[0].status).toBe('Current|AT · Temporary|AT');
     expect(dtcState(c.persistent[0].status)).toBe('active');
+  });
+});
+
+describe('v1.135 (№159): the codes named in a row of the list', () => {
+  it('each once, those on now first, the rest counted; none — an empty row', () => {
+    const d = diag({ dtcs: ['History', 'CRNT', 'Permanent', 'PAST', 'crnt'].map((status, i) => ({ id: i, systemId: 10, code: ['P0171', 'P0300', 'p0420 ', 'C1104', 'P0300'][i], status })) });
+    expect(codesInRow(d, 8)).toEqual({ codes: ['P0300', 'P0420', 'P0171', 'C1104'], more: 0 });
+    expect(codesInRow(d, 3)).toEqual({ codes: ['P0300', 'P0420', 'P0171'], more: 1 });
+    expect(codesInRow(diag(), 8)).toEqual({ codes: [], more: 0 });
+    // the session is not reordered
+    expect(d.dtcs[0].code).toBe('P0171');
   });
 });

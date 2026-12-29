@@ -4,7 +4,8 @@ import { formatAed } from '../domain/money';
 import { normalizePhone, phoneDigits } from '../domain/phone';
 import { formatPlate, hasPlate } from '../domain/plates';
 import { itemAmounts, itemTitle, lineName, unitGross } from '../domain/items';
-import type { Channel, Customer, EstimateVersion, Lang, Order, OrderItem, PartOffer, Vehicle } from '../domain/types';
+import { invoiceGreets } from '../domain/invoice';
+import type { Channel, Customer, EstimateVersion, Invoice, Lang, Order, OrderItem, PartOffer, Vehicle } from '../domain/types';
 import { sumAmounts } from '../domain/vat';
 import { builtIn } from '../domain/vin';
 import { signed, type SignFrom } from '../domain/signature';
@@ -130,10 +131,12 @@ export function invoiceTemplate(stage: Order['stage'], dueFils: number): SimpleT
  * The invoice's message with its choice (v1.56.1, the owner: «после выпуска инвойса шаблон пишет, что машина готова, но не всегда
  * после выпуска она на 100 % готова… кнопку при отправке»): the car still here — «готова, к оплате» or only the invoice and the
  * amount (`invoice`), chosen in the send sheet; otherwise the one message of `invoiceTemplate`.
+ * v1.135 (note №160): a company is named as the invoice itself names it (`invoiceGreets`).
  */
-export function invoiceSend(stage: Order['stage'], dueFils: number, ctx: MsgContext, lang: Lang, invoiceNo: string, amount: string): { text: string; template: SimpleTemplate; variants?: { key: string; text: string; template: SimpleTemplate }[] } {
+export function invoiceSend(stage: Order['stage'], dueFils: number, job: MsgContext, lang: Lang, inv: Pick<Invoice, 'number' | 'buyer'>, amount: string): { text: string; template: SimpleTemplate; variants?: { key: string; text: string; template: SimpleTemplate }[] } {
   const tpl = invoiceTemplate(stage, dueFils);
-  const vars = { amount, invoice: invoiceNo };
+  const ctx: MsgContext = { ...job, customer: { ...job.customer, name: invoiceGreets(inv.buyer, job.customer) } };
+  const vars = { amount, invoice: inv.number };
   const text = simpleMessage(tpl, ctx, lang, vars);
   if (tpl !== 'carReady') return { text, template: tpl };
   return {

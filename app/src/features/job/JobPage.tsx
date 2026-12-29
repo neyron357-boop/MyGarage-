@@ -1861,7 +1861,7 @@ export function JobPage() {
     inv &&
     setSend({
       // v1.56.1: the car still here — «готова» or only the invoice, chosen in the sheet
-      ...invoiceSend(b.order.stage, due, ctx, docLang, inv.number, formatAed(due, docLang)),
+      ...invoiceSend(b.order.stage, due, ctx, docLang, inv, formatAed(due, docLang)),
       lang: docLang,
       orderId: oid,
       pdf: () => invoicePdf(inv.id),
