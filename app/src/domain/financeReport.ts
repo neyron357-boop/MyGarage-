@@ -385,6 +385,9 @@ export interface CreditView {
   ops: FinOp[];
 }
 
+/** A payment whose purchase is counted apart — a repayment of one in the list; our money left at a shop (v1.127): counted when it is spent. */
+export const countedApart = (o: FinOp, bought: ReadonlySet<string>): boolean => !!o.entry?.voucher || (o.type === 'credit_repayment' && !!o.entry?.credit && bought.has(o.entry.credit.expenseId));
+
 export function creditView(ops: FinOp[], period: Period): CreditView {
   const purchases = new Map<string, FinOp>();
   for (const o of ops) if (o.type === 'credit_purchase' && o.date <= period.to) purchases.set(o.id, o);
@@ -402,6 +405,9 @@ export function creditView(ops: FinOp[], period: Period): CreditView {
     if (o.type === 'credit_purchase') {
       const c = creditor(o.counterparty || '');
       c.takenFils += o.amountFils;
+      // (from a voucher: the money was said when it went — here only that nothing more is owed for it)
+      const used = (o.entry?.vouchers ?? []).reduce((s, x) => s + (x.date <= period.to ? x.fils : 0), 0);
+      if (used) repaid.set(o.id, (repaid.get(o.id) ?? 0) + used);
       if (inPeriod(o)) {
         view.takenFils += o.amountFils;
         c.ops.push(o);
@@ -415,7 +421,7 @@ export function creditView(ops: FinOp[], period: Period): CreditView {
       if (p) repaid.set(p.id, (repaid.get(p.id) ?? 0) + o.amountFils);
       if (inPeriod(o)) {
         view.repaidFils += o.amountFils;
-        if (!p) view.unheldFils += o.amountFils;
+        if (!p && !o.entry?.voucher) view.unheldFils += o.amountFils;
         c.ops.push(o);
         view.ops.push(o);
       }
@@ -545,8 +551,7 @@ export function expenseTotal(list: FinOp[]): { fils: number; repeatFils: number 
   let fils = 0;
   let repeatFils = 0;
   for (const o of list) {
-    const of = o.type === 'credit_repayment' ? o.entry?.credit?.expenseId : undefined;
-    if (of && bought.has(of)) repeatFils += o.amountFils;
+    if (countedApart(o, bought)) repeatFils += o.amountFils;
     else fils += o.amountFils;
   }
   return { fils, repeatFils };
@@ -561,8 +566,7 @@ export function expenseSplit(list: FinOp[]): { boxFils: number; bankFils: number
   const bought = new Set(list.filter((o) => o.type === 'credit_purchase').map((o) => o.id));
   const out = { boxFils: 0, bankFils: 0, ownerFils: 0, creditFils: 0, repaidFils: 0 };
   for (const o of list) {
-    const of = o.type === 'credit_repayment' ? o.entry?.credit?.expenseId : undefined;
-    if (of && bought.has(of)) out.repaidFils += o.amountFils;
+    if (countedApart(o, bought)) out.repaidFils += o.amountFils;
     else if (o.holder === 'cash_box') out.boxFils += o.amountFils;
     else if (o.holder === 'bank') out.bankFils += o.amountFils;
     else if (o.holder === 'owner') out.ownerFils += o.amountFils;

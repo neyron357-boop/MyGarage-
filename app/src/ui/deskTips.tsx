@@ -54,7 +54,8 @@ function tipOf(from: EventTarget | null): { el: HTMLElement; text: string; side?
     return text ? { el, text, side: 'right' } : null;
   }
   if (el && !el.closest('.desk-tip')) {
-    const own = el.dataset.tip;
+    // (Words written but not drawn — a line's «Согласен» as its sign alone, where the column is narrow: said as a sign's name is.)
+    const own = el.dataset.tip || (el.matches('button') && getComputedStyle(el).fontSize === '0px' ? el.textContent?.trim() : '');
     if (own) return { el, text: own };
     const label = el.getAttribute('aria-label')?.trim();
     const words = el.textContent?.trim() ?? '';
@@ -98,7 +99,9 @@ export function DeskTips() {
         return;
       }
       const below = r.bottom + GAP + h <= window.innerHeight - EDGE;
-      const left = Math.max(EDGE, Math.min(window.innerWidth - EDGE - w, r.left + r.width / 2 - w / 2));
+      // (The page's painted width: the gutter kept for the scroll bar is the window's, not the page's.)
+      const right = document.documentElement.getBoundingClientRect().width;
+      const left = Math.max(EDGE, Math.min(right - EDGE - w, r.left + r.width / 2 - w / 2));
       const top = below ? r.bottom + GAP : Math.max(EDGE, r.top - GAP - h);
       tip.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
       tip.dataset.side = below ? 'bottom' : 'top';

@@ -9,7 +9,7 @@ import { itemTitle, lineName } from '../../domain/items';
 import { sameOnJob, twinName } from '../../domain/lineTwins';
 import { hintsFor } from '../../domain/together';
 import type { JobTemplate } from '../../domain/types';
-import type { SuggestionSet } from '../../domain/linePrices';
+import { isLabourCharge, type SuggestionSet } from '../../domain/linePrices';
 import { formatAed } from '../../domain/money';
 import { autoMatches, exactTitle, guessKind, pastedLines, quickMatches, readTyped, sideOf, templateMatches, type AutoKind, type TypedLine } from '../../domain/quickAdd';
 import { matchPartName } from '../../domain/partsVocab';
@@ -156,7 +156,8 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
   const focus = () => field.current?.focus({ preventScroll: true });
 
   const auto = mode === 'auto';
-  // Work and services: the labour charges / the rest at first; typing finds any of them (linePrices.ts).
+  // Work and services: typing finds any of them (linePrices.ts). v1.129 (the owner's note №150: «в подсказках оплата труда не нужны!»): a
+  // labour charge is never offered — its place is under the job's lines (LabourPin.tsx).
   const set = !suggestions || auto ? undefined : mode === 'part' ? suggestions.part : q.trim() ? suggestions.work : suggestions[mode];
   // What is typed, read: «GEAR OIL -- 450» — the price; «× 2», «X4», «3 PCS» — the count (taken out of the name).
   const read = useMemo(() => readTyped(q), [q]);
@@ -288,7 +289,9 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
       const vat = vatModeOf(s ? { vatRateBp: s.rate, unitGrossFils: s.gross } : undefined, incl);
       const svc = own ? undefined : svcPrice(titles.titleEn, titles.titleRu, lineKind === 'part');
       const price = own ? { ...priceFromEntered(own, b.settings.vatRateBp, vat), vatRateBp: rateFor(vat, b.settings.vatRateBp) } : svc ? servicePatch(svc) : {};
-      const item = await addItem(b.order.id, { kind: lineKind, block: 'A', qty: n, ...(noted ? { qtyNoted: noted } : {}), ...titles, ...price, ...(!guess.sure ? { autoKind: true as const } : {}), ...(group ? { group } : {}) });
+      // v1.129 (№150): a labour charge typed with what it is for («LABOUR CHARGE: WIPER MOTOR») — its words kept, its price by them.
+      const said = kindNow === 'labor' && isLabourCharge(name) && /:\s*\S/.test(name);
+      const item = await addItem(b.order.id, { kind: lineKind, block: 'A', qty: n, ...(noted ? { qtyNoted: noted } : {}), ...titles, ...(said ? { ownName: true } : {}), ...price, ...(!guess.sure ? { autoKind: true as const } : {}), ...(group ? { group } : {}) });
       // In sight as soon as it is on the job (v1.40.3, the iPhone recording of 03/12: the line showed 0.13 s after Enter, its chip here
       // 0.43 s — it waited for the labour charge's price, read from the whole history).
       haptic('light');
@@ -480,7 +483,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
             </div>
           ))}
         </div>
-      ) : !idle && !sections.length ? (
+      ) : !idle && !sections.length && mode !== 'labor' ? (
         <Text className="qa-caption qa-none" data-qa-none>
           {t('qa.none')}
         </Text>

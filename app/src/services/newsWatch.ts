@@ -2,11 +2,13 @@ import { db } from '../db/db';
 import { whenParts } from '../domain/dates';
 import { formatAed } from '../domain/money';
 import { itemAmounts, itemTitle } from '../domain/items';
+import { consentOf } from '../domain/jobStatus';
 import { notDraft } from '../domain/lineGroups';
 import type { Customer, Lang, Order, OrderItem, PartAsk, Vehicle } from '../domain/types';
 import { kindOf, type WaMessage } from '../domain/whatsapp';
 import i18n, { tFor } from '../i18n';
 import { autopilotOf } from './autopilot';
+import { phaseOf } from './flow';
 import { customerAnswerOf, type AnswerProposal } from './customerReply';
 import { tellNews } from './news';
 import { bundleAmountDue, loadOrderBundle } from './orders';
@@ -140,13 +142,17 @@ export async function quoteNews(orderId: string): Promise<boolean> {
   if (v?.step !== 'quote') return false;
   const order = await db.orders.get(orderId);
   if (!order) return false;
+  // v1.134: only while there is a quote to send — not of a company that is not asked (its lines are to do), not with the invoice out.
+  const b = await loadOrderBundle(orderId);
+  const phase = b && phaseOf(b);
+  if (!phase || !['booked', 'look', 'price'].includes(phase) || consentOf(b.customer) === 'none') return false;
   const l = lang();
   const t = tFor(l);
   const car = carLine(await db.vehicles.get(order.vehicleId));
   // Once for each priced state of the job (more lines later, priced again — said again).
   // (not the manager's draft: a part put or priced there says nothing new of the quote)
   const lines = notDraft(order, await db.items.where('orderId').equals(orderId).toArray()).length.toString();
-  return tellNews('prices', { key: `quote:${orderId}:${lines}`, title: t('autopilot.newsQuote', { car, sum: formatAed(v.totalFils, l) }), body: t('autopilot.newsQuoteBody'), about: 'quote', url: `#/orders/${orderId}` });
+  return tellNews('prices', { key: `quote:${orderId}:${lines}`, title: t('autopilot.newsQuote', { car, sum: formatAed(v.totalFils, l) }), body: [t(v.byAnswers ? 'autopilot.newsQuoteBody' : 'autopilot.newsQuoteLook'), v.noLabour ? t('autopilot.noLabour') : ''].filter(Boolean).join(' · '), about: 'quote', url: `#/orders/${orderId}` });
 }
 
 /** A request in WhatsApp made a job of «Заявки» (services/waRequest.ts). */

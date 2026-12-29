@@ -19,6 +19,7 @@ import { statusOf } from './flow';
 import { tidyNews } from './news';
 import { bundleAmountDue } from './orders';
 import { getSettings } from './settings';
+import { leftToApp } from './remindSelf';
 import { tasksFor } from './today';
 import { knownPeople, waStore } from './whatsapp';
 
@@ -120,8 +121,9 @@ export async function peopleOf(day: Day): Promise<ZamPeople> {
 
 /** The assistant's look at a moment of the day (the plan of notifications makes one for the morning to come too). */
 export function storiesOf(day: Day, people: ZamPeople, now: string): { tasks: Task[]; stories: ZamStory[]; later: ZamStory[] } {
-  const off = snoozedNow(Date.parse(now));
   const all = tasksFor(day.bundles, day.past, now, day.reminders, undefined, waitingNow(), day.todos);
+  // (v1.124: a customer's reminder the app is about to write itself — in «Все дела», not said)
+  const off = new Set([...snoozedNow(Date.parse(now)), ...leftToApp(day, all, now)]);
   const tasks = all.filter((x) => !off.has(x.key));
   const lang = langNow();
   const same = {

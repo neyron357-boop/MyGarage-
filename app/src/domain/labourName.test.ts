@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { aiLabourTitle, labourName, labourRenames, labourWords, partNames, plainLabour, typedOwnName } from './labourName';
+import { aiLabourTitle, labourName, labourRenames, labourWords, partNames, plainLabour, typedOwnName, workSaid } from './labourName';
 import type { OrderItem } from './types';
 
 /* The labour charge named by the job's parts (v0.80): «LABOR CHARGE: GEAR FILTER, TRANSMISSION COOLER». */
@@ -75,5 +75,20 @@ describe('work that carries the parts’ labour (v1.18.4, stress audit Б4)', ()
     expect(workOfParts('CAR WASH', ['FRONT BRAKE PADS'])).toBe(false);
     expect(workOfParts('COMPUTER DIAGNOSTICS', ['AIR FILTER'])).toBe(false);
     expect(workOfParts('AC SERVICE', ['FRONT BUMPER'])).toBe(false);
+  });
+});
+
+describe('what a labour charge typed by hand is for (v1.129, №150)', () => {
+  it('without its labour words', () => {
+    expect(workSaid('Labour charge for wiper motor')).toBe('WIPER MOTOR');
+    expect(workSaid('LABOUR CHARGES: WATER PUMP')).toBe('WATER PUMP');
+    expect(workSaid('wiper motor')).toBe('WIPER MOTOR');
+    expect(workSaid('Оплата труда: замена насоса')).toBe('ЗАМЕНА НАСОСА');
+    expect(workSaid('работа за замену насоса')).toBe('ЗАМЕНУ НАСОСА');
+  });
+  it('plain labour words say nothing; a word only beginning like them stays', () => {
+    for (const x of ['', 'LABOUR CHARGES', 'labour', 'Оплата труда', 'ТРУД']) expect(workSaid(x)).toBe('');
+    expect(workSaid('FORGED WHEEL')).toBe('FORGED WHEEL');
+    expect(workSaid('LABOUR FORK SEAL')).toBe('FORK SEAL');
   });
 });

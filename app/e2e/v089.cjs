@@ -149,6 +149,8 @@ async function launch() {
   /* ---------- The PC: the app's own tabs ---------- */
   const deskCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, locale: 'ru-RU' });
   await deskCtx.addInitScript(() => localStorage.setItem('mygarage.feedback', '0'));
+  // (v1.125: the board opens as «Список и машина» — this one looks at the cards)
+  await deskCtx.addInitScript(() => localStorage.getItem('mygarage.deskBoard') ?? localStorage.setItem('mygarage.deskBoard', '{"mode":"cards","looks":3}'));
   const p = await deskCtx.newPage();
   watch(p);
   await p.goto(BASE + '#/');

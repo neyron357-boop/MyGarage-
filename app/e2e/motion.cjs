@@ -834,7 +834,7 @@ const check = (name, ok, detail) => {
   // A free spot of the job (the total's row, else its page: no line, no strip), whatever the scroll.
   const free = () => page.evaluate(() => {
     const top = document.querySelector('.stack > .screen[data-role="top"]');
-    const total = [...top.querySelectorAll('.job-panel .list-row')].find((r) => /^(Итого|Total)/.test(r.textContent.trim()) && !r.closest('.swipe-row'));
+    const total = top.querySelector('.job-panel [data-job-total]');
     const r = (total ?? top.querySelector('.job-panel')).getBoundingClientRect();
     return Math.round(Math.max(r.top + (total ? r.height / 2 : 40), 200));
   });

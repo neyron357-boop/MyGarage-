@@ -8,6 +8,7 @@ import { cardOf } from '../photoSize';
 import { addressAllowed, callJson, getFile, parseAddress, putFile, SyncError } from './api';
 import { jobsSure, topUpNumbers } from './numbers';
 import { readRelay, RELAY } from './relay';
+import { dropStarter, markLost } from './lost';
 import { NEAR, nearNow, onNearLost, serverBase, serverFetch, setNear } from './route';
 import { installId, offloadOn, resetSyncState, setSyncConfig, setSyncState, syncConfig, syncState, type SyncConfig } from './config';
 
@@ -252,8 +253,19 @@ async function pullRecords(cfg: SyncConfig): Promise<number> {
   let cursor = syncState().cursor;
   let n = 0;
   for (;;) {
-    const res = await callJson<{ changes: Change[]; cursor: number; more: boolean; main?: MainDevice | null; mediaKey?: string; relay?: { url: string } }>(cfg, `/api/sync/pull?since=${cursor}&limit=1000`, { timeout: 90_000 });
+    // After a loss (v1.133.1, lost.ts) this device's own records too: they are nowhere else.
+    const refill = !!syncState().refill;
+    const res = await callJson<{ changes: Change[]; cursor: number; more: boolean; main?: MainDevice | null; mediaKey?: string; relay?: { url: string } }>(cfg, `/api/sync/pull?since=${cursor}&limit=1000${refill ? '&own=1' : ''}`, { timeout: 90_000 });
+    // Started again from the beginning while this was asked: its answer is of the base before.
+    if (syncState().cursor !== cursor) {
+      cursor = syncState().cursor;
+      continue;
+    }
     if (res.changes.length) await applyChanges(res.changes);
+    if (syncState().cursor !== cursor) {
+      cursor = syncState().cursor;
+      continue;
+    }
     if (res.main !== undefined) setSyncState({ main: res.main });
     // This device's key for its pictures and videos (given since v0.41.3) and where the server leaves its address
     // (v0.42.2): kept with the connection.
@@ -268,7 +280,7 @@ async function pullRecords(cfg: SyncConfig): Promise<number> {
     if (photos.length) arrived?.(photos.map((c) => ({ id: c.k, card: isCover(String(c.d!.slot ?? '')) })));
     n += res.changes.length;
     cursor = res.cursor;
-    setSyncState({ cursor });
+    setSyncState(refill && !res.more ? { cursor, refill: false } : { cursor });
     if (!res.more) return n;
   }
 }
@@ -290,6 +302,8 @@ async function replaceServer(cfg: SyncConfig): Promise<void> {
     if (table.name === 'counters')
       counters = ((await table.toArray()) as { name: string; value: number; _t?: number }[]).filter((c) => c._t !== 0).map((c) => ({ name: c.name, value: c.value }));
   }
+  // The database lost meanwhile (v1.133.1): its empty lists would delete everything on the server.
+  if (!syncState().replacing || syncState().refill) return;
   await callJson(cfg, '/api/sync/replace', { method: 'POST', body: { keys, counters }, timeout: 90_000 });
   // The numbers kept for devices went with the data replaced (v0.84.2): kept anew from this device's.
   setSyncState({ replacing: false, main: { id: cfg.deviceId, name: cfg.deviceName }, numbers: [] });
@@ -588,7 +602,7 @@ export function findServer(now = false): Promise<boolean> {
 }
 
 /** Records: send, take — once at a time (asked again meanwhile: once more after). */
-function syncRecords(): Promise<void> {
+export function syncRecords(): Promise<void> {
   if (recRun) {
     recAgain = true;
     return recRun;
@@ -604,7 +618,7 @@ function syncRecords(): Promise<void> {
         const replacing = syncState().replacing;
         if (replacing) await mayBeMain(cfg);
         await pushRecords(cfg);
-        if (replacing) await replaceServer(cfg);
+        if (replacing && syncState().replacing) await replaceServer(cfg);
         await pullRecords(cfg);
         // A few job numbers kept for this device, for jobs made without the server (v0.84.2). Inside the loop: a sync
         // asked for meanwhile (making this device the main one) is not lost.
@@ -1036,13 +1050,20 @@ export function cancelPairing(p: Pairing) {
 
 /** This device's data becomes the garage's: sent whole; what it does not have goes from the server and the others. */
 export async function makeMain(): Promise<void> {
+  // A part of the garage's data is never made the whole of it (v1.133.1): what is not here yet would be deleted everywhere.
+  if (syncState().refill) return syncNow();
+  if (syncState().part) return sendLocalData();
   resetSyncState({ replacing: true });
   await syncNow();
 }
 
 /** The first device: everything here goes to the server. */
 export async function sendLocalData(): Promise<void> {
+  const { part } = syncState();
+  // Disconnected while its data was being taken again (v1.133.1): what was made here goes up, the starter lists do not, the rest comes.
+  if (part) await dropStarter(0);
   resetSyncState();
+  if (part) markLost();
   await syncNow();
 }
 
@@ -1076,7 +1097,8 @@ export async function changeServerAddress(address: string): Promise<void> {
 export function forgetSync() {
   const cfg = syncConfig();
   if (cfg) void callJson(cfg, '/api/forget', { method: 'POST', timeout: 10_000 }).catch(() => undefined);
+  const { refill, part } = syncState();
   setSyncConfig(null);
-  resetSyncState();
+  resetSyncState(refill || part ? { part: true } : {});
   relisten();
 }

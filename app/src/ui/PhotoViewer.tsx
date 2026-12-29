@@ -5,8 +5,9 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { db } from '../db/db';
 import { formatDateTime } from '../domain/dates';
-import { cardUrl, mediaBlob, mediaSrc, mediaUrl } from '../services/media';
+import { cardUrl, forgetMediaUrl, mediaBlob, mediaSrc, mediaUrl } from '../services/media';
 import { useHistoryLayer, useLockScroll } from './historyLayer';
+import { soundUrl } from './pictureLoad';
 import { canShareFile, shareOrDownload } from './share';
 
 export interface ViewerItem {
@@ -78,23 +79,23 @@ function ShareButton({ item }: { item?: ViewerItem }) {
   );
 }
 
-/** Does the picture at this address come, and draw? (A server out of reach, a file not there: no.) */
-function loads(src: string): Promise<boolean> {
-  const im = new Image();
-  im.src = src;
-  return im.decode().then(
-    () => true,
-    () => im.naturalWidth > 0,
-  );
-}
-
 /**
  * The address of a stored photo: the small picture first (instant), the full one as soon as it is read. Until
  * a new photo is read, the one before is still given (with its id) — the viewer decides whether to show it. No address
- * (`url` empty) when none of them could be had.
+ * (`url` empty) when none of them could be had. Every address is tried before it is shown (v1.126, note №147) — one made here too:
+ * a broken picture never comes on the screen. `failed` — one that broke while shown: read again, twice at most.
  */
 function useFullUrl(id?: string) {
   const [shown, setShown] = useState<{ id: string; url?: string; rank: number }>();
+  const [again, setAgain] = useState(0);
+  const tries = useRef({ id, n: 0 });
+  if (tries.current.id !== id) tries.current = { id, n: 0 };
+  const failed = (url: string) => {
+    forgetMediaUrl(url);
+    const more = !!id && ++tries.current.n <= 2;
+    setShown((s) => (s?.url !== url ? s : more ? undefined : { id: s.id, rank: -1 }));
+    if (more) setAgain((n) => n + 1);
+  };
   useEffect(() => {
     let alive = true;
     if (!id) return;
@@ -105,24 +106,21 @@ function useFullUrl(id?: string) {
       got = true;
       setShown((s) => (s?.id === id && s.url && s.rank >= rank ? s : { id, url: u, rank }));
     };
-    const small = mediaUrl(id, true).then((u) => better(u, 0));
+    const small = soundUrl(() => mediaUrl(id, true)).then((u) => better(u, 0));
     // v0.41.3: the card (1080 px — about the screen's own) next, then the original once it is in — never a frame
     // emptied while it comes.
-    const card = cardUrl(id).then((u) => better(u, 1));
-    const sharp = mediaSrc(id).then(async (u) => {
-      if (!u || !alive) return;
-      // v0.59.4 (the user's screenshot: a broken «?» on the whole screen): the server's original only once it has come —
-      // with the server out of reach the viewer had put its address over the card this phone keeps.
-      if (u.startsWith('blob:') || (await loads(u))) better(u, 2);
-    });
+    const card = soundUrl(() => cardUrl(id)).then((u) => better(u, 1));
+    // v0.59.4 (the user's screenshot: a broken «?» on the whole screen): the server's original only once it has come —
+    // with the server out of reach the viewer had put its address over the card this phone keeps.
+    const sharp = soundUrl(() => mediaSrc(id)).then((u) => better(u, 2));
     void Promise.allSettled([small, card, sharp]).then(() => {
       if (alive && !got) setShown({ id, rank: -1 });
     });
     return () => {
       alive = false;
     };
-  }, [id]);
-  return shown;
+  }, [id, again]);
+  return { shown, failed };
 }
 
 /**
@@ -198,7 +196,7 @@ export function PhotoViewer({
   const paused = pausedByLayer || typing;
   const item = items[index];
   const strip = items.length > 1 && items.length <= 300 && items.every((it) => !!it.thumb) && document.documentElement.classList.contains('desk');
-  const stored = useFullUrl(item?.src ? undefined : item?.id);
+  const { shown: stored, failed } = useFullUrl(item?.src ? undefined : item?.id);
   const moment = usePhotoMoment(item?.id, !item?.src);
   const [turn, setTurn] = useState<Turn | null>(null);
   // The photo being turned: the button waits until its turned copy is here (a new id in its place).
@@ -487,14 +485,14 @@ export function PhotoViewer({
               draggable={false}
               className="viewer-img"
               data-given={item.src ? '' : undefined}
-              onError={() => item.src && setBroken(item.src)}
+              onError={() => (item.src ? setBroken(item.src) : failed(url))}
               data-animate={!gesture.current && !wheeling}
               style={{ transform: `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale * (turned?.fit ?? 1)}) rotate(${turned?.deg ?? 0}deg)` }}
             />
           ) : none ? (
             <IconPhotoOff size={44} stroke={1.5} className="viewer-none" aria-hidden />
           ) : (
-            <Loader color="white" />
+            <Loader color="white" className="viewer-wait" />
           )}
         </div>
         {index > 0 && (

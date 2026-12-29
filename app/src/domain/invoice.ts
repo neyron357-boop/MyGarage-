@@ -27,6 +27,19 @@ export function invoiceBuyer(buyer: PartySnapshot, now: Pick<Customer, 'type' | 
   return Object.keys(fill).length ? { ...buyer, ...fill } : buyer;
 }
 
+/** A name that is a company's by itself («… LLC», «… TRADING»): a card made at the car's arrival is a person's until its type is changed. */
+export const companyLike = (name: string): boolean => /\b(L\.?L\.?C|LLC|FZE|FZCO|FZ-LLC|DMCC|TRADING|CONTRACTING|GROUP|COMPANY|CO\.)\b/i.test(name);
+
+/**
+ * Whom the words sent with an invoice speak to (v1.135, the owner's note №160: «в тексте сообщения другое название компании»). A
+ * company — the very name its PDF bears: the card can be renamed since, or hold a trade name beside the legal one, or still be a
+ * person's by its type. A person — by the card.
+ */
+export function invoiceGreets(buyer: PartySnapshot, now: Pick<Customer, 'type' | 'name'>): string {
+  const billed = buyer.name.trim();
+  return billed && (now.type === 'company' || !!buyer.trn?.trim() || companyLike(billed)) ? billed : now.name;
+}
+
 /** Lines for an invoice: every approved item (including zero-priced customer-supplied parts), in the job's order. */
 /**
  * The lines an invoice bills. `sections` (v1.56, the job's parts — domain/lineGroups.ts `sectionsOf`): section by section, each line

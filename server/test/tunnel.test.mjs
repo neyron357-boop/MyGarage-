@@ -5,11 +5,18 @@ import path from 'node:path';
 import { describe, it } from 'node:test';
 import { createTunnel, tunnelAddress, tunnelArgs, tunnelsOf } from '../src/tunnel.mjs';
 
+/** What cloudflared writes with no internet, before it stops (28/12, after a reboot). */
+const NO_INTERNET =
+  'failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": dial tcp: lookup api.trycloudflare.com: no such host\n';
+
 describe('the Cloudflare tunnel', () => {
   it('reads its address from cloudflared’s output', () => {
     const line = '2026-11-18T00:40:00Z INF |  https://quiet-river-lamp-abc.trycloudflare.com                                   |';
     assert.equal(tunnelAddress(line), 'https://quiet-river-lamp-abc.trycloudflare.com');
     assert.equal(tunnelAddress('INF Requesting new quick Tunnel on trycloudflare.com...'), '');
+    assert.equal(tunnelAddress(NO_INTERNET), '');
+    assert.equal(tunnelAddress(NO_INTERNET + line), 'https://quiet-river-lamp-abc.trycloudflare.com');
+    assert.equal(tunnelAddress('https://api-river-lamp.trycloudflare.com'), 'https://api-river-lamp.trycloudflare.com');
   });
 
   /** A folder as the server keeps it: the program, the tunnel's state and its output. */
@@ -158,6 +165,28 @@ describe('the Cloudflare tunnel', () => {
     t.detach();
     assert.deepEqual(pc.done, ['launch 9000']);
     assert.deepEqual(got, ['https://late-bay-pen-solo.trycloudflare.com', '', 'https://fresh-hill-cup-wren.trycloudflare.com']);
+  });
+
+  it('v1.132.1: no internet after a reboot — Cloudflare’s own address is not given to the devices, tried again less and less often', async () => {
+    const dir = folder({ pid: 111, url: '' }, '');
+    const pc = computer([]);
+    const pauses = [];
+    let starts = 0;
+    const launch = (args, out) => {
+      const pid = 7000 + starts++;
+      const online = starts > 3;
+      fs.writeSync(out, online ? NEW_LINE : NO_INTERNET);
+      pc.table.add(pid);
+      if (!online) setTimeout(() => pc.table.delete(pid), 5);
+      return { pid, on() {}, unref() {} };
+    };
+    const { t, got, logged } = tunnelIn(dir, pc, { launch, pause: (n) => (pauses.push(n), 10) });
+    t.start();
+    await until(() => t.url(), 8000);
+    assert.deepEqual(got.filter(Boolean), ['https://fresh-hill-cup-wren.trycloudflare.com']);
+    assert.deepEqual(pauses, [1, 2, 3]);
+    assert.ok(!logged.some((l) => l.includes('api.trycloudflare.com')));
+    t.detach();
   });
 
   it('v1.15.2: a tunnel Cloudflare forgot, its program still running («Tunnel not found») — a new one at once', async () => {

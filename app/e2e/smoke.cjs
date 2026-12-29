@@ -161,7 +161,20 @@ async function launchBrowser() {
     if (price !== undefined || cost !== undefined) await priceLine(name, { price, cost });
   };
   const priceLine = async (name, { price, cost } = {}) => {
-    await front('.list-row').filter({ hasText: name }).first().locator('.price-add, .price-tap-row').click();
+    const row = front('.list-row').filter({ hasText: name }).first();
+    if (await row.locator('.price-add').count()) await row.locator('.price-add').click();
+    else {
+      // v1.126 (№144): a filled line's sum opens its card to read — its prices are changed by the line's menu
+      await row.locator('[data-line]').click();
+      await page.locator('[data-line-more]').click();
+      await page.locator('[data-line-unlock]').click();
+      const card = page.locator('.mantine-Modal-content.line-sheet');
+      if (cost !== undefined) await card.getByLabel(/^(Закупка|Платим)/).first().fill(String(cost));
+      if (price !== undefined) await card.getByLabel('Цена клиенту').first().fill(String(price));
+      await card.locator('.sheet-footer button').first().click();
+      await card.waitFor({ state: 'detached' });
+      return;
+    }
     const dlg = page.locator('.mantine-Modal-content.price-sheet');
     await dlg.waitFor();
     // the line-items rework (18/12): a service's cost is «Платим», as in its card
@@ -1686,7 +1699,7 @@ async function launchBrowser() {
     await page.locator('.mantine-Modal-close').first().click();
     // The profit (blurred until tapped), with VAT since v0.22: 934.50 (409.50 + 525.00) − 315 (the part, 300 with the
     // seller's 5 % — v0.31) − 315 (the paint shop's 300 with their 5 % — v1.87, note #65).
-    await page.locator('.list-row', { hasText: 'Прибыль' }).click();
+    await front('[data-job-earn]').click();
     await page.locator('.profit-amount[data-shown="true"]').getByText('304.50').waitFor();
     // Two mechanics on the job (v0.17.2): each chip on by itself; the task goes to both.
     await jobTab('Машина');
@@ -2358,8 +2371,8 @@ async function launchBrowser() {
       const quiet = await page.evaluate(async (id) => {
         const { db } = await import('/src/db/db.ts');
         const i = (await db.items.where('orderId').equals(id).toArray()).find((x) => x.kind === 'part');
-        // (v1.106: the look at the job's lines — not a part looked up)
-        return { no: i.partNumber, find: !!i.aiFind, asked: window.__aiAsked.filter((p) => p !== 'line-check').join() };
+        // (v1.106: the look at the job's lines — not a part looked up; v1.130: how long the work takes)
+        return { no: i.partNumber, find: !!i.aiFind, asked: window.__aiAsked.filter((p) => !['line-check', 'labour-time'].includes(p)).join() };
       }, job.id);
       // (v0.90: the part brought the labour charge — the AI is asked what it is for, as v0.86.)
       if (quiet.no || quiet.find || !['vin', 'vin,labour'].includes(quiet.asked)) throw new Error('the AI looked the part up: ' + JSON.stringify(quiet));
@@ -2443,7 +2456,7 @@ async function launchBrowser() {
       await dlg.waitFor({ state: 'detached' });
       const line = await page.evaluate(async (id) => {
         const i = await (await import('/src/db/db.ts')).db.items.get(id);
-        return { ru: i.titleRu, en: i.titleEn, no: i.partNumber, diagrams: i.diagramIds?.length, photos: i.mediaIds?.length ?? 0, asked: window.__aiAsked };
+        return { ru: i.titleRu, en: i.titleEn, no: i.partNumber, diagrams: i.diagramIds?.length, photos: i.mediaIds?.length ?? 0, asked: window.__aiAsked.filter((p) => p !== 'labour-time') };
       }, itemId);
       if (line.ru !== 'КОЛОДКИ ТОРМОЗНЫЕ ПЕРЕДНИЕ' || line.en !== 'FRONT BRAKE PADS' || line.no !== undefined || line.diagrams !== 1 || line.photos !== 0 || !['vin', 'vin,labour'].includes(line.asked.filter((p) => p !== 'line-check').join()))
         throw new Error('the line after the AI: ' + JSON.stringify(line));
@@ -3852,8 +3865,8 @@ async function launchBrowser() {
     if (await front('[data-rule="price"]').count()) throw new Error('«Назвать цену» is still a notification');
     // v0.97 («99 % не замечаю»): a customer who has not answered — a line of the plan of the day, not a notification of
     // its own; the news (a customer's answer, a supplier's prices, a payment, a request; v1.24.1 — a part in stock; v1.102 — a
-    // scanner diagnostic) — at once.
-    if ((await front('[data-news]').count()) !== 6) throw new Error('six kinds of news are to be told at once');
+    // scanner diagnostic; v1.133 — a mechanic's word on a part) — at once.
+    if ((await front('[data-news]').count()) !== 7) throw new Error('seven kinds of news are to be told at once');
     const answer = front('.list-row').filter({ has: page.locator('[data-rule="answer"]') }).first();
     if (!(await front('[data-notify-when="plan"] [data-rule="answer"]').count())) throw new Error('«Клиент не ответил» must be in the plan of the day by default (v0.97)');
     // v1.49: and a customer's question nobody answered (once a message, as news is)

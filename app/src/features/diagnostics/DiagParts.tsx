@@ -2,7 +2,7 @@ import { IconAlertTriangle, IconCar, IconCircleCheck } from '@tabler/icons-react
 import type { CSSProperties, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayHeading, dubaiTime } from '../../domain/dates';
-import { diagCar, diagDay, diagTime, dtcState, STATE_TONE } from '../../domain/scanDiag';
+import { codesInRow, diagCar, diagDay, diagTime, dtcState, STATE_TONE } from '../../domain/scanDiag';
 import type { ScanDiag, ScannerState } from '../../domain/types';
 import type { DiagRow } from '../../services/scanDiags';
 import { PlateText } from '../../ui/components';
@@ -99,6 +99,56 @@ export function DiagRowView({ r, onOpen, when }: { r: DiagRow; onOpen: () => voi
         </span>
       </button>
     </div>
+  );
+}
+
+/** The car of a PC's row (v1.135, note №159): the model's photo, the name and the year, the plate and the VIN under it. */
+export function DiagCarCell({ r }: { r: DiagRow }) {
+  const { t } = useTranslation();
+  const c = diagCar(r.d);
+  return (
+    <span className="scan-cell-car" data-scan-row={r.d.id}>
+      <DiagThumb d={r.d} />
+      <span className="scan-cell">
+        <span className="scan-cell-name dt-clip">
+          {c.name}
+          {c.year && <span className="dim"> {c.year}</span>}
+        </span>
+        <span className="scan-cell-sub">
+          {r.car && <PlateText plate={r.car.plate} size="xs" />}
+          <span className="dt-clip">{r.d.vin ?? t('scan.noVin')}</span>
+        </span>
+      </span>
+    </span>
+  );
+}
+
+/** How many codes, and which: those on now first. */
+export function DiagCodesCell({ r }: { r: DiagRow }) {
+  const { codes, more } = codesInRow(r.d, 8);
+  return (
+    <span className="scan-cell">
+      <span>
+        <CodesPill n={r.d.dtcs.length} />
+      </span>
+      {!!codes.length && (
+        <span className="scan-cell-sub" data-scan-names>
+          <span className="dt-clip">{codes.join(' · ')}</span>
+          {!!more && <span>+{more}</span>}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** Its job and whose car it is. */
+export function DiagJobCell({ r }: { r: DiagRow }) {
+  const { t } = useTranslation();
+  return (
+    <span className="scan-cell">
+      {r.job ? <span className="dt-clip">{t('scan.jobNo', { no: r.job.number })}</span> : <LinkWords r={r} />}
+      {r.who && <span className="scan-cell-sub dt-clip">{r.who}</span>}
+    </span>
   );
 }
 

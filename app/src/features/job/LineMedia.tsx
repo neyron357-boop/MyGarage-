@@ -32,6 +32,7 @@ export function LineMedia({
   pickRef,
   stripless,
   hideStrip,
+  read,
 }: {
   own: StripPhoto[];
   onAdd: (files: File[]) => void;
@@ -46,6 +47,8 @@ export function LineMedia({
   stripless?: boolean;
   /** v1.22.2: the row out of sight for now (a new line's name typed) — its picker still there. */
   hideStrip?: boolean;
+  /** v1.126 (№144): looked at only — no tile to add one, no bin in the full view. */
+  read?: boolean;
 }) {
   const { t } = useTranslation();
   const input = useRef<HTMLInputElement>(null);
@@ -73,10 +76,12 @@ export function LineMedia({
     <>
       {!(hideStrip || (stripless && !tiles.length)) && (
       <div className="line-media" data-line-media data-alone={!tiles.length || undefined}>
-        <button type="button" className="line-media-tile line-media-add" aria-label={t('photos.addAria')} onClick={() => input.current?.click()}>
-          <IconCameraPlus size={26} stroke={1.7} aria-hidden />
-          <span>{t('photos.add')}</span>
-        </button>
+        {!read && (
+          <button type="button" className="line-media-tile line-media-add" aria-label={t('photos.addAria')} onClick={() => input.current?.click()}>
+            <IconCameraPlus size={26} stroke={1.7} aria-hidden />
+            <span>{t('photos.add')}</span>
+          </button>
+        )}
         {tiles.map((p, i) => {
           const ringed = p.kind === 'diagram' && outlined?.id === p.id;
           return (
@@ -115,7 +120,7 @@ export function LineMedia({
           onClose={() => setViewing(null)}
           actions={(it) => {
             const p = tiles.find((x) => x.id === it.id);
-            return p?.kind === 'own' && p.removable ? (
+            return p?.kind === 'own' && p.removable && !read ? (
               <Button radius="xl" size="md" variant="light" color="red" leftSection={<IconTrash size={18} />} onClick={() => onRemove(p)}>
                 {t('common.delete')}
               </Button>

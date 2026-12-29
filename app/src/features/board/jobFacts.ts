@@ -51,7 +51,10 @@ export function jobFacts(b: OrderBundle, phase: Phase, lang: Lang, t: TFunction)
   // v1.52.1 (the status audit, С4): no «Ждём запчасть» / «Запчасти едут» — the parts come the same day, nobody marks them. Work
   // handed outside, the time promised to the customer.
   const outside = working && b.items.some((i) => i.outsource?.state === 'out' && i.approvalState !== 'declined' && i.approvalState !== 'cancelled');
-  const due = working ? b.order.promisedReadyAt : undefined;
+  // A booked car with lines already (v1.126, №146): its status says the lines — when it comes stands where the promised time does.
+  const comes = phase === 'booked' && !booked && !!b.order.bookedFor;
+  const due = comes ? b.order.bookedFor : working ? b.order.promisedReadyAt : undefined;
+  const dueWord = t(comes ? 'job.state.booked' : 'job.due');
   const dueLate = !!due && due < nowIso();
   const dueText = due ? dueShort(due, lang) : '';
   // The step in its colour. v1.39 (design audit 02/12, Д2): a late one keeps it — only its time turns red (`late`); a red pill
@@ -68,7 +71,7 @@ export function jobFacts(b: OrderBundle, phase: Phase, lang: Lang, t: TFunction)
   const wa = b.customer.whatsapp || b.customer.phone;
   // Whose it is (v0.81, the user's brief: «на карточке показать автомобиль, госномер и имя клиента, если оно указано»).
   const who = (b.customer.type === 'company' && b.customer.companyName) || b.customer.name.trim();
-  return { st, m, stepName, flags, booked, late, amount, car, working, outside, due, dueLate, dueText, tone, name, what, inv, doc, wa, who };
+  return { st, m, stepName, flags, booked, late, amount, car, working, outside, due, dueLate, dueText, dueWord, tone, name, what, inv, doc, wa, who };
 }
 
 export type JobFacts = ReturnType<typeof jobFacts>;

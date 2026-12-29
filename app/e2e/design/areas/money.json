@@ -1,0 +1,167 @@
+{
+ "page": "Деньги",
+ "rows": [
+  {
+   "title": "Учёт",
+   "boards": [
+    "phone-money",
+    "phone-money-moves",
+    "phone-money-found",
+    "phone-money-start",
+    "phone-money-day-report",
+    "phone-money-excel",
+    "phone-money-empty"
+   ]
+  },
+  {
+   "title": "Записать расход",
+   "boards": [
+    "phone-money-out",
+    "phone-money-link",
+    "phone-money-link-found",
+    "phone-money-out-car",
+    "phone-money-split",
+    "phone-money-credit",
+    "phone-money-owed-find",
+    "phone-money-out-debt",
+    "phone-money-out-missing"
+   ]
+  },
+  {
+   "title": "Записать приход",
+   "boards": [
+    "phone-money-in",
+    "phone-money-in-category",
+    "phone-money-in-job",
+    "phone-money-in-debt"
+   ]
+  },
+  {
+   "title": "Операция: открыть и поправить",
+   "boards": [
+    "phone-money-op-expense",
+    "phone-money-op-sum",
+    "phone-money-op-payment",
+    "phone-money-op-debt",
+    "phone-money-op-credit",
+    "phone-money-op-lender"
+   ]
+  },
+  {
+   "title": "Касса и закрытие дня",
+   "boards": [
+    "phone-money-cash",
+    "phone-money-cash-close",
+    "phone-money-cash-short",
+    "phone-money-cash-move"
+   ]
+  },
+  {
+   "title": "Расходы и инвойсы поставщиков",
+   "boards": [
+    "phone-money-expenses",
+    "phone-money-papers",
+    "phone-money-papers-find",
+    "phone-money-paper",
+    "phone-money-paper-photo",
+    "phone-scan-corners",
+    "phone-money-paper-look",
+    "phone-money-paper-seller",
+    "phone-money-papers-empty"
+   ]
+  },
+  {
+   "title": "Зарплаты",
+   "boards": [
+    "phone-money-salaries",
+    "phone-money-salary-pay",
+    "phone-money-salary-advance",
+    "phone-money-salary-unsigned",
+    "phone-money-salary-sign"
+   ]
+  },
+  {
+   "title": "Сотрудник",
+   "boards": [
+    "phone-money-staff",
+    "phone-money-deduction",
+    "phone-money-payslip",
+    "phone-money-staff-edit",
+    "phone-money-position",
+    "phone-money-staff-new"
+   ]
+  },
+  {
+   "title": "Нам должны",
+   "boards": [
+    "phone-money-debts",
+    "phone-money-debtor",
+    "phone-money-remind",
+    "phone-money-debtors-pdf"
+   ]
+  },
+  {
+   "title": "Мы должны",
+   "boards": [
+    "phone-money-owe",
+    "phone-money-creditor",
+    "phone-money-pay-supplier",
+    "phone-money-credit-pay",
+    "phone-money-owe-paper",
+    "phone-money-lender"
+   ]
+  },
+  {
+   "title": "Платежи и месяцы клиента",
+   "boards": [
+    "phone-money-payments",
+    "phone-money-payments-who",
+    "phone-money-payments-owe",
+    "phone-money-months",
+    "phone-money-month",
+    "phone-money-month-locked",
+    "phone-money-month-unlock",
+    "phone-money-old-invoice"
+   ]
+  },
+  {
+   "title": "Выписка клиенту",
+   "boards": [
+    "phone-money-statement",
+    "phone-money-statement-month",
+    "phone-money-statement-pdf"
+   ]
+  },
+  {
+   "title": "Money Tracker",
+   "boards": [
+    "phone-money-tracker",
+    "phone-money-tracker-day",
+    "phone-money-tracker-owner",
+    "phone-money-tracker-days",
+    "phone-money-tracker-invoices",
+    "phone-money-tracker-expenses",
+    "phone-money-tracker-count"
+   ]
+  },
+  {
+   "title": "Money Tracker: листы",
+   "boards": [
+    "phone-money-tracker-loose",
+    "phone-money-tracker-op",
+    "phone-money-tracker-type",
+    "phone-money-tracker-explain",
+    "phone-money-tracker-receive",
+    "phone-money-tracker-owner-set",
+    "phone-money-tracker-export"
+   ]
+  },
+  {
+   "title": "Приложение владельца",
+   "boards": [
+    "phone-owner-app",
+    "phone-owner-app-on"
+   ]
+  }
+ ]
+}

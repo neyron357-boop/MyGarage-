@@ -2,6 +2,7 @@ import { db } from '../db/db';
 import type { ExpenseCategory, JobTemplate, Settings } from '../domain/types';
 import { BRAND_LOGO } from './brandLogo';
 import { AppError } from './errors';
+import { syncConfig, syncState } from './sync/config';
 
 /**
  * The garage this app is made for, as printed on its invoices (taken from its Eaglecart tax invoice
@@ -98,8 +99,10 @@ export async function getSettings(): Promise<Settings> {
 }
 
 export async function saveSettings(patch: Partial<Settings>): Promise<void> {
-  const current = await getSettings();
-  await db.settings.put({ ...current, ...patch, id: 'main' });
+  const kept = await db.settings.get('main');
+  // The garage's settings not here yet (v1.133.1): the app's own written now would go to the server over them.
+  if (syncConfig() && (!kept || syncState().refill)) throw new AppError('err.dataComing');
+  await db.settings.put({ ...DEFAULT_SETTINGS, ...(kept ?? {}), ...patch, id: 'main' });
 }
 
 /** Save a job template (its lines' names and quantities: no prices to review since v1.69, PC audit Р2). */

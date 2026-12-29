@@ -1,6 +1,6 @@
 import { Box, Image, Text } from '@mantine/core';
 import { IconBattery2, IconFolder,
-  IconStethoscope, IconBell, IconCamera, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChevronDown, IconChevronRight, IconCloudDownload, IconDevices, IconLayoutList, IconPackage, IconPalette, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
+  IconStethoscope, IconBell, IconCamera, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChartBar, IconChevronDown, IconChevronRight, IconCloudDownload, IconDevices, IconLayoutList, IconPackage, IconPalette, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
 import { BoardViewSheet } from '../board/BoardViewSheet';
 import { Fold } from '../../ui/Fold';
@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router-dom';
 import { formatDate, formatDateTime, nowIso } from '../../domain/dates';
 import { AppearanceRows } from '../../ui/Appearance';
 import { List, ListRow, PageHeader } from '../../ui/components';
+import { partsSince } from '../../services/partChecks';
 import { usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { getSettings } from '../../services/settings';
 import { openTodos } from '../../services/todos';
@@ -42,6 +43,8 @@ const LINKS: { to: string; icon: Icon; label: string; color: string }[] = [
   { to: '/diagnostics', icon: IconStethoscope, label: 'scan.title', color: 'red' },
   { to: '/parts', icon: IconPackage, label: 'nav.parts', color: 'orange' },
   { to: '/parts?tab=suppliers', icon: IconTruck, label: 'nav.suppliers', color: 'cyan' },
+  // v1.133: the head's figures of the parts' confirmations (while the garage's server keeps them)
+  { to: '/parts/checks', icon: IconChartBar, label: 'pc.statsTitle', color: 'orange' },
   { to: '/money', icon: IconCash, label: 'nav.money', color: 'green' },
   // What the phone is notified of, and the manager's own reminders (v0.74) — red, as the iPhone's Notifications.
   { to: '/notify', icon: IconBell, label: 'notify.title', color: 'red' },
@@ -87,6 +90,7 @@ export function MorePage() {
   const [look, setLook] = useState(false);
   // …and the board's: which lists it has, their order, the cards' size (it was at the foot of «Фильтры»).
   const [view, setView] = useState(false);
+  const checks = useScreenLiveQuery(() => partsSince(), []);
   const todo = useScreenLiveQuery(async () => todoCounts(await openTodos(), nowIso()).due, []);
   return (
     <>
@@ -95,7 +99,7 @@ export function MorePage() {
       <GarageCard />
       <SetupChecklist compact />
       <List>
-        {LINKS.filter((l) => !(phone && inBar(l.to))).map((l) => (
+        {LINKS.filter((l) => !(phone && inBar(l.to)) && (l.to !== '/parts/checks' || checks)).map((l) => (
           <ListRow
             key={l.to}
             left={

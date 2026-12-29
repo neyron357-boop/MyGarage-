@@ -319,6 +319,16 @@ export function diagCar(d: ScanDiag): { make: string; model: string; name: strin
 /** The Dubai day of a session (its time, else when it came). */
 export const diagDay = (d: ScanDiag): string => dubaiDate(new Date(diagTime(d) || Date.now()).toISOString());
 
+/**
+ * The codes themselves in a row of the list (v1.135, note №159), each once, those on now first; at most `most`, and how many more. None
+ * — the pill alone says it.
+ */
+export function codesInRow(d: ScanDiag, most: number): { codes: string[]; more: number } {
+  const on = (x: ScanDtc) => (['active', 'permanent'].includes(dtcState(x.status)) ? 0 : 1);
+  const all = [...new Set([...d.dtcs].sort((a, b) => on(a) - on(b)).map((x) => (x.code ?? '').trim().toUpperCase()).filter(Boolean))];
+  return { codes: all.slice(0, most), more: Math.max(0, all.length - most) };
+}
+
 /** The units with codes, as LAUNCH listed them; codes of a unit not in the session last. */
 export function unitsWithCodes(d: ScanDiag): { unit?: ScanSystem; codes: ScanDtc[] }[] {
   const by = new Map<number | null, ScanDtc[]>();

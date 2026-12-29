@@ -1,18 +1,19 @@
 import { dubaiDate, shiftDay } from '../domain/dates';
 import { waAutoOf, type WaAuto } from '../domain/waAuto';
-import { chatOf, goesSelf, mayGoSelf, opOfKey, ruleOf, selfAt, SELF_OLD_DAYS, SELF_SUMS, type SelfOp } from '../domain/waSelf';
+import { chatOf, goesSelf, isRemind, isTheirs, mayGoSelf, opOfKey, REMIND_OPS, ruleOf, selfAt, SELF_OLD_DAYS, SELF_SUMS, type SelfOp } from '../domain/waSelf';
 import { liveQuery } from 'dexie';
 import { db, uid } from '../db/db';
 import { AppError } from './errors';
 import { getSettings } from './settings';
 import { SyncError } from './sync/api';
+import { claimWork } from './claim';
 import { recordsFresh } from './sync/engine';
 import { jobUnsure } from './sync/numbers';
 import { askToSend, forgetAsks, waAsks } from './waConfirm';
 import { holdWa, outboxStatus, pullBackWa, queueWa, stopLater, type OutItem } from './waOutbox';
 import { remakeParts } from './waRemake';
 import { forgetMark, handedOver, handOver, heldMarks, holdMarks, markTook, settleMarks, type HeldMark } from './waSentMarks';
-import { refreshWa, waCan, waStore, type OutboxFace } from './whatsapp';
+import { keepOutbox, refreshWa, waCan, waStore, type OutboxFace } from './whatsapp';
 
 /*
  * The one door a message goes through by itself (v1.122, the owner, 24/12: «в некоторых операциях чтобы мог добавить автоматическую
@@ -110,7 +111,7 @@ export async function stopSelf(key: string): Promise<'back' | 'sent' | 'none'> {
   const u = readUnsure().find((x) => x.key === key);
   sureOf(key);
   if (r !== 'sent') forgetMark(key);
-  else if (u) await holdMarks([{ ...u.item, parts: [] }], [{ key, state: 'sent' }]);
+  else if (u) await holdMarks([{ ...u.item, parts: u.item.parts ?? [] }], [{ key, state: 'sent' }]);
   return r;
 }
 /** Those whose answer was lost, asked about now: went, or taken back. */
@@ -137,10 +138,14 @@ export interface SayOpts {
   look?: boolean;
   /** Its job: a number only guessed (made with no connection) is not said by itself — it may be another car's. */
   job?: string;
+  /** Not before this moment (ms): a booking's eve, handed over in the morning. */
+  from?: number;
   /** Only made again (the paper stamped paid meanwhile): it goes when it was to go. */
   keep?: number;
   /** Asked once more as it is handed over: is it still so (the job, its lines)? Not — made anew from what is. */
   still?: () => Promise<boolean>;
+  /** No later than this (ms): not gone by then — not sent at all. */
+  until?: number;
 }
 
 /** A message the app prepared by itself: goes by itself, or waits for a look — as its operation is set. */
@@ -158,6 +163,8 @@ export async function say(op: SelfOp, item: OutItem, x: SayOpts = {}): Promise<{
       });
       if (r === 'sent') return { key: item.key, state: 'sent' };
     }
+    // (a customer's reminder that cannot go by itself is the person's in «Зам», where it was — not a second time here)
+    if (isRemind(op)) return { key: item.key, state: 'none' };
     return (await queueWa([item], { auto: true }))[0];
   };
   if (!waCan() || !goesSelf(s, op) || x.look) return ask();
@@ -180,25 +187,26 @@ export async function say(op: SelfOp, item: OutItem, x: SayOpts = {}): Promise<{
   if ((await stopSelf(item.key)) === 'sent') return { key: item.key, state: 'sent' };
   const r = await handOver(item.key, async () => {
     const now = Date.now();
-    const at = x.keep ? Math.max(x.keep, now + 60_000) : selfAt({ night: rule.night, wait: Math.max(rule.wait, x.wait ?? 0) }, s.self, now);
+    const at = x.keep ? Math.max(x.keep, now + 60_000) : Math.max(x.from ?? 0, selfAt({ night: rule.night, wait: Math.max(rule.wait, x.wait ?? 0) }, s.self, now));
     const waits = at > now + 1000;
     const v = now;
-    const it: OutItem = { ...item, parts, self: op, ...(item.boss ? { boss: { ...item.boss, v } } : {}), ...(item.told ? { told: { ...item.told, v } } : {}), ...(waits ? { after: at } : {}) };
+    const it: OutItem = { ...item, parts, self: op, ...(item.boss ? { boss: { ...item.boss, v } } : {}), ...(item.told ? { told: { ...item.told, v } } : {}), ...(waits ? { after: at } : {}), ...(x.until ? { until: x.until } : {}) };
     // What it means is kept before it is handed over: the app closed in between loses nothing — asked about when it is opened.
     const { parts: _parts, ...mark } = it;
-    writeUnsure([...readUnsure().filter((u) => u.key !== item.key), { key: item.key, at: now, item: { ...mark, parts: [] } }]);
+    writeUnsure([...readUnsure().filter((u) => u.key !== item.key), { key: item.key, at: now, item: { ...mark, parts: isRemind(op) ? parts : [] } }]);
     await holdMarks([it]);
     const not = () => (sureOf(item.key), forgetMark(item.key));
     // Its paper took seconds to make: paused, another chat picked, its line taken off meanwhile — what was changed before its mark was held
     // did not find it to stop; what is changed after does.
     const s2 = await settingsNow();
     if (!goesSelf(s2, op)) return void not();
-    if ((op.startsWith('client.') ? (await groupOf(item.note?.orderId))?.chat : chatOf(s2, op)) !== item.chat || (x.still && !(await x.still()))) {
+    // (a customer's reminder: whom it goes to is asked with the rest — `still`)
+    if ((!isRemind(op) && (op.startsWith('client.') ? (await groupOf(item.note?.orderId))?.chat : chatOf(s2, op)) !== item.chat) || (x.still && !(await x.still()))) {
       not();
       throw new SyncError(0, 'not so any more: made anew');
     }
     try {
-      const [r] = await queueWa([{ ...it, title: SELF_SIGN + (x.face || item.title || ''), ...(waits ? { after: at + skew() } : {}) }], { confirmed: true, strict: true });
+      const [r] = await queueWa([{ ...it, title: SELF_SIGN + (x.face || item.title || ''), ...(waits ? { after: at + skew() } : {}), ...(it.until ? { until: it.until + skew() } : {}) }], { confirmed: true, strict: true });
       sureOf(item.key);
       const face = waStore().outbox[item.key];
       markTook(item.key, face?.at);
@@ -245,11 +253,13 @@ const groupOf = async (orderId: string | undefined) => {
  * (`doTodos`): nothing goes behind a pause because it was tapped with no connection.
  */
 export async function reviewWaiting(): Promise<void> {
-  if (!goingSelf(() => true).length) return;
+  // (the customers' reminders — by a check of their own, services/remindSelf.ts: paused, no more companies, other hours)
+  if (goingSelf(isRemindKey).length) remindSoon('check', 0);
+  if (!goingSelf((key) => !isRemindKey(key)).length) return;
   const s = await settingsNow();
   // (all at once: one still being handed over is waited for, the rest are not to go meanwhile)
   await Promise.all(
-    goingSelf(() => true).map(async (m) => {
+    goingSelf((key) => !isRemindKey(key)).map(async (m) => {
       const op = m.item.self!;
       const own = op.startsWith('client.');
       const to = own ? await groupOf(m.item.note?.orderId) : { boss: s.boss, work: s.work, wash: s.wash }[op.split('.')[0] as 'boss' | 'work' | 'wash'].to;
@@ -291,7 +301,7 @@ async function reviewOthers(): Promise<void> {
   for (const f of await waitingThere((key) => !own.has(key))) {
     if (f.state === 'held') continue;
     const op = opOfKey(f.key);
-    if (!op || (goesSelf(s, op) && (op.startsWith('client.') || f.chat === chatOf(s, op)))) continue;
+    if (!op || isRemind(op) || (goesSelf(s, op) && (isTheirs(op) || f.chat === chatOf(s, op)))) continue;
     const id = todoOfKey(f.key);
     if (!id || f.key.includes(':x:') || !(await known(id))) {
       await holdWa(f.key).catch(() => undefined);
@@ -305,7 +315,10 @@ async function reviewOthers(): Promise<void> {
 /** The settings were changed on this device: everything that waits is looked at. */
 export function settingsChanged(): void {
   void settingsNow()
-    .then((s) => Object.keys(s.self.ops).length > 0 && put(OTHERS, '1'))
+    .then((s) => {
+      if (REMIND_OPS.some((op) => !!s.self.ops[op])) remindSoon('check', 0);
+      if (Object.keys(s.self.ops).length) put(OTHERS, '1');
+    })
     .then(lookAgain)
     .catch(() => undefined);
 }
@@ -315,6 +328,112 @@ async function lookAgain(): Promise<void> {
   await reviewOthers();
   globalThis.localStorage?.removeItem(OTHERS);
 }
+
+/* ---------- The customers' reminders (v1.124, services/remindSelf.ts) ---------- */
+
+const TRIED = 'mygarage.wa.self.reminds';
+export interface TriedRemind {
+  key: string;
+  at: number;
+  customerId: string;
+  /** Which of the day's number it took (`takeSlot`) — only what the app handed over has one. */
+  slot?: number;
+  /** Put off, not needed, taken off the queue: the person's — and nothing was said. */
+  off?: boolean;
+}
+export const isRemindKey = (key: string): boolean => key.startsWith('remind:');
+const soon = new Map<string, ReturnType<typeof setTimeout>>();
+/**
+ * What waits of them is looked at again a moment later (`checkWaiting`, services/remindSelf.ts) — kept until it is done: a booking moved with
+ * no connection is still taken off the queue. `new:<customer>` — all of theirs off it, to be made anew; `week:<op>:<customer>` — said: nobody else's for a week.
+ */
+export function remindSoon(what = 'check', ms = 1500): void {
+  const id = `reminds:${what}`;
+  keepTodo(id);
+  clearTimeout(soon.get(id));
+  soon.set(id, setTimeout(() => (soon.delete(id), void doTodo(id)), ms));
+}
+/** Said by itself from here once — gone, taken off by hand, not gone: never again by itself under this key. */
+export const triedReminds = (): TriedRemind[] => {
+  try {
+    return JSON.parse(globalThis.localStorage?.getItem(TRIED) ?? '[]') as TriedRemind[];
+  } catch {
+    return [];
+  }
+};
+export const keepRemind = (x: TriedRemind) => put(TRIED, JSON.stringify([...triedReminds().filter((y) => y.key !== x.key), x].slice(-400)));
+export const untryRemind = (key: string) => put(TRIED, JSON.stringify(triedReminds().filter((y) => y.key !== key)));
+
+/**
+ * A customer's reminders off the queue: this device's own at once (no connection — as it comes back), then another's — not reached, it
+ * throws and is tried again. `anew` — may be made again, as things are now; `key` — this one only.
+ */
+export async function dropReminders(customerId: string, ops: readonly SelfOp[], { anew = false, key: only = '' } = {}): Promise<void> {
+  const of = (key: string) => (only ? key === only : ops.some((op) => key.startsWith(`${op.replace('.', ':')}:${customerId}:`)));
+  const own = [...goingSelf(of).map((m) => m.item.key), ...unsureKeys(of)];
+  await stopSoon(own);
+  if (anew) madeAnew(own);
+  const s = await settingsNow();
+  if (!waCan() || !ops.some((op) => !!s.self.ops[op])) return;
+  for (const f of await waitingThere((key) => of(key) && !own.includes(key))) await pullBackWa(f.key);
+}
+/** Taken off by the app itself, to be said again as things are: not «taken off by hand». */
+export function madeAnew(keys: string[]): void {
+  keys.forEach(untryRemind);
+  keepOutbox(keys.filter((key) => waStore().outbox[key]?.state === 'dropped').map((key) => ({ key, state: 'none' })));
+}
+
+const handId = (op: SelfOp, customerId: string, key: string, off: boolean) => `reminds:${off ? 'off' : 'hand'}:${op}:${customerId}:${key}`;
+/**
+ * Written by hand (a card of «Проверить и отправить», «Написать всем»): the app does not write it too — neither the copy on its way nor
+ * anything else to that customer today, nor the same thing this week, from whichever device. Asked before the card is shown: it may lie there
+ * for an hour. `off` — put off, not needed: nothing is said, so only this one is the person's. Kept until the server knows (`takenByHand`).
+ */
+export async function byHand(customerId: string, op: SelfOp, key = '', off = false): Promise<void> {
+  const s = await settingsNow();
+  if (!s.self.ops[op]) return;
+  if (key) keepRemind({ key, customerId, at: Date.now(), ...(off ? { off } : {}) });
+  if (!off && op !== 'remind.booking') keepRemind({ key: handKey(op, customerId), customerId, at: Date.now() });
+  const id = handId(op, customerId, key, off);
+  keepTodo(id);
+  void doTodo(id);
+}
+/** …taken back («Отменить»): as it was before the tap — one taken off the queue by hand earlier stays the person's. */
+export function undoByHand(customerId: string, op: SelfOp, key: string, was: TriedRemind[]): void {
+  for (const off of [true, false]) dropTodo(handId(op, customerId, key, off));
+  for (const k of [key, handKey(op, customerId)]) {
+    const before = was.find((x) => x.key === k);
+    if (before) keepRemind(before);
+    else madeAnew([k]);
+  }
+}
+const HAND_DAYS = 3;
+/** The server told of it: off its queue, and nobody else's to say. Not reached — it throws, and is tried again. */
+export async function takenByHand(off: boolean, op: SelfOp, customerId: string, key: string, at: number): Promise<void> {
+  // (a server that knows no claims: not for ever)
+  if (Date.now() - at > HAND_DAYS * 86_400_000) return;
+  const one = off || op === 'remind.booking';
+  // (a service — by its cars: another's of them is not told apart)
+  const how = { key: one && op !== 'remind.service' ? key : '' };
+  const mine = how.key ? (k: string) => k === key : (k: string) => k.startsWith(`${op.replace('.', ':')}:${customerId}:`);
+  await stopSoon([...goingSelf(mine).map((m) => m.item.key), ...unsureKeys(mine)]);
+  const day = dubaiDate(new Date(at));
+  await claimAll([...(key ? [key] : []), ...(one ? [] : [remindDay(customerId, day), ...weekOf(op, customerId, day)])]);
+  await dropReminders(customerId, [op], how);
+}
+async function claimAll(keys: string[]): Promise<void> {
+  for (const k of keys) if ((await claimWork(k)) === 'off') throw new SyncError(0, 'the claims are not reached');
+}
+export const handKey = (op: SelfOp, customerId: string): string => `remind:hand:${op}:${customerId}`;
+/** The same thing to the same customer — once a week, whichever device says it: its claim on that day. */
+export const remindWeek = (op: SelfOp, customerId: string, day: string): string => `remind:week:${op}:${customerId}:${day}`;
+const weekOf = (op: SelfOp, customerId: string, day: string) => Array.from({ length: 7 }, (_, d) => remindWeek(op, customerId, shiftDay(day, d)));
+/** …the week from the day it was said, all this device's (the log of what was said is written only when it hears that it went). */
+export async function claimWeek(op: SelfOp, customerId: string, at: number): Promise<void> {
+  if (Date.now() - at < HAND_DAYS * 86_400_000) await claimAll(weekOf(op, customerId, dubaiDate(new Date(at))));
+}
+/** Whose the customer is today: one device writes to them, once a day. */
+export const remindDay = (customerId: string, day = dubaiDate()): string => `remind:day:${customerId}:${day}`;
 
 /* ---------- To be said, not handed over yet ---------- */
 

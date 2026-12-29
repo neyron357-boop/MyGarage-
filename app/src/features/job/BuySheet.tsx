@@ -28,7 +28,10 @@ import { orderedByHand, orderFromSupplier, type BuyPick, type OrderByHand } from
 import { saveWaAuto } from '../../services/waAuto';
 import { useWaAsks } from '../../services/waConfirm';
 import { useHeldMarks } from '../../services/waSentMarks';
-import { waCan, waReady } from '../../services/whatsapp';
+import { waShotCan } from '../../services/waShot';
+import { chatOfNumber, waCan, waReady } from '../../services/whatsapp';
+import { SheetFor } from '../../ui/lazy';
+import { ShotSheet } from '../whatsapp/ShotSheet';
 import { copyText } from '../../ui/clipboard';
 import { ConfirmModal, Money, MoneyInput, undoToast } from '../../ui/components';
 import { Fold } from '../../ui/Fold';
@@ -39,6 +42,7 @@ import { useWaSel } from '../../ui/waSel';
 import { CustomerLineView, useCustomerLine } from '../customers/CustomerLine';
 import { ChatPicker } from '../whatsapp/ChatPicker';
 import { usePasteFiles } from '../whatsapp/Files';
+import { partsSince, partStops } from '../../services/partChecks';
 import { BuyByHand, BuyPayRow, BuySteps, type StepsHandle, type Who } from './BuyOk';
 import { SupplierChips } from './PartTools';
 
@@ -55,7 +59,7 @@ import { SupplierChips } from './PartTools';
  * (`onTab`).
  */
 
-export function BuySheet({ b, opened, onClose, only, onTab }: { b: OrderBundle; opened: boolean; onClose: () => void; only?: readonly string[]; onTab?: (group: string) => void }) {
+export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: OrderBundle; opened: boolean; onClose: () => void; only?: readonly string[]; onTab?: (group: string) => void; /** v1.133: the parts' confirmations. */ onParts?: () => void }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'ru';
   const errorText = useErrorText();
@@ -132,7 +136,11 @@ export function BuySheet({ b, opened, onClose, only, onTab }: { b: OrderBundle; 
   const way = ownerAskOnWay(b.order.id);
   const onWay = way && ownerStep(lines, pay, { asks: [{ ...way.note, at: '' }], oks: [], shots: [] }).state === 'asked' ? way.state : undefined;
   const clientOk = client.state === 'ok' || client.state === 'free';
-  const step = !chosen.length ? 'parts' : lost ? 'supplier' : bare.length ? 'price' : !clientOk ? 'client' : owner.state === 'ok' ? 'go' : owner.state === 'asked' || onWay === 'going' ? 'confirm' : 'ask';
+  // v1.133: which part it is — the mechanic's word before the order (services/buyOk.ts `buyGate` holds it too).
+  const stopsKey = chosen.map(({ i }) => i.id).join();
+  const mech = useScreenLiveQuery(async () => ({ on: !!(await partsSince()), stops: await partStops(b.order, b.vehicle, chosen.map(({ i }) => i)) }), [stopsKey, b.items, b.vehicle]);
+  const stopped = chosen.filter(({ i }) => mech?.stops.has(i.id));
+  const step = !chosen.length ? 'parts' : lost ? 'supplier' : bare.length ? 'price' : !clientOk ? 'client' : owner.state === 'ok' ? (stopped.length ? 'mechanic' : 'go') : owner.state === 'asked' || onWay === 'going' ? 'confirm' : 'ask';
   const turn: Who | undefined = step === 'client' ? 'client' : step === 'ask' || step === 'confirm' ? 'owner' : undefined;
   const steps = useRef<StepsHandle>(null);
   const [lit, setLit] = useState<Who>();
@@ -280,6 +288,14 @@ export function BuySheet({ b, opened, onClose, only, onTab }: { b: OrderBundle; 
     const back = mine.find((x) => x.moved.were.lines.some((l) => now.get(l.id) && isAside(now.get(l.id)!)));
     if (back) onTab?.(back.moved.draft.id);
   };
+  // v1.131 (№153): «Скрин» — the chat of the one whose yes it is, photographed of WhatsApp Web; no such server, no number — the gallery.
+  const [taking, setTaking] = useState<Who | null>(null);
+  const hisPhone = b.customer?.whatsapp || b.customer?.phone;
+  const take = (who: Who): boolean => {
+    if (!waShotCan() || !(who === 'owner' ? boss : hisPhone)) return false;
+    setTaking(who);
+    return true;
+  };
   // A screenshot pasted on a computer — for the row whose turn it is.
   usePasteFiles(opened && !!turn, (files) => turn && shot(turn, files));
 
@@ -403,6 +419,7 @@ export function BuySheet({ b, opened, onClose, only, onTab }: { b: OrderBundle; 
       window.setTimeout(() => setLit(undefined), 1900);
     } else if (step === 'ask') ask();
     else if (step === 'confirm') steps.current?.pick('owner');
+    else if (step === 'mechanic') onParts?.();
     else if (step === 'go') void go();
   };
   const sumWords = total ? formatAed(total, lang, false) : '';
@@ -411,6 +428,7 @@ export function BuySheet({ b, opened, onClose, only, onTab }: { b: OrderBundle; 
     supplier: t('buy.pickSupplier'),
     price: t('buyOk.needPrice', { n: bare.length }),
     client: t('buyOk.clientQ'),
+    mechanic: t('pc.ask', { n: stopped.length }),
     // (his name and the sum — over the button: together they are wider than a phone)
     ask: t('buyOk.ask'),
     confirm: t('buyOk.okShot'),
@@ -545,9 +563,11 @@ export function BuySheet({ b, opened, onClose, only, onTab }: { b: OrderBundle; 
             turn={turn}
             lit={lit}
             busy={busy}
+            onTake={take}
             onShot={shot}
             onSpoken={(who) => yes.current(who, { by: 'spoken' })}
             onOff={setOff}
+            mechanic={mech?.on && chosen.length ? { left: stopped.length, open: onParts } : undefined}
           />
         )}
         <div className="sheet-footer">
@@ -591,6 +611,18 @@ export function BuySheet({ b, opened, onClose, only, onTab }: { b: OrderBundle; 
           <Text size="sm">{chosen.filter(({ i }) => client.here.includes(i.id)).map(({ i }) => itemTitle(i, docLang)).join(', ')}</Text>
         )}
       </ConfirmModal>
+      <SheetFor value={taking}>
+        {(who, o) => (
+          <ShotSheet
+            opened={o}
+            onClose={() => setTaking(null)}
+            chat={who === 'owner' && boss ? boss.chat : () => chatOfNumber(hisPhone)}
+            title={t(`buyOk.${who}`)}
+            use={{ label: t(`buyOk.yes.${who}`), run: (file) => shot(who, [file]) }}
+            onGallery={() => steps.current?.gallery(who)}
+          />
+        )}
+      </SheetFor>
       {ready && <ChatPicker opened={picking} onClose={() => setPicking(false)} onPick={pickOwner} kind="person" title={t('ownerCheck.pickOwner')} confirmLabel={t('wa.pickThis')} />}
     </Modal>
   );

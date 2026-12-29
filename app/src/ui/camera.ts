@@ -1,3 +1,4 @@
+import { zoomCrop } from '../domain/cameraZoom';
 import { encodeJpegs } from '../services/jpegEncode';
 
 /*
@@ -86,6 +87,37 @@ export async function openBackCamera(): Promise<MediaStream> {
   }
 }
 
+/**
+ * The back camera that sees wider than 1× (v1.132, note №155): an iPhone gives a page its main lens alone («Back Camera», from 1×); the
+ * lenses joined in one («Back Triple Camera», «Back Dual Wide Camera») go from 0.5×. Found by what it can, else by its name;
+ * none — the phone has none (or does not say).
+ */
+export async function wideBackCamera(now?: MediaStreamTrack): Promise<string | undefined> {
+  try {
+    const mine = now?.getSettings().deviceId;
+    const all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput' && d.deviceId && d.deviceId !== mine);
+    const can = all.find((d) => {
+      const c = (d as InputDeviceInfo).getCapabilities?.() as (MediaTrackCapabilities & { zoom?: { min?: number } }) | undefined;
+      return !!c?.facingMode?.includes('environment') && typeof c.zoom?.min === 'number' && c.zoom.min < 0.95;
+    });
+    // By its name only beside a camera that zooms: a phone that gives pages no zoom would open it at 1× all the same.
+    const zooms = !!(now?.getCapabilities?.() as { zoom?: unknown } | undefined)?.zoom;
+    return (can ?? all.find((d) => zooms && /back (triple|dual wide)|задн.*(тройн|двойн.*широк)/i.test(d.label)))?.deviceId;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Another camera of the phone in place of the one given up (an iPhone runs one at a time): `old` is stopped first. */
+export async function openCamera(deviceId: string, old: MediaStream): Promise<MediaStream> {
+  old.getTracks().forEach((t) => t.stop());
+  return navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: { exact: deviceId }, width: { ideal: 1920 }, height: { ideal: 1440 } } });
+}
+
+export async function setCameraZoom(track: MediaStreamTrack, zoom: number): Promise<void> {
+  await track.applyConstraints({ advanced: [{ zoom } as MediaTrackConstraintSet] });
+}
+
 export type CameraError = 'denied' | 'none' | 'busy';
 
 export function cameraErrorKind(e: unknown): CameraError {
@@ -129,18 +161,18 @@ export function waitForFrames(video: HTMLVideoElement, timeoutMs = 10000): Promi
   });
 }
 
-/** The frame on screen now, whole (the finder shows all of it), as a JPEG photo. */
-export async function captureFrame(video: HTMLVideoElement): Promise<File> {
-  const w = video.videoWidth;
-  const h = video.videoHeight;
-  if (w < MIN_FRAME || h < MIN_FRAME) throw new Error('camera_not_ready');
+/** The frame on screen now, whole (the finder shows all of it), as a JPEG photo; `closer` — its middle, that many times closer (v1.132). */
+export async function captureFrame(video: HTMLVideoElement, closer = 1): Promise<File> {
+  if (video.videoWidth < MIN_FRAME || video.videoHeight < MIN_FRAME) throw new Error('camera_not_ready');
+  const { x, y, w, h } = zoomCrop(video.videoWidth, video.videoHeight, closer);
+  const grab = () => (closer > 1 ? createImageBitmap(video, x, y, w, h) : createImageBitmap(video));
   const name = `photo-${Date.now()}.jpg`;
   // The frame taken as a bitmap and written as JPEG off the page (v1.54.1, the owner's recording of 05/12: the shutter's tap
   // held the phone 0.3 s — the frame drawn and written on the page in the tap); where that cannot be, on the page as before.
   if (typeof createImageBitmap === 'function') {
     try {
-      const bmp = await createImageBitmap(video);
-      const [b] = await encodeJpegs(bmp, [{ w, h, q: 0.9 }], () => createImageBitmap(video));
+      const bmp = await grab();
+      const [b] = await encodeJpegs(bmp, [{ w, h, q: 0.9 }], grab);
       if (b?.size) return new File([b], name, { type: 'image/jpeg' });
     } catch {
       // the page's way, below
@@ -149,7 +181,7 @@ export async function captureFrame(video: HTMLVideoElement): Promise<File> {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  c.getContext('2d')!.drawImage(video, 0, 0, w, h);
+  c.getContext('2d')!.drawImage(video, x, y, w, h, 0, 0, w, h);
   return new Promise((resolve, reject) =>
     c.toBlob((b) => (b ? resolve(new File([b], name, { type: 'image/jpeg' })) : reject(new Error('camera_not_ready'))), 'image/jpeg', 0.9),
   );

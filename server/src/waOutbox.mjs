@@ -35,6 +35,10 @@ import path from 'node:path';
  * word; «has» (a price, «available»): held for the manager; nothing about the parts: its time as it was. No AI — «not
  * available» in so many words (`NA_WORDS`) still lets it go. The app's own decision, when it comes, changes it as before.
  *
+ * Not after (v1.124, the customers' reminders put on «Авто»): `until` — «tomorrow at ten» handed over at five and this computer switched
+ * off till the morning is not said on the very day: past it the item is `expired`, WhatsApp here or not. Its time changed by a person —
+ * no such end any more.
+ *
  * An answer (v1.120, placeAsk.mjs: the garage's location a person asked for): `reply` — before whatever else waits, and the chat
  * stays unread (his other words are still the manager's to read). A part may be a place: `{ place: { lat, lng, name, address, url } }`.
  */
@@ -121,11 +125,15 @@ export function cleanItem(x) {
   const title = typeof x.title === 'string' ? x.title.slice(0, 120) : '';
   const after = Number(x.after) || 0;
   if (after && (!Number.isFinite(after) || after > Date.now() + 7 * DAY)) throw httpError(400, 'bad time');
+  const until = Number(x.until) || 0;
+  if (until && !Number.isFinite(until)) throw httpError(400, 'bad time');
   const gate = cleanGate(x.gate);
-  return { key, chat, phone, parts, gap, title, ...(after > Date.now() ? { after } : {}), ...(gate ? { gate } : {}), ...(x.reply ? { reply: true } : {}) };
+  // v1.133: the job's lines an order to a shop is for (parts.mjs `mayOrder`)
+  const items = Array.isArray(x.items) && key.startsWith('buy:') ? x.items.filter((i) => typeof i === 'string' && /^[A-Za-z0-9_-]{6,80}$/.test(i)).slice(0, 200) : [];
+  return { key, chat, phone, parts, gap, title, ...(items.length ? { items } : {}), ...(after > Date.now() ? { after } : {}), ...(until ? { until } : {}), ...(gate ? { gate } : {}), ...(x.reply ? { reply: true } : {}) };
 }
 
-export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log = () => {}, now = () => Date.now(), pace = { message: [1200, 2200], chats: [4000, 8000] }, waitMedia = 2 * 60 * 60_000, think = null }) {
+export function createOutbox({ may, dir, store, bridge, ready, tell = () => {}, log = () => {}, now = () => Date.now(), pace = { message: [1200, 2200], chats: [4000, 8000] }, waitMedia = 2 * 60 * 60_000, think = null }) {
   fs.mkdirSync(dir, { recursive: true });
   const sentFile = path.join(dir, 'sent.json');
   const fileOf = (key) => path.join(dir, `${crypto.createHash('sha1').update(key).digest('hex')}.json`);
@@ -156,7 +164,7 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
       .sort((a, b) => a.at - b.at);
 
   /** What an item is now, for the app (no message's words beyond its title). */
-  const face = (it) => ({ key: it.key, state: it.state, at: it.at, after: it.after || undefined, title: it.title, chat: it.chat || undefined, error: it.error || undefined, tries: it.tries || 0, parts: it.parts.length, done: it.done || 0, ...(it.heard ? { heard: it.heard } : {}), ...(it.heardFrom ? { heardFrom: it.heardFrom } : {}), ...(it.gate ? { gated: true } : {}) });
+  const face = (it) => ({ key: it.key, state: it.state, at: it.at, after: it.after || undefined, ...(it.until ? { until: it.until } : {}), title: it.title, chat: it.chat || undefined, error: it.error || undefined, tries: it.tries || 0, parts: it.parts.length, done: it.done || 0, ...(it.heard ? { heard: it.heard } : {}), ...(it.heardFrom ? { heardFrom: it.heardFrom } : {}), ...(it.gate ? { gated: true } : {}) });
 
   function put(raw, by) {
     const x = cleanItem(raw);
@@ -165,6 +173,15 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     // Failed or taken off, then asked again (v1.18.7, stress audit 30/11, Е2: the same key was answered «failed» and nothing
     // went — the app said «sent»): queued anew.
     if (have && have.state !== 'failed' && have.state !== 'dropped') return { key: x.key, state: have.state, at: have.at };
+    // v1.133: an order to a shop with a part nobody has confirmed is not taken (parts.mjs `mayOrder`).
+    const stop = may?.(x);
+    // (said as «failed» with its reason, not thrown: a batch after a lost connection would never go because of one of it)
+    if (stop) {
+      const no = { ...x, at: now(), state: 'failed', error: stop, tries: 0, done: 0, next: 0, by: by || '' };
+      save(no);
+      tell({ t: 'outbox', item: face(no) });
+      return { key: no.key, state: 'failed', at: no.at, error: stop };
+    }
     const item = { ...x, at: now(), state: 'queued', tries: 0, done: 0, next: x.after || 0, by: by || '' };
     save(item);
     tell({ t: 'outbox', item: face(item) });
@@ -187,6 +204,8 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
   function retry(key) {
     const it = read(fileOf(String(key)));
     if (!it) throw httpError(404, 'no such item');
+    // («tomorrow at ten» whose day has passed is not sent, whoever taps)
+    if (it.until && now() > it.until) return face(it);
     Object.assign(it, { state: 'queued', tries: 0, next: it.after && it.after > now() ? it.after : 0, error: '' });
     save(it);
     tell({ t: 'outbox', item: face(it) });
@@ -368,6 +387,8 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     const next = { ...it, parts: x.parts, title: x.title, after: x.after, gate: x.gate, state: held ? 'held' : 'queued', next: x.after || 0, error: '', tries: 0, decided: held ? 'manager' : undefined };
     if (!held) delete next.decided;
     if (!next.after) delete next.after;
+    // («Отправить сейчас» keeps its end — this computer may be off for the night; a time picked past it is the person's own)
+    if (next.until && next.after > next.until) delete next.until;
     if (!next.gate) delete next.gate;
     if (held) next.heard ||= now();
     else {
@@ -409,6 +430,9 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
   }
 
   async function sendOne(it) {
+    // Taken in time, but the part has been changed or refused while it waited: it does not go.
+    const stop = !it.done && may?.(it);
+    if (stop) return fail(it, stop, { final: true });
     let chat = it.chat;
     if (!chat) {
       const r = await bridge.json(`/number?phone=${it.phone}`);
@@ -457,7 +481,9 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
   }
 
   async function tick() {
-    if (busy || !ready() || now() < calm) return;
+    if (busy) return;
+    for (const it of items()) if (it.state === 'queued' && it.until && now() > it.until) fail(it, 'expired', { final: true });
+    if (!ready() || now() < calm) return;
     const due = items().filter((it) => it.state === 'queued' && (it.next || 0) <= now());
     // Waited three days and still not gone (WhatsApp unlinked meanwhile): said so, not sent late.
     for (const it of due) if (now() - Math.max(it.at, it.after || 0) > (it.reply ? REPLY_LIFE : 3 * DAY)) fail(it, 'expired', { final: true });
@@ -515,6 +541,10 @@ export function createOutbox({ dir, store, bridge, ready, tell = () => {}, log =
     /** An answer of this kind (`place:`) to a chat on its way, or gone since then (v1.120): not a second one. */
     answering(chat, kind, since) {
       return items().some((x) => x.key.startsWith(kind) && x.chat === chat && x.state !== 'failed') || Object.entries(sent).some(([k, v]) => k.startsWith(kind) && v.chat === chat && v.at >= since);
+    },
+    /** …and how many of them went since then (v1.124.2). */
+    went(chat, kind, since) {
+      return Object.entries(sent).filter(([k, v]) => k.startsWith(kind) && v.chat === chat && v.at >= since).length;
     },
     /** How many wait and how many did not go (this computer's page). */
     counts() {

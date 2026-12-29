@@ -173,7 +173,8 @@ function factStatus(f: StatusFacts): Omit<JobStatus, 'late' | 'hold' | 'tab' | '
     return { kind: 'waitAnswer', where, count: waiting.length, since: sent ?? arrived };
   }
   const doing = live.filter((i) => i.approvalState === 'approved' || isToSend(i));
-  if (doing.length) {
+  // (v1.126, №146: agreed before the car came — it is the car we wait for, nothing is in work)
+  if (doing.length && o.stage !== 'booked') {
     // In work since it was agreed (the last «yes» of a line in work), or — a customer not asked — since its first line.
     const yes = latest(f.decisions.filter((d) => d.decision === 'approve' && doing.some((i) => i.id === d.itemId)).map((d) => d.decidedAt));
     return { kind: 'work', where, since: yes ?? earliest(doing.map((i) => i.createdAt)) ?? arrived };

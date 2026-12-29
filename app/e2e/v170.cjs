@@ -244,7 +244,7 @@ async function launch() {
     check(!!invJob, 'З7: a job with an invoice in the demo');
     if (invJob) {
       await go(`/orders/${invJob}`, 2500);
-      const totals = await page.locator('.list-row').filter({ has: page.locator('.title', { hasText: /^Итого$/ }) }).allInnerTexts();
+      const totals = await page.locator('[data-job-total]').allInnerTexts();
       check(totals.some((x) => /VAT\s+\d/.test(x)), `З7: «VAT …» under «Итого» after the invoice (${totals.map((x) => x.replace(/\s+/g, ' ')).join(' | ')})`);
       await shot('13-job-invoice');
       // Л2 — «Печать» in the PDF viewer, room under the last page

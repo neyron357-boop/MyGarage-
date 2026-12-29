@@ -1,6 +1,7 @@
 import Dexie from 'dexie';
 import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
+import { buyerName } from '../domain/invoice';
 import { MAX_KM } from '../domain/odometer';
 import { compareDiags, DEFAULT_SCANNER, diagTime, diagTitle, earlierOf, isHistory, mileageKm, mileageOf, ofVisit, planLink, scannerOf } from '../domain/scanDiag';
 import { diagInput } from '../domain/diagSummary';
@@ -39,6 +40,8 @@ export interface DiagRow {
   link?: ScanLink;
   car?: Vehicle;
   job?: Order;
+  /** Whose car it is (v1.135): the job's customer, else the car's; nobody named — nothing. */
+  who?: string;
   plate: string;
 }
 
@@ -50,11 +53,14 @@ export async function loadDiags(): Promise<DiagRow[]> {
   const [cars, jobs] = await Promise.all([db.vehicles.bulkGet(carIds), db.orders.bulkGet(jobIds)]);
   const car = new Map((cars.filter(Boolean) as Vehicle[]).map((v) => [v.id, v]));
   const job = new Map((jobs.filter(Boolean) as Order[]).map((o) => [o.id, o]));
+  const owners = [...new Set([...job.values(), ...car.values()].map((x) => x.customerId).filter(Boolean) as string[])];
+  const whose = new Map((await db.customers.bulkGet(owners)).flatMap((c) => (c ? [[c.id, buyerName(c).trim()] as const] : [])));
   return diags
     .map((d) => {
       const link = byId.get(d.id);
       const c = link?.vehicleId ? car.get(link.vehicleId) : undefined;
-      return { d, link, car: c, job: link?.orderId ? job.get(link.orderId) : undefined, plate: c ? [c.plate?.code, c.plate?.number].filter(Boolean).join(' ') : '' };
+      const o = link?.orderId ? job.get(link.orderId) : undefined;
+      return { d, link, car: c, job: o, who: whose.get(o?.customerId ?? c?.customerId ?? '') || undefined, plate: c ? [c.plate?.code, c.plate?.number].filter(Boolean).join(' ') : '' };
     })
     .sort((a, b) => diagTime(b.d) - diagTime(a.d) || b.d.vid - a.d.vid);
 }

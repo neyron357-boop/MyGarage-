@@ -2,10 +2,11 @@ import { db } from '../db/db';
 import { wholeTable } from './tableCache';
 import { onTables } from '../db/onTables';
 import { nowIso } from '../domain/dates';
-import type { Customer, NewsRow, OrderItem, Reminder, Supplier, Todo, Vehicle } from '../domain/types';
+import type { Customer, NewsRow, OrderItem, Reminder, Settings, Supplier, Todo, Vehicle } from '../domain/types';
 import { unseenNews } from './news';
 import { loadRowBundles, type OrderBundle } from './orders';
 import { openReminders } from './reminders';
+import { getSettings } from './settings';
 import { loadPast } from './today';
 import { openTodos } from './todos';
 
@@ -24,6 +25,8 @@ export interface Day {
   todos: Todo[];
   news: NewsRow[];
   suppliers: Map<string, Supplier>;
+  /** v1.124: the garage's own (its name in a customer's message) — with no job on the board too. */
+  settings: Settings;
 }
 
 /** The tables «Сегодня» is made of. */
@@ -31,9 +34,9 @@ export const DAY_TABLES = ['orders', 'items', 'versions', 'payments', 'invoices'
 
 async function read(now: string): Promise<Day> {
   const orders = await db.orders.where('stage').noneOf(['closed', 'cancelled']).toArray();
-  const [rows, past, reminders, todos, news, suppliers] = await Promise.all([loadRowBundles(orders), loadPast(now), openReminders(), openTodos(), unseenNews(now), wholeTable(db.suppliers)]);
+  const [rows, past, reminders, todos, news, suppliers, settings] = await Promise.all([loadRowBundles(orders), loadPast(now), openReminders(), openTodos(), unseenNews(now), wholeTable(db.suppliers), getSettings()]);
   const bundles = rows.filter((b): b is OrderBundle => !!b);
-  return { at: now, bundles, byOrder: new Map(bundles.map((b) => [b.order.id, b])), past, reminders, todos, news, suppliers: new Map(suppliers.map((s) => [s.id, s])) };
+  return { at: now, bundles, byOrder: new Map(bundles.map((b) => [b.order.id, b])), past, reminders, todos, news, suppliers: new Map(suppliers.map((s) => [s.id, s])), settings };
 }
 
 /** Read again after this long even with nothing written (a service comes due, a month turns). */

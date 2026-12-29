@@ -529,6 +529,8 @@ export interface Order {
   declinedOfferedAt?: string;
   /** Audit 27/11: the customer reminded of this booking the day before (or not needed). */
   bookingRemindedAt?: string;
+  /** v1.124: the time that was said — moved to another one, the customer is reminded of that; moved back, not again. */
+  bookingRemindedFor?: string;
   /** Audit 27/11: the customer's WhatsApp message last proposed as their answer to the quote (taken or ×) — not again. */
   answerSeen?: string;
   /** Audit 27/11: the customer's WhatsApp picture last proposed as a payment (recorded or ×) — not proposed again. */
@@ -818,7 +820,7 @@ export interface MoneyLogRow {
 export interface NewsRow {
   /** What it is about, once (`answer:<msg>`, `prices:<msg>`…) — two devices that saw it write the same record. */
   id: string;
-  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'quote' | 'booking';
+  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'quote' | 'booking' | 'parts';
   title: string;
   body?: string;
   orderId?: string;
@@ -1068,7 +1070,9 @@ export type MediaOwner =
   /** A customer's document kept by the garage (v1.101): its photos (a paper) and its PDFs. */
   | 'clientDoc'
   /** A photo's own files (v1.67.1): a photographed paper's scan, kept as a PDF. */
-  | 'media';
+  | 'media'
+  /** v1.133: a photo or a recording in a part's story (the parts' confirmations) — kept as it was, its owner the job. */
+  | 'partCheck';
 
 export interface Media {
   id: string;
@@ -1240,6 +1244,11 @@ export interface OrderItem {
    * refused by hand: not asked again) — kept on the labour charge, its price counts it (services/labourLine.ts).
    */
   labourSaid?: Record<string, number>;
+  /**
+   * v1.130 (note №152): how long the work takes as the garage's AI says it, on the labour charge — a range in minutes, for this work and
+   * car (`key`, domain/labourTime.ts); 0–0 — it could not say. Only shown on the job: in no document, message or price.
+   */
+  labourTime?: { key: string; lo: number; hi: number };
   /** The cost was put by the AI from a supplier's WhatsApp answer (v0.86): shown with the AI's mark. */
   costAi?: true;
   /**
@@ -2270,7 +2279,12 @@ export interface Expense {
  */
 export interface CreditPayment {
   id: string;
+  /** The expense on credit it pays; '' — of no purchase yet: a voucher (below). */
   expenseId: string;
+  /** Our money kept at a shop (v1.127, domain/voucher.ts): paid over what was owed — whose shop it is at. */
+  voucher?: Pick<Expense, 'lenderId' | 'supplierId' | 'vendor'>;
+  /** Paid from this voucher (v1.127): no money moves — it went when the voucher was paid. */
+  voucherId?: string;
   method: PayMethod;
   amountFils: number;
   date: string; // YYYY-MM-DD (Dubai)

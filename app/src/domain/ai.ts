@@ -145,6 +145,41 @@ export function onlyTypos(typed: string, fixed: string): boolean {
 }
 
 /**
+ * The typing mistakes alone out of an AI's answer that also said something its own way (v1.132, note №156: «FROMT LOW ARM…» — the AI
+ * answered «FRONT LOWER ARM…»; LOW → LOWER is a rewording, so the whole answer went and FROMT stayed). A word typed that the answer
+ * does not have, a letter or two off exactly one of the answer's own words, is put right; every other word stays as typed. Words of
+ * four letters and more, no digits: «OIL» is never made «AIR».
+ */
+export function typosOf(typed: string, fixed: string): string {
+  const a = typed.trim().toUpperCase().split(/\s+/).filter(Boolean);
+  const b = fixed.trim().toUpperCase().split(/\s+/).filter(Boolean);
+  const fresh = [...new Set(b.filter((w) => !a.includes(w)))];
+  return a
+    .map((w) => {
+      if (w.length < 4 || /\d/.test(w) || b.includes(w)) return w;
+      const near = fresh.filter((v) => v.length >= 4 && !/\d/.test(v) && editDistance(w, v) <= Math.ceil(w.length / 4) && !sameButEnding(w, v) && !markGlued(w, v));
+      return near.length === 1 ? near[0] : w;
+    })
+    .join(' ');
+}
+/**
+ * A side or a place written with the word («FRBUMPER», «R/MIRROR», «DOORLH», «FFENDR»): without it the word comes nearer to the answer's —
+ * put right, it would lose FR, R, LH. And a word of another first letter is another word (two swapped — still a mistake).
+ */
+const markGlued = (w: string, v: string): boolean => {
+  if (/[^\p{L}]/u.test(w) || /[^\p{L}]/u.test(v)) return true;
+  if (w[0] !== v[0] && !(w[0] === v[1] && w[1] === v[0])) return true;
+  const d = editDistance(w, v);
+  return [1, 2].some((n) => editDistance(w.slice(n), v) < d || editDistance(w.slice(0, -n), v) < d);
+};
+/** One word in two forms («PAD» and «PADS», «ПЕРЕДНИЙ» and «ПЕРЕДНЯЯ»): the manager's own form, not a mistake. */
+const sameButEnding = (a: string, b: string): boolean => {
+  let n = 0;
+  while (n < a.length && a[n] === b[n]) n++;
+  return n >= 3 && a.length - n <= 2 && b.length - n <= 2 && (a.startsWith(b) || b.startsWith(a) || /[А-ЯЁ]/.test(a));
+};
+
+/**
  * What the AI changes in a part's name: its spelling, when only typing mistakes were put right and it is sure; and
  * its English name (the documents are in English) — for a name typed in Russian with no English one yet.
  */
@@ -153,7 +188,10 @@ export function nameFix(typed: string, ai: AiName, hasEnglish: boolean): { title
   if (!ai.isPart || (ai.confidence ?? 0) < 0.7) return out;
   const was = lineName(typed.trim());
   const fixed = ai.fixed?.trim() ? lineName(ai.fixed.trim()) : '';
-  if (fixed && fixed !== was && onlyTypos(was, fixed)) out.title = fixed;
+  if (fixed && fixed !== was) {
+    const title = onlyTypos(was, fixed) ? fixed : typosOf(was, fixed);
+    if (title !== was.replace(/\s+/g, ' ')) out.title = title;
+  }
   const en = ai.english?.trim() ? lineName(ai.english.trim()) : '';
   if (!hasEnglish && /[а-яё]/i.test(was) && en && !/[а-яё]/i.test(en) && en.length <= 60) out.english = en;
   return out;

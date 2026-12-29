@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { isToSend, liveLines } from '../domain/flow';
 import { storyInput } from '../domain/clientPage';
-import { copyableLines } from '../domain/jobCopy';
+import { copyableDraft, copyableLines } from '../domain/jobCopy';
 import { chosenGroup, draftGroup, draftLines, groupGross, groupName, groupsToSend, isDraftGroup, movable, sectionsOf } from '../domain/lineGroups';
 import { lineTwins, sameOnJob } from '../domain/lineTwins';
 import { orderable } from '../domain/supplierOrder';
@@ -112,6 +112,16 @@ describe('v1.108: the draft', () => {
     expect(copyableLines(await order(o.id), await lines(o.id)).map((i) => i.titleEn)).toEqual(['DOOR HANDLE']);
     const copy = await duplicateJob(o.id);
     expect((await lines(copy.id)).map((i) => i.titleEn)).toEqual(['DOOR HANDLE']);
+    // v1.132 (№154): the draft's lines go into a copy when picked — there they are the job's, counted; the draft stays as it was
+    const draft = copyableDraft(await order(o.id), await lines(o.id));
+    expect(draft.map((i) => i.titleEn)).toEqual(expect.arrayContaining(['SECRET TIMING CHAIN', 'SECRET INSPECTION']));
+    const part = draft.find((i) => i.titleEn === 'SECRET TIMING CHAIN')!;
+    const mixed = await duplicateJob(o.id, [part.id]);
+    const got = (await lines(mixed.id)).filter((i) => i.titleEn === 'SECRET TIMING CHAIN');
+    expect(got).toHaveLength(1);
+    expect([got[0].group, got[0].unconfirmed, got[0].approvalState, got[0].unitPriceFils]).toEqual([undefined, undefined, 'draft', part.unitPriceFils]);
+    expect(liveLines(await lines(mixed.id)).some((i) => i.id === got[0].id)).toBe(true);
+    expect(draftLines(await order(o.id), await lines(o.id)).map((i) => i.id)).toEqual(draft.map((i) => i.id));
     await approveAll(o.id);
     const inv = await quickInvoice(o.id);
     expect(JSON.stringify(inv)).not.toContain('SECRET');

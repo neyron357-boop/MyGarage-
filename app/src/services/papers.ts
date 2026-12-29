@@ -1,5 +1,6 @@
 import { normalizePhone } from '../domain/phone';
 import { db, uid } from '../db/db';
+import { wholePurchases } from '../domain/expenseParts';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { carOfText, dateByNumbers, expenseOf, lineOf, PAPER_V, paperDoubts, paperFields, paperStats, partOfLine, setGarageModels, twinOf, twinSweep, type PaperFields, type PaperStats } from '../domain/papers';
 import type { ReceiptRead } from '../domain/receipt';
@@ -251,7 +252,7 @@ async function learn(id: string, f: PaperFields, by: 'ai' | 'phone' | undefined,
   };
   const twin = twinOf(draft, others);
   const expenses = f.date ? await db.expenses.where('date').between(shift(f.date, -40), shift(f.date, 40), true, true).toArray() : [];
-  const expenseId = expenseOf(draft, expenses.filter((e) => !e.voidedAt));
+  const expenseId = expenseOf(draft, wholePurchases(expenses.filter((e) => !e.voidedAt)));
   const base: Partial<SupplierPaper> = {
     by,
     ...draft,

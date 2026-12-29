@@ -1,0 +1,18 @@
+{
+ "ui": "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+ "display": "-apple-system, BlinkMacSystemFont, \"SF Pro Display\", \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif",
+ "rounded": "ui-rounded, -apple-system, BlinkMacSystemFont, \"SF Pro Rounded\", \"Segoe UI\", Roboto, sans-serif",
+ "plate": "Oswald, \"Arial Narrow\", sans-serif",
+ "mono": "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+ "map": {
+  "-apple-system, BlinkMacSystemFont, \"SF Pro Text\", \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif": "var(--font-ui)",
+  "-apple-system, BlinkMacSystemFont, &quot;SF Pro Text&quot;, &quot;Segoe UI&quot;, Roboto, &quot;Helvetica Neue&quot;, Arial, sans-serif": "var(--font-ui)",
+  "-apple-system, BlinkMacSystemFont, \"SF Pro Display\", \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif": "var(--font-display)",
+  "-apple-system, BlinkMacSystemFont, &quot;SF Pro Display&quot;, &quot;Segoe UI&quot;, Roboto, &quot;Helvetica Neue&quot;, Arial, sans-serif": "var(--font-display)",
+  "ui-rounded, -apple-system, BlinkMacSystemFont, \"SF Pro Rounded\", \"Segoe UI\", Roboto, sans-serif": "var(--font-rounded)",
+  "ui-rounded, -apple-system, BlinkMacSystemFont, &quot;SF Pro Rounded&quot;, &quot;Segoe UI&quot;, Roboto, sans-serif": "var(--font-rounded)",
+  "Oswald, \"Arial Narrow\", sans-serif": "var(--font-plate)",
+  "Oswald, &quot;Arial Narrow&quot;, sans-serif": "var(--font-plate)",
+  "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace": "var(--font-mono)"
+ }
+}

@@ -33,6 +33,7 @@ import { createMyReply } from './myReply.mjs';
  *        /api/ai/answer {lines, texts}   — a customer's answer read (v1.49; the reply drafted for them — gone, v1.56.7; its route, v1.86)
  *        /api/ai/labour {parts, work}, /api/ai/reply {text, quote, asks}, /api/ai/roles {chats} — v0.86, light models
  *        /api/ai/follow {names} — v1.76: which lines need an alignment, a disc skimming, the AC's gas after them
+ *        /api/ai/labour-time {car, parts, work} — v1.130: how long the work takes one mechanic on this car, {min, max, sure} in minutes
  *        /api/ai/labour-price {names, cls, prices} — v1.85: the labour of the works the garage's price list does not know, by its measure
  *        /api/ai/car {image}              — a car's make and model off a small photo (v0.89)
  *        /api/ai/label {image}            — a stock part off its photo: name, numbers, maker (v1.47.1)
@@ -163,7 +164,7 @@ export function viaPath(header) {
   const p = String(header || '');
   if (p.length > 4096 || !/^\/api\/[A-Za-z0-9/_.~%-]*(\?[\x21-\x7e]*)?$/.test(p)) return null;
   const pathname = p.split('?')[0];
-  if (pathname === VIA || pathname.startsWith('/api/c/') || pathname === '/api/o' || pathname.includes('..')) return null;
+  if (pathname === VIA || pathname.startsWith('/api/c/') || pathname === '/api/o' || pathname === '/api/m' || pathname.includes('..')) return null;
   return p;
 }
 
@@ -206,7 +207,7 @@ export function createPairing() {
   };
 }
 
-export function createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages, owner }) {
+export function createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages, owner, mechanics }) {
   // v1.60 («Ответ как я»): the reply the manager would send, written in his manner (myReply.mjs) — read, asked, never sent here.
   // The garage's LAUNCH scanner (v1.102, scanner.mjs): its diagnostics, written as records every device syncs.
   const scanner = createScanner({ store, log, events });
@@ -319,6 +320,31 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
   }
 
   /**
+   * The mechanic's page (v1.133, parts.mjs): one address, everything in the question's body, as the owner's app — the link's key, the
+   * PIN and the visit's key are never in an address. His photos come with it (up to 13 MB of text).
+   */
+  async function mechanicRoute(req, res) {
+    const open = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '7200', 'Cache-Control': 'no-store' };
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, open);
+      return res.end();
+    }
+    for (const [k, v] of Object.entries(open)) res.setHeader(k, v);
+    try {
+      if (req.method !== 'POST') throw httpError(404, 'not found');
+      const who = String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0] || req.socket.remoteAddress || '').trim();
+      const r = await mechanics.mechanic(await readJson(req, 13 * 1024 * 1024), { who, agent: String(req.headers['user-agent'] || '') });
+      if (r.file) return await sendFile(req, res, r.file);
+      return send(res, 200, r, open);
+    } catch (e) {
+      const status = e.status || 500;
+      if (status >= 500) log(`error mechanic: ${e.stack || e.message}`);
+      if (!res.headersSent) send(res, status, e.body ?? { ok: false, code: status >= 500 ? 'error' : 'bad' }, open);
+      else res.destroy();
+    }
+  }
+
+  /**
    * The garage's AI questions of a paired device (v0.48, ai.mjs) — v1.86: run under the signal of its request (`withAsker`): the device
    * gone, its question is stopped. Sends its answer, or nothing (not an AI path — the next routes).
    */
@@ -405,6 +431,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       // v1.76: the services a job's lines need after them (an alignment, a skimming, the AC's gas) — for lines the app's rules did not know.
       if (parts[2] === 'follow') return send(res, 200, await ai.follow(body));
       if (parts[2] === 'labour-price') return send(res, 200, await ai.labourPrice(body));
+      // v1.130: how long a job's work takes on this car — a range.
+      if (parts[2] === 'labour-time') return send(res, 200, await ai.labourTime(body));
       if (parts[2] === 'reply') return send(res, 200, await ai.reply(body));
       // v1.10.2: where a supplier's words leave each part of a request — the queue of suppliers asked in turn.
       if (parts[2] === 'turn') return send(res, 200, await ai.turn(body));
@@ -505,6 +533,8 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
     if (clientPages && req.url.startsWith('/api/c/')) return pageRoute(req, res);
     // The owner's app (v1.109, owner.mjs): the same, by the owner's link.
     if (owner && req.url.split('?')[0] === '/api/o') return ownerRoute(req, res);
+    // The mechanic's page (v1.133, parts.mjs): by his link and his PIN.
+    if (mechanics && req.url.split('?')[0] === '/api/m') return mechanicRoute(req, res);
     if (req.method === 'OPTIONS') {
       // The app on this same computer asks it straight (v0.42.3, Chrome's Private / Local Network Access).
       const near = allowed && req.headers['access-control-request-private-network'] ? { 'Access-Control-Allow-Private-Network': 'true' } : {};
@@ -612,6 +642,9 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
         if (req.method === 'POST' && parts[2] === 'off') return send(res, 200, clientPages.off(await readJson(req, 4096)));
       }
 
+      // The parts' confirmations (v1.133, parts.mjs): what the manager asks and does of them.
+      if (mechanics && req.method === 'POST' && url.pathname === '/api/parts') return send(res, 200, await mechanics.device(await readJson(req, 256 * 1024), device));
+
       // Notifications (v0.74, push.mjs): the device's subscription, the plan the app made, a test.
       if (parts[0] === 'api' && parts[1] === 'push' && parts.length === 3 && push) {
         if (req.method === 'GET' && parts[2] === 'key') return send(res, 200, { ok: true, key: push.publicKey(), subscribed: push.subscribed(device.id) });
@@ -686,7 +719,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       }
 
       if (req.method === 'GET' && url.pathname === '/api/sync/pull') {
-        return send(res, 200, { ...store.pull(device.id, url.searchParams.get('since'), url.searchParams.get('limit')), main: store.mainDevice(), mediaKey: store.mediaKey(device.id), relay: relay?.info() });
+        return send(res, 200, { ...store.pull(device.id, url.searchParams.get('since'), url.searchParams.get('limit'), url.searchParams.get('own') === '1'), main: store.mainDevice(), mediaKey: store.mediaKey(device.id), relay: relay?.info() });
       }
 
       if (parts[0] === 'api' && parts[1] === 'media' && parts.length === 4) {
@@ -732,7 +765,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
     } catch (e) {
       const status = e.status || 500;
       if (status >= 500) log(`error ${req.method} ${url.pathname}: ${e.stack || e.message}`);
-      if (!res.headersSent) send(res, status, { ok: false, error: e.message });
+      if (!res.headersSent) send(res, status, e.body?.code ? { ...e.body, error: e.message } : { ok: false, error: e.message });
       else res.destroy();
     }
   };

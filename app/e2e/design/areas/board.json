@@ -1,0 +1,111 @@
+{
+ "page": "Доска и приёмка",
+ "rows": [
+  {
+   "title": "Доска",
+   "boards": [
+    "phone-board",
+    "phone-board-scrolled",
+    "phone-board-large",
+    "phone-board-view",
+    "phone-board-queue",
+    "phone-board-tab-empty",
+    "phone-board-empty"
+   ]
+  },
+  {
+   "title": "Машина на доске",
+   "boards": [
+    "phone-board-menu",
+    "phone-board-swipe-archive",
+    "phone-board-swipe-whatsapp",
+    "phone-board-undo",
+    "phone-board-pick",
+    "phone-board-hold",
+    "phone-board-delete",
+    "phone-board-delete-papers"
+   ]
+  },
+  {
+   "title": "Списки доски",
+   "boards": [
+    "phone-board-me",
+    "phone-board-client",
+    "phone-board-supplier",
+    "phone-board-mech",
+    "phone-board-away",
+    "phone-board-debts",
+    "phone-board-archive",
+    "phone-board-customer"
+   ]
+  },
+  {
+   "title": "Поиск",
+   "boards": [
+    "phone-search",
+    "phone-search-results",
+    "phone-search-car",
+    "phone-search-number",
+    "phone-board-find",
+    "phone-board-find-none"
+   ]
+  },
+  {
+   "title": "«＋» и камера",
+   "boards": [
+    "phone-plus",
+    "phone-camera",
+    "phone-camera-plate",
+    "phone-camera-denied",
+    "phone-camera-receipt",
+    "phone-receipt-reading",
+    "phone-receipt-done"
+   ]
+  },
+  {
+   "title": "Новый заказ",
+   "boards": [
+    "phone-new-order",
+    "phone-new-order-photo",
+    "phone-new-order-check",
+    "phone-new-order-reading",
+    "phone-new-order-car",
+    "phone-new-order-clash",
+    "phone-new-order-noplate",
+    "phone-new-order-draft"
+   ]
+  },
+  {
+   "title": "Новый заказ · кто приехал и когда",
+   "boards": [
+    "phone-new-order-known",
+    "phone-new-order-inwork",
+    "phone-new-order-number",
+    "phone-new-order-phone",
+    "phone-new-order-name",
+    "phone-new-order-company",
+    "phone-new-order-time",
+    "phone-new-order-later",
+    "phone-new-order-day"
+   ]
+  },
+  {
+   "title": "Номер, VIN, пробег",
+   "boards": [
+    "phone-plate-read",
+    "phone-plate-taken",
+    "phone-vin-read",
+    "phone-odometer",
+    "phone-odometer-empty"
+   ]
+  },
+  {
+   "title": "Сообщения на доске",
+   "boards": [
+    "phone-ai-notice",
+    "phone-update-bar",
+    "phone-loading"
+   ]
+  }
+ ]
+}

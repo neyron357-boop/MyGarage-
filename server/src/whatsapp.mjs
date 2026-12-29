@@ -9,7 +9,7 @@ import { liteRow, slimRow } from '../whatsapp/rows.mjs';
 import { DIRS, httpError } from './store.mjs';
 import { createHistoryLoader } from './waHistory.mjs';
 import { createMyPhrases } from './myPhrases.mjs';
-import { AGAIN_MS, createPlaceAsk } from './placeAsk.mjs';
+import { JUST_MS, createPlaceAsk } from './placeAsk.mjs';
 import { createOutbox } from './waOutbox.mjs';
 
 /*
@@ -39,6 +39,7 @@ import { createOutbox } from './waOutbox.mjs';
  *        everyone — while WhatsApp allows it)
  *   POST /api/wa/file?chat=&name=&caption=      — a file (the body is its bytes)
  *        `key` on a send or a file (v0.84) — the app's own: the same key again is the same message, never a second one
+ *   GET  /api/wa/shot?chat=&id=&by=             — a screenshot of a chat, WhatsApp Web's own, a phone's size (v1.131); kept nowhere
  *   GET  /api/wa/media?id= · /avatar?id=        — a message's file, a chat's picture: by the device's key, or by
  *                                                 `?d=<device>&k=<media key>` (a picture element sends no key)
  *
@@ -50,7 +51,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // v1.19.3: 64 MB (a note's video forwarded) — WhatsApp Web takes a file whole through its page
 const MAX_FILE = 64 * 1024 * 1024;
 
-export function createWhatsApp({ config, store, log = () => {}, events, ai = null, placeWait, port = Number(process.env.WA_PORT) || 8790, bridge = null, dir = path.join(here, '..', 'whatsapp') }) {
+export function createWhatsApp({ config, store, log = () => {}, events, ai = null, mayOrder, placeWait, port = Number(process.env.WA_PORT) || 8790, bridge = null, dir = path.join(here, '..', 'whatsapp') }) {
   /** A test's own bridge (already running): nothing is started here. */
   const given = bridge;
   const base = given?.url ?? `http://127.0.0.1:${port}`;
@@ -303,10 +304,14 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
       outbox: outbox.counts(),
       // v0.91.7: an item may wait for its time (`after`) — the app offers «send later» only to a server that keeps it.
       later: true,
+      // v1.124: …and not after another (`until`) — «tomorrow at ten» is not said the day after.
+      until: true,
       // v1.10: a queue's steps — held while a supplier before them speaks, changed by the app (`outbox-update`).
       turns: true,
       // v1.120: «скиньте локацию» answered by this server itself (placeAsk.mjs) — the app shows its switch.
       placeAsk: !!ai?.on?.(),
+      // v1.131: a chat's screenshot (`shot`) — the app offers it only to a server that takes it.
+      shot: true,
       // Started and not heard yet: starting, not off.
       ...(!last && (child || given) && turnedOn() ? { phase: 'starting' } : {}),
     };
@@ -315,6 +320,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
   /* ----- What goes by itself (v0.79, waOutbox.mjs) ----- */
 
   const outbox = createOutbox({
+    // v1.133: which orders to shops may go — the parts' confirmations (parts.mjs)
+    may: mayOrder,
     dir: path.join(config.dataDir, DIRS.service, 'whatsapp', 'outbox'),
     store,
     // v1.10.3: a held queue step decided here — the garage's AI reads what the supplier before it wrote
@@ -357,11 +364,12 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
         return { type: m.type, data: m.bytes.toString('base64') };
       };
       const h = await ai.voice({ id, load, need: 'said', to: 'ru' });
-      return h?.text || h?.clean || '';
+      return { text: h?.text || h?.clean || '', translated: h?.translated, from: h?.from };
     },
     ask: (q) => ai.placeAsk(q),
     put: (item) => outbox.put(item, 'placeAsk'),
-    waiting: (chat) => outbox.answering(chat, 'place:', Date.now() - AGAIN_MS),
+    waiting: (chat) => outbox.answering(chat, 'place:', Date.now() - JUST_MS),
+    went: (chat, since) => outbox.went(chat, 'place:', since),
     log,
     ...(placeWait !== undefined ? { waitMs: placeWait } : {}),
   });
@@ -482,6 +490,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
       const body = await readJson(req, 4096);
       return send(res, 200, await call('/chat-op', { method: 'POST', body: { chat: body.chat, op: body.op }, timeout: 25_000 })), true;
     }
+    // v1.131 (№153): the chat as WhatsApp Web shows it, a phone's size — taken when a person asks, given to them, kept nowhere.
+    if (get && what === 'shot') return send(res, 200, await call(`/shot${query(url, ['chat', 'id', 'by'])}`, { timeout: 90_000 })), true;
     if (get && what === 'number') return send(res, 200, await call(`/number${query(url, ['phone'])}`, { timeout: 40_000 })), true;
     // v0.91.1 (the owner: «чтобы ИИ посмотрел абсолютно все истории»): a chat read deep, and its older messages asked of the phone.
     if (get && what === 'history-state') return send(res, 200, history.summary()), true;

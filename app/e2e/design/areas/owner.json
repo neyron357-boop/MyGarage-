@@ -1,0 +1,108 @@
+{
+ "page": "Приложение владельца",
+ "rows": [
+  {
+   "title": "Главная",
+   "boards": [
+    "owner-home",
+    "owner-home-new",
+    "owner-home-away",
+    "owner-home-ru",
+    "owner-cash",
+    "owner-settings",
+    "owner-settings-ask"
+   ]
+  },
+  {
+   "title": "Долги",
+   "boards": [
+    "owner-debts",
+    "owner-debtor",
+    "owner-client-all",
+    "owner-creditor",
+    "owner-credit"
+   ]
+  },
+  {
+   "title": "История",
+   "boards": [
+    "owner-history",
+    "owner-day",
+    "owner-history-when",
+    "owner-history-what",
+    "owner-history-way",
+    "owner-history-who",
+    "owner-history-cash",
+    "owner-search",
+    "owner-search-none"
+   ]
+  },
+  {
+   "title": "Операция: расходы",
+   "boards": [
+    "owner-expense",
+    "owner-photo",
+    "owner-salary",
+    "owner-split",
+    "owner-op-gone"
+   ]
+  },
+  {
+   "title": "Операция: приходы и касса",
+   "boards": [
+    "owner-income",
+    "owner-company-paid",
+    "owner-from-you",
+    "owner-collection",
+    "owner-count",
+    "owner-count-ok"
+   ]
+  },
+  {
+   "title": "Инвойсы",
+   "boards": [
+    "owner-invoices",
+    "owner-invoices-unpaid",
+    "owner-invoices-months",
+    "owner-invoices-search"
+   ]
+  },
+  {
+   "title": "Инвойс и клиент",
+   "boards": [
+    "owner-invoice",
+    "owner-invoice-pdf",
+    "owner-invoice-part",
+    "owner-invoice-late",
+    "owner-invoice-to-you",
+    "owner-client",
+    "owner-client-clear"
+   ]
+  },
+  {
+   "title": "Месяц",
+   "boards": [
+    "owner-month",
+    "owner-month-in",
+    "owner-month-choose",
+    "owner-months",
+    "owner-sum",
+    "owner-sum-names",
+    "owner-receipts"
+   ]
+  },
+  {
+   "title": "Открыть впервые",
+   "boards": [
+    "owner-begin",
+    "owner-begin-android",
+    "owner-begin-elsewhere",
+    "owner-ask",
+    "owner-paste",
+    "owner-link-unknown",
+    "owner-link-off",
+    "owner-lost"
+   ]
+  }
+ ]
+}

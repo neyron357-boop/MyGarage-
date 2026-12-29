@@ -10,7 +10,7 @@ import { followOfLine } from '../domain/followUps';
 import { byPosition, canReprice, isAwaitingClient, itemAmounts, unitGrossPrice } from '../domain/items';
 import { canBackToWork, canCloseUnpaid, canReopen, checkTransition, partsReady, reopenStage } from '../domain/stages';
 import type { DecisionVia, Order, OrderItem, SendVia, Stage } from '../domain/types';
-import { syncDiscount } from './discount';
+import { setDiscount, syncDiscount } from './discount';
 import { syncLabourNames } from './labourName';
 import { isCharge } from './labourLine';
 import { AppError } from './errors';
@@ -277,6 +277,22 @@ export async function refuseAll(orderId: string): Promise<'closed' | 'open'> {
 }
 
 /**
+ * «Отменить» of a refusal that closed the job (v1.125, the PC board's list): back on the board with the lines it took — drafts again, as
+ * one refused line comes back — and the discount they had. `were` — the job's lines as they stood before it.
+ */
+export async function undoRefuse(orderId: string, were: OrderItem[]): Promise<void> {
+  const order = await db.orders.get(orderId);
+  if (!order || order.stage !== 'closed') return;
+  const took = were.filter((i) => isAwaitingClient(i) || (i.approvalState === 'draft' && !isDraftGroup(order, i.group)));
+  const off = took.filter((i) => i.kind === 'discount');
+  const n = await restoreFromBin(orderId, took.filter((i) => !off.includes(i)).map((i) => i.id));
+  if (!n) return void (await reopenJob(orderId));
+  if (!off.length) return;
+  const pct = off[0].discountPctBp;
+  await setDiscount(orderId, pct ? { pctBp: pct } : { grossFils: -off.reduce((s, i) => s + itemAmounts(i).gross, 0) }, { quiet: true });
+}
+
+/**
  * The car leaves and the manager takes no money for it — no payment, no debt, nothing in his cash or
  * money book. Either the customer settled with the garage's owner directly (`via: 'owner'` — the manager
  * does not know how; the revenue is still the garage's), or the money will not come at all (warranty,
@@ -478,6 +494,8 @@ export async function restoreLines(items: OrderItem[]): Promise<void> {
   await syncDiscount(items[0].orderId);
   await syncLabourNames(items[0].orderId);
   await ensureFollowUps(items[0].orderId);
+  // v1.129: «Отменить» of a labour charge taken off — wanted on this job again.
+  if (order?.labourOff && items.some((i) => isCharge(i) && !isApart(order, i.group))) await db.orders.update(order.id, { labourOff: undefined });
   await syncStage(items[0].orderId);
 }
 
@@ -512,6 +530,8 @@ export async function restoreFromBin(orderId: string, ids: string[]): Promise<nu
     const offChanged = (followOff?.length ?? 0) !== (job.followOff?.length ?? 0);
     if (deleted.length || offChanged) await db.orders.update(orderId, { ...(deleted.length ? { removedLines: withoutRemoved(job, deleted) } : {}), ...(offChanged ? { followOff: followOff?.length ? followOff : undefined } : {}) });
   });
+  // v1.129 (№150): its labour charge brought back — wanted on this job after all.
+  if (job.labourOff && back.some((l) => isCharge(l.item) && !isApart(job, l.item.group))) await db.orders.update(orderId, { labourOff: undefined });
   await syncDiscount(orderId);
   await syncLabourNames(orderId);
   await ensureFollowUps(orderId);

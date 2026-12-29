@@ -43,7 +43,9 @@ import { startNameSweep } from './services/ai';
 import { startExpenseCats } from './services/expenseCats';
 import { startHeardNotes } from './services/heardNotes';
 import { resumeDiag } from './devtools/diag/resume';
-import { watchDbOnReturn } from './ui/dbLost';
+import { reopenForDb, watchDbOnReturn } from './ui/dbLost';
+import { refilled, syncConfig, syncState } from './services/sync/config';
+import { keepBaseOpen, watchBaseLost } from './services/sync/lost';
 
 /** The Mini App owns vertical swipes inside its webview. Telegram's header still handles dismissal. */
 function prepareTelegramGestures() {
@@ -98,8 +100,15 @@ async function start() {
   } catch {
     // not supported
   }
+  let running = false;
+  // The database dropped by the browser under a paired app (v1.133.1): the page opens again and takes everything from the server.
+  watchBaseLost(() => {
+    // (the write that opened it — a photo just taken — is finished first)
+    if (running) setTimeout(reopenForDb, 2500);
+  });
   try {
     await ensureSeed(i18n.language === 'en' ? 'en' : 'ru');
+    running = true;
   } catch (e) {
     // IndexedDB is unavailable (private mode, blocked site data): the app cannot keep data.
     document.getElementById('root')!.innerHTML =
@@ -120,6 +129,7 @@ async function start() {
   if (__DIAG__) resumeDiag();
   // Запись 08/12: the iPhone drops the database in the background — back in the app, it is asked first.
   watchDbOnReturn();
+  keepBaseOpen();
   // A notification tapped opens its job: listened to from the first moment.
   startPush();
   // What this device writes is heard from the first moment (the reports to the groups and the boss, the customers' pages, a part's
@@ -131,6 +141,12 @@ async function start() {
   await firstScreen();
   // Paired with the garage's server (v0.40): syncing runs by itself from now on.
   startSync();
+  // The data being taken again after a loss: what works on it by itself waits for all of it (v1.133.1).
+  if (syncState().refill) {
+    await refilled();
+    // (disconnected instead — a part of the data is here: nothing starter beside it)
+    if (syncConfig() && !syncState().refill) await ensureSeed(i18n.language === 'en' ? 'en' : 'ru', true);
+  }
   // The garage's WhatsApp by itself (v0.79): reports, the outbox kept here, the suppliers' answers read.
   startWaAutomation();
   startWaAsk();

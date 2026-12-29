@@ -174,7 +174,7 @@ async function seed(page, number, lines, make = 'Nissan', model = 'Urvan') {
 
     // 2. A PC 1440×900, English.
     const desk = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'en-US' });
-    await desk.addInitScript(() => (localStorage.setItem('mygarage.feedback', '0'), localStorage.setItem('mygarage.lang', 'en')));
+    await desk.addInitScript(() => (localStorage.setItem('mygarage.feedback', '0'), localStorage.setItem('mygarage.lang', 'en'), localStorage.getItem('mygarage.deskBoard') ?? localStorage.setItem('mygarage.deskBoard', '{"mode":"cards","looks":3}')));
     const pc = await desk.newPage();
     watch(pc, 'pc');
     await pc.goto(BASE + '#/');

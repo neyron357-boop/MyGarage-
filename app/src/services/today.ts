@@ -200,8 +200,13 @@ export async function markDeclinedOffered(orderId: string): Promise<void> {
 }
 
 /** The customer reminded of tomorrow's booking (or not needed, audit 27/11). */
-export async function markBookingReminded(orderId: string): Promise<void> {
-  await db.orders.update(orderId, { bookingRemindedAt: nowIso() });
+export async function markBookingReminded(orderId: string, said?: string): Promise<void> {
+  // (`said` — the time in the message: it may have been moved since)
+  const o = await db.orders.get(orderId);
+  const of = said ?? o?.bookedFor;
+  // (word of the old time comes late — a phone opened after the new one was said: the last word stays)
+  if (o?.bookingRemindedFor && o.bookingRemindedFor === o.bookedFor && of !== o.bookedFor) return;
+  await db.orders.update(orderId, { bookingRemindedAt: nowIso(), ...(of ? { bookingRemindedFor: of } : {}) });
 }
 
 /** The Mulkiya's expiry told (or not needed, audit 27/11): not again for that day — a new expiry is told again. */

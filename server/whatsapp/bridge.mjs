@@ -21,6 +21,8 @@
  *   GET  /history-state               — each person's chat and WhatsApp's word on its older messages (v0.91.3)
  *   GET  /media?id=                   — a message's file (in parts when asked: a video plays as it comes)
  *   GET  /avatar?id=                  — a chat's picture
+ *   GET  /shot?chat=&id=&by=          — a screenshot of the chat as a phone shows it (v1.131, shot.mjs): at the message or at its
+ *        end, `by` px from there; `{ data (JPEG, base64), by, up, down }` — kept nowhere
  *   POST /send {chat, text, quote}    — a text
  *   POST /file?chat=&name=&caption=&doc=&quote=&voice= — a file (the body is its bytes); voice=1 — a recording, sent as
  *        WhatsApp's own voice message (Opus in Ogg — voice.mjs)
@@ -45,9 +47,10 @@ import { createAskLimit, GONE_MS, PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_M
 import { FORWARD_PARTS, forwardMark, NOT_FORWARDED, PAGE_FORWARD } from './forward.mjs';
 import { flatVideo } from './mp4.mjs';
 import { createOnce } from './once.mjs';
-import { CHAT_ID, chatRow, lastRow, mentionIds, mentionName, MESSAGE_ID, messageRow, phoneOf, sortChats } from './rows.mjs';
+import { CHAT_ID, chatRow, lastRow, mentionIds, mentionName, MESSAGE_ID, messageRow, phoneOf, ser, sortChats } from './rows.mjs';
 import { oggOpus, pageOpusCall } from './voice.mjs';
 import { PAGE_ROUND, PAGE_ROUND_DONE, roundName } from './round.mjs';
+import { createShooter, SHOT } from './shot.mjs';
 
 const { Client, LocalAuth, Location, MessageMedia } = wweb;
 
@@ -184,6 +187,7 @@ function endBrowser(c) {
 
 async function drop(c) {
   if (client === c) client = null;
+  shooter.forget();
   index.clear();
   count();
   try {
@@ -379,7 +383,7 @@ function wire(c) {
   c.on(
     'message_reaction',
     mine(async (r) => {
-      const id = r?.msgId?._serialized;
+      const id = ser(r?.msgId);
       if (!id || !MESSAGE_ID.test(id)) return;
       const m = await within(c.getMessageById(id), 20_000, 'message').catch(() => null);
       if (!m?._data) return;
@@ -860,7 +864,7 @@ const PAGE_HISTORY = async (chatId, limit, before) => {
   return {
     more,
     end: typeof chat.endOfHistoryTransferType === 'number' ? chat.endOfHistoryTransferType : null,
-    rows: msgs.map((m) => ({ id: m.id?._serialized || '', t: (Number(m.t) || 0) * 1000, me: !!m.id?.fromMe, type: m.type || '', text: words(m) })),
+    rows: msgs.map((m) => ({ id: m.id?._serialized || m.id?.$1 || '', t: (Number(m.t) || 0) * 1000, me: !!m.id?.fromMe, type: m.type || '', text: words(m) })),
   };
 };
 
@@ -1160,6 +1164,15 @@ function avatarOf(id) {
   avatarAsked.set(id, p);
   return p;
 }
+
+/* ---------- A screenshot of a chat (v1.131, shot.mjs) ---------- */
+
+const shooter = createShooter({
+  within,
+  log,
+  // A chat opened shows its photos: WhatsApp Web may ask the phone for old ones — no more often than the guard lets it.
+  before: (page) => within(page.evaluate(PAGE_PHONE_GUARD, PHONE_LIMITS, PHONE_WINDOW_MS), 10_000, 'phone guard'),
+});
 
 /* ---------- Sending ---------- */
 
@@ -1722,6 +1735,15 @@ const server = http.createServer(async (req, res) => {
         const abs = await avatarOf(chatParam(url.searchParams.get('id')));
         if (!abs) throw httpError(404, 'no picture');
         return sendBytes(req, res, { abs, mime: 'image/jpeg' });
+      }
+      if (p === '/shot') {
+        const c = need();
+        const chat = chatParam(url.searchParams.get('chat'));
+        const id = String(url.searchParams.get('id') || '');
+        if (id && !MESSAGE_ID.test(id)) throw httpError(400, 'bad message');
+        const by = Math.max(-60_000, Math.min(60_000, Math.round(Number(url.searchParams.get('by')) || 0)));
+        const r = await shooter.take(c.pupPage, { chat, id, by });
+        return sendJson(res, 200, { ok: true, mime: 'image/jpeg', data: r.bytes.toString('base64'), w: SHOT.w * SHOT.scale, h: SHOT.h * SHOT.scale, by: r.by, up: r.up, down: r.down });
       }
       if (p === '/number') {
         const c = need();

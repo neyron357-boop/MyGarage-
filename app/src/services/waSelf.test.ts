@@ -5,7 +5,7 @@ import { muteLocalWrites } from '../db/syncHooks';
 import { dubaiDate, forgetLastNow, shiftDay } from '../domain/dates';
 import type { SelfOp } from '../domain/waSelf';
 import { createCustomer } from './customers';
-import { removeEntry, restoreEntry, updateEntry } from './entries';
+import { removeEntry, restoreEntry, splitExpense, updateEntry } from './entries';
 import { addItem } from './estimate';
 import { approveAll, editInvoice, repriceLine } from './flow';
 import { updateExpense } from './ledger';
@@ -339,6 +339,16 @@ describe('it can always be stopped', () => {
     await saveWaAuto('boss', { to: { chat: '971500000008@c.us', name: 'New boss' } });
     await until(() => queue.length === 0 && waAsks().length === 1);
     expect(waAsks()[0].item).toMatchObject({ chat: '971500000008@c.us', title: 'New boss' });
+  });
+
+  it('v1.132: an expense he was not told of, split — no news of it', async () => {
+    await saveWaAuto('boss', { on: false });
+    const e = await spend();
+    await setSelfMode('boss.expense', 'ask');
+    resetWaAsks();
+    await splitExpense(e.id, [{ method: 'credit', amountFils: 2_000 }, { method: 'cash', amountFils: e.amountFils - 2_000 }], { kind: 'new', name: 'Test Person' });
+    await new Promise((r) => setTimeout(r, 400));
+    expect([waAsks().length, queue.length]).toEqual([0, 0]);
   });
 
   it('could not go — back for a look, with why', async () => {

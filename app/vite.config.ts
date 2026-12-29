@@ -37,6 +37,8 @@ export default defineConfig(({ mode }) => {
   const site = mode === 'site';
   // v1.109: the owner's money app — /owner/ of the same site, with its own worker and icon (scripts/site.cjs puts them in).
   const owner = mode === 'owner';
+  // v1.133: the mechanic's page of the parts — /mechanic/ of the same site; no worker, no lazy parts (src/mechanic).
+  const mechanic = mode === 'mechanic';
   const diag = mode === 'diag';
   const commit = () => {
     try {
@@ -50,7 +52,7 @@ export default defineConfig(({ mode }) => {
   return {
     base: './',
     // The pages' site takes nothing of the app's public folder (its OCR models, cars' photos, icons) — scripts/site.cjs puts in what it needs.
-    ...(site || owner ? { publicDir: false as const } : {}),
+    ...(site || owner || mechanic ? { publicDir: false as const } : {}),
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
       __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
@@ -64,7 +66,7 @@ export default defineConfig(({ mode }) => {
       ...(diag ? [{ name: 'diag-title', transformIndexHtml: (html: string) => html.replace('content="MyGarage" />', 'content="MG Test" />').replace('<title>MyGarage</title>', '<title>MyGarage Test</title>') }] : []),
       // In the single-file preview the PWA plugin stays disabled, but its virtual modules still resolve.
       VitePWA({
-        disable: single || site || owner,
+        disable: single || site || owner || mechanic,
         // A new version is installed in the background and applied when the user taps "Update":
         // never reload in the middle of an intake or a signature.
         registerType: 'prompt',
@@ -123,7 +125,7 @@ export default defineConfig(({ mode }) => {
       {
         name: 'car-page-plain',
         enforce: 'post' as const,
-        transformIndexHtml: { order: 'post' as const, handler: (html: string, ctx: { filename: string }) => (/(car|owner)\.html$/.test(ctx.filename) ? html.replace(/<link rel="manifest"[^>]*>/g, '') : html) },
+        transformIndexHtml: { order: 'post' as const, handler: (html: string, ctx: { filename: string }) => (/(car|owner|mechanic)\.html$/.test(ctx.filename) ? html.replace(/<link rel="manifest"[^>]*>/g, '') : html) },
       },
     ],
     // Pre-bundled at dev-server start: discovered later (on the first PDF) they would reload the page.
@@ -145,6 +147,8 @@ export default defineConfig(({ mode }) => {
         ? { outDir: 'dist-site', chunkSizeWarningLimit: 4000, rollupOptions: { input: { car: fileURLToPath(new URL('./car.html', import.meta.url)) } } }
         : owner
           ? { outDir: 'dist-site/owner', emptyOutDir: true, target: 'safari16', rollupOptions: { input: { owner: fileURLToPath(new URL('./owner.html', import.meta.url)) } } }
+          : mechanic
+            ? { outDir: 'dist-site/mechanic', emptyOutDir: true, target: 'safari15', rollupOptions: { input: { mechanic: fileURLToPath(new URL('./mechanic.html', import.meta.url)) } } }
           : {
           outDir: diag ? 'dist-diag' : 'dist',
           chunkSizeWarningLimit: 4000,

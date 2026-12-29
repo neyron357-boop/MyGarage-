@@ -60,6 +60,7 @@ describe('Today list', () => {
     expect(run([job({ phase: 'wait', waitingSince: '2026-11-12T07:00:00.000Z' })])).toEqual([]);
     expect(run([job({ phase: 'wait', waitingSince: '2026-11-12T05:00:00.000Z' })])).toMatchObject([{ kind: 'answer', late: false }]);
     expect(run([job({ phase: 'wait', waitingSince: '2026-11-10T05:00:00.000Z' })])).toMatchObject([{ kind: 'answer', late: true }]);
+    expect(run([job({ phase: 'booked', waitingSince: '2026-11-10T05:00:00.000Z' })])).toMatchObject([{ kind: 'answer', late: true }]);
     // v0.81: draft lines with no price told, for hours and for days — the job says it itself, «Сегодня» lists nothing.
     const draft = item({ approvalState: 'draft', unitPriceFils: 0, createdAt: '2026-11-12T03:00:00.000Z' });
     expect(run([job({ phase: 'price', stageChangedAt: '2026-11-12T03:00:00.000Z', items: [draft] })])).toEqual([]);

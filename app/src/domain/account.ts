@@ -44,6 +44,8 @@ export interface AccountPayment {
   /** The whole sum (a refund — less than nothing). */
   amountFils: number;
   method: ExpenseMethod;
+  /** From the shop's voucher (v1.127): the money went before. */
+  voucher?: true;
   /** Its receipt («RC-2026-00012»). */
   ref?: string;
   parts: { key: string; amountFils: number }[];

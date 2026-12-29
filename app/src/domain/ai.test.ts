@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detailFix, editDistance, nameFix, onlyTypos, siteOf, vinFill } from './ai';
+import { detailFix, editDistance, nameFix, onlyTypos, siteOf, typosOf, vinFill } from './ai';
 
 const NOW = new Date('2026-11-19T08:00:00Z');
 const VIN = 'JTDBR42E39J016456'; // a Toyota (JT…), model year 2009 (10th: 9)
@@ -63,6 +63,20 @@ describe('a part’s name looked at by the AI', () => {
     // Typed in English: the spelling only; an English name already there stays.
     expect(nameFix('alternater belt', { fixed: 'alternator belt', english: 'ALTERNATOR BELT', isPart: true, confidence: 0.98 }, false)).toEqual({ title: 'ALTERNATOR BELT' });
     expect(nameFix('колодки', { fixed: 'колодки', english: 'BRAKE PADS', isPart: true, confidence: 0.9 }, true)).toEqual({});
+  });
+  it('v1.132 (№156): a word the AI said its own way does not lose the typing mistakes beside it', () => {
+    expect(nameFix('FROMT LOW ARM LEFT AND RIGHT', { fixed: 'FRONT LOWER ARM LEFT AND RIGHT', english: '', isPart: true, confidence: 0.95 }, false)).toEqual({ title: 'FRONT LOW ARM LEFT AND RIGHT' });
+    expect(typosOf('FROMT LOW ARM', 'FRONT LOWER CONTROL ARM')).toBe('FRONT LOW ARM');
+    // Its rewording alone changes nothing; another part is never put for a near one; numbers and short words as typed.
+    expect(typosOf('LOW ARM BUSH BOTH SIDE', 'LOWER ARM BUSH BOTH SIDES')).toBe('LOW ARM BUSH BOTH SIDE');
+    expect(nameFix('low  arm', { fixed: 'lower arm', english: '', isPart: true, confidence: 0.95 }, false)).toEqual({});
+    expect(typosOf('OIL FILTER', 'AIR FILTER HOUSING')).toBe('OIL FILTER');
+    expect(typosOf('TYRE 265/65R17', 'TIRES 265/60R17')).toBe('TYRE 265/65R17');
+    // A side or a place glued to the word is never lost.
+    for (const [typed, said] of [['FRBUMPER CLIPS', 'FRONT BUMPER CLIPS'], ['L/MIRROR COVER', 'LEFT MIRROR COVER'], ['LHDOR HANDLE', 'LEFT DOOR HANDLE'], ['FFENDR LINER', 'FRONT FENDER LINER'], ['DORRH GLASS', 'RIGHT DOOR GLASS'], ['ПБАМПЕР КЛИПСЫ', 'ПЕРЕДНИЙ БАМПЕР КЛИПСЫ']]) expect(typosOf(typed, said)).toBe(typed);
+    expect(typosOf('RFONT MIRORR LOW', 'LOWER FRONT MIRROR')).toBe('FRONT MIRROR LOW');
+    // The manager's own form of a word is not a mistake.
+    expect(typosOf('ФАРА ПЕРЕДНИЙ', 'ПЕРЕДНЯЯ ФАРА В СБОРЕ')).toBe('ФАРА ПЕРЕДНИЙ');
   });
   it('changes nothing it is not sure of, or that is more than a typing mistake', () => {
     expect(nameFix('alternater', { fixed: 'alternator', english: 'ALTERNATOR', isPart: true, confidence: 0.5 }, false)).toEqual({});

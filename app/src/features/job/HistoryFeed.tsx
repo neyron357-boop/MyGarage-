@@ -6,6 +6,7 @@ import {
   IconChevronRight,
   IconCircleDot,
   IconClock,
+  IconFileTypePdf,
   IconHistory,
   IconMicrophone,
   IconNote,
@@ -25,7 +26,7 @@ import { FEED_KINDS, feedCounts, jobFeed, smallSums, type FeedItem, type FeedKin
 import type { HistoryEntry } from '../../domain/jobHistory';
 import { notDraft } from '../../domain/lineGroups';
 import type { JobNote, OrderItem } from '../../domain/types';
-import { invoicePdf, openPdf, versionPdf } from '../../services/documents';
+import { galleryPdf, invoicePdf, openPdf, versionPdf, viewPdf } from '../../services/documents';
 import { loadGallery } from '../../services/jobGallery';
 import { mediaSrc } from '../../services/media';
 import type { OrderBundle } from '../../services/orders';
@@ -389,6 +390,11 @@ export function HistoryFeed({ b, editable, history, suppliers }: { b: OrderBundl
   const onFilm = useCallback((id: string, url: string, round?: boolean) => openFilm(id, at.current.get(id) ?? '', url, round), [openFilm]);
   const onPdf = useCallback((e: HistoryEntry) => void run(async () => openPdf(await (e.what === 'quote' ? versionPdf(e.id) : invoicePdf(e.id)))), [run]);
 
+  const onGalleryPdf = () => {
+    const file = galleryPdf(b.order.id);
+    if (!viewPdf(file, `${t('feed.photos')} · ${b.order.number}`)) void run(async () => openPdf(await file));
+  };
+
   const row = (it: FeedItem) => {
     if (it.k === 'entry') return <EntryRow key={it.id} e={it.e} suppliers={suppliers} onPdf={onPdf} onShots={onShots} />;
     if (it.k === 'small')
@@ -434,11 +440,20 @@ export function HistoryFeed({ b, editable, history, suppliers }: { b: OrderBundl
       <div className="hf" ref={root} aria-label={t('job.tab.notes')} data-picking={kit.picking || undefined}>
         {strip.length > 0 && (
           <section className="hf-media" data-feed-media={media!.length}>
-            <button type="button" className="hf-head hf-media-open" onClick={() => setGallery(true)} data-gallery-open>
-              {t('feed.media')}
-              <span className="hf-count">{media!.length}</span>
-              <IconChevronRight size={16} stroke={2.2} aria-hidden />
-            </button>
+            <div className="hf-media-head">
+              <button type="button" className="hf-head hf-media-open" onClick={() => setGallery(true)} data-gallery-open>
+                {t('feed.media')}
+                <span className="hf-count">{media!.length}</span>
+                <IconChevronRight size={16} stroke={2.2} aria-hidden />
+              </button>
+              {/* v1.135 (note №161): all the photos in one file */}
+              {photos.length > 0 && (
+                <button type="button" className="hf-head hf-media-pdf" aria-label={t('feed.pdf')} onClick={onGalleryPdf} data-gallery-pdf={photos.length}>
+                  <IconFileTypePdf size={18} stroke={1.8} aria-hidden />
+                  PDF
+                </button>
+              )}
+            </div>
             <div className="hf-strip" style={{ '--cols': cols } as React.CSSProperties}>
               {strip.map((m, i) => {
                 const lastOne = rest > 0 && i === strip.length - 1;

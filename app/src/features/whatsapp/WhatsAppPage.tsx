@@ -1,7 +1,7 @@
 import { ActionIcon, Button, Group, Kbd, Loader, Menu, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { allowWaNotices, setWaAlerts, useWaAlerts } from './waAlerts';
-import { IconBrandWhatsapp, IconBriefcase, IconCar, IconHome, IconPinFilled, IconPinnedOff, IconChevronLeft, IconCircle, IconCircleCheckFilled, IconCloudOff, IconListCheck, IconSearch, IconStarFilled, IconTag, IconTool, IconArchive, IconBell, IconCopy, IconDotsVertical, IconExternalLink, IconLayoutColumns, IconVolume, IconMessageCircle, IconMessagePlus, IconPhone, IconPin, IconPlus, IconServer, IconSettings, IconTruck, IconUser, IconUserPlus, IconUsers, IconVolumeOff, IconX, type Icon } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconBriefcase, IconCar, IconHome, IconPinFilled, IconPinnedOff, IconChevronLeft, IconCircle, IconCircleCheckFilled, IconCloudOff, IconListCheck, IconSearch, IconStarFilled, IconTag, IconTool, IconArchive, IconBell, IconCopy, IconDotsVertical, IconExternalLink, IconLayoutColumns, IconVolume, IconMessageCircle, IconMessagePlus, IconPhone, IconPin, IconPlus, IconScreenshot, IconServer, IconSettings, IconTruck, IconUser, IconUserPlus, IconUsers, IconVolumeOff, IconX, type Icon } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ZamCorner } from '../zam/ZamCorner';
@@ -49,6 +49,7 @@ import { useTabMove } from '../../ui/tabMove';
 import { setWaFolders, useWaFolders } from '../../ui/waTabs';
 import { CustomerModal } from '../customers/forms';
 import { SupplierSheet } from '../parts/Suppliers';
+import { askShot } from './ChatQuick';
 import { ChatThread } from './ChatThread';
 import type { QuickFor } from './ChatQuick';
 import { dropDeskList, keepDeskList, useWaDeskKeys } from './waKeys';
@@ -1537,6 +1538,11 @@ export function WhatsAppPage() {
                         >
                           <IconCar size={21} stroke={1.9} />
                         </button>
+                        {ready && s.status?.shot && (
+                          <button type="button" className="wa-icon-btn tap" aria-label={t('wa.shot.title')} title={t('wa.shot.title')} onClick={() => askShot(chatId)} data-wa-head-shot>
+                            <IconScreenshot size={21} stroke={1.9} />
+                          </button>
+                        )}
                         <button type="button" className="wa-icon-btn tap" aria-label={t('wa.pane.search')} data-active={side === 'search' || undefined} onClick={() => setSide(side === 'search' ? null : 'search')} data-wa-head-search>
                           <IconSearch size={20} stroke={2} />
                         </button>

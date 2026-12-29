@@ -1,5 +1,6 @@
 import { db } from '../db/db';
 import { paperOf } from '../domain/paperLines';
+import { wholePurchases } from '../domain/expenseParts';
 import { dubaiDate } from '../domain/dates';
 import {
   guessJob,
@@ -243,7 +244,7 @@ export async function scanReceipt(file: File): Promise<ReceiptScan> {
   // Read on the phone but not proven (and no AI to read it): not recorded — the sheet opens with it, to be looked at.
   if (!sure) return { costed: 0, failed: 'unsure', read, fields, others: [] };
   // The same paper recorded before (v1.18.3, audit Д8): its expense, not a second one.
-  const twin = (await db.expenses.where('date').equals(fields.date).toArray()).find((e) => sameReceipt(fields, e));
+  const twin = wholePurchases(await db.expenses.where('date').equals(fields.date).toArray()).find((e) => sameReceipt(fields, e));
   if (twin) return { costed: 0, failed: 'twin', twinId: twin.id, read, fields, others: [] };
   // Fuel, food, anything but parts or a contractor's work: which category is the manager's call — the sheet, filled in.
   if (fields.kind !== 'parts' && fields.kind !== 'service') return { costed: 0, failed: 'kind', read, fields, others: [] };

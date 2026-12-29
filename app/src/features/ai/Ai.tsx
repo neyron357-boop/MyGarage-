@@ -30,7 +30,9 @@ export function AiLineWork({ itemId }: { itemId: string }) {
   const name = useAiWorking(`name:${itemId}`);
   // v1.33: its description looked at too
   const detail = useAiWorking(`detail:${itemId}`);
-  if (!name && !detail) return null;
+  // v1.130: how long the work takes (the labour charge)
+  const time = useAiWorking(`labour-time:${itemId}`);
+  if (!name && !detail && !time) return null;
   return (
     <span style={{ marginLeft: 6 }} className="fade-enter ai-line-work">
       <AiMark size={17} busy label={t('ai.working')} />

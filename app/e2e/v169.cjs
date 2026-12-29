@@ -123,9 +123,9 @@ const count = (page, table) => page.evaluate(async (t) => (await (await import('
           const added = await page.evaluate(async () => {
             const { db } = await import('/src/db/db.ts');
             const all = await db.items.toArray();
-            return all.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).find((i) => !i.autoLabour);
+            return all.sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')).find((i) => !i.autoLabour && !i.follow);
           });
-          check((await count(page, 'items')) > before && !added?.unitPriceFils && !added?.unitGrossFils, `${view} З2: the chip's line has no price (${added?.titleEn || added?.titleRu} · ${added?.unitPriceFils ?? 0})`);
+          check((await count(page, 'items')) > before && (!!added?.histPrice || (!added?.unitPriceFils && !added?.unitGrossFils)), `${view} З2: the chip's line has no price — but a service's own, by the nearest car (v1.73) (${added?.titleEn || added?.titleRu} · ${added?.unitPriceFils ?? 0})`);
         } else check(false, `${view} З2: no chips of frequent work to try`);
 
         // З3 — «Отчёт» of a job in work, no invoice yet

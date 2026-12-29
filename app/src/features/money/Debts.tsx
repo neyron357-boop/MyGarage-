@@ -1,5 +1,5 @@
 import { Box, Button, Group, Modal, Stack, Text } from '@mantine/core';
-import { IconBrandWhatsapp, IconCalendarCheck, IconCalendarDollar, IconCalendarMonth, IconCash, IconChevronDown, IconClockDollar, IconFileInvoice, IconFileTypePdf, IconFileZip, IconLock, IconReceipt, IconTrash, IconUser, IconUserDollar } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconCalendarCheck, IconCalendarDollar, IconCalendarMonth, IconCash, IconChevronDown, IconClockDollar, IconFileInvoice, IconFileTypePdf, IconFileZip, IconLock, IconReceipt, IconTicket, IconTrash, IconUser, IconUserDollar } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { TFunction } from 'i18next';
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -9,13 +9,16 @@ import { db } from '../../db/db';
 import { daysBetween, dubaiDate, formatDate, monthLong } from '../../domain/dates';
 import { accountDue, billingOf, byMonths, creditMonths, creditSince, debtorLateDays, monthMoved, overdue, payDayOf, shopBeside, spread, type Creditor, type DebtJob, type DebtMonth, type Debtor } from '../../domain/debts';
 import { creditEntry } from '../../domain/ledger';
+import { pickOf } from '../../domain/lenders';
+import type { VoucherHolder } from '../../domain/voucher';
 import { keepTogether, NBSP } from '../../domain/nbsp';
 import { expenseNoteLine } from '../../domain/paperLines';
 import { formatAed } from '../../domain/money';
 import { formatPhone } from '../../domain/phone';
 import { formatPlate } from '../../domain/plates';
 import type { Customer, ExpenseCategory, PayMethod } from '../../domain/types';
-import { companyDebtOf, loadCreditors, loadCustomerMonths, loadDebtors, payCredit, paySupplier, type CompanyDebt } from '../../services/debts';
+import { companyDebtOf, loadCreditors, loadCustomerMonths, loadDebtors, payCredit, type CompanyDebt } from '../../services/debts';
+import { loadVouchers, payOver, takeFromVoucher, undoPayments } from '../../services/vouchers';
 import { openWhatsApp } from '../../services/messages';
 import { debtInvoicesZip, debtorsPdf } from '../../services/debtDocs';
 import { openPdf } from '../../services/documents';
@@ -41,6 +44,7 @@ import { ExpenseSeller } from './ExpenseSeller';
 import { OwePaperSheet } from './OwePaper';
 import { Proofs } from './Proofs';
 import { EntryWritten } from './WrittenAt';
+import { VoucherList, VoucherOffer, VoucherTaken } from './Vouchers';
 import { ExpenseOwedTo, LenderSheet } from './OwedTo';
 import { SignField, type SignFieldHandle } from './PaidSign';
 import { StatementSheet } from './Statement';
@@ -403,14 +407,16 @@ export function CompanyDebtList({ list, cats, onOpen }: { list: CompanyDebt[]; c
  * oldest first — for a person, where each was bought — and the ones paid off already under them; «Оплата» — one sum to
  * him, spread over his credits the oldest first; WhatsApp; a person's name and phone («Контакт»).
  */
-const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onContact, onPaper }: { c: Creditor<CompanyDebt>; catName: (id: string) => string; onOpen: (expenseId: string) => void; onPay: (c: Creditor<CompanyDebt>, month?: string) => void; onContact: (c: Creditor<CompanyDebt>) => void; onPaper: (key: string) => void }) {
+const CreditorCard = memo(function CreditorCard({ c, voucher, catName, onOpen, onPay, onContact, onPaper }: { c: Creditor<CompanyDebt>; /** Our money he keeps (v1.127). */ voucher?: VoucherHolder; catName: (id: string) => string; onOpen: (expenseId: string) => void; onPay: (c: Creditor<CompanyDebt>, month?: string) => void; onContact: (c: Creditor<CompanyDebt>) => void; onPaper: (key: string) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [past, setPast] = useState(false);
+  const { run, busy } = useAction();
   const small = usePhone();
   const phone = c.phone;
+  const setOff = Math.min(voucher?.leftFils ?? 0, c.leftFils);
   // A credit says where it was bought when the seller is not who is owed (a person; v1.111 — another supplier who paid).
   const where = (e: CompanyDebt['expense']) => shopBeside(e, c) ?? '';
   // v0.62: credits of two months or more — by month (a supplier's monthly statement); a month's row pays that month.
@@ -450,6 +456,28 @@ const CreditorCard = memo(function CreditorCard({ c, catName, onOpen, onPay, onC
           </Group>
         }
       />
+      {/* He keeps our money and we owe him: set one off against the other (v1.127) — in sight, folded or not. */}
+      {setOff > 0 && (
+        <Box px="md" pb="sm">
+          <Button
+            variant="light"
+            color="teal"
+            fullWidth
+            loading={busy}
+            leftSection={<IconTicket size={19} />}
+            data-voucher-use={setOff}
+            onClick={() =>
+              void run(async () => {
+                const took = await takeFromVoucher(c.credits.map((d) => d.expense.id));
+                haptic('success');
+                undoToast(`${t('voucher.done', { sum: formatAed(setOff) })} · ${c.name}`, t('common.undo'), () => void undoPayments(took));
+              })
+            }
+          >
+            {`${t('voucher.title')} · ${t('voucher.use', { sum: formatAed(setOff) })}`}
+          </Button>
+        </Box>
+      )}
       <Fold open={open} lazy>
         <FirstRows rows={months.length > 1
           ? months.flatMap((m) => [
@@ -615,7 +643,8 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
                   subtitle={[shopBeside(d.expense, c) ?? '', expenseNoteLine(d.expense) ?? ''].filter(Boolean).join(' · ') || undefined}
                   right={
                     <Text size="sm" className="tnum">
-                      <Money fils={p.amountFils} size="sm" /> <span className="chip-note">{t('debt.ofTotal', { sum: formatAed(d.leftFils) })}</span>
+                      <Money fils={p.amountFils} size="sm" />
+                      {p.amountFils < d.leftFils && <> <span className="chip-note">{t('debt.ofTotal', { sum: formatAed(d.leftFils) })}</span></>}
                     </Text>
                   }
                 />
@@ -623,6 +652,7 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
             })}
           </List>
         )}
+        <OverToVoucher fils={(amount ?? 0) - c.leftFils} />
         <Group gap="xs">
           <DayPill value={date} onChange={setDate} />
         </Group>
@@ -633,13 +663,11 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
           color="red"
           leftSection={<IconCash size={20} />}
           loading={busy}
-          disabled={!amount || amount > c.leftFils}
+          disabled={!amount}
           onClick={() =>
             run(async () => {
-              const paid = await paySupplier(
-                c.credits.map((d) => d.expense.id),
-                { amountFils: amount ?? 0, method, date, first, signature: sign.current?.blob() },
-              );
+              // (over what is owed — our money stays with him: a voucher, v1.127)
+              const paid = await payOver(pickOf(c), { amountFils: amount ?? 0, method, date, first, signature: sign.current?.blob() });
               haptic('success');
               onClose();
               undoCredit(t, paid.map((p) => p.id), amount ?? 0, method);
@@ -652,6 +680,20 @@ function SupplierPaySheet({ c, months: start, opened, onClose }: { c: Creditor<C
         </Button>
       </Stack>
     </Modal>
+  );
+}
+
+/** More given than is owed (v1.127): what stays with him as our voucher — said before the tap. */
+function OverToVoucher({ fils }: { fils: number }) {
+  const { t } = useTranslation();
+  if (!(fils > 0)) return null;
+  return (
+    <Group gap={8} wrap="nowrap" data-over-voucher={fils}>
+      <IconTicket size={19} color="var(--mantine-color-teal-6)" aria-hidden />
+      <Text size="sm" fw={600} c="green.7">
+        {t('voucher.over', { sum: formatAed(fils) })}
+      </Text>
+    </Group>
   );
 }
 
@@ -670,7 +712,7 @@ function undoCredit(t: TFunction, ids: string[], fils: number, method: PayMethod
 }
 
 /** What the garage owes, by whom: a card per seller or person; a credit owed to nobody yet as its own row. */
-export function CreditorList({ creditors, loose, cats, onOpen }: { creditors: Creditor<CompanyDebt>[]; loose: CompanyDebt[]; cats?: ExpenseCategory[]; onOpen: (expenseId: string) => void }) {
+export function CreditorList({ creditors, loose, vouchers, cats, onOpen }: { creditors: Creditor<CompanyDebt>[]; vouchers?: VoucherHolder[]; loose: CompanyDebt[]; cats?: ExpenseCategory[]; onOpen: (expenseId: string) => void }) {
   const catName = useCategoryName(cats);
   const [pay, setPay] = useState<{ c: Creditor<CompanyDebt>; months: string[] } | null>(null);
   const [contact, setContact] = useState<Creditor<CompanyDebt> | null>(null);
@@ -679,7 +721,7 @@ export function CreditorList({ creditors, loose, cats, onOpen }: { creditors: Cr
     <>
       <Stack gap="md" className="debt-cards">
         {creditors.map((c) => (
-          <CreditorCard key={c.key} c={c} catName={catName} onOpen={onOpen} onPay={(c, month) => setPay({ c, months: month ? [month] : [] })} onContact={setContact} onPaper={setPaper} />
+          <CreditorCard key={c.key} c={c} voucher={vouchers?.find((v) => v.key === c.key)} catName={catName} onOpen={onOpen} onPay={(c, month) => setPay({ c, months: month ? [month] : [] })} onContact={setContact} onPaper={setPaper} />
         ))}
         {loose.length > 0 && <CompanyDebtList list={loose} cats={cats} onOpen={onOpen} />}
       </Stack>
@@ -699,7 +741,10 @@ export function CreditorList({ creditors, loose, cats, onOpen }: { creditors: Cr
 export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string; opened: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const { run, busy } = useAction();
-  const data = useLiveQuery(async () => ({ d: (await companyDebtOf(expenseId)) ?? null, cats: await db.expenseCategories.toArray() }), [expenseId]);
+  const data = useLiveQuery(async () => {
+    const [d, owe, cats] = await Promise.all([companyDebtOf(expenseId), loadCreditors(), db.expenseCategories.toArray()]);
+    return { d: d ?? null, cats, to: owe.creditors.find((c) => c.credits.some((x) => x.expense.id === expenseId)) };
+  }, [expenseId]);
   const catName = useCategoryName(data?.cats);
   const [amount, setAmount] = useState<number>();
   const [method, setMethod] = useState<PayMethod>('cash');
@@ -709,11 +754,13 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
   const left = data?.d?.leftFils;
   // The whole remainder is offered once, when the sheet opens (a part is typed over it). After a payment the sheet closes
   // (v1.18.3, audit Д4: it stayed with the rest typed in — a second tap paid again).
-  const offered = useRef(false);
+  // Not touched — it follows what is left (v1.127: a voucher taken off here, and closing asked «Закрыть без сохранения?»).
+  const offered = useRef<number | null>(null);
   useEffect(() => {
-    if (left === undefined || offered.current) return;
-    offered.current = true;
-    setAmount(left > 0 ? left : undefined);
+    if (left === undefined) return;
+    const was = offered.current;
+    offered.current = left;
+    setAmount((a) => (was === null || (a ?? 0) === Math.max(0, was) ? (left > 0 ? left : undefined) : a));
   }, [left]);
   const d = data?.d;
   const title = d ? [catName(d.expense.categoryId), d.expense.vendor].filter(Boolean).join(' · ') : t('debt.company');
@@ -762,7 +809,7 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
             <Box>
               <div className="group-title">{t('debt.payments')}</div>
               <List animate>
-                {d.paid.map((p) => (
+                {d.paid.map((p) => p.voucherId ? <VoucherTaken key={p.id} p={p} /> : (
                   <ListRow
                     key={p.id}
                     chevron
@@ -783,7 +830,10 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
           )}
           {d.leftFils > 0 ? (
             <>
+              <VoucherOffer expenseId={expenseId} onDone={onClose} />
               <MoneyInput label={t('common.amount')} value={amount} onChange={setAmount} big />
+              {/* Over this purchase: the others owed to the same one first, the rest — our voucher with him (v1.127). */}
+              {data.to && <OverToVoucher fils={(amount ?? 0) - data.to.leftFils} />}
               <Group gap="xs">
                 <DayPill value={date} onChange={setDate} />
               </Group>
@@ -797,13 +847,14 @@ export function CreditSheet({ expenseId, opened, onClose }: { expenseId: string;
                   color="red"
                   leftSection={<IconCash size={20} />}
                   loading={busy}
-                  disabled={!amount || amount > d.leftFils}
+                  disabled={!amount || (amount > d.leftFils && !data.to)}
                   onClick={() =>
                     run(async () => {
-                      const p = await payCredit(expenseId, { amountFils: amount ?? 0, method, date, signature: sign.current?.blob() });
+                      const input = { amountFils: amount ?? 0, method, date, signature: sign.current?.blob() };
+                      const paid = data.to && input.amountFils > d.leftFils ? await payOver(pickOf(data.to), { ...input, first: [expenseId] }) : [await payCredit(expenseId, input)];
                       haptic('success');
                       onClose();
-                      undoCredit(t, [p.id], amount ?? 0, method);
+                      undoCredit(t, paid.map((p) => p.id), amount ?? 0, method);
                     })
                   }
                   data-pay-credit
@@ -855,8 +906,8 @@ export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
     );
   const sw = useTabSwipe(DEBT_TABS, side, setSide, onEdge);
   const data = useScreenLiveQuery(async () => {
-    const [debtors, owe, cats] = await Promise.all([loadDebtors(), loadCreditors(), db.expenseCategories.toArray()]);
-    return { debtors, owe, cats };
+    const [debtors, owe, cats, vouchers] = await Promise.all([loadDebtors(), loadCreditors(), db.expenseCategories.toArray(), loadVouchers()]);
+    return { debtors, owe, cats, vouchers };
   }, []);
   const [credit, setCredit] = useState<string | null>(null);
   const desk = !usePhone();
@@ -918,7 +969,10 @@ export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
               </span>
               <Money fils={owe} c={owe ? 'orange.7' : undefined} fw={700} roll />
             </div>
-            {owing ? <CreditorList creditors={data.owe.creditors} loose={data.owe.loose} cats={data.cats} onOpen={setCredit} /> : <EmptyState icon={IconClockDollar} title={t('debt.companyNone')} />}
+            <Stack gap="md">
+              <VoucherList holders={data.vouchers} />
+              {owing ? <CreditorList creditors={data.owe.creditors} loose={data.owe.loose} vouchers={data.vouchers} cats={data.cats} onOpen={setCredit} /> : !data.vouchers.length && <EmptyState icon={IconClockDollar} title={t('debt.companyNone')} />}
+            </Stack>
           </section>
         </div>
         <SheetFor value={credit}>{(id, o) => <CreditSheet expenseId={id} opened={o} onClose={() => setCredit(null)} />}</SheetFor>
@@ -999,10 +1053,11 @@ export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
               {t('debt.noneHint')}
             </EmptyState>
           )
-        ) : owing ? (
-          <CreditorList creditors={data.owe.creditors} loose={data.owe.loose} cats={data.cats} onOpen={setCredit} />
         ) : (
-          <EmptyState icon={IconClockDollar} title={t('debt.companyNone')} />
+          <Stack gap="md">
+            <VoucherList holders={data.vouchers} />
+            {owing ? <CreditorList creditors={data.owe.creditors} loose={data.owe.loose} vouchers={data.vouchers} cats={data.cats} onOpen={setCredit} /> : !data.vouchers.length && <EmptyState icon={IconClockDollar} title={t('debt.companyNone')} />}
+          </Stack>
         )}
       </div>
       <SheetFor value={credit}>{(id, o) => <CreditSheet expenseId={id} opened={o} onClose={() => setCredit(null)} />}</SheetFor>

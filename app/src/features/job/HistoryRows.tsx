@@ -22,6 +22,7 @@ import {
   IconPackage,
   IconPencil,
   IconPercentage,
+  IconPhoto,
   IconPlus,
   IconReceiptRefund,
   IconRotate,
@@ -66,6 +67,7 @@ const ICON: Record<HistoryWhat, Icon> = {
   repriced: IconTag,
   revised: IconPencil,
   answerUndone: IconArrowBackUp,
+  answerShot: IconPhoto,
   done: IconCheck,
   undone: IconX,
   unconfirmed: IconArchive,
@@ -187,6 +189,8 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
       return { main: names, more: e.change ? changeWords(e.change, t, lang, suppliers).join(' · ') : undefined };
     case 'repriced':
       return { main: t('jobHistory.repriced', { name: names }), more: typeof e.from === 'number' && typeof e.to === 'number' ? `${aed(e.from)} → ${aed(e.to)}` : undefined };
+    case 'answerShot':
+      return { main: t('jobHistory.answerShot') };
     case 'answerUndone':
       return { main: t('jobHistory.answerUndone') };
     case 'revised':

@@ -174,9 +174,9 @@ async function seed(page) {
     await pc.goto(BASE + '#/diagnostics');
     await pc.locator('table').waitFor({ timeout: 20000 });
     await pc.waitForTimeout(500);
-    check((await pc.locator('tbody tr').count()) === 4, 'PC: four rows in the table');
+    check((await pc.locator('tbody tr[data-row]').count()) === 4, 'PC: four rows in the table');
     await pc.screenshot({ path: `${OUT}/06-pc-list.png` });
-    await pc.locator('tbody tr').first().click();
+    await pc.locator('tbody tr[data-row]').first().click();
     await pc.locator('[data-scan-head]').waitFor({ timeout: 10000 });
     await pc.waitForTimeout(500);
     const mainBox = await pc.locator('[data-scan-main]').boundingBox();

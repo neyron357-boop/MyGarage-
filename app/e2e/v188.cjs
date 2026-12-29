@@ -78,7 +78,7 @@ async function launch() {
     check((await sideW()) < 70, '#68: the menu a strip by default', await sideW());
     check((await p.locator('.desk-side [data-route="/notes"], .desk-side [data-route="/snaps"]').count()) === 0, '#72, #73: no «Заметки», no «Снимки» in the menu');
     check((await p.locator('.desk-side [data-route="/whatsapp"]').count()) === 1, '… WhatsApp still in it');
-    check((await p.locator('.dboard-modes .dboard-tab').count()) === 2 && (await p.locator('.dboard-tab[data-mode="canvas"]').count()) === 0, '#71: «Карточки», «Список» — no «Холст»');
+    check((await p.locator('.dboard-modes .dboard-tab').count()) === 3 && (await p.locator('.dboard-tab[data-mode="canvas"]').count()) === 0, '#71: «Карточки», «Список», «Список и машина» (v1.125) — no «Холст»');
     await p.screenshot({ path: path.join(OUT, 'pc-board-strip.png') });
     await p.locator('[data-side-toggle]').click();
     await settle(400);

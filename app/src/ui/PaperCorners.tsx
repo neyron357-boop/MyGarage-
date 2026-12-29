@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import type { Pt, Quad } from '../domain/paperScan';
 import { cardUrl } from '../services/media';
 import { useHistoryLayer } from './historyLayer';
+import { soundUrl } from './pictureLoad';
 
 /*
  * «Края» (v1.67.1): the sheet's four corners on the photo, set by a person when the scan found them wrong (a white receipt on a white
@@ -75,7 +76,7 @@ export function PaperCorners({
 
   useEffect(() => {
     let alive = true;
-    void cardUrl(photoId).then((u) => alive && u && setSrc(u));
+    void soundUrl(() => cardUrl(photoId)).then((u) => alive && u && setSrc(u));
     return () => {
       alive = false;
     };

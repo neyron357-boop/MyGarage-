@@ -1,11 +1,13 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
+import { wholePurchases } from '../domain/expenseParts';
+import { sameReceipt } from '../domain/receipt';
 import { dubaiDate, onDubaiDay, shiftDay } from '../domain/dates';
 import { withEntries } from '../domain/ledger';
 import { jobProfit } from '../domain/profit';
 import { addDebtPayment, companyDebtOf, loadCompanyDebts, loadDebtJobs, payCredit } from './debts';
-import { removeEntry, restoreEntry, updateEntry } from './entries';
+import { canSplitExpense, removeEntry, restoreEntry, splitExpense, undoSplitExpense, updateEntry } from './entries';
 import { addItem } from './estimate';
 import { approveAll, closeUnpaid, leaveOnDebt } from './flow';
 import { addIncome, loadLedger, setOpeningBalances } from './ledger';
@@ -13,7 +15,7 @@ import { voidExpense } from './legacyVoid';
 import { addCashMovement, addExpense, addPayment, cashState, closeCashDay, createDebt, paySalary, quickInvoice } from './money';
 import { bundleAmountDue, changeStage, checkIn, loadOrderBundle } from './orders';
 import { payOutsource, setOutsource } from './parts';
-import { addProofs } from './proofs';
+import { addProofs, proofsOf } from './proofs';
 import { ensureSeed } from './seed';
 
 /*
@@ -532,5 +534,66 @@ describe('the second review (v0.23.1)', () => {
   it('no day after today', async () => {
     const i = await addIncome({ category: 'sales', amountFils: 1_000, method: 'cash' });
     await expect(updateEntry({ source: 'income', id: i.id }, { date: shiftDay(dubaiDate(), 1) })).rejects.toMatchObject({ code: 'err.futureDate' });
+  });
+});
+
+describe('v1.132 (№158): an expense recorded already, split — a part of it from one’s own pocket', () => {
+  const bought = async () => addExpense({ date: dubaiDate(), categoryId: await cat('parts'), amountFils: 23_100, vatFils: 1_100, vendor: 'Made Up Parts', method: 'cash' });
+
+  it('231 in cash, 20 of it owed to a person: the till is 20 fuller, he is owed 20, the sum and the VAT as they were; «Отменить» — all back', async () => {
+    const e = await bought();
+    expect(await cash()).toBe(100_000 - 23_100);
+    const back = await splitExpense(e.id, [{ method: 'credit', amountFils: 2_000 }, { method: 'cash', amountFils: 21_100 }], { kind: 'new', name: 'Test Person' });
+    expect(await cash()).toBe(100_000 - 21_100);
+    const all = (await db.expenses.toArray()).filter((x) => x.splitId === e.id);
+    expect(all).toHaveLength(2);
+    const [own, owed] = [all.find((x) => x.id === e.id)!, all.find((x) => x.id !== e.id)!];
+    expect([own.method, own.amountFils, own.lenderId]).toEqual(['cash', 21_100, undefined]);
+    expect([owed.method, owed.amountFils, owed.vendor, owed.date, owed.createdAt]).toEqual(['credit', 2_000, 'Made Up Parts', e.date, e.createdAt]);
+    expect(own.vatFils + owed.vatFils).toBe(1_100);
+    expect((await db.lenders.get(owed.lenderId!))!.name).toBe('Test Person');
+    expect((await companyDebtOf(owed.id))!.leftFils).toBe(2_000);
+    // split once: not again
+    expect(await canSplitExpense(e.id)).toBe(false);
+    await undoSplitExpense(back);
+    expect(await db.expenses.count()).toBe(1);
+    const now = (await db.expenses.get(e.id))!;
+    expect([now.amountFils, now.vatFils, now.method, now.splitId]).toEqual([23_100, 1_100, 'cash', undefined]);
+    expect(await cash()).toBe(100_000 - 23_100);
+  });
+
+  it('the receipt goes with each part; «Отменить» — one photo again; the same receipt photographed again is known by its whole sum', async () => {
+    const e = await addExpense({ date: dubaiDate(), categoryId: await cat('parts'), amountFils: 23_100, vatFils: 1_100, vendor: 'Made Up Parts', method: 'cash', receipt: new Blob(['paper'], { type: 'image/jpeg' }) });
+    const back = await splitExpense(e.id, [{ method: 'credit', amountFils: 2_000 }, { method: 'cash', amountFils: 21_100 }], { kind: 'new', name: 'Test Person' });
+    const [photo] = await proofsOf(back.added[0]);
+    expect(photo.slot).toBe('receipt');
+    expect((await db.expenses.get(back.added[0]))!.receiptMediaId).toBe(photo.id);
+    expect(photo.id).not.toBe(e.receiptMediaId);
+    const [whole] = wholePurchases(await db.expenses.toArray());
+    expect([whole.id, whole.amountFils]).toEqual([e.id, 23_100]);
+    expect(sameReceipt({ date: e.date, amountFils: 23_100, vendor: 'Made Up Parts' }, whole)).toBe(true);
+    await undoSplitExpense(back);
+    expect((await db.media.toArray()).map((m) => m.id)).toEqual([e.receiptMediaId]);
+    expect(await db.mediaBlobs.count()).toBe(1);
+  });
+
+  it('a day already counted follows; his 20 given back — «Отменить» of the split is refused, nothing lost', async () => {
+    const e = await bought();
+    const c = await closeCashDay(76_900);
+    const back = await splitExpense(e.id, [{ method: 'credit', amountFils: 2_000 }, { method: 'cash', amountFils: 21_100 }], { kind: 'new', name: 'Test Person' });
+    expect((await db.cashClosings.get(c.id))!.cashOutFils).toBe(21_100);
+    await payCredit(back.added[0], { method: 'cash', amountFils: 2_000, date: dubaiDate() });
+    await expect(undoSplitExpense(back)).rejects.toThrow();
+    expect((await db.expenses.toArray()).filter((x) => x.splitId === e.id)).toHaveLength(2);
+  });
+
+  it('refused: parts that do not add up, a contractor’s pay, a credit paid towards — and nothing is written', async () => {
+    const e = await bought();
+    await expect(splitExpense(e.id, [{ method: 'credit', amountFils: 2_000 }, { method: 'cash', amountFils: 21_000 }])).rejects.toThrow();
+    expect(await db.expenses.count()).toBe(1);
+    const k = await addExpense({ date: dubaiDate(), categoryId: await cat('parts'), amountFils: 5_000, vatFils: 0, vendor: 'Made Up Parts', method: 'credit' });
+    expect(await canSplitExpense(k.id)).toBe(true);
+    await payCredit(k.id, { method: 'cash', amountFils: 1_000, date: dubaiDate() });
+    expect(await canSplitExpense(k.id)).toBe(false);
   });
 });

@@ -1,0 +1,240 @@
+{
+ "page": "ПК: доска и заказ",
+ "rows": [
+  {
+   "title": "Доска",
+   "boards": [
+    "pc-board",
+    "pc-board-hover",
+    "pc-board-list",
+    "pc-board-list-hover",
+    "pc-board-step",
+    "pc-board-debts",
+    "pc-board-archive",
+    "pc-ai-notice",
+    "pc-update-bar",
+    "pc-board-empty"
+   ]
+  },
+  {
+   "title": "Машина на доске",
+   "boards": [
+    "pc-board-menu",
+    "pc-board-queue",
+    "pc-board-view",
+    "pc-board-delete",
+    "pc-board-undo"
+   ]
+  },
+  {
+   "title": "Меню, поиск, клавиши",
+   "boards": [
+    "pc-side-open",
+    "pc-new-menu",
+    "pc-nav-menu",
+    "pc-appearance",
+    "pc-tip",
+    "pc-keys",
+    "pc-palette",
+    "pc-palette-found",
+    "pc-search",
+    "pc-tabs",
+    "pc-select-translate"
+   ]
+  },
+  {
+   "title": "Новый заказ",
+   "boards": [
+    "pc-new-order",
+    "pc-new-order-filled",
+    "pc-new-order-known",
+    "pc-new-order-inwork",
+    "pc-new-order-name",
+    "pc-new-order-later",
+    "pc-new-order-draft"
+   ]
+  },
+  {
+   "title": "Экран рядом и большой монитор",
+   "boards": [
+    "pc-twin",
+    "pc-twin-orders",
+    "pc-twin-new",
+    "pc-board-wide",
+    "pc-job-wide",
+    "pc-twin-wide"
+   ]
+  },
+  {
+   "title": "Заказ — чей ход",
+   "boards": [
+    "pc-job",
+    "pc-job-booked",
+    "pc-job-look",
+    "pc-job-price-missing",
+    "pc-job-price",
+    "pc-job-wait",
+    "pc-job-pay",
+    "pc-job-out",
+    "pc-job-debt",
+    "pc-job-closed"
+   ]
+  },
+  {
+   "title": "Приложение подсказывает",
+   "boards": [
+    "pc-job-answer",
+    "pc-job-pay-shot",
+    "pc-job-from-chat",
+    "pc-job-turns",
+    "pc-job-stock",
+    "pc-job-check-prices",
+    "pc-job-not-gone"
+   ]
+  },
+  {
+   "title": "Вкладки и действия заказа",
+   "boards": [
+    "pc-job-notes",
+    "pc-notes-write",
+    "pc-notes-pick",
+    "pc-notes-forward",
+    "pc-job-expenses",
+    "pc-job-more",
+    "pc-job-status",
+    "pc-job-locked",
+    "pc-job-show"
+   ]
+  },
+  {
+   "title": "Добавить и цена",
+   "boards": [
+    "pc-add-line",
+    "pc-add-line-typed",
+    "pc-add-line-price",
+    "pc-add-line-batch",
+    "pc-price",
+    "pc-price-typed",
+    "pc-price-one"
+   ]
+  },
+  {
+   "title": "Карточка позиции",
+   "boards": [
+    "pc-line",
+    "pc-line-labour",
+    "pc-line-service",
+    "pc-line-agreed",
+    "pc-line-more",
+    "pc-line-hover",
+    "pc-line-menu"
+   ]
+  },
+  {
+   "title": "Позиция — поставщик и предложения",
+   "boards": [
+    "pc-line-supplier",
+    "pc-line-offers",
+    "pc-line-bought",
+    "pc-line-catalogs",
+    "pc-diagram-mark",
+    "pc-line-return"
+   ]
+  },
+  {
+   "title": "Несколько позиций и группы",
+   "boards": [
+    "pc-job-pick",
+    "pc-group-add",
+    "pc-job-groups",
+    "pc-group",
+    "pc-job-choice",
+    "pc-group-move",
+    "pc-job-draft",
+    "pc-job-discount",
+    "pc-job-bin",
+    "pc-job-undo"
+   ]
+  },
+  {
+   "title": "Клиент, машина, механик",
+   "boards": [
+    "pc-job-customer",
+    "pc-job-driver",
+    "pc-job-docs",
+    "pc-plate",
+    "pc-job-vin",
+    "pc-vin-read",
+    "pc-job-odometer",
+    "pc-job-complaint",
+    "pc-job-mechanic"
+   ]
+  },
+  {
+   "title": "День, напоминания, сообщения",
+   "boards": [
+    "pc-job-due",
+    "pc-job-remind",
+    "pc-job-day",
+    "pc-job-duplicate",
+    "pc-job-report",
+    "pc-job-owner",
+    "pc-job-refuse"
+   ]
+  },
+  {
+   "title": "Поставщики и закупка",
+   "boards": [
+    "pc-suppliers-ask",
+    "pc-suppliers-asked",
+    "pc-send-later",
+    "pc-buy-price",
+    "pc-buy",
+    "pc-buy-owner",
+    "pc-wa-confirm",
+    "pc-buy-ok",
+    "pc-buy-confirm",
+    "pc-job-buying"
+   ]
+  },
+  {
+   "title": "Смета и инвойс",
+   "boards": [
+    "pc-job-line-check",
+    "pc-quote-send",
+    "pc-quote-send-text",
+    "pc-quote-options",
+    "pc-pdf",
+    "pc-client-link",
+    "pc-job-done",
+    "pc-invoice",
+    "pc-invoice-discount",
+    "pc-invoice-send",
+    "pc-job-amend"
+   ]
+  },
+  {
+   "title": "Оплата и выдача",
+   "boards": [
+    "pc-prepay",
+    "pc-payment",
+    "pc-payment-change",
+    "pc-payment-debt",
+    "pc-handed-over",
+    "pc-payment-refund",
+    "pc-job-delete"
+   ]
+  },
+  {
+   "title": "Фото и Job card",
+   "boards": [
+    "pc-gallery",
+    "pc-photo",
+    "pc-claim",
+    "pc-jobcard",
+    "pc-jobcard-point",
+    "pc-jobcard-pdf"
+   ]
+  }
+ ]
+}

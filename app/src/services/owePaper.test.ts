@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { forgetLastNow } from '../domain/dates';
 import { fitsCaption } from '../domain/docMessage';
+import { loadDebtPayments } from './account';
 import { loadCreditors, payCredit, paySupplier } from './debts';
 import { addExpense } from './money';
 import { checkIn } from './orders';
@@ -33,6 +34,7 @@ async function pdfPages(blob: Blob): Promise<string[]> {
   return pages;
 }
 
+const money2 = (fils: number) => (fils / 100).toFixed(2);
 const at = (iso: string) => vi.setSystemTime(new Date(`${iso}:00+04:00`));
 const cat = async (code: string) => (await db.expenseCategories.where('code').equals(code).first())!.id;
 /** A real JPEG (the e2e's invented car picture), a byte of its own each time: another photo, another file. */
@@ -101,11 +103,13 @@ describe('the garage’s debt for the owner', () => {
     await keep(f.pdf.blob, 'creditor');
     expect([f.missing, f.pdf.filename]).toEqual([0, 'Payment due - Test Payer - 05-03-2027.pdf']);
     const pages = await pdfPages(f.pdf.blob);
-    expect(pages.length).toBe(2);
+    // (v1.126, №148: how it came to this — a page of its own here)
+    expect(pages.length).toBe(3);
+    expect(pages[1]).toContain('Payment history');
     for (const s of ['Payment due', 'We owe', 'Test Payer', '362.40', '150.00', '212.40 AED', 'FRONT BRAKE PADS ×2', 'BRAKE FLUID', 'Invoice #5550101', 'Bought at Star Spares, paid by Test Payer', 'Open purchases', 'Paid towards them', `For job №${job.number} · Toyota Camry · Dubai A 11111 · Ahmed Saleh`, 'OIL PUMP', 'by taxi', 'Invoice total 168.10', 'Paid 05/03/2027 · Cash', '− 150.00', 'Left to pay 18.10'])
       expect(pages[0]).toContain(s);
     // the invoice itself on its page, under its number and sum; no word of the one that is missing
-    expect(pages[1]).toContain('Invoice #5550101 · 194.30');
+    expect(pages[2]).toContain('Invoice #5550101 · 194.30');
     expect(pages.join(' ')).not.toMatch(/no invoice|missing|[а-яё]/i);
   }, 60_000);
 
@@ -227,6 +231,30 @@ describe('the garage’s debt for the owner', () => {
     expect(v.tiles.map((x) => x.label)).toEqual(['Invoice total', 'Paid', 'Left to pay']);
   });
 
+  it('the history (№148): what was bought, what was paid, what was left after each — a purchase paid off too', async () => {
+    const { pump } = await purchases();
+    at('2027-03-05T12:00');
+    await payCredit(pump.id, { amountFils: 10_000, method: 'cash', date: '2027-03-05' });
+    at('2027-03-06T12:00');
+    await payCredit(pump.id, { amountFils: 6_810, method: 'transfer', date: '2027-03-06' });
+    const [c] = (await loadCreditors()).creditors;
+    const d = (await loadOwe({ key: c.key }))!;
+    expect(d.paper.rows).toHaveLength(1);
+    expect(oweView(d).history!.rows.map((r) => [r.date, r.value, r.left])).toEqual([
+      ['03/03/2027', '+ 194.30', '194.30'],
+      ['04/03/2027', '+ 168.10', '362.40'],
+      ['05/03/2027', '− 100.00', '262.40'],
+      ['06/03/2027', '− 68.10', '194.30'],
+    ]);
+    const { pdf } = await oweFile(d);
+    await keep(pdf.blob, 'history');
+    const text = (await pdfPages(pdf.blob)).join(' ');
+    expect(text).toContain('Payment history');
+    expect(text).toContain('Bought on credit 362.40 · paid 168.10 · left 194.30');
+    // one purchase alone — its own box says its payments
+    expect((await loadOwe({ expenseId: d.paper.rows[0].id }))!.ledger).toBeUndefined();
+  });
+
   it('a long account: the message is as long as a file’s words may be, the rest are in the file', async () => {
     const parts = await cat('parts');
     for (let i = 0; i < 16; i++) {
@@ -263,5 +291,100 @@ describe('the garage’s debt for the owner', () => {
     await payCredit(april.id, { amountFils: 5_000, method: 'cash', date: '2027-04-04' });
     expect(await loadOwe({ expenseId: april.id })).toBeUndefined();
     expect((await loadOwe({ key: c.key }))!.paper.rows).toHaveLength(1);
+  });
+
+  it('the purchases of a period (№149): paid off or not — when, what for, how much, how it was paid; as «Платежи» say it', async () => {
+    const { pump } = await purchases();
+    const parts = await cat('parts');
+    const to = { kind: 'lender' as const, id: 'len1', name: 'Test Payer' };
+    // The prices of its positions and the VAT come to its sum: 100.00 + 2 × 20.00 + 7.00.
+    at('2027-03-10T10:00');
+    const priced = await addExpense({ date: '2027-03-10', categoryId: parts, amountFils: 14_700, vatFils: 700, method: 'credit', vendor: 'Star Spares', owedTo: to, note: '#4401', lines: [{ name: 'AC HOSE', qty: 1, unitFils: 10_000 }, { name: 'O-RING', qty: 2, unitFils: 2_000 }] });
+    at('2027-04-02T10:00');
+    await addExpense({ date: '2027-04-02', categoryId: parts, amountFils: 5_000, vatFils: 0, method: 'credit', owedTo: to, note: 'taxi' });
+    const all = (await loadCreditors()).creditors[0];
+    // Everything of March paid: two at once in April, the rest in March.
+    at('2027-03-11T10:00');
+    await payCredit(priced.id, { amountFils: 14_700, method: 'card', date: '2027-03-11' });
+    at('2027-04-03T10:00');
+    await paySupplier(all.credits.filter((x) => x.expense.date < '2027-04-01').map((x) => x.expense.id), { amountFils: 36_240, method: 'cash', date: '2027-04-03' });
+    const march = { from: '2027-03-01', to: '2027-03-31', by: 'invoice' as const };
+    const d = (await loadOwe({ key: all.key, period: march }))!;
+    const v = oweView(d);
+    expect([v.title, v.period, v.to!.label]).toEqual(['Purchases on credit', { label: 'Purchases of', days: '01/03/2027 – 31/03/2027' }, 'Bought on credit from']);
+    expect(v.tiles.map((x) => [x.label, x.value, x.sub])).toEqual([['Bought on credit', '509.40', '3 purchases'], ['Paid', '509.40', '2 payments'], ['Left to pay', '0.00', undefined]]);
+    expect(v.sum).toEqual({ label: 'Paid in full', value: '509.40 AED', good: true });
+    expect(v.settled).toBeUndefined();
+    const rows = v.groups[0].rows;
+    expect(rows.map((r) => [r.items[0], r.left, r.state!.text, r.part!.paid.map((x) => [x.text, x.value, x.sub])])).toEqual([
+      ['FRONT BRAKE PADS ×2', '194.30', 'Paid', [['Paid 03/04/2027 · Cash', '− 194.30', 'part of 362.40 paid at once for several purchases']]],
+      ['OIL PUMP', '168.10', 'Paid', [['Paid 03/04/2027 · Cash', '− 168.10', 'part of 362.40 paid at once for several purchases']]],
+      ['AC HOSE', '147.00', 'Paid', [['Paid 11/03/2027 · Card', '− 147.00', undefined]]],
+    ]);
+    expect(rows.map((r) => [r.prices, r.vat?.value])).toEqual([[undefined, undefined], [undefined, undefined], [['100.00', '40.00'], '7.00']]);
+    expect(v.history!.rows.map((r) => [r.value, r.left])).toEqual([['+ 194.30', '194.30'], ['+ 168.10', '362.40'], ['+ 147.00', '509.40'], ['− 147.00', '362.40'], ['− 362.40', '0.00']]);
+    expect(oweText(d).split('\n').slice(0, 4)).toEqual(['🧾 *Bought on credit: Test Payer · 01/03/2027 – 31/03/2027*', 'Bought 509.40 · paid 509.40 · left 0.00', '', expect.stringMatching(/^• 03\/03\/2027 · #5550101 .* — 194\.30 · paid$/)]);
+    const f = await oweFile(d);
+    await keep(f.pdf.blob, 'period');
+    expect(f.pdf.filename).toBe('Purchases on credit - Test Payer - 01-03-2027 to 31-03-2027.pdf');
+    const text = (await pdfPages(f.pdf.blob)).join(' ');
+    for (const s of ['Purchases on credit', 'AC HOSE', 'VAT', '7.00', 'Paid in full 509.40 AED', 'Invoice #5550101 · 194.30']) expect(text).toContain(s);
+    expect(text).not.toMatch(/taxi 5|Total to pay|[а-яё]/i);
+
+    // The screen says the same, by either switch.
+    for (const by of ['invoice', 'payment'] as const)
+      for (const [from, to] of [['2027-03-01', '2027-03-31'], ['2027-04-01', '2027-04-30'], ['2000-01-01', '2027-04-30']]) {
+        const page = await loadDebtPayments('owe', from, to, by);
+        const paper = (await loadOwe({ key: all.key, period: { from, to, by } }))!;
+        expect(page.bought!.map((b) => b.expense.id).sort()).toEqual(paper.paper.rows.map((r) => r.id).sort());
+        expect(page.rows.every((r) => r.bought!.expense.id === r.parts[0].key && !!r.entry)).toBe(true);
+        expect(page.bought!.every((b) => !!b.entry)).toBe(true);
+        const o = page.owners.find((x) => x.key === all.key)!;
+        if (by === 'payment') {
+          expect(oweView(paper).tiles[1].sub).toBe(`${money2(o.paidFils)} in these days`);
+          expect(oweText(paper).split('\n')[0]).toContain(`Paid to Test Payer: ${money2(o.paidFils)} AED`);
+        } else {
+          expect([money2(o.paidFils), money2(o.leftFils)]).toEqual([oweView(paper).tiles[1].value, oweView(paper).tiles[2].value]);
+        }
+      }
+    const april = (await loadDebtPayments('owe', '2027-04-01', '2027-04-30', 'payment')).bought!;
+    expect(april.map((b) => [b.what, b.number, b.shop, b.car, b.leftFils])).toEqual([
+      ['OIL PUMP', '#90317', 'Moon Motors', undefined, 0],
+      ['FRONT BRAKE PADS ×2 +1', '#5550101', 'Star Spares', 'Toyota Camry · Dubai A 11111', 0],
+    ]);
+    // By payments: a purchase paid in the period, whenever it was bought; all time — from the first of them.
+    expect(oweView((await loadOwe({ key: all.key, period: { from: '2000-01-01', to: '2027-04-30', by: 'payment' } }))!).period).toEqual({ label: 'Paid towards in', days: '11/03/2027 – 30/04/2027' });
+    // Still owed: said so; nothing bought in the days — no paper.
+    const april2 = oweView((await loadOwe({ key: all.key, period: { from: '2027-04-01', to: '2027-04-30', by: 'invoice' } }))!);
+    expect([april2.groups[0].rows[0].state, april2.sum]).toEqual([{ text: 'Not paid', good: false }, { label: 'Total to pay', value: '50.00 AED' }]);
+    expect(await loadOwe({ key: all.key, period: { from: '2027-02-01', to: '2027-02-28', by: 'invoice' } })).toBeUndefined();
+    expect(pump.id).toBeTruthy();
+  }, 60_000);
+
+  it('a period: one purchase paid twice over does not pay for another — what is owed is owed', async () => {
+    const parts = await cat('parts');
+    at('2027-03-03T10:00');
+    const buy = (note: string) => addExpense({ date: '2027-03-03', categoryId: parts, amountFils: 10_000, vatFils: 0, method: 'credit', vendor: 'Star Spares', note });
+    const twice = await buy('hoses');
+    await buy('belt');
+    const p = await payCredit(twice.id, { amountFils: 10_000, method: 'cash', date: '2027-03-03' });
+    await db.creditPayments.add({ ...p, id: 'twice' });
+    const [c] = (await loadCreditors()).creditors;
+    const d = (await loadOwe({ key: c.key, period: { from: '2027-03-01', to: '2027-03-31', by: 'invoice' } }))!;
+    const v = oweView(d);
+    expect([v.tiles.map((x) => x.value), v.sum]).toEqual([['200.00', '100.00', '100.00'], { label: 'Total to pay', value: '100.00 AED' }]);
+    expect(oweText(d)).toContain('left 100.00');
+  });
+
+  it('a period: half paid at the shop — on credit is the rest, the invoice’s sum said beside it', async () => {
+    const parts = await cat('parts');
+    at('2027-03-03T10:00');
+    await addExpense({ date: '2027-03-03', categoryId: parts, amountFils: 30_000, vatFils: 0, method: 'cash', vendor: 'Star Spares', note: '#77', parts: [{ method: 'cash', amountFils: 20_000 }, { method: 'credit', amountFils: 10_000 }] });
+    const [c] = (await loadCreditors()).creditors;
+    await payCredit(c.credits[0].expense.id, { amountFils: 4_000, method: 'cash', date: '2027-03-03' });
+    const v = oweView((await loadOwe({ key: c.key, period: { from: '2027-03-01', to: '2027-03-31', by: 'invoice' } }))!);
+    expect(v.tiles.map((x) => x.value)).toEqual(['100.00', '40.00', '60.00']);
+    const [r] = v.groups[0].rows;
+    expect([r.left, r.state, r.sub.at(-1), r.part!.paid.map((x) => x.value)]).toEqual(['100.00', { text: 'left 60.00', good: false }, 'Part of an invoice for 300.00 · 200.00 more paid at purchase', ['− 40.00']]);
   });
 });

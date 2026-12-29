@@ -44,6 +44,8 @@ async function launch() {
   for (const scheme of ['light', 'dark']) {
     const ctx = await browser.newContext({ viewport: { width: 1920, height: 1014 }, deviceScaleFactor: 1, locale: 'ru-RU', colorScheme: scheme });
     await ctx.addInitScript(() => localStorage.setItem('mygarage.feedback', '0'));
+    // (v1.125: the board opens as «Список и машина» — this one looks at the cards)
+    await ctx.addInitScript(() => localStorage.getItem('mygarage.deskBoard') ?? localStorage.setItem('mygarage.deskBoard', '{"mode":"cards","looks":3}'));
     const p = await ctx.newPage();
     watch(p);
     await p.goto(BASE + '#/');

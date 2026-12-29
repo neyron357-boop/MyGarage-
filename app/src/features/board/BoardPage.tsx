@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack } from '@mantine/core';
-import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconArrowRight, IconChevronRight, IconX, IconCar, IconExternalLink, IconLayoutColumns, IconLayoutKanban, IconListNumbers, IconPlus, IconUserDollar } from '@tabler/icons-react';
+import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconArrowRight, IconChevronRight, IconX, IconCar, IconCloudDownload, IconExternalLink, IconLayoutColumns, IconLayoutKanban, IconListNumbers, IconPlus, IconUserDollar } from '@tabler/icons-react';
 import { boardMatches } from '../../domain/boardSearch';
 import { jobOpenedAt } from '../../ui/recentJobs';
 import { SearchResults } from '../search/SearchPage';
@@ -46,6 +46,7 @@ import { QueueSheet } from './QueueSheet';
 import { queueFirst, queueRanks } from '../../domain/workQueue';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { useMoreRows } from '../../ui/moreRows';
+import { useSync } from '../../services/sync/config';
 import { ZamCorner } from '../zam/ZamCorner';
 import { MoreButton } from '../../ui/MoreButton';
 import { useLongPress } from '../../ui/longPress';
@@ -228,6 +229,10 @@ function DeskArchive({ jobs, byHand, covers, onBack }: { jobs: Job[]; byHand: Se
  */
 export function BoardPage() {
   const { t } = useTranslation();
+  const sync = useSync();
+  // The garage's data being taken again after a loss (v1.133.1) — or not given: this device is cut off, the app too old.
+  const filling = !!sync.config && !!sync.state.refill;
+  const cutOff = filling ? sync.state.lastError : undefined;
   const lang = useLang();
   const navigate = useNavigate();
   const { run } = useAction();
@@ -513,18 +518,24 @@ export function BoardPage() {
         {findBar}
         <Box mt="xl">
           <EmptyState
-            icon={IconLayoutKanban}
-            title={t('board.emptyTitle')}
-            action={
+            icon={filling ? IconCloudDownload : IconLayoutKanban}
+            title={t(!filling ? 'board.emptyTitle' : cutOff ? `sync.err.${cutOff}` : 'board.filling')}
+            action={filling && !cutOff ? undefined : cutOff ? (
+              <Button variant="default" onClick={() => navigate('/settings?tab=data')}>
+                {t('sync.title')}
+              </Button>
+            ) : (
               <Group justify="center">
                 <Button leftSection={<IconPlus size={18} />} data-route={'/orders/new'} onClick={() => navigate('/orders/new')}>
                   {t('nav.newOrder')}
                 </Button>
-                <Button variant="default" data-route={'/settings?tab=data'} onClick={() => navigate('/settings?tab=data')}>
-                  {t('board.tryDemo')}
-                </Button>
+                {!sync.config && (
+                  <Button variant="default" data-route={'/settings?tab=data'} onClick={() => navigate('/settings?tab=data')}>
+                    {t('board.tryDemo')}
+                  </Button>
+                )}
               </Group>
-            }
+            )}
           />
         </Box>
         {mobile && (

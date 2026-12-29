@@ -129,6 +129,26 @@ export async function jobCardPdf(orderId: string): Promise<PdfFile> {
 }
 
 /**
+ * The job's photos in one file (v1.135, note №161; pdf/gallery.tsx): all the gallery has now, videos apart. Not stored: it changes with
+ * every shot.
+ */
+export function galleryPdf(orderId: string): Promise<PdfFile> {
+  // (closed and asked again while it is being made: the same one, not the photos read twice)
+  const made = galleries.get(orderId);
+  if (made) return made;
+  const file = (async () => {
+    const [{ loadOrderBundle }, { loadGallery }, { renderGallery }] = await Promise.all([import('./orders'), import('./jobGallery'), import('../pdf/gallery')]);
+    const b = await loadOrderBundle(orderId);
+    if (!b) throw new AppError('err.notFound');
+    // (in English, as the garage's papers are: the parts' names too)
+    return { blob: await renderGallery(b, await loadGallery(b, 'en')), filename: documentFileName(`Photos ${b.order.number}`, b.vehicle) };
+  })().finally(() => galleries.delete(orderId));
+  galleries.set(orderId, file);
+  return file;
+}
+const galleries = new Map<string, Promise<PdfFile>>();
+
+/**
  * Quotation of the job's current lines (quick path). Not stored: it changes with the lines. v1.45 (#40): `group` — that group's lines
  * (the tab it was printed from), «Quotation 419-2».
  */
@@ -370,4 +390,12 @@ export async function openPdf(file: PdfFile): Promise<void> {
     URL.revokeObjectURL(url);
     await downloadBlob(file.blob, file.filename);
   } else setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
+}
+
+/** «Parts confirmation report» (v1.133, pdf/partsReport.tsx): what the garage's server has on record of these parts, nothing else. Not stored. */
+export async function partsReportPdf(orderId: string, parts: string[]): Promise<PdfFile> {
+  const order = await db.orders.get(orderId);
+  if (!order) throw new AppError('err.notFound');
+  const { renderPartsReport } = await import('../pdf/partsReportJob');
+  return { blob: await renderPartsReport(orderId, parts), filename: documentFileName(`Parts confirmation ${order.number}`, await carOf(orderId)) };
 }

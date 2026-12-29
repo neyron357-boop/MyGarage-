@@ -8,12 +8,14 @@ import { dubaiDate, dubaiTime } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
 import { clock, minutesOf } from '../../domain/notify';
 import type { Lang } from '../../domain/types';
+import { eveFits } from '../../domain/remind';
 import { waAutoOf, type WaAuto } from '../../domain/waAuto';
-import { canBeSelf, chatOf, modeOf, opOfKey, ruleOf, SCAN_WAIT, SELF_GROUPS, SELF_OPS, SELF_OVERS, SELF_SUMS, selfWaits, type SelfGroup, type SelfMode, type SelfOp, type WaSelf } from '../../domain/waSelf';
+import { canBeSelf, chatOf, isRemind, modeOf, opOfKey, REMIND_MAX, ruleOf, SCAN_WAIT, SELF_GROUPS, SELF_OPS, SELF_OVERS, SELF_SUMS, selfWaits, type SelfGroup, type SelfMode, type SelfOp, type WaSelf } from '../../domain/waSelf';
+import { waitingReminds } from '../../services/remindSelf';
 import { getSettings } from '../../services/settings';
-import { retrySend, saveWaAuto, setSelfMode, setSelfRule } from '../../services/waAuto';
+import { retrySend, saveWaAuto, setClients, setSelfMode, setSelfRule } from '../../services/waAuto';
 import { dropOutbox, goNowWa, outboxStatus } from '../../services/waOutbox';
-import { SELF_SIGN } from '../../services/waSelf';
+import { keepRemind, SELF_SIGN } from '../../services/waSelf';
 import { waCan, type OutboxFace } from '../../services/whatsapp';
 import { FormRow, List, ListRow, PageHeader, PageSkeleton, RowGroup, ScrollTabs, TimeField } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
@@ -27,7 +29,8 @@ import { OP_LABEL, OP_META, sampleOf } from './waOps';
  * «WhatsApp → Автоматизация» (v0.79, the user: «все эти внедрения — с возможностями самостоятельных настроек»). v1.122 (the owner,
  * 24/12: «хорошая детальная настройка, которую я сам могу отрегулировать и поставить на те операции, на которых я хочу»): three pages.
  * «Отправка» — by whom it goes to, each operation with its mode («Выкл · Проверяю · Авто», a tap — its own rules and what the message
- * looks like), one switch that stops all of «Авто», the quiet hours, what waits to go and what went. «Чтение» — what the AI reads off the
+ * looks like), one switch that stops all of «Авто», the quiet hours, what waits to go and what went; v1.124 — the customers' reminders
+ * among them («Проверяю» — «Зам», as before), with the hours customers are written to. «Чтение» — what the AI reads off the
  * chats. «Поставщики» — the requests and their answers. Kept with the garage's settings (every device the same).
  */
 
@@ -71,7 +74,7 @@ function Stack({ label, children }: { label: string; children: ReactNode }) {
 
 type Tab = 'send' | 'read' | 'suppliers';
 const TABS: Tab[] = ['send', 'read', 'suppliers'];
-type ToGroup = Exclude<SelfGroup, 'client'>;
+type ToGroup = Exclude<SelfGroup, 'client' | 'remind'>;
 
 const RowIcon = ({ icon: I, color }: { icon: Icon; color: string }) => (
   <span className="row-icon" style={{ background: `var(--mantine-color-${color}-6)` }} aria-hidden>
@@ -88,8 +91,13 @@ function useSpan() {
 /** The words of WhatsApp (*bold*) as they look there. */
 const Words = ({ text }: { text: string }) => <>{text.split(/(\*[^*\n]+\*)/).map((x, i) => (/^\*[^*\n]+\*$/.test(x) ? <b key={i}>{x.slice(1, -1)}</b> : x))}</>;
 
+interface Garage {
+  name?: string;
+  googleMapsUrl?: string;
+}
+
 /** What the message looks like, with the settings as they are. */
-function Sample({ s, op }: { s: WaAuto; op: SelfOp }) {
+function Sample({ s, op, garage }: { s: WaAuto; op: SelfOp; garage?: Garage }) {
   const { t } = useTranslation();
   const files = [
     op.startsWith('client.') && s.client.photos > 0 && t('wa.auto.photos'),
@@ -98,7 +106,7 @@ function Sample({ s, op }: { s: WaAuto; op: SelfOp }) {
     op === 'boss.expense' && s.boss.photo && t('wa.auto.receipt'),
     op === 'boss.daily' && 'PDF · Excel',
   ].filter(Boolean);
-  const text = sampleOf(s, op, dubaiDate());
+  const text = sampleOf(s, op, dubaiDate(), garage);
   return (
     <div className="wa-auto-sample" data-wa-sample>
       {files.length > 0 && <span className="wa-auto-sample-file">{files.join(' · ')}</span>}
@@ -114,13 +122,24 @@ const shownMode = (s: WaAuto, op: SelfOp, can: boolean): SelfMode => {
 };
 
 /** One operation: not sent · looked at first · by itself — and its rules once it goes by itself. */
-function OpSheet({ s, op, can, opened, onClose, content }: { s: WaAuto; op: SelfOp; /** Its chat may get it without a look (domain/waSelf.ts). */ can: boolean; opened: boolean; onClose: () => void; /** Its own part of the message (the receipt's photo, the PDF). */ content?: ReactNode }) {
+function OpSheet({ s, op, can, opened, onClose, content, garage }: { s: WaAuto; op: SelfOp; garage?: Garage; /** Its chat may get it without a look (domain/waSelf.ts). */ can: boolean; opened: boolean; onClose: () => void; /** Its own part of the message (the receipt's photo, the PDF). */ content?: ReactNode }) {
   const { t } = useTranslation();
   const { run } = useAction();
   const span = useSpan();
   const mode = shownMode(s, op, can);
   const rule = ruleOf(s, op);
   const set = (patch: Parameters<typeof setSelfRule>[1]) => void run(() => setSelfRule(op, patch));
+  const remind = isRemind(op);
+  // (known to be an older server — not one that is away)
+  const old = useWaSel((x) => !!x.status && !x.status.until);
+  // (what lies there now is the person's: «Авто» writes only of what comes due after it)
+  const [left, setLeft] = useState(0);
+  useEffect(() => {
+    if (!remind || !opened) return;
+    let on = true;
+    void waitingReminds().then((n) => on && setLeft(n[op] ?? 0), () => undefined);
+    return () => void (on = false);
+  }, [remind, opened, op, mode]);
   const block = (label: string, chips: ReactNode) => (
     <div>
       <Text size="sm" fw={500} mb={6}>
@@ -140,11 +159,11 @@ function OpSheet({ s, op, can, opened, onClose, content }: { s: WaAuto; op: Self
               haptic('light');
               void run(() => setSelfMode(op, v as SelfMode));
             }}
-            data={(['off', 'ask', 'self'] as const).map((v) => ({ value: v, label: t(`wa.auto.mode.${v}`), disabled: v === 'self' && !can }))}
+            data={(remind ? (['ask', 'self'] as const) : (['off', 'ask', 'self'] as const)).map((v) => ({ value: v, label: t(`wa.auto.mode.${v}`), disabled: v === 'self' && !can }))}
             data-wa-op-mode={mode}
           />
           <Text size="sm" c="dimmed" ta="center" mt={8} data-wa-op-hint>
-            {t(!can && mode !== 'off' ? 'wa.auto.groupChat' : mode === 'self' && s.self.paused ? 'wa.auto.paused' : `wa.auto.modeHint.${mode}`)}
+            {[remind && op === 'remind.booking' && mode === 'self' && !s.self.paused && (old || !eveFits(s, dubaiDate())) ? t(old ? 'wa.auto.remind.server' : 'wa.auto.remind.noRoom') : t(!can && mode !== 'off' ? 'wa.auto.groupChat' : mode === 'self' && s.self.paused ? 'wa.auto.paused' : `wa.auto.${remind ? 'remind.hint' : 'modeHint'}.${mode}`), left > 0 && t('wa.auto.remind.left', { n: left })].filter(Boolean).join(' · ')}
           </Text>
         </div>
         {mode === 'self' && (
@@ -155,13 +174,14 @@ function OpSheet({ s, op, can, opened, onClose, content }: { s: WaAuto; op: Self
               <div className="ios-group">
                 {/* (a receipt off the camera waits a while for its job to be picked) */}
                 {op === 'boss.expense' && <On label={t('wa.auto.noJob')} hint={rule.noJob ? t('wa.auto.in', { t: span(Math.max(rule.wait, SCAN_WAIT)) }) : undefined} value={rule.noJob} onChange={(v) => set({ noJob: v })} mark="self-nojob" />}
-                {s.self.from !== s.self.to && <On label={t('wa.auto.night')} value={rule.night} onChange={(v) => set({ night: v })} mark="self-night" />}
+                {remind && <On label={t('wa.auto.remind.company')} value={rule.company} onChange={(v) => set({ company: v })} mark="self-company" />}
+                {!remind && s.self.from !== s.self.to && <On label={t('wa.auto.night')} value={rule.night} onChange={(v) => set({ night: v })} mark="self-night" />}
               </div>
             )}
           </>
         )}
         {mode !== 'off' && content && <div className="ios-group">{content}</div>}
-        {mode !== 'off' && block(t('wa.auto.sample'), <Sample s={s} op={op} />)}
+        {mode !== 'off' && block(t('wa.auto.sample'), <Sample s={s} op={op} garage={garage} />)}
       </Col>
     </Modal>
   );
@@ -226,12 +246,13 @@ function Queue() {
                 right={
                   q.state === 'failed' || q.state === 'queued' || held ? (
                     <span className="wa-queue-actions">
-                      {(q.state === 'failed' || waits || held) && (
+                      {/* (a customer's reminder that did not go is in «Зам», written from there as things are now) */}
+                      {((q.state === 'failed' && !(op && isRemind(op))) || waits || held) && (
                         <ActionIcon variant="light" size={36} radius="xl" aria-label={t(q.state === 'failed' ? 'wa.gate.retry' : 'wa.auto.sendNow')} onClick={() => void run(async () => (await (q.state !== 'failed' ? goNowWa(q.key) : retrySend(q.key)), load()))} data-wa-queue-now>
                           {q.state === 'failed' ? <IconRefresh size={17} /> : <IconSend size={17} />}
                         </ActionIcon>
                       )}
-                      <ActionIcon variant="light" color="red" size={36} radius="xl" aria-label={t('common.delete')} onClick={() => void run(async () => (await dropOutbox(q.key), load()))} data-wa-queue-drop>
+                      <ActionIcon variant="light" color="red" size={36} radius="xl" aria-label={t('common.delete')} onClick={() => void run(async () => (await dropOutbox(q.key), op && isRemind(op) && keepRemind({ key: q.key, customerId: q.key.split(':')[2], at: Date.now(), off: true }), load()))} data-wa-queue-drop>
                         <IconTrash size={17} />
                       </ActionIcon>
                     </span>
@@ -254,7 +275,7 @@ export function WaAutoPage() {
   const [params, setParams] = useSearchParams();
   const tab: Tab = TABS.find((x) => x === params.get('tab')) ?? 'send';
   const canPlace = useWaSel((s) => !!s.status?.placeAsk);
-  const data = useScreenLiveQuery(async () => ({ s: waAutoOf((await getSettings()).waAuto), groups: (await db.customers.toArray()).filter((c) => c.waGroup && !c.archivedAt) }), []);
+  const data = useScreenLiveQuery(async () => ({ s: waAutoOf((await getSettings()).waAuto), garage: await getSettings().then(({ name, googleMapsUrl }): Garage => ({ name, googleMapsUrl })), groups: (await db.customers.toArray()).filter((c) => c.waGroup && !c.archivedAt) }), []);
   const [picking, setPicking] = useState<{ section: ToGroup; then?: SelfOp } | null>(null);
   const [op, setOp] = useState<SelfOp | null>(null);
   const [content, setContent] = useState<SelfGroup | null>(null);
@@ -273,19 +294,23 @@ export function WaAutoPage() {
       <TimeField value={clock(s.self[key])} onSave={(v) => save('self', { [key]: minutesOf(v)! } as Partial<WaSelf>)} aria-label={label} data-wa-self-time={key} />
     </FormRow>
   );
+  const { clients } = s.self;
   /** How an operation goes, in a line: «через 2 мин · до 1,000 AED». */
   const ruleLine = (o: SelfOp) => {
     const r = ruleOf(s, o);
+    if (isRemind(o)) return modeOf(s, o) !== 'self' || s.self.paused ? undefined : o === 'remind.booking' ? t(eveFits(s, dubaiDate()) ? 'wa.auto.remind.eve' : 'wa.auto.remind.noRoom') : clients.from === clients.to ? t('wa.auto.in', { t: span(r.wait) }) : `${clock(clients.from)}–${clock(clients.to)}`;
     if (o === 'boss.daily') return t('wa.auto.dailyWhen');
     return shownMode(s, o, can(o)) === 'self' && !s.self.paused ? [r.wait ? t('wa.auto.in', { t: span(r.wait) }) : t('wa.auto.atOnce'), SELF_SUMS.includes(o) && r.over ? t('wa.auto.upTo', { sum: formatAed(r.over).replace(/\.00/, '') }) : '', r.night ? t('wa.auto.atNight') : ''].filter(Boolean).join(' · ') : undefined;
   };
   const anySelf = SELF_OPS.some((o) => modeOf(s, o) === 'self');
+  // (the customers have hours of their own)
+  const anyQuiet = SELF_OPS.some((o) => !isRemind(o) && modeOf(s, o) === 'self');
   // (its own switch under a pause of everything: the pause stays in sight while it holds the location back)
   const place = canPlace && s.chats.place;
   const opRow = (o: SelfOp) => {
     const g = o.split('.')[0] as SelfGroup;
     const mode = shownMode(s, o, can(o));
-    const none = g !== 'client' && !chatOf(s, o);
+    const none = g !== 'client' && g !== 'remind' && !chatOf(s, o);
     const m = OP_META[o];
     const on = mode !== 'off' && !none;
     return (
@@ -314,12 +339,12 @@ export function WaAutoPage() {
     );
   };
   const group = (g: SelfGroup, extra?: ReactNode) => {
-    const to = g === 'client' ? undefined : s[g].to;
+    const to = g === 'client' || g === 'remind' ? undefined : s[g].to;
     return (
       <div className="notify-group" data-wa-group={g}>
-        <div className="group-title">{t(`wa.auto.${g}`)}</div>
+        <div className="group-title">{t(g === 'remind' ? 'wa.auto.customers' : `wa.auto.${g}`)}</div>
         <List>
-          {g !== 'client' && (
+          {g !== 'client' && g !== 'remind' && (
             <ListRow
               onClick={() => setPicking({ section: g })}
               chevron
@@ -333,7 +358,9 @@ export function WaAutoPage() {
           )}
           {SELF_GROUPS[g].map(opRow)}
           {extra}
-          <ListRow onClick={() => setContent(g)} chevron left={<RowIcon icon={IconMessage2} color="gray" />} title={<span data-wa-content={g}>{t('wa.auto.content')}</span>} />
+          {(g !== 'remind' || SELF_GROUPS.remind.some((o) => modeOf(s, o) === 'self')) && (
+            <ListRow onClick={() => setContent(g)} chevron left={<RowIcon icon={g === 'remind' ? IconClock : IconMessage2} color="gray" />} title={<span data-wa-content={g}>{t(g === 'remind' ? 'wa.auto.remind.hours' : 'wa.auto.content')}</span>} />
+          )}
         </List>
         {g === 'client' && !data.groups.length && <div className="group-note">{t('wa.auto.clientNote')}</div>}
       </div>
@@ -352,8 +379,21 @@ export function WaAutoPage() {
       />
     </Stack>
   );
+  const hour = (key: 'from' | 'to') => (
+    <FormRow label={t(`wa.auto.remind.${key}`)}>
+      <TimeField value={clock(clients[key])} onSave={(v) => run(() => setClients({ [key]: minutesOf(v)! }))} aria-label={t(`wa.auto.remind.${key}`)} data-wa-clients-time={key} />
+    </FormRow>
+  );
   const contentRows = (g: SelfGroup) =>
-    g === 'boss' ? (
+    g === 'remind' ? (
+      <>
+        {hour('from')}
+        {hour('to')}
+        <Stack label={t('wa.auto.remind.max')}>
+          <Chips value={clients.max} options={REMIND_MAX.map((n) => ({ v: n, label: String(n) }))} onChange={(v) => run(() => setClients({ max: v }))} mark="clients-max" />
+        </Stack>
+      </>
+    ) : g === 'boss' ? (
       <>
         <On label={t('wa.auto.pdf')} value={s.boss.pdf} onChange={(v) => save('boss', { pdf: v })} mark="boss-pdf" />
         <On label={t('wa.auto.receipt')} value={s.boss.photo} onChange={(v) => save('boss', { photo: v })} mark="boss-photo" />
@@ -398,7 +438,7 @@ export function WaAutoPage() {
                 <FormRow label={t('wa.auto.self')}>
                   <Switch checked={!s.self.paused} onChange={(e) => save('self', { paused: !e.currentTarget.checked })} aria-label={t('wa.auto.self')} data-wa-self-pause />
                 </FormRow>
-                {!s.self.paused && (
+                {!s.self.paused && anyQuiet && (
                   <>
                     {/* A row each: a time field is as wide as the phone's own format makes it. */}
                     {time('from', t('wa.auto.quietFrom'))}
@@ -408,19 +448,17 @@ export function WaAutoPage() {
               </RowGroup>
             )}
             {group('boss')}
-            {canPlace && (
+            {group(
+              'remind',
               /* v1.120: asked where the garage is — its location goes by itself (a server that does it only) */
-              <div className="notify-group">
-                <div className="group-title">{t('wa.auto.customers')}</div>
-                <List>
-                  <ListRow
-                    dim={!s.chats.place}
-                    left={<RowIcon icon={IconMapPin} color={s.chats.place ? 'green' : 'gray'} />}
-                    title={t('wa.auto.chatsPlace')}
-                    right={<Switch checked={s.chats.place} onChange={(e) => save('chats', { place: e.currentTarget.checked })} aria-label={t('wa.auto.chatsPlace')} data-wa-auto="chats-place" />}
-                  />
-                </List>
-              </div>
+              canPlace && (
+                <ListRow
+                  dim={!s.chats.place}
+                  left={<RowIcon icon={IconMapPin} color={s.chats.place ? 'green' : 'gray'} />}
+                  title={t('wa.auto.chatsPlace')}
+                  right={<Switch checked={s.chats.place} onChange={(e) => save('chats', { place: e.currentTarget.checked })} aria-label={t('wa.auto.chatsPlace')} data-wa-auto="chats-place" />}
+                />
+              ),
             )}
             {group('work')}
             {group(
@@ -525,6 +563,7 @@ export function WaAutoPage() {
             s={s}
             op={o}
             can={can(o)}
+            garage={data.garage}
             opened={opened}
             onClose={() => setOp(null)}
             content={
@@ -541,10 +580,10 @@ export function WaAutoPage() {
       </SheetFor>
       <SheetFor value={content} keyboard>
         {(g, opened) => (
-          <Modal opened={opened} onClose={() => setContent(null)} title={`${t('wa.auto.content')} · ${t(`wa.auto.${g}`)}`}>
+          <Modal opened={opened} onClose={() => setContent(null)} title={g === 'remind' ? t('wa.auto.remind.hours') : `${t('wa.auto.content')} · ${t(`wa.auto.${g}`)}`}>
             <Col gap="md" className="wa-auto" data-wa-content-sheet={g}>
               <div className="ios-group">{contentRows(g)}</div>
-              <Sample s={s} op={g === 'boss' ? 'boss.invoice' : g === 'work' ? 'work.agreed' : g === 'client' ? 'client.done' : 'wash.on'} />
+              {g !== 'remind' && <Sample s={s} op={g === 'boss' ? 'boss.invoice' : g === 'work' ? 'work.agreed' : g === 'client' ? 'client.done' : 'wash.on'} />}
             </Col>
           </Modal>
         )}

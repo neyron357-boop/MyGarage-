@@ -910,7 +910,7 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
       const by: NonNullable<OrderItem['costBy']> = { offer: best.id, fils: best.costFils, who, at: new Date(m.t > 1e12 ? m.t : m.t * 1000).toISOString() };
       // …and the customer's price by the garage's markup — a draft line without a price, or with the one the answers put.
       const priceByAnswers = item.costBy?.price !== undefined && item.unitPriceFils === item.costBy.price;
-      if (prices === 'price' && item.approvalState === 'draft' && (!item.unitPriceFils || priceByAnswers)) {
+      if (prices === 'price' && item.approvalState === 'draft' && !item.zeroByHand && (!item.unitPriceFils || priceByAnswers)) {
         const rate = item.vatRateBp || settings.vatRateBp;
         const mode = vatModeOf(item, settings.pricesIncludeVat);
         const net = withMarkup(best.costFils, settings.defaultMarkupBp);

@@ -1,0 +1,172 @@
+{
+ "page": "Клиенты, склад, настройки",
+ "rows": [
+  {
+   "title": "Ещё",
+   "boards": [
+    "phone-more",
+    "phone-more-look",
+    "phone-more-transfer",
+    "phone-more-cam",
+    "phone-more-setup",
+    "phone-notes",
+    "phone-notes-media"
+   ]
+  },
+  {
+   "title": "Клиенты",
+   "boards": [
+    "phone-customers",
+    "phone-customers-find",
+    "phone-customer",
+    "phone-customer-company",
+    "phone-customer-edit",
+    "phone-customer-new",
+    "phone-customer-twin",
+    "phone-customer-group"
+   ]
+  },
+  {
+   "title": "Машина",
+   "boards": [
+    "phone-vehicle",
+    "phone-vehicle-edit",
+    "phone-vehicle-new"
+   ]
+  },
+  {
+   "title": "Компания: отчёт и старые инвойсы",
+   "boards": [
+    "phone-customer-report",
+    "phone-history-import",
+    "phone-contractor-import",
+    "phone-contractor-plan"
+   ]
+  },
+  {
+   "title": "Сервис по графику",
+   "boards": [
+    "phone-service",
+    "phone-service-all",
+    "phone-service-customer",
+    "phone-service-send"
+   ]
+  },
+  {
+   "title": "Гарантии и документы",
+   "boards": [
+    "phone-warranties",
+    "phone-warranties-find",
+    "phone-docs",
+    "phone-doc",
+    "phone-doc-new"
+   ]
+  },
+  {
+   "title": "Диагностика",
+   "boards": [
+    "phone-diagnostics",
+    "phone-diagnostics-settings",
+    "phone-diagnostic",
+    "phone-diagnostic-checks",
+    "phone-diagnostic-codes",
+    "phone-diagnostic-stranger",
+    "phone-diagnostic-clean",
+    "phone-diagnostic-link"
+   ]
+  },
+  {
+   "title": "Диагностика: детали в заказ",
+   "boards": [
+    "phone-diagnostic-part",
+    "phone-diagnostic-tojob",
+    "phone-diagnostic-pick"
+   ]
+  },
+  {
+   "title": "Склад",
+   "boards": [
+    "phone-parts",
+    "phone-shelf",
+    "phone-shelf-new",
+    "phone-stock",
+    "phone-stock-new",
+    "phone-returns"
+   ]
+  },
+  {
+   "title": "Инвентаризация и приход",
+   "boards": [
+    "phone-count",
+    "phone-count-rows",
+    "phone-count-row",
+    "phone-count-add",
+    "phone-arrival"
+   ]
+  },
+  {
+   "title": "Поставщики и цены",
+   "boards": [
+    "phone-suppliers",
+    "phone-suppliers-filter",
+    "phone-suppliers-find",
+    "phone-supplier",
+    "phone-supplier-new",
+    "phone-supplier-twin",
+    "phone-suppliers-excel",
+    "phone-prices",
+    "phone-price-part"
+   ]
+  },
+  {
+   "title": "Настройки",
+   "boards": [
+    "phone-settings",
+    "phone-settings-business",
+    "phone-settings-unsaved",
+    "phone-settings-rules",
+    "phone-settings-texts",
+    "phone-settings-staff"
+   ]
+  },
+  {
+   "title": "Настройки · цены и списки",
+   "boards": [
+    "phone-settings-prices",
+    "phone-settings-template",
+    "phone-settings-labour",
+    "phone-settings-follow",
+    "phone-settings-labour-work",
+    "phone-settings-lists",
+    "phone-settings-services",
+    "phone-settings-service",
+    "phone-settings-service-group"
+   ]
+  },
+  {
+   "title": "Настройки · деньги, данные, сервер",
+   "boards": [
+    "phone-settings-categories",
+    "phone-settings-category",
+    "phone-settings-data",
+    "phone-settings-main",
+    "phone-settings-disconnect",
+    "phone-settings-data-off",
+    "phone-settings-pair",
+    "phone-settings-wipe",
+    "phone-settings-diag"
+   ]
+  },
+  {
+   "title": "Пустые экраны",
+   "boards": [
+    "phone-service-empty",
+    "phone-docs-empty",
+    "phone-diagnostics-empty",
+    "phone-shelf-empty",
+    "phone-prices-empty",
+    "phone-crash"
+   ]
+  }
+ ]
+}

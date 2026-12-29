@@ -77,6 +77,7 @@ export type HistoryWhat =
   | 'revised'
   /** v1.110: a customer's answer taken back («Отменить»). */
   | 'answerUndone'
+  | 'answerShot'
   | 'done'
   | 'undone'
   | 'unconfirmed'
@@ -367,6 +368,10 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
       }
       case 'buy_ok_off':
         one('buyOkOff');
+        break;
+      // v1.131 (№153): the customer's answer in the chat, photographed by itself
+      case 'answer_shot':
+        one('answerShot', { names: ids(p.itemIds).flatMap((id) => names.get(id) ?? []), mediaIds: ids(p.mediaIds) });
         break;
       case 'buy_client':
         one('buyClient', { names: ids(p.itemIds).flatMap((id) => names.get(id) ?? []), mediaIds: ids(p.mediaIds) });

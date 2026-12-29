@@ -7,6 +7,7 @@ import { itemTitle } from '../../domain/items';
 import { autopilotOf, askForPrices, type AutopilotView } from '../../services/autopilot';
 import type { OrderBundle } from '../../services/orders';
 import { ListRow } from '../../ui/components';
+import { roughText } from './rough';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang } from '../../ui/hooks';
 
@@ -16,7 +17,7 @@ import { useAction, useLang } from '../../ui/hooks';
  * «Осталось назвать цену» (which lines); «Смета готова · 1 250 AED → Отправить» (the job's own «Клиенту»). Read again as the
  * job changes (a reply priced it, a line added).
  */
-export function AutopilotRow({ b, onSend }: { b: OrderBundle; onSend: () => void }) {
+export function AutopilotRow({ b, rough, onSend }: { b: OrderBundle; /** About what the whole quote will be, while a part waits for its price (v1.134). */ rough?: number; onSend: () => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const { run, busy } = useAction({ exclusive: true });
@@ -35,6 +36,7 @@ export function AutopilotRow({ b, onSend }: { b: OrderBundle; onSend: () => void
       .slice(0, 3)
       .map((i) => itemTitle(i, docLang))
       .join(', ') + (list.length > 3 ? ` +${list.length - 3}` : '');
+  const about = rough ? t('autopilot.rough', { sum: roughText(rough) }) : '';
   const row = (title: string, subtitle: string | undefined, right?: React.ReactNode) => (
     <ListRow
       left={<IconSparkles size={20} stroke={1.9} color="var(--mantine-color-cobalt-6)" aria-hidden />}
@@ -50,7 +52,7 @@ export function AutopilotRow({ b, onSend }: { b: OrderBundle; onSend: () => void
   if (v.step === 'ask')
     return row(
       t('autopilot.ask', { n: v.parts.length }),
-      v.suppliers.length ? v.suppliers.map((s) => s.name).join(', ') : t('autopilot.noSuppliers'),
+      [v.suppliers.length ? v.suppliers.map((s) => s.name).join(', ') : t('autopilot.noSuppliers'), about].filter(Boolean).join(' · '),
       v.suppliers.length ? (
         <Button
           size="compact-md"
@@ -68,11 +70,11 @@ export function AutopilotRow({ b, onSend }: { b: OrderBundle; onSend: () => void
         </Button>
       ) : undefined,
     );
-  if (v.step === 'wait') return row(t('autopilot.wait'), t('autopilot.answered', { n: v.answered, of: v.asked }));
+  if (v.step === 'wait') return row(t('autopilot.wait'), [t('autopilot.answered', { n: v.answered, of: v.asked }), about].filter(Boolean).join(' · '));
   if (v.step === 'left') return row(t('autopilot.left'), names(v.left));
   return row(
     v.optionTotals ? t('autopilot.quoteOptions', { sums: v.optionTotals.map((f) => formatAed(f, lang)).join(' · ') }) : t('autopilot.quote', { sum: formatAed(v.totalFils, lang) }),
-    t('autopilot.quoteHint'),
+    v.noLabour ? t('autopilot.noLabour') : v.byAnswers ? t('autopilot.quoteHint') : undefined,
     <Button size="compact-md" variant="filled" disabled={busy} onClick={onSend} data-autopilot-send>
       {t('autopilot.send')}
     </Button>,

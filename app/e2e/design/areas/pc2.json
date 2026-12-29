@@ -1,0 +1,350 @@
+{
+ "page": "ПК: деньги, WhatsApp, база",
+ "rows": [
+  {
+   "title": "Деньги · Учёт",
+   "boards": [
+    "pc-money",
+    "pc-money-moves",
+    "pc-money-found",
+    "pc-money-start",
+    "pc-money-day-report",
+    "pc-money-excel"
+   ]
+  },
+  {
+   "title": "Записать расход и приход",
+   "boards": [
+    "pc-money-out",
+    "pc-money-link",
+    "pc-money-out-car",
+    "pc-money-split",
+    "pc-money-credit",
+    "pc-money-out-debt",
+    "pc-money-in",
+    "pc-money-in-debt"
+   ]
+  },
+  {
+   "title": "Операция раскрыта",
+   "boards": [
+    "pc-money-op-expense",
+    "pc-money-op-payment",
+    "pc-money-op-debt"
+   ]
+  },
+  {
+   "title": "Касса и расходы",
+   "boards": [
+    "pc-money-cash",
+    "pc-money-cash-close",
+    "pc-money-cash-move",
+    "pc-money-expenses"
+   ]
+  },
+  {
+   "title": "Инвойсы поставщиков",
+   "boards": [
+    "pc-money-papers",
+    "pc-money-papers-find",
+    "pc-money-paper",
+    "pc-money-paper-photo",
+    "pc-money-paper-look"
+   ]
+  },
+  {
+   "title": "Долги",
+   "boards": [
+    "pc-money-debts",
+    "pc-money-debtor",
+    "pc-money-pay-supplier",
+    "pc-money-credit-pay",
+    "pc-money-owe-paper",
+    "pc-money-remind"
+   ]
+  },
+  {
+   "title": "Платежи, месяцы, выписка",
+   "boards": [
+    "pc-money-payments",
+    "pc-money-months",
+    "pc-money-month-locked",
+    "pc-money-statement",
+    "pc-money-statement-pdf"
+   ]
+  },
+  {
+   "title": "Зарплаты",
+   "boards": [
+    "pc-money-salaries",
+    "pc-money-salary-pay",
+    "pc-money-salary-advance",
+    "pc-money-staff-new",
+    "pc-money-staff",
+    "pc-money-deduction",
+    "pc-money-staff-edit",
+    "pc-money-payslip"
+   ]
+  },
+  {
+   "title": "Money Tracker",
+   "boards": [
+    "pc-money-tracker",
+    "pc-money-tracker-owner",
+    "pc-money-tracker-days",
+    "pc-money-tracker-invoices",
+    "pc-money-tracker-expenses",
+    "pc-money-tracker-count"
+   ]
+  },
+  {
+   "title": "Money Tracker: окна",
+   "boards": [
+    "pc-money-tracker-day",
+    "pc-money-tracker-op",
+    "pc-money-tracker-loose",
+    "pc-money-tracker-explain",
+    "pc-money-tracker-export",
+    "pc-money-tracker-receive",
+    "pc-owner-app"
+   ]
+  },
+  {
+   "title": "WhatsApp: чаты",
+   "boards": [
+    "pc-wa",
+    "pc-wa-suppliers",
+    "pc-wa-work",
+    "pc-wa-personal",
+    "pc-wa-search",
+    "pc-wa-archive",
+    "pc-wa-list-menu",
+    "pc-wa-row-menu",
+    "pc-wa-status",
+    "pc-wa-pick"
+   ]
+  },
+  {
+   "title": "Переписка",
+   "boards": [
+    "pc-wa-chat",
+    "pc-wa-chat-photos",
+    "pc-wa-supplier",
+    "pc-wa-group",
+    "pc-wa-translate",
+    "pc-wa-in-chat",
+    "pc-wa-new"
+   ]
+  },
+  {
+   "title": "Данные контакта",
+   "boards": [
+    "pc-wa-info",
+    "pc-wa-info-supplier",
+    "pc-wa-info-group",
+    "pc-wa-info-new",
+    "pc-wa-add-customer"
+   ]
+  },
+  {
+   "title": "Сообщение",
+   "boards": [
+    "pc-wa-menu",
+    "pc-wa-react",
+    "pc-wa-menu-mine",
+    "pc-wa-edit",
+    "pc-wa-reply",
+    "pc-wa-reactors",
+    "pc-wa-not-sent",
+    "pc-wa-photo",
+    "pc-wa-draw"
+   ]
+  },
+  {
+   "title": "Выбрать, переслать, удалить",
+   "boards": [
+    "pc-wa-select",
+    "pc-wa-forward",
+    "pc-wa-delete"
+   ]
+  },
+  {
+   "title": "Написать и приложить",
+   "boards": [
+    "pc-wa-quick-replies",
+    "pc-wa-plus",
+    "pc-wa-quick",
+    "pc-wa-head-menu",
+    "pc-wa-emoji",
+    "pc-wa-files",
+    "pc-wa-place",
+    "pc-wa-recording",
+    "pc-wa-voice-review",
+    "pc-wa-mine",
+    "pc-wa-mention"
+   ]
+  },
+  {
+   "title": "Проверить и отправить",
+   "boards": [
+    "pc-wa-pending",
+    "pc-wa-send"
+   ]
+  },
+  {
+   "title": "Подключение и автоотправка",
+   "boards": [
+    "pc-wa-setup",
+    "pc-wa-setup-qr",
+    "pc-wa-off",
+    "pc-wa-auto",
+    "pc-wa-auto-op",
+    "pc-wa-auto-content",
+    "pc-wa-auto-read",
+    "pc-wa-auto-suppliers"
+   ]
+  },
+  {
+   "title": "Зам и все дела",
+   "boards": [
+    "pc-zam",
+    "pc-zam-calm",
+    "pc-todo",
+    "pc-todo-row-open",
+    "pc-todo-menu",
+    "pc-todo-snooze",
+    "pc-todo-more",
+    "pc-todo-new",
+    "pc-todo-sheet"
+   ]
+  },
+  {
+   "title": "Уведомления",
+   "boards": [
+    "pc-notify",
+    "pc-notify-rule",
+    "pc-reminder"
+   ]
+  },
+  {
+   "title": "Клиенты",
+   "boards": [
+    "pc-customers",
+    "pc-customers-find",
+    "pc-customers-none",
+    "pc-customer-new",
+    "pc-customer",
+    "pc-customer-company",
+    "pc-customer-edit",
+    "pc-customer-group"
+   ]
+  },
+  {
+   "title": "Машина и бумаги компании",
+   "boards": [
+    "pc-vehicle",
+    "pc-vehicle-edit",
+    "pc-vehicle-new",
+    "pc-customer-report",
+    "pc-history-import",
+    "pc-contractor"
+   ]
+  },
+  {
+   "title": "Сервис, гарантии, документы",
+   "boards": [
+    "pc-service",
+    "pc-service-all",
+    "pc-service-send",
+    "pc-warranties",
+    "pc-warranty",
+    "pc-docs",
+    "pc-doc",
+    "pc-doc-new"
+   ]
+  },
+  {
+   "title": "Диагностика",
+   "boards": [
+    "pc-diagnostics",
+    "pc-diagnostics-settings",
+    "pc-diagnostic",
+    "pc-diagnostic-codes",
+    "pc-diagnostic-tojob",
+    "pc-diagnostic-stranger",
+    "pc-diagnostic-link"
+   ]
+  },
+  {
+   "title": "Склад",
+   "boards": [
+    "pc-parts",
+    "pc-shelf",
+    "pc-shelf-new",
+    "pc-stock",
+    "pc-stock-new",
+    "pc-returns",
+    "pc-count",
+    "pc-count-row",
+    "pc-arrival"
+   ]
+  },
+  {
+   "title": "Поставщики и цены",
+   "boards": [
+    "pc-suppliers",
+    "pc-suppliers-filter",
+    "pc-suppliers-find",
+    "pc-supplier",
+    "pc-supplier-new",
+    "pc-suppliers-excel",
+    "pc-prices",
+    "pc-price-part"
+   ]
+  },
+  {
+   "title": "Настройки",
+   "boards": [
+    "pc-settings",
+    "pc-settings-unsaved",
+    "pc-settings-rules",
+    "pc-settings-texts",
+    "pc-settings-staff",
+    "pc-settings-prices",
+    "pc-settings-labour",
+    "pc-settings-lists",
+    "pc-settings-services",
+    "pc-settings-categories"
+   ]
+  },
+  {
+   "title": "Настройки: окна",
+   "boards": [
+    "pc-settings-template",
+    "pc-settings-follow",
+    "pc-settings-labour-work",
+    "pc-settings-service",
+    "pc-settings-service-pick",
+    "pc-settings-category"
+   ]
+  },
+  {
+   "title": "Данные и сервер",
+   "boards": [
+    "pc-settings-data",
+    "pc-settings-data-off",
+    "pc-settings-pair",
+    "pc-settings-disconnect",
+    "pc-settings-reset"
+   ]
+  },
+  {
+   "title": "Ещё и заметки",
+   "boards": [
+    "pc-more",
+    "pc-transfer",
+    "pc-notes"
+   ]
+  }
+ ]
+}

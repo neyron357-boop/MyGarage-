@@ -88,6 +88,7 @@ import { QuickNewButton, QuickPlus } from './features/quick/QuickActions';
 // The developer's feedback tool (temporary): removed with src/devtools/feedback and this line and the one below.
 import { FeedbackTool } from './devtools/feedback';
 import { AiNotices } from './features/ai/AiNotices';
+import { PartsStatsPage } from './features/parts/PartsStatsPage';
 import { ZamSays } from './features/zam/ZamSays';
 import { ZamSide } from './features/zam/ZamCorner';
 import { PdfViewerHost } from './ui/PdfViewer';
@@ -126,6 +127,8 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/diagnostics" element={<DiagnosticsPage />} />
       <Route path="/diagnostics/:id" element={<DiagnosticPage />} />
       <Route path="/parts" element={<PartsPage />} />
+      {/* v1.133: the head's figures of the parts' confirmations, behind his PIN */}
+      <Route path="/parts/checks" element={<PartsStatsPage />} />
       <Route path="/parts/count" element={<InventoryPage />} />
       <Route path="/money" element={<MoneyPage />} />
       <Route path="/money/payments" element={<DebtPaymentsPage />} />

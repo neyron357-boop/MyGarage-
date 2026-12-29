@@ -1,7 +1,10 @@
-import { IconBuildingBank, IconCar, IconCash, IconChecklist, IconCircleCheck, IconDroplet, IconFileInvoice, IconFileText, IconReceipt, IconReportAnalytics, type Icon } from '@tabler/icons-react';
-import type { Lang } from '../../domain/types';
+import { IconBuildingBank, IconCalendarEvent, IconCar, IconCash, IconChecklist, IconId, IconMessageQuestion, IconTool, IconCircleCheck, IconDroplet, IconFileInvoice, IconFileText, IconReceipt, IconReportAnalytics, type Icon } from '@tabler/icons-react';
+import type { Customer, Lang, Order, Vehicle } from '../../domain/types';
 import { bossText, clientText, washText, workText, type CarFace, type WaAuto } from '../../domain/waAuto';
-import type { SelfOp } from '../../domain/waSelf';
+import { formatDate, shiftDay } from '../../domain/dates';
+import { isRemind, type SelfOp } from '../../domain/waSelf';
+import { simpleMessage } from '../../services/messages';
+import { serviceChecks, serviceSaid } from '../../services/regularService';
 
 /** Each operation's name and sign in the settings, the queue and the review (v1.122). */
 export const OP_LABEL: Record<SelfOp, string> = {
@@ -16,6 +19,10 @@ export const OP_LABEL: Record<SelfOp, string> = {
   'work.done': 'wa.auto.onDone',
   'client.done': 'wa.auto.clientDone',
   'wash.on': 'wa.auto.washOne',
+  'remind.booking': 'wa.auto.remind.booking',
+  'remind.service': 'wa.auto.remind.service',
+  'remind.mulkiya': 'wa.auto.remind.mulkiya',
+  'remind.follow': 'wa.auto.remind.follow',
 };
 export const OP_META: Record<SelfOp, { icon: Icon; color: string }> = {
   'boss.expense': { icon: IconReceipt, color: 'orange' },
@@ -29,10 +36,30 @@ export const OP_META: Record<SelfOp, { icon: Icon; color: string }> = {
   'work.done': { icon: IconCircleCheck, color: 'green' },
   'client.done': { icon: IconCircleCheck, color: 'green' },
   'wash.on': { icon: IconDroplet, color: 'cobalt' },
+  'remind.booking': { icon: IconCalendarEvent, color: 'cobalt' },
+  'remind.service': { icon: IconTool, color: 'orange' },
+  'remind.mulkiya': { icon: IconId, color: 'teal' },
+  'remind.follow': { icon: IconMessageQuestion, color: 'green' },
 };
 
+/** A customer's reminder of a made-up car: the very words that go, the garage's own name and review link in them. */
+function remindSample(op: SelfOp, lang: Lang, garage: { name?: string; googleMapsUrl?: string }, today: string): string {
+  const ctx = {
+    customer: { name: lang === 'ru' ? 'Клиент' : 'Customer' } as Customer,
+    vehicle: { make: 'Toyota', model: 'Camry', plate: { emirate: 'DXB', code: 'K', number: '12345' } } as Vehicle,
+    order: { number: 1 } as Order,
+    garageName: garage.name ?? '',
+  };
+  const ago = shiftDay(today, -180);
+  if (op === 'remind.booking') return simpleMessage('bookedTomorrow', ctx, lang, { time: '10:00' });
+  if (op === 'remind.service') return simpleMessage('serviceDueList', ctx, lang, { services: serviceSaid({ key: 'oil', lastAt: `${ago}T08:00:00.000Z` }, lang), checks: serviceChecks(['oil'], lang) });
+  if (op === 'remind.mulkiya') return simpleMessage('mulkiyaDue', ctx, lang, { date: formatDate(shiftDay(today, 14)) });
+  return garage.googleMapsUrl?.trim() ? simpleMessage('reviewRequest', ctx, lang, { link: garage.googleMapsUrl.trim() }) : simpleMessage('followUp', ctx, lang);
+}
+
 /** What the message looks like with the settings as they are — a made-up car and sums. */
-export function sampleOf(s: WaAuto, op: SelfOp, today: string): string {
+export function sampleOf(s: WaAuto, op: SelfOp, today: string, garage: { name?: string; googleMapsUrl?: string } = {}, lang: Lang = 'en'): string {
+  if (isRemind(op)) return remindSample(op, lang, garage, today);
   const car: CarFace = { make: 'Toyota', model: 'Hiace', year: 2019, plate: { emirate: 'DXB', code: 'K', number: '12345' } };
   const noise = (lang: Lang) => (lang === 'ru' ? 'Скрип тормозов' : 'Brake noise');
   const ru = s.boss.lang === 'ru';

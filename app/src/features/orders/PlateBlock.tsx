@@ -258,7 +258,7 @@ export function CarShot({
         </div>
       )}
       <span className="car-shot-badge" data-state={state} role="status" aria-label={label} title={label}>
-        {state === 'reading' ? <Loader size={14} color="white" /> : state === 'read' ? <IconCheck size={17} stroke={3} /> : state === 'check' ? <IconAlertTriangle size={16} stroke={2.4} /> : <IconCameraOff size={16} stroke={2.2} />}
+        {state === 'reading' ? <Loader size={14} color="currentColor" /> : state === 'read' ? <IconCheck size={17} stroke={3} /> : state === 'check' ? <IconAlertTriangle size={16} stroke={2.4} /> : <IconCameraOff size={16} stroke={2.2} />}
       </span>
       {ai && (
         <button type="button" className="car-shot-ai glass" data-plate-ai={ai.busy ? 'busy' : 'idle'} disabled={ai.busy} onClick={ai.onAsk}>

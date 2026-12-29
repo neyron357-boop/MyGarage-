@@ -2,13 +2,13 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { byPosition } from '../domain/items';
-import { addItem, ensureLabourLine, updateItem } from './estimate';
-import { removeLines, setUnconfirmed } from './flow';
+import { addItem, addLabour, ensureLabourLine, updateItem } from './estimate';
+import { removeLines, restoreFromBin, setUnconfirmed } from './flow';
 import { freeLine, unpriced } from '../domain/flow';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
-import { aiLabourPrice, onAiNotice, setAiTransport, type AiNotice } from './ai';
-import { labourBefore, saveLabourRates } from './labourLine';
+import { aiFixPartName, aiLabourName, aiLabourPrice, onAiNotice, setAiTransport, type AiNotice } from './ai';
+import { keepLabour, labourBefore, labourPreview, saveLabourRates } from './labourLine';
 import { getSettings } from './settings';
 
 /*
@@ -299,5 +299,178 @@ describe('the labour charge by itself (v0.90, #70)', () => {
     expect((await lines(o.id)).map((i) => i.titleEn)).toEqual(['WATER PUMP', 'LABOUR CHARGES: WATER PUMP', 'WHEEL ALIGNMENT']);
     await ensureLabourLine(o.id);
     expect((await lines(o.id)).map((i) => i.titleEn)).toEqual(['WATER PUMP', 'WHEEL ALIGNMENT', 'LABOUR CHARGES: WATER PUMP']);
+  });
+});
+
+/*
+ * v1.129, the owner's note №150: «иногда запчасти сам клиент привозит, и мне придется только добавить оплату труда и его описание, из него
+ * чтобы автоматическая составила умную цену из прайс листа»; «возможность его убрать, потому что бывает работы без оплаты труда».
+ */
+describe('a labour charge described by hand (v1.129, №150)', () => {
+  it('its words kept, its price by them — the same the sheet showed as they were typed', async () => {
+    const o = await job();
+    expect(await labourPreview(o.id, '')).toEqual({ asks: false });
+    const seen = await labourPreview(o.id, 'engine mount');
+    expect([seen.guess?.fils, seen.guess?.basis, seen.asks]).toEqual([10_000, 'list', false]);
+    const c = await addLabour(o.id, { text: 'engine mount' });
+    expect([c.titleEn, c.unitPriceFils, c.labourGuess?.basis]).toEqual(['LABOUR CHARGES: ENGINE MOUNT', seen.guess!.fils, 'list']);
+    // A part after it: no second charge, its words stay, last of the lines.
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Gear oil' });
+    await ensureLabourLine(o.id);
+    expect((await lines(o.id)).map((i) => i.titleEn)).toEqual(['GEAR OIL', 'LABOUR CHARGES: ENGINE MOUNT']);
+  });
+
+  it('the labour words typed are not doubled; Russian stays Russian; a price typed by hand wins', async () => {
+    const o = await job();
+    const c = await addLabour(o.id, { text: 'Labour charge for alternator', price: { unitPriceFils: 7_700 } });
+    expect([c.titleEn, c.unitPriceFils]).toEqual(['LABOUR CHARGES: ALTERNATOR', 7_700]);
+    const p = await job();
+    const r = await addLabour(p.id, { text: 'замена генератора' });
+    expect([r.titleRu, r.titleEn]).toEqual(['ОПЛАТА ТРУДА: ЗАМЕНА ГЕНЕРАТОРА', undefined]);
+  });
+
+  it('no description: named and priced by the parts', async () => {
+    const o = await job();
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Engine mount' });
+    const c = await addLabour(o.id, {});
+    expect([c.titleEn, c.unitPriceFils]).toEqual(['LABOUR CHARGES: ENGINE MOUNT', 10_000]);
+  });
+
+  it('another job’s work is no labour words of the garage', async () => {
+    for (let k = 0; k < 3; k++) await addItem((await job()).id, { kind: 'labor', block: 'A', titleEn: 'LABOUR CHARGE FOR CHECKING', unitPriceFils: 10_000 });
+    const o = await job();
+    expect((await addLabour(o.id, { text: 'alternator' })).titleEn).toBe('LABOUR CHARGES: ALTERNATOR');
+  });
+
+  it('a charge taken off for good beside it does not stop its price', async () => {
+    const o = await job();
+    const old = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'LABOUR CHARGES', unitPriceFils: 5_000 });
+    await db.items.update(old.id, { approvalState: 'cancelled' });
+    expect((await addLabour(o.id, { text: 'engine mount' })).unitPriceFils).toBe(10_000);
+  });
+
+  it('described in Russian, priced by the AI, then named in English — the price stays; the garage’s words stay English', async () => {
+    const o = await job();
+    const c = await addLabour(o.id, { text: 'переборка люка' });
+    let named = false;
+    setAiTransport(async (path, body) => {
+      if (path === 'labour-price') return { lines: (body as { names: string[] }).names.map((name) => ({ name, aed: 200, sure: 0.9 })) };
+      if (path === 'part-name') return (named = true), { fixed: 'ПЕРЕБОРКА ЛЮКА', english: 'SUNROOF REBUILD', isPart: true, confidence: 0.95 };
+      return {};
+    });
+    try {
+      await aiLabourPrice(o.id);
+      expect((await db.items.get(c.id))?.unitPriceFils).toBe(20_000);
+      await aiFixPartName(c.id);
+    } finally {
+      setAiTransport(undefined);
+    }
+    const now = (await db.items.get(c.id))!;
+    expect([named, now.titleEn, now.unitPriceFils]).toEqual([true, 'LABOUR CHARGES: SUNROOF REBUILD', 20_000]);
+    const p = await job();
+    await db.items.update(c.id, { titleEn: undefined });
+    expect((await addLabour(p.id, { text: 'alternator' })).titleEn).toBe('LABOUR CHARGES: ALTERNATOR');
+  });
+
+  it('named in English by the AI, then priced; the name undone — the price stays', async () => {
+    const o = await job();
+    const c = await addLabour(o.id, { text: 'переборка люка' });
+    const said: AiNotice[] = [];
+    const off = onAiNotice((n) => said.push(n));
+    setAiTransport(async (path, body) => {
+      if (path === 'labour-price') return { lines: (body as { names: string[] }).names.map((name) => ({ name, aed: 200, sure: 0.9 })) };
+      if (path === 'part-name') return { fixed: 'ПЕРЕБОРКА ЛЮКА', english: 'SUNROOF REBUILD', isPart: true, confidence: 0.95 };
+      return {};
+    });
+    try {
+      await aiFixPartName(c.id);
+      await aiLabourPrice(o.id);
+      expect((await db.items.get(c.id))?.unitPriceFils).toBe(20_000);
+      const card = said.find((n) => n.kind === 'name');
+      await (card as { undo: () => Promise<void> }).undo();
+    } finally {
+      setAiTransport(undefined);
+      off();
+    }
+    const now = (await db.items.get(c.id))!;
+    expect([now.titleEn, now.titleRu, now.unitPriceFils]).toEqual([undefined, 'ОПЛАТА ТРУДА: ПЕРЕБОРКА ЛЮКА', 20_000]);
+  });
+
+  it('put on the draft — the job stays without its own', async () => {
+    const o = await job();
+    await keepLabour(o.id, false);
+    await db.orders.update(o.id, { lineGroups: [{ id: 'g1' }, { id: 'gd', draft: true }] as never });
+    await addLabour(o.id, { text: 'alternator', group: 'gd' });
+    expect((await db.orders.get(o.id))?.labourOff).toBe(true);
+  });
+
+  it('what the list does not know is said to be asked of the AI', async () => {
+    const o = await job();
+    const seen = await labourPreview(o.id, 'sunroof motor');
+    expect([seen.guess, seen.asks]).toEqual([undefined, true]);
+  });
+
+  it('kept off the job: a part brings none; wanted again — it does; put by hand — wanted', async () => {
+    const o = await job();
+    await keepLabour(o.id, false);
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Engine mount' });
+    expect(await ensureLabourLine(o.id)).toBeUndefined();
+    await keepLabour(o.id, true);
+    expect((await ensureLabourLine(o.id))?.autoLabour).toBe(true);
+    await removeLines([(await charge(o.id))!.id]);
+    expect((await db.orders.get(o.id))?.labourOff).toBe(true);
+    await addLabour(o.id, {});
+    expect((await db.orders.get(o.id))?.labourOff).toBeUndefined();
+  });
+
+  it('a charge taken off and brought back with «Отменить» — wanted on the job', async () => {
+    const o = await job();
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Engine mount' });
+    await ensureLabourLine(o.id);
+    const c = (await charge(o.id))!;
+    await removeLines([c.id]);
+    await restoreFromBin(o.id, [c.id]);
+    expect((await charge(o.id))?.id).toBeTruthy();
+    expect((await db.orders.get(o.id))?.labourOff).toBeUndefined();
+  });
+
+  it('its description put right by the AI — the labour words stay before it', async () => {
+    const o = await job();
+    const c = await addLabour(o.id, { text: 'переборка люка' });
+    let asked = '';
+    setAiTransport(async (path, body) => {
+      if (path !== 'part-name') return {};
+      asked = (body as { name: string }).name;
+      return { fixed: 'ПЕРЕБОРКА ЛЮКА', english: 'SUNROOF REBUILD', isPart: true, confidence: 0.95 };
+    });
+    try {
+      await aiFixPartName(c.id);
+    } finally {
+      setAiTransport(undefined);
+    }
+    expect(asked).toBe('ПЕРЕБОРКА ЛЮКА');
+    const now = (await db.items.get(c.id))!;
+    expect([now.titleRu, now.titleEn, now.kind]).toEqual(['ОПЛАТА ТРУДА: ПЕРЕБОРКА ЛЮКА', 'LABOUR CHARGES: SUNROOF REBUILD', 'labor']);
+  });
+
+  it('parts added while the AI words the charge: asked again for them all', async () => {
+    const o = await job();
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Engine mount' });
+    await ensureLabourLine(o.id);
+    const asked: string[][] = [];
+    setAiTransport(async (path, body) => {
+      if (path !== 'labour') return {};
+      const parts = (body as { parts: string[] }).parts;
+      asked.push(parts);
+      if (asked.length === 1) await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Alternator' });
+      return { text: `WORK ON ${parts.length}` };
+    });
+    try {
+      expect(await aiLabourName(o.id)).toBe(true);
+    } finally {
+      setAiTransport(undefined);
+    }
+    expect(asked.map((p) => p.length)).toEqual([1, 2]);
+    expect((await charge(o.id))?.titleEn).toBe('LABOUR CHARGES: WORK ON 2');
   });
 });

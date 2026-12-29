@@ -37,12 +37,12 @@ import { addMedia, deleteMedia } from './media';
 import { logEvent, tryStage } from './orders';
 import { getSettings } from './settings';
 import { syncLabourNames } from './labourName';
-import { placeLabourLast, usualLabourWords, wantsLabour } from './labourLine';
-import { typedOwnName } from '../domain/labourName';
+import { keepLabour, placeLabourLast, usualLabourWords, wantsLabour } from './labourLine';
+import { LABOUR_JOIN, labourWords, plainLabour, typedOwnName, workSaid } from '../domain/labourName';
 import { nameCount, qtyShort } from '../domain/sides';
 import { tidyDetail } from '../domain/lineDetail';
 import { lineChangeOf } from '../domain/jobHistory';
-import { bySections, newLinePlace, sectionsOf } from '../domain/lineGroups';
+import { bySections, isApart, newLinePlace, sectionsOf } from '../domain/lineGroups';
 import { aiTrust } from './aiTrust';
 import { followLine, followStepsOf, settleFollowUps } from './followUps';
 
@@ -50,7 +50,8 @@ export type NewItem = Partial<OrderItem> & Pick<OrderItem, 'kind' | 'block'>;
 
 const LOCKED_FIELDS: (keyof OrderItem)[] = ['kind', 'block', 'qty', 'unitPriceFils', 'unitGrossFils', 'lineOff', 'priceMinFils', 'priceMaxFils', 'titleRu', 'titleEn', 'customerSupplied', 'vatRateBp'];
 
-export async function addItem(orderId: string, input: NewItem): Promise<OrderItem> {
+/** `id` — v1.133: a part a mechanic asked for himself keeps its own story's number (services/partChecks.ts). */
+export async function addItem(orderId: string, input: NewItem, { id }: { id?: string } = {}): Promise<OrderItem> {
   const settings = await getSettings();
   const now = nowIso();
   const item: OrderItem = {
@@ -60,7 +61,7 @@ export async function addItem(orderId: string, input: NewItem): Promise<OrderIte
     vatRateBp: settings.vatRateBp,
     done: false,
     ...input,
-    id: uid(),
+    id: id ?? uid(),
     orderId,
     approvalState: 'draft',
     procurementStatus: input.kind === 'part' && !input.customerSupplied ? input.procurementStatus ?? 'needed' : undefined,
@@ -107,6 +108,26 @@ export async function ensureLabourLine(orderId: string, group?: string): Promise
   await ensureFollowUps(orderId);
   await placeLabourLast(orderId);
   return added;
+}
+
+/**
+ * The labour charge put by hand (v1.129, note №150: «иногда запчасти сам клиент привозит, и мне придется только добавить оплату труда и
+ * его описание, из него чтобы автоматическая составила умную цену из прайс листа»): `text` — what the work is, kept as typed after the
+ * garage's own labour words; none — named by the job's parts. Priced by the list, the history and the AI as any labour charge —
+ * unless `price` is said. Last of the lines.
+ */
+export async function addLabour(orderId: string, input: { text?: string; group?: string; price?: Partial<Pick<OrderItem, 'unitPriceFils' | 'unitGrossFils' | 'vatRateBp' | 'zeroByHand'>> } = {}): Promise<OrderItem> {
+  const said = workSaid(input.text ?? '');
+  const usual = labourWords(await usualLabourWords());
+  const words = plainLabour(usual) ? usual : 'LABOUR CHARGES';
+  // (typed in Russian — the Russian title; its English name comes from the AI, as any line's)
+  const titles = !said ? { titleEn: words } : /[а-яё]/i.test(said) ? { titleRu: `ОПЛАТА ТРУДА${LABOUR_JOIN}${said}` } : { titleEn: `${words}${LABOUR_JOIN}${said}` };
+  const item = await addItem(orderId, { kind: 'labor', block: 'A', qty: 1, ...titles, ...(said ? { ownName: true } : {}), ...input.price, ...(input.group ? { group: input.group } : {}) });
+  // Put by hand — wanted on this job again, had it been taken off (not one of the draft's or the recommendations': they are not the job's).
+  const order = await db.orders.get(orderId);
+  if (order?.labourOff && !isApart(order, item.group)) await keepLabour(orderId, true);
+  await ensureLabourLine(orderId, input.group);
+  return (await db.items.get(item.id)) ?? item;
 }
 
 /**

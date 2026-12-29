@@ -1,15 +1,16 @@
 import { db } from '../db/db';
 import { dubaiDate, shiftDay } from '../domain/dates';
 import { appliedBy, momentOf, paymentRows, paymentsFor, statementOf, statementPeriod, type AccountPayment, type OwedLine, type PaymentRow, type Statement, type StatementLine } from '../domain/account';
-import { historyKey, historyKeyOf, owedIndex, owedSupplierIds, owedToOf } from '../domain/debts';
+import { historyKey, historyKeyOf, owedIndex, owedSupplierIds, owedToOf, shopBeside } from '../domain/debts';
 import { activeInvoice } from '../domain/invoice';
 import { summarize } from '../domain/items';
+import { numberAndNote, ofPeriod } from '../domain/owePaper';
 import { buildLedger, type LedgerEntry } from '../domain/ledger';
 import { lockedMonthOf } from '../domain/monthLock';
 import { formatPlate } from '../domain/plates';
 import type { CreditPayment, Customer, Expense, Income, Invoice, Order, OrderItem, Payment } from '../domain/types';
-import { expenseNoteLine } from '../domain/paperLines';
-import { loadCredits, loadDebtors } from './debts';
+import { expenseNoteLine, paperLineText, paperOf } from '../domain/paperLines';
+import { loadCredits, loadDebtors, type CompanyDebt } from './debts';
 
 /*
  * Accounts read from the records (v0.62.2; the figures — domain/account.ts): a customer's — every invoice of its jobs gone
@@ -174,21 +175,25 @@ export async function customerStatement(customerId: string, from: string, to: st
 }
 
 /** Whom the garage owes, as accounts: every expense on credit (paid off ones too) and every payment of one. */
-export async function creditorAccounts(): Promise<{ lines: OwedLine[]; payments: AccountPayment[]; owners: Map<string, { name: string; phone?: string; person: boolean; leftFils: number }> }> {
+export async function creditorAccounts(): Promise<{ lines: OwedLine[]; payments: AccountPayment[]; owners: Map<string, { name: string; phone?: string; person: boolean; leftFils: number }>; credits: (CompanyDebt & { owner: string; shop?: string })[] }> {
   const [credits, suppliers, lenders] = await Promise.all([loadCredits(), db.suppliers.toArray(), db.lenders.toArray()]);
   const idx = owedIndex(suppliers, lenders);
   const lines: OwedLine[] = [];
   const payments: AccountPayment[] = [];
   const owners = new Map<string, { name: string; phone?: string; person: boolean; leftFils: number }>();
-  for (const { expense: e, paid, leftFils } of credits) {
+  const mine: (CompanyDebt & { owner: string; shop?: string })[] = [];
+  for (const c of credits) {
+    const { expense: e, paid, leftFils } = c;
     const to = owedToOf(e, idx);
     const owner = to?.key ?? '';
     const o = owners.get(owner) ?? owners.set(owner, { name: to?.name ?? '', phone: to?.phone, person: !!to?.lender, leftFils: 0 }).get(owner)!;
     o.leftFils += Math.max(0, leftFils);
+    // (nobody owed is named — the shop as it is written)
+    mine.push({ ...c, owner, shop: to ? shopBeside(e, to) : e.vendor?.trim() || undefined });
     lines.push({ key: e.id, owner, date: e.date, at: momentOf(e.date, e.createdAt), totalFils: e.amountFils, label: [e.vendor, expenseNoteLine(e)].filter(Boolean).join(' · ') || undefined });
-    for (const p of paid) payments.push({ id: p.id, source: 'credit', owner, date: p.date, at: momentOf(p.date, p.paidAt), amountFils: p.amountFils, method: p.method, parts: [{ key: e.id, amountFils: p.amountFils }], debt: true });
+    for (const p of paid) payments.push({ id: p.id, source: 'credit', owner, date: p.date, at: momentOf(p.date, p.paidAt), amountFils: p.amountFils, method: p.method, ...(p.voucherId ? { voucher: true as const } : {}), parts: [{ key: e.id, amountFils: p.amountFils }], debt: true });
   }
-  return { lines, payments, owners };
+  return { lines, payments, owners, credits: mine };
 }
 
 export type DebtSide = 'owed' | 'owe';
@@ -214,8 +219,28 @@ export interface PayOwner {
   leftFils: number;
 }
 
+/** What was bought on credit, as a row says it (v1.128, the owner's note №149: «когда, для чего он дал в кредит, сколько за что»). */
+export interface BoughtOn {
+  expense: Expense;
+  owner: string;
+  /** What: its positions, «PADS ×2 +1», else what is written of it; none — its category says it. */
+  what?: string;
+  /** The paper's number. */
+  number?: string;
+  /** The shop, when it is not the one owed. */
+  shop?: string;
+  /** Its car — or its job, when there is no car: «Toyota Camry · A 12345». */
+  car?: string;
+  paidFils: number;
+  leftFils: number;
+  /** Its operation of the money book. */
+  entry?: LedgerEntry;
+}
+
 export interface DebtPayments {
-  rows: (PaymentRow & { entry?: LedgerEntry })[];
+  rows: (PaymentRow & { entry?: LedgerEntry; /** The purchase it paid for (the garage's side). */ bought?: BoughtOn })[];
+  /** The garage's side: the purchases on credit of the period (`ofPeriod`), the latest first. */
+  bought?: BoughtOn[];
   /** Who paid or owes — the one who paid most first, then who owes most. */
   owners: PayOwner[];
 }
@@ -319,7 +344,7 @@ async function withCustomerEntries(rows: PaymentRow[]): Promise<DebtPayments['ro
 }
 
 async function creditorsPaid(from: string, to: string): Promise<DebtPayments> {
-  const { lines, payments, owners: who } = await creditorAccounts();
+  const { lines, payments, owners: who, credits } = await creditorAccounts();
   const rows = paymentRows(lines, payments, from, to);
   const owners = new Map<string, PayOwner>();
   for (const [key, o] of who) owners.set(key, { key, name: o.name, phone: o.phone, person: o.person, paidFils: 0, count: 0, leftFils: o.leftFils });
@@ -328,11 +353,11 @@ async function creditorsPaid(from: string, to: string): Promise<DebtPayments> {
     o.paidFils += r.amountFils;
     o.count++;
   }
-  return { rows: await withCreditEntries(rows), owners: rankOwners(owners) };
+  return { ...(await withCreditEntries(rows, credits.filter((c) => ofPeriod(c, { from, to, by: 'payment' })))), owners: rankOwners(owners) };
 }
 
 async function creditorsFor(from: string, to: string): Promise<DebtPayments> {
-  const { lines, payments, owners: who } = await creditorAccounts();
+  const { lines, payments, owners: who, credits } = await creditorAccounts();
   const rows = paymentsFor(lines, payments, from, to);
   const owners = new Map<string, PayOwner>();
   for (const [key, o] of who) {
@@ -341,16 +366,35 @@ async function creditorsFor(from: string, to: string): Promise<DebtPayments> {
     const paid = rows.filter((r) => r.owner === key);
     owners.set(key, { key, name: o.name, phone: o.phone, person: o.person, paidFils: paid.reduce((s, r) => s + r.amountFils, 0), count: paid.length, leftFils: periodLeft(mine, payments, from, to) });
   }
-  return { rows: await withCreditEntries(rows), owners: rankOwners(owners) };
+  return { ...(await withCreditEntries(rows, credits.filter((c) => ofPeriod(c, { from, to, by: 'invoice' })))), owners: rankOwners(owners) };
 }
 
-/** The garage's rows with their operations of the money book. */
-async function withCreditEntries(rows: PaymentRow[]): Promise<DebtPayments['rows']> {
-  const paid = (await db.creditPayments.bulkGet(rows.map((r) => r.id))).filter((x): x is CreditPayment => !!x);
-  const expenses = (await db.expenses.bulkGet([...new Set(paid.map((p) => p.expenseId))])).filter((x): x is Expense => !!x);
-  const [suppliers, lenders] = await Promise.all([db.suppliers.bulkGet(owedSupplierIds(expenses)), db.lenders.toArray()]);
-  const entries = entriesOf({ creditPayments: paid, expenses, owed: owedIndex(suppliers.filter((s) => !!s) as never, lenders) });
-  return rows.map((r) => ({ ...r, entry: entries.get(`credit:${r.id}`) }));
+/**
+ * The garage's rows with their operations of the money book, and the purchases they paid for (`credits` — those of the period: every
+ * row's purchase is among them).
+ */
+async function withCreditEntries(rows: PaymentRow[], credits: Awaited<ReturnType<typeof creditorAccounts>>['credits']): Promise<Pick<DebtPayments, 'rows' | 'bought'>> {
+  const paid = credits.flatMap((c) => c.paid);
+  const expenses = credits.map((c) => c.expense);
+  const ids = (list: (string | undefined)[]) => [...new Set(list.filter((x): x is string => !!x))];
+  const [suppliers, lenders, orders] = await Promise.all([db.suppliers.bulkGet(owedSupplierIds(expenses)), db.lenders.toArray(), db.orders.bulkGet(ids(expenses.map((e) => e.orderId)))]);
+  const jobs = new Map(orders.flatMap((o) => (o ? [[o.id, o] as const] : [])));
+  const cars = new Map((await db.vehicles.bulkGet(ids(expenses.map((e) => jobs.get(e.orderId ?? '')?.vehicleId ?? e.vehicleId)))).flatMap((v) => (v ? [[v.id, v] as const] : [])));
+  const entries = entriesOf({ creditPayments: paid, expenses, orders: [...jobs.values()], owed: owedIndex(suppliers.filter((s) => !!s) as never, lenders) });
+  const bought = credits.map(({ expense: e, owner, shop, leftFils }): BoughtOn => {
+    const paper = paperOf(e);
+    const { number, note } = numberAndNote(paper.note);
+    const o = jobs.get(e.orderId ?? '');
+    const v = cars.get(o?.vehicleId ?? e.vehicleId ?? '');
+    const car = v ? [[v.make, v.model].filter(Boolean).join(' '), formatPlate(v.plate, 'en')].filter(Boolean).join(' · ') : '';
+    const what = paper.lines.length ? [paperLineText(paper.lines[0]), paper.lines.length > 1 ? `+${paper.lines.length - 1}` : ''].filter(Boolean).join(' ') : note;
+    return { expense: e, owner, what, number, shop, car: car || (o ? `№${o.number}` : undefined), paidFils: e.amountFils - leftFils, leftFils, entry: entries.get(`expense:${e.id}`) };
+  });
+  const by = new Map(bought.map((b) => [b.expense.id, b]));
+  return {
+    rows: rows.map((r) => ({ ...r, entry: entries.get(`credit:${r.id}`), bought: by.get(r.parts[0]?.key) })),
+    bought: bought.sort((a, b) => b.expense.date.localeCompare(a.expense.date) || b.expense.createdAt.localeCompare(a.expense.createdAt) || b.expense.id.localeCompare(a.expense.id)),
+  };
 }
 
 const latest = (a: PaymentRow, b: PaymentRow) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id);

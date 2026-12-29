@@ -1,0 +1,313 @@
+{
+ "page": "Документы",
+ "rows": [
+  {
+   "title": "Смета",
+   "boards": [
+    "doc-quotation",
+    "doc-quotation-parts",
+    "doc-quotation-groups",
+    "doc-quotation-options"
+   ]
+  },
+  {
+   "title": "Инвойс",
+   "boards": [
+    "doc-invoice",
+    "doc-invoice-paid",
+    "doc-invoice-part",
+    "doc-invoice-no-vat",
+    "doc-credit-note"
+   ]
+  },
+  {
+   "title": "Оплата и долг",
+   "boards": [
+    "doc-receipt",
+    "doc-debt-receipt",
+    "doc-debt"
+   ]
+  },
+  {
+   "title": "Выписки и отчёты по клиентам",
+   "boards": [
+    "doc-statement",
+    "doc-customer-report",
+    "doc-debtors"
+   ]
+  },
+  {
+   "title": "Машина: приёмка, выдача, диагностика",
+   "boards": [
+    "doc-job-card",
+    "doc-check-in",
+    "doc-hand-over",
+    "doc-diagnostic",
+    "doc-diagnostic-ai"
+   ]
+  },
+  {
+   "title": "Владельцу и сотрудникам",
+   "boards": [
+    "doc-owner-check",
+    "doc-day",
+    "doc-finance",
+    "doc-owe",
+    "doc-papers",
+    "doc-payslip"
+   ]
+  }
+ ],
+ "docs": {
+  "doc-quotation": {
+   "title": "Смета (и рекомендации)",
+   "code": "src/pdf/documents.tsx, src/pdf/advice.tsx",
+   "pages": [
+    "docs/quotation-1.png",
+    "docs/quotation-2.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-quotation-parts": {
+   "title": "Смета: части ремонта",
+   "code": "src/pdf/documents.tsx",
+   "pages": [
+    "docs/quotation-parts-1.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-quotation-groups": {
+   "title": "Смета: группы на выбор",
+   "code": "src/pdf/documents.tsx",
+   "pages": [
+    "docs/quotation-groups-1.png",
+    "docs/quotation-groups-2.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-quotation-options": {
+   "title": "Смета: варианты",
+   "code": "src/pdf/documents.tsx",
+   "pages": [
+    "docs/quotation-options-1.png",
+    "docs/quotation-options-2.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-invoice": {
+   "title": "Инвойс компании, с VAT",
+   "code": "src/pdf/invoicePage.tsx, src/pdf/garage.tsx",
+   "pages": [
+    "docs/invoice-1.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-invoice-paid": {
+   "title": "Инвойс оплачен",
+   "code": "src/pdf/invoicePage.tsx, src/pdf/garage.tsx",
+   "pages": [
+    "docs/invoice-paid-1.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-invoice-part": {
+   "title": "Инвойс: скидка и аванс",
+   "code": "src/pdf/invoicePage.tsx, src/pdf/garage.tsx",
+   "pages": [
+    "docs/invoice-part-1.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-invoice-no-vat": {
+   "title": "Инвойс без VAT",
+   "code": "src/pdf/invoicePage.tsx, src/pdf/garage.tsx",
+   "pages": [
+    "docs/invoice-no-vat-1.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-credit-note": {
+   "title": "Кредит-нота",
+   "code": "src/pdf/invoicePage.tsx, src/pdf/documents.tsx",
+   "pages": [
+    "docs/credit-note-1.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-receipt": {
+   "title": "Квитанция оплаты заказа",
+   "code": "src/pdf/documents.tsx",
+   "pages": [
+    "docs/receipt-1.png"
+   ],
+   "w": 420,
+   "h": 595
+  },
+  "doc-debt-receipt": {
+   "title": "Квитанция оплаты долга",
+   "code": "src/pdf/documents.tsx",
+   "pages": [
+    "docs/debt-receipt-1.png"
+   ],
+   "w": 420,
+   "h": 595
+  },
+  "doc-debt": {
+   "title": "Расписка о долге",
+   "code": "src/pdf/documents.tsx",
+   "pages": [
+    "docs/debt-1.png"
+   ],
+   "w": 420,
+   "h": 595
+  },
+  "doc-statement": {
+   "title": "Выписка компании",
+   "code": "src/pdf/statement.tsx",
+   "pages": [
+    "docs/statement-1.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-customer-report": {
+   "title": "Отчёт клиенту за период",
+   "code": "src/pdf/customerReport.tsx",
+   "pages": [
+    "docs/customer-report-1.png",
+    "docs/customer-report-2.png",
+    "docs/customer-report-3.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-debtors": {
+   "title": "Нам должны",
+   "code": "src/pdf/debtors.tsx",
+   "pages": [
+    "docs/debtors-1.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-job-card": {
+   "title": "Job card: повреждения",
+   "code": "src/pdf/jobCard.tsx",
+   "pages": [
+    "docs/job-card-1.png",
+    "docs/job-card-2.png",
+    "docs/job-card-3.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-check-in": {
+   "title": "Акт приёмки",
+   "code": "src/pdf/documents.tsx",
+   "pages": [
+    "docs/check-in-1.png",
+    "docs/check-in-2.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-hand-over": {
+   "title": "Акт выдачи",
+   "code": "src/pdf/documents.tsx",
+   "pages": [
+    "docs/hand-over-1.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-diagnostic": {
+   "title": "Диагностика сканером",
+   "code": "src/pdf/scanDiag.tsx",
+   "pages": [
+    "docs/diagnostic-1.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-diagnostic-ai": {
+   "title": "Диагностика с выводом ИИ",
+   "code": "src/pdf/scanDiag.tsx",
+   "pages": [
+    "docs/diagnostic-ai-1.png",
+    "docs/diagnostic-ai-2.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-owner-check": {
+   "title": "Проверка владельцу",
+   "code": "src/pdf/ownerCheck.tsx",
+   "pages": [
+    "docs/owner-check-1.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-day": {
+   "title": "Отчёт дня",
+   "code": "src/pdf/dayReport.tsx",
+   "pages": [
+    "docs/day-1.png",
+    "docs/day-2.png",
+    "docs/day-3.png"
+   ],
+   "w": 420,
+   "h": 595
+  },
+  "doc-finance": {
+   "title": "Отчёт за период",
+   "code": "src/pdf/finance.tsx",
+   "pages": [
+    "docs/finance-1.png",
+    "docs/finance-2.png",
+    "docs/finance-3.png",
+    "docs/finance-4.png"
+   ],
+   "w": 420,
+   "h": 595
+  },
+  "doc-owe": {
+   "title": "Долг поставщику — владельцу",
+   "code": "src/pdf/owePaper.tsx",
+   "pages": [
+    "docs/owe-1.png",
+    "docs/owe-2.png"
+   ],
+   "w": 420,
+   "h": 595
+  },
+  "doc-papers": {
+   "title": "Чек магазина с нашим инвойсом",
+   "code": "src/pdf/documents.tsx",
+   "pages": [
+    "docs/papers-1.png",
+    "docs/papers-2.png"
+   ],
+   "w": 595,
+   "h": 842
+  },
+  "doc-payslip": {
+   "title": "Расчётный лист",
+   "code": "src/pdf/payslip.tsx",
+   "pages": [
+    "docs/payslip-1.png"
+   ],
+   "w": 595,
+   "h": 842
+  }
+ }
+}

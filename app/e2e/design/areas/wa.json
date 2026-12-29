@@ -1,0 +1,165 @@
+{
+ "page": "WhatsApp и Зам",
+ "rows": [
+  {
+   "title": "Чаты",
+   "boards": [
+    "phone-wa",
+    "phone-wa-suppliers",
+    "phone-wa-work",
+    "phone-wa-personal",
+    "phone-wa-search",
+    "phone-wa-archive",
+    "phone-wa-new"
+   ]
+  },
+  {
+   "title": "Действия с чатом",
+   "boards": [
+    "phone-wa-row-menu",
+    "phone-wa-status",
+    "phone-wa-pick",
+    "phone-wa-makes",
+    "phone-wa-swipe-archive",
+    "phone-wa-undo",
+    "phone-wa-swipe-unread"
+   ]
+  },
+  {
+   "title": "Переписка",
+   "boards": [
+    "phone-wa-chat",
+    "phone-wa-chat-photos",
+    "phone-wa-chat-kinds",
+    "phone-wa-supplier",
+    "phone-wa-group",
+    "phone-wa-chat-new",
+    "phone-wa-translate",
+    "phone-wa-not-sent",
+    "phone-wa-chat-empty",
+    "phone-wa-photo",
+    "phone-wa-draw",
+    "phone-draw-crop"
+   ]
+  },
+  {
+   "title": "Сообщение",
+   "boards": [
+    "phone-wa-menu",
+    "phone-wa-menu-mine",
+    "phone-wa-reply",
+    "phone-wa-edit",
+    "phone-wa-select",
+    "phone-wa-forward",
+    "phone-wa-forward-to",
+    "phone-wa-reactors",
+    "phone-wa-pick-text",
+    "phone-wa-to-doc",
+    "phone-wa-delete"
+   ]
+  },
+  {
+   "title": "Написать",
+   "boards": [
+    "phone-wa-mine",
+    "phone-wa-mine-none",
+    "phone-wa-recording",
+    "phone-wa-rec-locked",
+    "phone-wa-voice-review",
+    "phone-wa-mention",
+    "phone-wa-slash",
+    "phone-wa-later"
+   ]
+  },
+  {
+   "title": "Приложить",
+   "boards": [
+    "phone-wa-plus",
+    "phone-wa-plus-supplier",
+    "phone-wa-files",
+    "phone-wa-files-kept",
+    "phone-wa-place"
+   ]
+  },
+  {
+   "title": "Карточка чата",
+   "boards": [
+    "phone-wa-info",
+    "phone-wa-info-docs",
+    "phone-wa-info-search",
+    "phone-wa-info-supplier",
+    "phone-wa-info-group",
+    "phone-wa-info-new",
+    "phone-wa-add-customer"
+   ]
+  },
+  {
+   "title": "Проверить и отправить",
+   "boards": [
+    "phone-wa-pending",
+    "phone-wa-confirm-many"
+   ]
+  },
+  {
+   "title": "Что уходит само",
+   "boards": [
+    "phone-wa-auto",
+    "phone-wa-auto-op",
+    "phone-wa-auto-op-ask",
+    "phone-wa-auto-content",
+    "phone-wa-auto-hours",
+    "phone-wa-auto-chat",
+    "phone-wa-auto-read",
+    "phone-wa-auto-suppliers"
+   ]
+  },
+  {
+   "title": "Подключение",
+   "boards": [
+    "phone-wa-setup",
+    "phone-wa-setup-code",
+    "phone-wa-setup-qr",
+    "phone-wa-export",
+    "phone-wa-unlink",
+    "phone-wa-off",
+    "phone-wa-starting",
+    "phone-wa-stale",
+    "phone-wa-no-server"
+   ]
+  },
+  {
+   "title": "Зам",
+   "boards": [
+    "phone-zam",
+    "phone-zam-reply",
+    "phone-zam-reminder",
+    "phone-zam-debts",
+    "phone-zam-end",
+    "phone-zam-calm"
+   ]
+  },
+  {
+   "title": "Все дела",
+   "boards": [
+    "phone-todo",
+    "phone-todo-row-open",
+    "phone-todo-row-menu",
+    "phone-todo-snooze",
+    "phone-todo-sheet",
+    "phone-todo-new",
+    "phone-todo-menu",
+    "phone-todo-done",
+    "phone-todo-empty"
+   ]
+  },
+  {
+   "title": "Уведомления",
+   "boards": [
+    "phone-notify",
+    "phone-notify-rule",
+    "phone-reminder",
+    "phone-reminder-new"
+   ]
+  }
+ ]
+}

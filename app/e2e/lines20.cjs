@@ -86,6 +86,22 @@ async function device(browser, phone, { scheme = 'light' } = {}) {
   const shot = (name) => page.screenshot({ path: path.join(OUT, `${phone ? 'phone' : 'pc'}-${scheme}-${name}.png`) });
   const modal = (cls) => page.locator(`.mantine-Modal-content${cls ? '.' + cls : ''}`);
   const row = (title) => page.locator(rowsSel).filter({ has: page.locator('.title', { hasText: new RegExp(`^\\s*${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`) }) }).first();
+  // v1.126 (№144): a filled line's card only reads — «⋯» → «Изменить» its fields, «Изменить цену» its price sheet
+  const unlock = async (card) => {
+    if (!(await card.locator('[data-line-read]').count())) return;
+    await tap(card.locator('[data-line-more]'));
+    await tap(page.locator('[data-line-unlock]'));
+    await card.locator('.sheet-footer').waitFor();
+    await settle(300);
+  };
+  const toPrice = async (title) => {
+    await tap(row(title).locator('.price-tap-row, .price-add').first());
+    await page.locator('.price-sheet, .line-sheet').first().waitFor();
+    if (!(await page.locator('.line-sheet [data-line-read]').count())) return;
+    await settle(300);
+    await tap(page.locator('.line-sheet [data-line-more]'));
+    await tap(page.locator('[data-line-price]'));
+  };
   const items = (id) =>
     page.evaluate(
       async (id) =>
@@ -139,7 +155,7 @@ async function device(browser, phone, { scheme = 'light' } = {}) {
     }
     return last;
   };
-  return { ctx, page, errors, away, top, rowsSel, tap, settle, now, shot, modal, row, items, keepAsk, closeAll, makeJob, openJob, field, focusIn, focusedLabel, ready, steady, phone };
+  return { ctx, page, errors, away, top, rowsSel, tap, settle, now, shot, modal, row, unlock, toPrice, items, keepAsk, closeAll, makeJob, openJob, field, focusIn, focusedLabel, ready, steady, phone };
 }
 
 async function scenario(d, n, name, fn) {
@@ -162,7 +178,7 @@ async function scenario(d, n, name, fn) {
   try {
     // ================= the phone =================
     const d = await device(browser, true);
-    const { page, top, tap, settle, now, shot, modal, row, items, keepAsk, closeAll, field, focusIn, focusedLabel, ready, steady } = d;
+    const { page, top, tap, settle, now, shot, modal, row, unlock, toPrice, items, keepAsk, closeAll, field, focusIn, focusedLabel, ready, steady } = d;
     await page.goto(BASE);
     await page.locator('[data-tabbar], .board, .screen').first().waitFor({ timeout: 60000 });
     await settle(1500);
@@ -230,6 +246,7 @@ async function scenario(d, n, name, fn) {
       const card = modal('line-sheet');
       await card.waitFor();
       await settle(500);
+      await unlock(card);
       await card.getByLabel('Цена клиенту за шт.').fill('200');
       await card.locator('[data-sum="qty"] button[aria-label="+"]').click();
       await settle(300);
@@ -290,6 +307,7 @@ async function scenario(d, n, name, fn) {
       const card = modal('line-sheet');
       await card.waitFor();
       await settle(400);
+      await unlock(card);
       await card.getByLabel('Цена клиенту за шт.').fill('100');
       const total = () => steady(card.locator('[data-sum="total"]'));
       const seen = {};
@@ -388,6 +406,7 @@ async function scenario(d, n, name, fn) {
       const card = modal('line-sheet');
       await card.waitFor();
       await settle(400);
+      await unlock(card);
       const pos = nbsp(await card.locator('[data-line-pos]').innerText());
       await card.locator('[data-sum="qty"] button[aria-label="+"]').click();
       await card.locator('[data-line-next]').click();
@@ -396,13 +415,14 @@ async function scenario(d, n, name, fn) {
       check(pos2 !== pos && !(await keepAsk().count()), `8: › went on (${pos} → ${pos2}) without a question`);
       await card.locator('[data-line-prev]').click();
       await settle(700);
+      await unlock(card);
       check(nbsp(await card.locator('[data-line-pos]').innerText()) === pos && (await card.getByLabel('Кол-во').inputValue()) === '2', '8: ‹ came back — the quantity 2 is there');
       const rear = (await items(job)).find((i) => i.t === 'REAR BRAKE PADS');
       check(rear.qty === 2, `8: saved when it went on — quantity ${rear.qty}`);
       await tap(card.locator('.mantine-Modal-close'));
       await card.waitFor({ state: 'detached' });
       // The same in «+ Цена»: a cost typed, › — kept.
-      await tap(row('CABIN FILTER').locator('.price-tap-row, .price-add').first());
+      await toPrice('CABIN FILTER');
       const ps = modal('price-sheet');
       await ps.waitFor();
       await ready();
@@ -430,6 +450,7 @@ async function scenario(d, n, name, fn) {
       const pumpCard = modal('line-sheet');
       await pumpCard.waitFor();
       await settle(400);
+      await unlock(pumpCard);
       await pumpCard.getByLabel('Цена клиенту за шт.').fill('250');
       await settle(200);
       await underneath('WATER PUMP', { costPriceFils: 12000, offers: true });
@@ -442,7 +463,7 @@ async function scenario(d, n, name, fn) {
       const pump = (await items(job)).find((i) => i.t === 'WATER PUMP');
       check(pump.price === 25000 && pump.cost === 12000, `8: saved — the price typed and the supplier's cost (${pump.price / 100}, ${pump.cost / 100})`);
       // The same under «+ Цена».
-      await tap(row('THERMOSTAT').locator('.price-tap-row, .price-add').first());
+      await toPrice('THERMOSTAT');
       const thermoSheet = modal('price-sheet');
       await thermoSheet.waitFor();
       await ready();
@@ -481,6 +502,7 @@ async function scenario(d, n, name, fn) {
       const card = modal('line-sheet');
       await card.waitFor();
       await settle(400);
+      await unlock(card);
       await card.locator('[data-line-tool="offers"]').click();
       const screen = modal('offers-screen');
       await screen.waitFor();
@@ -531,6 +553,7 @@ async function scenario(d, n, name, fn) {
       const card = modal('line-sheet');
       await card.waitFor();
       await settle(400);
+      await unlock(card);
       await card.getByLabel('Номер').fill('32920-60230');
       await card.getByLabel('Цена клиенту за шт.').fill('123456.78');
       await card.getByLabel('Кол-во').fill('1.5');
@@ -573,7 +596,7 @@ async function scenario(d, n, name, fn) {
       await settle(400);
       await page.keyboard.press('Escape');
       await settle(500);
-      await tap(row('WIPER BLADE').locator('.price-tap-row, .price-add').first());
+      await toPrice('WIPER BLADE');
       const ps = modal('price-sheet');
       await ps.waitFor();
       await ready();
@@ -593,6 +616,7 @@ async function scenario(d, n, name, fn) {
       const card = modal('line-sheet');
       await card.waitFor();
       await settle(400);
+      await unlock(card);
       const was = (await items(job)).find((i) => i.t === 'SPARK PLUG');
       await card.getByLabel('Цена клиенту за шт.').fill('999');
       await tap(card.locator('.mantine-Modal-close'));
@@ -826,7 +850,7 @@ async function scenario(d, n, name, fn) {
         texts.push(await modal('line-sheet').innerText());
         await page.screenshot({ path: path.join(OUT, `phone-${lang}-${scheme}-20-card.png`) });
         await closeAll();
-        await tap(row('WIPER BLADE').locator('.price-tap-row, .price-add').first());
+        await toPrice('WIPER BLADE');
         await modal('price-sheet').waitFor();
         await settle(500);
         texts.push(await modal('price-sheet').innerText());

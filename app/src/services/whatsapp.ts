@@ -1536,6 +1536,8 @@ export interface OutboxFace {
   at?: number;
   /** v0.91.7 (#76): kept until then («Отправить позже»). */
   after?: number;
+  /** v1.124: not sent after it. */
+  until?: number;
   title?: string;
   chat?: string;
   error?: string;

@@ -2,7 +2,7 @@ import { muteLocalWrites } from '../db/syncHooks';
 import { labourWords, plainLabour } from '../domain/labourName';
 import { db } from '../db/db';
 import { parseGarageDoc, type GarageDoc } from '../domain/docImport';
-import { activeInvoice } from '../domain/invoice';
+import { activeInvoice, companyLike } from '../domain/invoice';
 import { itemAmounts, itemTitle } from '../domain/items';
 import { notDraft } from '../domain/lineGroups';
 import type { TextItem } from '../domain/obdReport';
@@ -57,7 +57,7 @@ async function importNow(items: TextItem[]): Promise<DocImport> {
   const cars = (await db.vehicles.where('plateSearch').equals(plateSearchKey(plate)).toArray()).filter((v) => !v.archivedAt);
   const car = cars.find((v) => v.plate.emirate === plate.emirate) ?? cars[0];
   const phone = doc.customer.phone && normalizePhone(doc.customer.phone) ? doc.customer.phone : '';
-  const company = !!doc.customer.trn || /\b(L\.?L\.?C|LLC|FZE|FZCO|FZ-LLC|DMCC|TRADING|CONTRACTING|GROUP|COMPANY|CO\.)\b/i.test(doc.customer.name);
+  const company = !!doc.customer.trn || companyLike(doc.customer.name);
 
   // The job: the one the car is in now (not invoiced yet), else a new one.
   let orderId: string | undefined;

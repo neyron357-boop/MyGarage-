@@ -11,6 +11,7 @@ import type { Customer, Order, OrderItem, ScanLink, Vehicle } from '../domain/ty
 import { AppError } from './errors';
 import { addItem, removeItem } from './estimate';
 import { syncStage } from './flow';
+import { placeLabourLast } from './labourLine';
 import { syncLabourNames } from './labourName';
 import { createOrder, deleteJob } from './orders';
 import { setScanLink } from './scanDiags';
@@ -96,6 +97,7 @@ export async function addDiagParts(orderId: string, diagId: string, picks: DiagP
     await setScanLink(diagId, { id: diagId, vehicleId: order.vehicleId, orderId, by: 'hand', at });
   }
   if (out.added.length) {
+    await placeLabourLast(orderId);
     await syncStage(orderId);
     aiTrust('diag', 'taken', out.added.length);
   }

@@ -281,7 +281,7 @@ async function launch() {
     // (the total's row: a line of the job takes a sideways drag itself; before v1.108 — the car's card)
     const card = await page.evaluate(() => {
       const top = document.querySelector('.stack > .screen[data-role="top"]');
-      const total = [...top.querySelectorAll('.list-row')].find((r) => /^(Итого|Total)/.test(r.textContent.trim()));
+      const total = top.querySelector('[data-job-total]');
       if (total) total.scrollIntoView({ block: 'center' });
       const r = (total ?? top.querySelector('.job-body .surface')).getBoundingClientRect();
       return Math.round(r.top + r.height / 2);

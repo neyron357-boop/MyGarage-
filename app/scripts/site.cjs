@@ -5,10 +5,12 @@
  * `https://neyron357-boop.github.io/#<garage's code><link's id>`.
  *
  * And /owner/ — the owner's money app (v1.109, src/owner/app): a small app of its own, on the same site.
+ * And /mechanic/ — the mechanic's page of the parts he confirms (v1.133, src/mechanic): one light page, no worker.
  *
- *   npm run site            — built into dist-site/ (index.html, its scripts and styles, the icon; owner/)
+ *   npm run site            — built into dist-site/ (index.html, its scripts and styles, the icon; owner/, mechanic/)
  *   npm run site:publish    — built and pushed to that repository (GitHub Pages publishes its main branch by itself)
  *   node scripts/site.cjs --owner — only the owner's app, for its checks (e2e/owner.cjs)
+ *   node scripts/site.cjs --mechanic — only the mechanic's page (e2e/mechanic.cjs)
  */
 const { execFileSync } = require('child_process');
 const crypto = require('crypto');
@@ -21,7 +23,7 @@ const out = path.join(app, 'dist-site');
 const REPO = 'https://github.com/neyron357-boop/neyron357-boop.github.io.git';
 const run = (cmd, args, cwd = app) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
 
-const only = process.argv.includes('--owner');
+const only = process.argv.includes('--owner') ? 'owner' : process.argv.includes('--mechanic') ? 'mechanic' : '';
 if (!only) {
   fs.rmSync(out, { recursive: true, force: true });
   run('npx', ['vite', 'build', '--mode', 'site']);
@@ -29,6 +31,18 @@ if (!only) {
   // Any other address on the site (a link cut short, a typo) — the same page: it says the link is not complete.
   fs.writeFileSync(path.join(out, '404.html'), fs.readFileSync(path.join(out, 'index.html'), 'utf8').replace(/\.\/(assets|icon)/g, '/$1'));
   fs.copyFileSync(path.join(app, 'public', 'icon.svg'), path.join(out, 'icon.svg'));
+}
+
+// v1.133: the mechanic's page. (The whole site is pushed as it is built here: a page not built is a page taken off.)
+if (only !== 'owner') {
+  run('npx', ['vite', 'build', '--mode', 'mechanic']);
+  const mech = path.join(out, 'mechanic');
+  fs.renameSync(path.join(mech, 'mechanic.html'), path.join(mech, 'index.html'));
+  fs.copyFileSync(path.join(app, 'public', 'icon.svg'), path.join(mech, 'icon.svg'));
+}
+if (only === 'mechanic') {
+  console.log(`site built: ${path.join(out, 'mechanic')}`);
+  return;
 }
 
 // v1.109: the owner's money app — /owner/ of the site: its page, its icons and manifests, its worker (what it keeps on the phone and its
@@ -49,7 +63,7 @@ for (const f of kept) ver.update(fs.readFileSync(f === './' ? page : path.join(o
 fs.writeFileSync(path.join(own, 'sw.js'), worker.replace('__VER__', ver.update(worker + later.join()).digest('hex').slice(0, 12)).replace('__FILES__', JSON.stringify(kept)).replace('__LATER__', JSON.stringify(later)));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 fs.writeFileSync(path.join(out, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
-fs.writeFileSync(path.join(out, 'README.md'), '# Pages\n\nThe customers’ pages of their cars (`app/src/client`) and the owner’s money app (`app/src/owner`), made by MyGarage (`npm run site:publish`). Nothing to edit here.\n');
+fs.writeFileSync(path.join(out, 'README.md'), '# Pages\n\nThe customers’ pages of their cars (`app/src/client`) the owner’s money app (`app/src/owner`) and the mechanics’ page of the parts (`app/src/mechanic`), made by MyGarage (`npm run site:publish`). Nothing to edit here.\n');
 console.log(`site built: ${out}`);
 if (only) return;
 

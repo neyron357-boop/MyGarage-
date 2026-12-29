@@ -13,7 +13,7 @@ import { tFor } from '../i18n';
 import { coverOf } from './cover';
 import type { PdfFile } from './documents';
 import { loadJobSpending } from './jobSpending';
-import { cardUrl } from './media';
+import { cardUrl, forgetMediaUrl } from './media';
 import { loadOrderBundle, type OrderBundle } from './orders';
 import { chatOfPhone, waCan, waPicture } from './whatsapp';
 
@@ -96,7 +96,10 @@ export async function ownerCheckFile(orderId: string, appLang: Lang): Promise<Ow
     ),
   );
   const cover = await coverOf(b.vehicle.id, b.order);
-  const photo = cover ? await dataUrl(await cardUrl(cover).catch(() => undefined)) : undefined;
+  const coverUrl = cover && (await cardUrl(cover).catch(() => undefined));
+  let photo = await dataUrl(coverUrl || undefined);
+  // (an address gone dead since it was made — v1.126, services/media.ts: the photo read again)
+  if (!photo && cover && coverUrl && forgetMediaUrl(coverUrl)) photo = await dataUrl(await cardUrl(cover).catch(() => undefined));
   const c = b.customer;
   const car = [b.vehicle.make, b.vehicle.model, b.vehicle.year].filter(Boolean).join(' ') || formatPlate(b.vehicle.plate, 'en');
   const plate = formatPlate(b.vehicle.plate, 'en');

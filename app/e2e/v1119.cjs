@@ -180,7 +180,7 @@ async function launch() {
     const made = await pages();
     for (const [k, v] of Object.entries(made)) fs.writeFileSync(`${OUT}/${k.slice(0, 11).trim().replace(/ /g, '-')}.pdf`, Buffer.from(v.b64, 'base64'));
     const mine = made['Test Payer'];
-    check(mine.text.length === 3 && /Invoice #5550101 · 194\.30/.test(mine.text[1]) && /Invoice #90317 · 168\.10/.test(mine.text[2]), 'the PDF: one page of what for, then the two invoices', mine.text.map((x) => x.slice(0, 80)));
+    check(mine.text.length === 4 && /Payment history/.test(mine.text[1]) && /Invoice #5550101 · 194\.30/.test(mine.text[2]) && /Invoice #90317 · 168\.10/.test(mine.text[3]), 'the PDF: what for, the history of payments (v1.126), then the two invoices', mine.text.map((x) => x.slice(0, 80)));
     check(!/[а-яё]/i.test(mine.text.join(' ')), 'the PDF — in English only');
 
     // 3. The photo added right here — the file is made again with it.

@@ -1906,6 +1906,11 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 [data-mantine-color-scheme='dark'] .sheet-grouped .chip:not([data-active='true']) {
   background: var(--app-soft);
 }
+/* (in a group, which is that very grey, they are a step lighter: words with no chip under them — «Открытая» 1 / 2 / 3 л of the shelf;
+   `:where` — no weightier than the rule above) */
+[data-mantine-color-scheme='dark'] .sheet-grouped :where(.ios-group) .chip:not([data-active='true']) {
+  background: var(--app-fill);
+}
 [data-mantine-color-scheme='dark'] .sheet-grouped .line-quick > .chip:not([data-active='true']) {
   background: var(--app-soft);
 }
@@ -4838,6 +4843,8 @@ html.kb .screen-bottom > .sticky-bar {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 24px rgba(0, 0, 0, 0.3);
 }
 .pdfv-page canvas {
+  /* drawn again under the fingers: the touch belongs to the page, not to the canvas that goes */
+  pointer-events: none;
   position: absolute;
   inset: 0;
   display: block;
@@ -4931,6 +4938,52 @@ html.kb .screen-bottom > .sticky-bar {
 }
 .cam[data-phase='live'] .cam-video {
   opacity: 1;
+}
+/* v1.132 (№155): 0,5 · 1 · 2 · 3 at the foot of the picture, as the phone's camera — the lit one says the zoom it stands at. A finger's 44 px
+   each, the circle in it smaller. */
+.cam-finder {
+  touch-action: none;
+}
+.cam-zoom {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  transform: translateX(-50%);
+}
+/* (over the plate's pill, not on it) */
+.cam-zoom[data-over] {
+  bottom: 66px;
+}
+.cam-zoom button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  cursor: pointer;
+}
+.cam-zoom button span {
+  display: grid;
+  place-items: center;
+  min-width: 30px;
+  height: 30px;
+  border-radius: 15px;
+  background: rgba(0, 0, 0, 0.5);
+  font-size: 13px;
+  font-weight: 600;
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.cam-zoom button[aria-checked='true'] span {
+  color: #ffd60a;
+  transform: scale(1.2);
+}
+.cam-zoom button:active span {
+  transform: scale(0.95);
 }
 @keyframes cam-flash {
   from {
@@ -5133,6 +5186,8 @@ html.kb .screen-bottom > .sticky-bar {
   border: 0;
   border-radius: 999px;
   color: #fff;
+  /* The camera is dark whatever the theme: not the light theme's white glass under white signs. */
+  background: rgba(44, 44, 48, 0.95);
   box-shadow: inset 0 0 0 2px var(--mantine-color-orange-5);
   cursor: pointer;
   transition: box-shadow var(--dur-2) ease;
@@ -5278,6 +5333,10 @@ html.kb .screen-bottom > .sticky-bar {
   transition: transform var(--dur-2) var(--ease-out);
 }
 /* No photo to show (v0.59.4: not here, and the server out of reach) — a quiet mark, not a broken picture. */
+/* A photo from this phone comes in a moment (v1.126: it is tried first) — a spinner only when it really takes time. */
+.viewer-wait {
+  animation: mg-fade-in var(--dur-2) ease 200ms both;
+}
 .viewer-none {
   color: rgba(255, 255, 255, 0.4);
   animation: mg-fade-in var(--dur-2) ease both;
@@ -5793,6 +5852,7 @@ html.kb .viewer[data-typing] {
 }
 .vin-start .vin-type-row .mantine-Button-root[data-variant='white'] {
   background: var(--app-fill);
+  color: var(--mantine-color-text);
 }
 /* An emirate other than the garage's usual one (v0.99, audit П10): orange — seen, not slipped in. */
 /* v1.18.6 (stress audit 30/11, А3): the emirate as the garage's usual, not picked by a finger nor read off a photo — orange. */
@@ -8980,6 +9040,12 @@ html:not(.desk) .ios-group > .wa-steps {
   background: color-mix(in srgb, var(--mantine-color-red-6) 14%, transparent);
   color: var(--mantine-color-red-8);
 }
+[data-mantine-color-scheme='dark'] .service-chip[data-state='soon'] {
+  color: var(--mantine-color-orange-light-color);
+}
+[data-mantine-color-scheme='dark'] .service-chip[data-state='due'] {
+  color: var(--mantine-color-red-light-color);
+}
 .service-chip[data-told] {
   opacity: 0.6;
 }
@@ -9144,6 +9210,9 @@ html:not(.desk) .ios-group > .wa-steps {
   color: var(--mantine-color-green-8);
   font-size: 13px;
   font-weight: 600;
+}
+[data-mantine-color-scheme='dark'] .qa-added-name {
+  color: var(--mantine-color-green-light-color);
 }
 /* A line the app added with them (the labour charge, a part's service): its wand, grey — said, not celebrated. */
 .qa-auto-name {
@@ -9484,6 +9553,11 @@ html:not(.desk) .ios-group > .wa-steps {
 .price-add {
   background: var(--mantine-color-orange-light);
   color: var(--mantine-color-orange-7);
+}
+/* v1.134: a rough price — quiet, not the orange of «+ Цена» nor the ink of a price: it is neither. */
+.price-rough {
+  background: var(--mantine-color-default-hover);
+  color: var(--app-label-2);
 }
 .price-tap-row {
   margin-right: -12px;
@@ -11474,6 +11548,14 @@ button.supplier-papers .supplier-stats {
   color: inherit;
   min-width: 0;
 }
+/* v1.130: how long the work takes — «1.5–2 h of work»: the same, wrapped inside its fact, never clipped. */
+.line-meta-item:has(> .app-set > .labour-time) {
+  white-space: normal;
+}
+.app-set > .labour-time {
+  color: inherit;
+  min-width: 0;
+}
 
 /* v1.18.9 (stress audit 30/11, И6): the touch of 44 pt where an iPhone 12 found less — the job card's «Жалоба» and «Водитель»
    rows (20 pt), the job's «Основная / Заметки» (32 pt), a board card's «Смета» (21 pt), the chips (36–38 pt). */
@@ -13106,4 +13188,46 @@ html:not(.desk) .job-lines .price-add {
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+}
+
+/* The labour charge's place under the job's lines (v1.129, note №150): a line's own shape, quieter — nothing is on the job yet. */
+.labour-pin-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.labour-pin-name {
+  color: var(--app-label-2);
+}
+.labour-pin-right {
+  display: inline-flex;
+  align-items: center;
+  margin-right: -12px;
+}
+.price-add.labour-pin-add {
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+  color: var(--mantine-color-text);
+}
+.labour-pin-x {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-label-3);
+  cursor: pointer;
+}
+.labour-pin-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+@media (max-width: 359px) {
+  .labour-pin-word {
+    display: none;
+  }
 }

@@ -67,6 +67,8 @@ export interface BuyWords {
   asks: BuyAsked[];
   oks: BuyOk[];
   shots: ClientShot[];
+  /** v1.131: his answer in the chat, photographed as it was recorded — shown with his yes; not a yes of its own. */
+  answers?: ClientShot[];
 }
 
 const strs = (x: unknown): string[] => (Array.isArray(x) ? x.filter((v): v is string => typeof v === 'string' && !!v) : []);
@@ -91,10 +93,15 @@ export function buyWords(events: Pick<OrderEvent, 'id' | 'at' | 'type' | 'payloa
   const asks: BuyAsked[] = [];
   const oks: BuyOk[] = [];
   const shots: ClientShot[] = [];
+  const answers: ClientShot[] = [];
   const off = new Set<string>();
   for (const e of [...events].sort((a, b) => a.at.localeCompare(b.at))) {
-    if (!e.type.startsWith('buy_')) continue;
+    if (!e.type.startsWith('buy_') && e.type !== 'answer_shot') continue;
     const p = (e.payload ?? {}) as Record<string, unknown>;
+    if (e.type === 'answer_shot') {
+      answers.push({ at: e.at, itemIds: strs(p.itemIds), mediaIds: strs(p.mediaIds) });
+      continue;
+    }
     const id = typeof p.id === 'string' && p.id ? p.id : e.id;
     if (e.type === 'buy_ok_off') off.add(id);
     else if (e.type === 'buy_client') shots.push({ at: e.at, itemIds: strs(p.itemIds), mediaIds: strs(p.mediaIds) });
@@ -105,7 +112,7 @@ export function buyWords(events: Pick<OrderEvent, 'id' | 'at' | 'type' | 'payloa
       else oks.push({ ...deal, id, at: e.at, by: p.by === 'shot' ? 'shot' : 'spoken', mediaIds: strs(p.mediaIds) });
     }
   }
-  return { asks, oks: oks.filter((o) => !off.has(o.id)), shots };
+  return { asks, oks: oks.filter((o) => !off.has(o.id)), shots, ...(answers.length ? { answers } : {}) };
 }
 
 /* ---------- The owner ---------- */
@@ -179,7 +186,7 @@ export interface ClientStep {
 }
 
 /** Where the customer's step stands for these parts: agreed is what the job's own records say, not a mark of its own. */
-export function clientStep(i: { items: OrderItem[]; consent: Consent; decisions: ItemDecision[]; versions: Pick<EstimateVersion, 'id' | 'sentAt'>[]; words: Pick<BuyWords, 'shots'> }): ClientStep {
+export function clientStep(i: { items: OrderItem[]; consent: Consent; decisions: ItemDecision[]; versions: Pick<EstimateVersion, 'id' | 'sentAt'>[]; words: Pick<BuyWords, 'shots' | 'answers'> }): ClientStep {
   if (i.consent === 'none') return { state: 'free', mediaIds: [], left: [], here: [] };
   const left = i.items.filter((x) => x.approvalState !== 'approved');
   if (left.length || !i.items.length) {
@@ -188,12 +195,13 @@ export function clientStep(i: { items: OrderItem[]; consent: Consent; decisions:
   }
   // Each part's last word; the screenshot is kept right after the yes it shows.
   const last = i.items.flatMap((x) => newest(i.decisions.filter((d) => d.itemId === x.id && d.decision !== 'decline').map((d) => ({ at: d.decidedAt, d }))) ?? []);
-  const shots = i.items.flatMap((x) => newest(i.words.shots.filter((s) => s.itemIds.includes(x.id) && s.at >= (last.find((l) => l.d.itemId === x.id)?.at ?? ''))) ?? []);
+  const after = (list: ClientShot[]) => i.items.flatMap((x) => newest(list.filter((s) => s.itemIds.includes(x.id) && s.at >= (last.find((l) => l.d.itemId === x.id)?.at ?? ''))) ?? []);
+  const shots = after(i.words.shots);
   const word = newest(last);
   const shot = newest(shots);
   const how: ClientHow | undefined = word && (shot && shot.itemIds.includes(word.d.itemId) ? 'shot' : word.d.atInvoice ? 'invoice' : HOW[word.d.via]);
   const here = last.filter(({ at, d }) => !d.atInvoice && (d.via === 'in_person' || shots.some((s) => s.itemIds.includes(d.itemId) && s.at >= at))).map(({ d }) => d.itemId);
-  return { state: 'ok', ...(word ? { at: word.at } : {}), ...(how ? { how } : {}), mediaIds: [...new Set(shots.flatMap((s) => s.mediaIds))], left: [], here };
+  return { state: 'ok', ...(word ? { at: word.at } : {}), ...(how ? { how } : {}), mediaIds: [...new Set([...shots, ...after(i.words.answers ?? [])].flatMap((s) => s.mediaIds))], left: [], here };
 }
 
 /* ---------- The money ---------- */

@@ -131,7 +131,7 @@ async function makeOrder(orderId: string, supplierId: string, picks: BuyPick[], 
   // v1.113: the job's number, and the total as it is asked for at the door — with VAT, a shop without VAT as it sells
   const text = supplierOrderText({ title, vin: vehicle?.vin, number: order.number }, lines, collect, garageSigner(await getSettings()), buySum(items.map((i) => ({ item: i, costFils: costOf(i), supplierId }))));
   const buy: BuyNote = { orderId, supplierId, lines: items.map((i) => ({ itemId: i.id, costFils: costOf(i), ...(toBuy(i) ? {} : { again: true as const }) })), expectedAt: collect.expectedAt, pay };
-  const item: OutItem = { key: buyKey(orderId, supplierId, items.map((i) => i.id)), phone, title: `#${order.number} · ${supplier.name}`, parts: [{ text }], buy };
+  const item: OutItem = { key: buyKey(orderId, supplierId, items.map((i) => i.id)), phone, title: `#${order.number} · ${supplier.name}`, parts: [{ text }], items: items.map((i) => i.id), buy };
   const [r] = await queueWa([item]);
   if (!r || r.state === 'none') return { queued: 0, byHand: { phone, text, buy } };
   // An order with any of these parts prepared before and not sent, or that could not be sent — to this shop or another: this newer one

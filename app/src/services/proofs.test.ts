@@ -8,7 +8,8 @@ import { addIncome, loadLedger } from './ledger';
 import { voidExpense } from './legacyVoid';
 import { addCashMovement, addExpense, addPayment, cashState } from './money';
 import { checkIn } from './orders';
-import { addProofs, proofIndex, proofsOf, removeProof, takesProofs } from './proofs';
+import { payCredit } from './debts';
+import { addProofs, entryProofs, proofIndex, proofsOf, purchaseProofs, removeProof, takesProofs } from './proofs';
 import { ensureSeed } from './seed';
 
 const photo = (n: number) => new Blob([new Uint8Array([0xff, 0xd8, n])], { type: 'image/jpeg' });
@@ -54,6 +55,23 @@ describe('proofs of money', () => {
     const [m] = await addProofs({ id: income.id, source: 'income' }, [photo(5)]);
     expect([m.ownerType, m.slot]).toEqual(['income', 'proof']);
     expect((await proofsOf(income.id)).map((x) => x.id)).toEqual([m.id]);
+  });
+
+  it('v1.130 (№151): a payment of a credit has the invoice of its purchase — its own, else the other part’s of the same purchase', async () => {
+    const cat = (await db.expenseCategories.toArray())[0];
+    const buy = (n: number, receipt?: Blob) => addExpense({ date: '2026-11-06', categoryId: cat.id, amountFils: n, vatFils: 0, method: 'credit', vendor: 'Test Parts', note: 'Radiator', receipt });
+    const e = await buy(30_000, photo(1));
+    const pay = await payCredit(e.id, { amountFils: 30_000, method: 'card' });
+    const entry = (await loadLedger()).entries.find((x) => x.id === pay.id)!;
+    expect(entry.credit?.expenseId).toBe(e.id);
+    expect(await proofsOf(pay.id)).toEqual([]);
+    expect((await purchaseProofs(entry.credit!.expenseId)).map((m) => m.id)).toEqual([e.receiptMediaId]);
+    const [slip] = await addProofs(entry, [photo(9)]);
+    expect((await entryProofs(entry)).map((m) => m.id)).toEqual([e.receiptMediaId, slip.id]);
+    const [bare, kept, alone] = [await buy(100), await buy(200, photo(2)), await buy(300)];
+    await db.expenses.bulkUpdate([bare, kept].map((x) => ({ key: x.id, changes: { splitId: 's1' } })));
+    expect((await purchaseProofs(bare.id)).map((m) => m.id)).toEqual([kept.receiptMediaId]);
+    expect(await purchaseProofs(alone.id)).toEqual([]);
   });
 
   it('opens each line of the cash box as its line of the book, with the photos kept there', async () => {

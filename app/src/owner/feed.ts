@@ -308,6 +308,7 @@ export function ownerFeed(r: OwnerRecords, now: string = new Date().toISOString(
       const p = bought ? paperOf(bought) : undefined;
       const what = p?.lines.length ? p.lines.map((l) => (l.qty !== 1 ? `${l.name} × ${l.qty}` : l.name)).join(', ') : p?.note;
       if (what) out.note = what;
+      else if (e.voucher) out.note = ['Voucher', e.note].filter(Boolean).join(' · ');
     } else if (kind !== 'count' && paper.note && paper.note !== o.counterparty) out.note = paper.note;
     if (paper.lines?.length) out.lines = paper.lines.map((l) => (l.unitFils ? [l.name, l.qty, l.unitFils] : [l.name, l.qty]));
     if (kind === 'expense' || kind === 'salary' || kind === 'credit_buy' || kind === 'debt_paid') out.cat = cat(o.categoryId ?? '', expenseCat.get(o.categoryId ?? ''));

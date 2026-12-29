@@ -79,7 +79,7 @@ export function opView(o: FinOp, n: number, data: FinanceData, r: FinanceReport,
   } else if (o.source === 'income' && e?.category === 'debt') {
     what = [t('fin.type.customer_payment'), o.counterparty].filter(Boolean).join(' — ');
   } else if (o.source === 'credit') {
-    what = [t('fin.type.credit_repayment'), o.counterparty, e?.expenseNote].filter(Boolean).join(' — ');
+    what = [t(e?.voucher ? 'voucher.paid' : 'fin.type.credit_repayment'), o.counterparty, e?.voucher ? e.note : e?.expenseNote].filter(Boolean).join(' — ');
   } else {
     what = e?.expenseNote || e?.note || e?.vendor || catName || kindWord(t, o);
   }

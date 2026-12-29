@@ -22,9 +22,10 @@ import {
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { setPdfViewer, type PdfFile } from "../services/documents";
+import { AppError } from "../services/errors";
 import { loadPdfjs } from "../services/pdfText";
 import { useHistoryLayer, useLockScroll } from "./historyLayer";
-import { usePhone } from "./hooks";
+import { useErrorText, usePhone } from "./hooks";
 import { canShareFile, downloadFile, shareOrDownload } from "./share";
 
 /*
@@ -33,6 +34,11 @@ import { canShareFile, downloadFile, shareOrDownload } from "./share";
  * sheet, downloaded or put in a browser tab. Pages drawn on the device (pdf.js), one under the other, scrolled as any
  * list; two fingers or a double tap — closer (on a PC: Ctrl + the wheel, + and −); «Поделиться» (an iPhone's sheet has
  * Print and «Save to Files») or «Сохранить», on a PC also the browser's own viewer (print). Back and Escape close it.
+ *
+ * v1.132 (note №157: «Просмотр пдф файла не плавный. Тормозит, ничего не двигается»): the pages are drawn on the same thread the
+ * fingers were asked on — every touch waited for the drawing. Now one finger is the browser's alone (nothing here can hold it: every
+ * listener of a touch is passive until a second finger comes), and a pinch moves a picture — one transform, the pages laid out and
+ * drawn sharp once it ends; the drawing waits while the fingers are at it. e2e/pdfsmooth.cjs measures it.
  */
 
 type Source = PdfFile | Promise<PdfFile | undefined>;
@@ -72,6 +78,8 @@ export function PdfViewerHost() {
   ) : null;
 }
 
+/** The room beside the pages (`.pdfv-pages`' padding). */
+const SIDE = 8;
 const MAX_ZOOM = 4;
 /** A canvas no larger than this many pixels (an iPhone refuses bigger ones and runs out of memory with many). */
 const MAX_PIXELS = 10e6;
@@ -96,12 +104,16 @@ export function PdfViewer({
   const phone = usePhone();
   const [file, setFile] = useState<PdfFile>();
   const [broken, setBroken] = useState(false);
+  // v1.135: why, when the app knows (no connection — the photos are at the garage), else «PDF не открывается».
+  const [why, setWhy] = useState<string>();
+  const errorText = useRef(useErrorText());
   const [doc, setDoc] = useState<PDFDocumentProxy>();
   const [sizes, setSizes] = useState<PageSize[]>([]);
   const [page, setPage] = useState(1);
   const [zoomShown, setZoomShown] = useState(1);
   const scroller = useRef<HTMLDivElement>(null);
   const boxes = useRef<(HTMLDivElement | null)[]>([]);
+  const pagesEl = useRef<HTMLDivElement>(null);
   const zoom = useRef(1);
   const base = useRef(0);
   const minZoom = phone ? 1 : 0.5;
@@ -120,7 +132,11 @@ export function PdfViewer({
     let alive = true;
     Promise.resolve(source).then(
       (f) => alive && (f ? setFile(f) : setBroken(true)),
-      () => alive && setBroken(true),
+      (e) => {
+        if (!alive) return;
+        if (e instanceof AppError) setWhy(errorText.current(e));
+        setBroken(true);
+      },
     );
     return () => {
       alive = false;
@@ -168,16 +184,29 @@ export function PdfViewer({
     });
   }, [sizes, widest]);
 
+  /**
+   * A zoom going on under the fingers (or gliding): the pages as they were laid out when it began — their size, the point under the
+   * fingers and which page (and where on it) that is. Nothing is laid out until it ends.
+   */
+  const live = useRef<{ z0: number; px: number; py: number; w: number; h: number; left: number; wide: number; page: number; fx: number; fy: number } | null>(null);
+  const waiting = useRef<(() => void)[]>([]);
+  /** The drawing goes on when the fingers are off. */
+  const still = useCallback(() => (live.current ? new Promise<void>((go) => waiting.current.push(go)) : Promise.resolve()), []);
+
   // Drawing: the pages in sight (and a screen around them), sharp for the zoom they are seen at, one at a time.
   const near = useRef(new Set<number>());
   const drawn = useRef(new Map<number, number>());
   const queue = useRef<number[]>([]);
   const drawing = useRef(false);
   const alive = useRef(true);
+  const glide = useRef(0);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
+      cancelAnimationFrame(glide.current);
+      live.current = null;
+      waiting.current.splice(0).forEach((go) => go());
       // The canvases' memory back at once (an iPhone keeps it until they are emptied).
       for (const el of boxes.current)
         el?.querySelectorAll("canvas").forEach(
@@ -206,6 +235,8 @@ export function PdfViewer({
     drawing.current = true;
     try {
       while (alive.current && queue.current.length) {
+        await still();
+        if (!alive.current || !queue.current.length) break;
         const i = queue.current.shift()!;
         const box = boxes.current[i];
         if (!box || !near.current.has(i)) continue;
@@ -218,7 +249,11 @@ export function PdfViewer({
         const c = document.createElement("canvas");
         c.width = Math.floor(viewport.width);
         c.height = Math.floor(viewport.height);
-        await pg.render({ canvas: c, viewport }).promise;
+        const task = pg.render({ canvas: c, viewport });
+        task.onContinue = (go: () => void) => void still().then(go);
+        await task.promise;
+        // (not in the middle of a pinch: the canvas under the fingers stays)
+        while (live.current && alive.current) await still();
         if (!alive.current) {
           c.width = c.height = 0;
           return;
@@ -235,7 +270,7 @@ export function PdfViewer({
     } finally {
       drawing.current = false;
     }
-  }, [doc, wantOf]);
+  }, [doc, still, wantOf]);
 
   const refresh = useCallback(() => {
     const order = [...near.current].sort(
@@ -320,35 +355,113 @@ export function PdfViewer({
     [layout, minZoom],
   );
 
+  /** Where a point of the screen is in the scroller. */
+  const inside = (at?: { x: number; y: number }) => {
+    const r = scroller.current!.getBoundingClientRect();
+    return { mx: (at?.x ?? r.left + r.width / 2) - r.left, my: (at?.y ?? r.top + r.height / 2) - r.top };
+  };
+  const beginLive = useCallback((at?: { x: number; y: number }) => {
+    const el = scroller.current;
+    const pages = pagesEl.current;
+    if (!el || !pages || live.current) return;
+    const { mx, my } = inside(at);
+    const px = el.scrollLeft + mx;
+    const py = el.scrollTop + my;
+    let page = 0;
+    boxes.current.forEach((b, i) => {
+      if (b && b.offsetTop <= py) page = i;
+    });
+    const b = boxes.current[page];
+    live.current = {
+      z0: zoom.current,
+      px,
+      py,
+      w: pages.offsetWidth,
+      h: pages.offsetHeight,
+      left: Math.min(...boxes.current.map((x) => x?.offsetLeft ?? Infinity)),
+      wide: Math.max(...boxes.current.map((x) => x?.offsetWidth ?? 0)),
+      page,
+      fx: b ? (px - b.offsetLeft) / b.offsetWidth : 0,
+      fy: b ? (py - b.offsetTop) / b.offsetHeight : 0,
+    };
+    pages.style.transformOrigin = "0 0";
+    pages.style.willChange = "transform";
+  }, []);
+  const moveLive = useCallback(
+    (z: number, at?: { x: number; y: number }) => {
+      const el = scroller.current;
+      const pages = pagesEl.current;
+      const l = live.current;
+      if (!el || !pages || !l) return;
+      zoom.current = Math.max(minZoom, Math.min(MAX_ZOOM, z));
+      const k = zoom.current / l.z0;
+      const { mx, my } = inside(at);
+      // Never past the pages' edges — as the scroller itself will have it when the fingers are off.
+      // (Sideways by the widest sheet: the margins beside it are not made wider with it.)
+      const wide = l.wide * k;
+      const sheet = wide + 2 * SIDE > el.clientWidth ? Math.min(SIDE, Math.max(el.clientWidth - SIDE - wide, mx - (l.px - l.left) * k)) : (el.clientWidth - wide) / 2;
+      const x = sheet - l.left * k;
+      const y = l.h * k > el.clientHeight ? Math.min(0, Math.max(el.clientHeight - l.h * k, my - l.py * k)) : 0;
+      pages.style.transform = `translate3d(${x + el.scrollLeft}px, ${y + el.scrollTop}px, 0) scale(${k})`;
+    },
+    [minZoom],
+  );
+  /** The pages laid out at the zoom it ended with, the same point of the same page under the fingers. */
+  const endLive = useCallback(
+    (at?: { x: number; y: number }) => {
+      const el = scroller.current;
+      const pages = pagesEl.current;
+      const l = live.current;
+      if (!el || !pages || !l) return;
+      live.current = null;
+      pages.style.transform = pages.style.willChange = pages.style.transformOrigin = "";
+      layout();
+      const b = boxes.current[l.page];
+      if (b) {
+        const { mx, my } = inside(at);
+        el.scrollLeft = b.offsetLeft + l.fx * b.offsetWidth - mx;
+        el.scrollTop = b.offsetTop + l.fy * b.offsetHeight - my;
+      }
+      waiting.current.splice(0).forEach((go) => go());
+    },
+    [layout],
+  );
+
   /** A double tap, + and −: the same, in a short glide (none when the system asks for less motion). */
-  const glide = useRef(0);
   const zoomSmooth = useCallback(
     (target: number, at?: { x: number; y: number }) => {
       cancelAnimationFrame(glide.current);
+      endLive(at);
       const from = zoom.current;
       const to = Math.max(minZoom, Math.min(MAX_ZOOM, target));
       if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
         zoomTo(to, at);
         return settle();
       }
+      beginLive(at);
       const t0 = performance.now();
       const step = (now: number) => {
-        const k = Math.min(1, (now - t0) / 220);
+        const k = Math.min(1, Math.max(0, (now - t0) / 220));
         const e = 1 - Math.pow(1 - k, 3);
-        zoomTo(from + (to - from) * e, at);
+        moveLive(from + (to - from) * e, at);
         if (k < 1) glide.current = requestAnimationFrame(step);
-        else settle();
+        else {
+          endLive(at);
+          settle();
+        }
       };
       glide.current = requestAnimationFrame(step);
     },
-    [minZoom, settle, zoomTo],
+    [beginLive, endLive, minZoom, moveLive, settle, zoomTo],
   );
 
-  // Fingers: one scrolls (the browser's own scrolling, with its momentum); two — closer; a double tap — closer / back.
+  // Fingers: one scrolls (the browser's own scrolling, with its momentum — no listener here may hold it back); two — closer; a double
+  // tap — closer / back.
   useEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    let pinch: { d: number; z: number } | null = null;
+    let pinch: { d: number; z: number; mid: { x: number; y: number } } | null = null;
+    let touched = 0;
     let tap: { x: number; y: number; t: number; moved: boolean } | null = null;
     let lastTap: { x: number; y: number; t: number } | null = null;
     const two = (e: TouchEvent) => {
@@ -358,11 +471,23 @@ export function PdfViewer({
         mid: { x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 },
       };
     };
+    // Two fingers: ours from here — the only listener that can hold the browser, there only while they are down.
+    const onPinch = (e: TouchEvent) => {
+      if (!pinch || e.touches.length < 2) return;
+      if (e.cancelable) e.preventDefault();
+      const g = two(e);
+      pinch.mid = g.mid;
+      moveLive((pinch.z * g.d) / pinch.d, g.mid);
+    };
     const onStart = (e: TouchEvent) => {
+      touched = Date.now();
       if (e.touches.length >= 2) {
-        e.preventDefault();
+        const g = two(e);
         cancelAnimationFrame(glide.current);
-        pinch = { d: Math.max(1, two(e).d), z: zoom.current };
+        endLive(g.mid);
+        beginLive(g.mid);
+        pinch = { d: Math.max(1, g.d), z: zoom.current, mid: g.mid };
+        el.addEventListener("touchmove", onPinch, { passive: false });
         tap = null;
       } else if (e.touches.length === 1) {
         const p = e.touches[0];
@@ -370,21 +495,21 @@ export function PdfViewer({
       }
     };
     const onMove = (e: TouchEvent) => {
-      if (pinch && e.touches.length >= 2) {
-        e.preventDefault();
-        const g = two(e);
-        zoomTo((pinch.z * g.d) / pinch.d, g.mid);
-        return;
-      }
       const p = e.touches[0];
       if (tap && p && Math.hypot(p.clientX - tap.x, p.clientY - tap.y) > 10)
         tap.moved = true;
     };
     const onEnd = (e: TouchEvent) => {
+      touched = Date.now();
       if (pinch) {
         if (e.touches.length < 2) {
+          const { mid } = pinch;
           pinch = null;
-          settle();
+          el.removeEventListener("touchmove", onPinch);
+          endLive(mid);
+          // A pinch that hardly was one: the page's width again, not a page a few pixels wider than the screen.
+          if (phone && zoom.current !== 1 && zoom.current < 1.1) zoomSmooth(1, mid);
+          else settle();
         }
         return;
       }
@@ -398,12 +523,13 @@ export function PdfViewer({
         Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < 40
       ) {
         lastTap = null;
-        e.preventDefault();
         zoomSmooth(zoom.current > 1.05 ? 1 : 2.5, at);
       } else lastTap = at;
     };
     // A mouse: a double click — closer / back; Ctrl + the wheel (and a touchpad's pinch) — closer, further.
+    // (A phone makes a double click of a double tap too: that one is done already.)
     const onDbl = (e: MouseEvent) =>
+      Date.now() - touched > 800 &&
       zoomSmooth(zoom.current > 1.05 ? 1 : 2, { x: e.clientX, y: e.clientY });
     const onWheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
@@ -414,21 +540,26 @@ export function PdfViewer({
       });
       settle();
     };
-    el.addEventListener("touchstart", onStart, { passive: false });
-    el.addEventListener("touchmove", onMove, { passive: false });
-    el.addEventListener("touchend", onEnd, { passive: false });
-    el.addEventListener("touchcancel", onEnd);
+    // (iOS: the page itself is never pinched under the viewer)
+    const onGesture = (e: Event) => e.preventDefault();
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchmove", onMove, { passive: true });
+    el.addEventListener("touchend", onEnd, { passive: true });
+    el.addEventListener("touchcancel", onEnd, { passive: true });
+    el.addEventListener("gesturestart", onGesture, { passive: false });
     el.addEventListener("dblclick", onDbl);
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => {
       el.removeEventListener("touchstart", onStart);
       el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchmove", onPinch);
+      el.removeEventListener("gesturestart", onGesture);
       el.removeEventListener("touchend", onEnd);
       el.removeEventListener("touchcancel", onEnd);
       el.removeEventListener("dblclick", onDbl);
       el.removeEventListener("wheel", onWheel);
     };
-  }, [settle, zoomSmooth, zoomTo]);
+  }, [beginLive, endLive, moveLive, phone, settle, zoomSmooth, zoomTo]);
 
   // Keys (a PC): Escape closes; + − 0 — closer, further, the page's width. The app's own keys wait behind it.
   useEffect(() => {
@@ -601,14 +732,14 @@ export function PdfViewer({
         {broken ? (
           <div className="pdfv-none">
             <IconFileOff size={44} stroke={1.5} aria-hidden />
-            <span>{t("pdfView.broken")}</span>
+            <span>{why ?? t("pdfView.broken")}</span>
           </div>
         ) : !doc ? (
           <div className="pdfv-none">
             <Loader color="white" />
           </div>
         ) : (
-          <div className="pdfv-pages">
+          <div className="pdfv-pages" ref={pagesEl}>
             {sizes.map((_, i) => (
               <div
                 key={i}

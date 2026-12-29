@@ -36,6 +36,7 @@ const page = `<!doctype html>
   <p class="dim" style="margin:6px 0 12px">В приложении: Ещё → Настройки → Данные → Сервер → «Подключить»: адрес и код. Или отправьте себе ссылку ниже и вставьте её в поле адреса.</p>
   <div style="display:flex;gap:8px;flex-wrap:wrap">
     <button onclick="newCode()">Новый код</button>
+    <button onclick="partsPin(this)">Сбросить PIN статистики деталей</button>
     <button class="ghost" onclick="copyLink()">Скопировать ссылку для телефона</button>
   </div>
   <p class="mono dim" id="link" style="margin:10px 0 0"></p>
@@ -176,7 +177,7 @@ function aiHtml(a) {
 }
 // v1.48 (audit У4): why the AI is silent, in words.
 const aiWhy = { key: 'ключ не принят', quota: 'лимит Gemini исчерпан', down: 'модели не ответили' };
-const aiKinds = { receipt: 'Чеки и инвойсы', picture: 'Прайсы картинкой', reply: 'Ответы поставщиков', turn: 'Очередь поставщиков', place: 'Локация по просьбе', roles: 'Статусы чатов', request: 'Заявки из WhatsApp', group: 'Рабочая группа', client: 'Чат клиента', voice: 'Голосовые', translate: 'Перевод', lines: 'Строки голосом', name: 'Названия строк', detail: 'Описания строк', labour: 'Слова оплаты труда', labourPrice: 'Цена оплаты труда', vin: 'VIN', car: 'Машина по фото', payment: 'Скриншоты оплаты', story: 'Страница авто', assistant: 'Ассистент страницы', suppliers: 'Подбор поставщиков', label: 'Фото детали', warranty: 'Гарантии аккумуляторов', shelf: 'Полка склада', answer: 'Ответ клиента на смету', draft: 'Черновик ответа клиенту', complaint: 'Жалоба голосом', vinPhoto: 'VIN с фото', plate: 'Номер по фото', mine: 'Ответ как я', todo: 'Дела из WhatsApp', heard: 'Запись разговора', zam: 'Зам — слова', speech: 'Зам — голос', dtc: 'Коды диагностики', lineCheck: 'Проверка позиций', detailAuto: 'Описания из ответов поставщиков', expenseCats: 'Категории расходов' };
+const aiKinds = { receipt: 'Чеки и инвойсы', picture: 'Прайсы картинкой', reply: 'Ответы поставщиков', turn: 'Очередь поставщиков', place: 'Локация по просьбе', roles: 'Статусы чатов', request: 'Заявки из WhatsApp', group: 'Рабочая группа', client: 'Чат клиента', voice: 'Голосовые', translate: 'Перевод', lines: 'Строки голосом', name: 'Названия строк', detail: 'Описания строк', labour: 'Слова оплаты труда', labourPrice: 'Цена оплаты труда', labourTime: 'Время работы', vin: 'VIN', car: 'Машина по фото', payment: 'Скриншоты оплаты', story: 'Страница авто', assistant: 'Ассистент страницы', suppliers: 'Подбор поставщиков', label: 'Фото детали', warranty: 'Гарантии аккумуляторов', shelf: 'Полка склада', answer: 'Ответ клиента на смету', draft: 'Черновик ответа клиенту', complaint: 'Жалоба голосом', vinPhoto: 'VIN с фото', plate: 'Номер по фото', mine: 'Ответ как я', todo: 'Дела из WhatsApp', heard: 'Запись разговора', zam: 'Зам — слова', speech: 'Зам — голос', dtc: 'Коды диагностики', lineCheck: 'Проверка позиций', detailAuto: 'Описания из ответов поставщиков', expenseCats: 'Категории расходов', partClarify: 'Уточнение деталей', partWords: 'Слова для механика', partVoice: 'Голос механика', partStory: 'Разбор детали' };
 // v1.48 (audit У1, У2): by kind this month — questions; what the AI put and the garage kept, undid, changed by hand; and the last
 // check against the made-up examples (npm run ai:eval) of the model asked first.
 function trustHtml(m, ev) {
@@ -232,6 +233,11 @@ async function setTunnel(on) {
   await fetch('tunnel?on=' + on, { method: 'POST' });
   load();
 }
+async function partsPin(b) {
+  if (!confirm('Сбросить PIN статистики деталей? Руководитель придумает новый.')) return;
+  await fetch('parts-pin', { method: 'POST' });
+  b.textContent = 'PIN сброшен'; b.disabled = true;
+}
 async function newCode() { await fetch('code', { method: 'POST' }); load(); }
 async function revoke(id) { revoking = ''; await fetch('revoke?id=' + encodeURIComponent(id), { method: 'POST' }); load(); }
 async function copyLink() {
@@ -249,7 +255,7 @@ async function copyLink() {
 load(); setInterval(load, 3000);
 </script></body></html>`;
 
-export function createAdmin({ store, config, pairing, publicUrl, tunnel, events, relay, ai, push, wa, mirror }) {
+export function createAdmin({ store, config, pairing, publicUrl, tunnel, events, relay, ai, push, wa, mirror, mechanics }) {
   return async function admin(req, res) {
     const url = new URL(req.url, 'http://local');
     const json = (body) => {
@@ -316,6 +322,11 @@ export function createAdmin({ store, config, pairing, publicUrl, tunnel, events,
       return json({ ok: true, rev, n: Array.isArray(changes) ? changes.length : 0 });
     }
     // The AI's key (v0.48): typed on this computer's page only — the page and the key never leave this computer.
+    if (req.method === 'POST' && url.pathname === '/parts-pin' && mechanics) {
+      mechanics.headPinDrop();
+      res.writeHead(204).end();
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/ai-key' && ai) {
       let body = '';
       for await (const c of req) body += c;
