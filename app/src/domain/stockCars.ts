@@ -35,13 +35,24 @@ const flat = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 /** The words of a name, letters and digits apart («LX570» — lx · 570). */
 const tokens = (s: string) => s.toLowerCase().match(/\p{L}+|\p{N}+/gu) ?? [];
 
+const known = new Map<string, string>();
+/** The make as the catalogue spells it, however it was written («MERCEDES», «VW»); one it does not know — as it is, its spelling evened out. */
+export function catalogueMake(make: string): string {
+  let m = known.get(make);
+  if (m === undefined) {
+    m = canonicalMake(make);
+    if (!modelsFor(m).length) m = MAKES[flat(make)] ?? m;
+    known.set(make, m);
+  }
+  return m;
+}
+
 /** The catalogue's make and model of a car as written («mercedes» · «C200» → Mercedes-Benz · C-Class); undefined — not the catalogue's. */
 export function catalogueCar(make: string, model: string): { make: string; model: string } | undefined {
-  let m = canonicalMake(make);
+  let m = catalogueMake(make);
   let typed = model.trim();
   const mk = flat(make);
   if (mk === 'rangerover') [m, typed] = ['Land Rover', `Range Rover ${typed}`.trim()];
-  else if (!modelsFor(m).length && MAKES[mk]) m = MAKES[mk];
   const models = modelsFor(m);
   if (!models.length || !typed) return undefined;
   const words = tokens(typed);

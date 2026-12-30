@@ -116,3 +116,16 @@ describe('v1.98 (note #87): the history of purchases in the offers’ screen', (
     ]);
   });
 });
+
+describe('v1.140 (№19): the middle price; one make however it was written', () => {
+  it('one misread price is not the part’s price', () => {
+    const [g] = groupPrices([pt({ costFils: 100 }), pt({ costFils: 18000, supplierId: 's2' }), pt({ costFils: 19000, supplierId: 's3' })]);
+    expect([g.usual, g.best?.costFils]).toEqual([18000, 100]);
+  });
+  it('«MERCEDES» and «Mercedes-Benz» — one make, in the list and as the filter', () => {
+    const points = [pt({ make: 'MERCEDES' }), pt({ make: 'Mercedes-Benz', supplierId: 's2' }), pt({ make: 'Toyota', supplierId: 's3' })];
+    expect(bookMakes(points).map((m) => m.make)).toEqual(['Mercedes-Benz', 'Toyota']);
+    expect(groupPrices(points, { make: 'Mercedes-Benz' })[0].makes).toEqual(['Mercedes-Benz']);
+    expect(groupPrices(points, { make: 'Mercedes-Benz' })[0].points).toHaveLength(2);
+  });
+});

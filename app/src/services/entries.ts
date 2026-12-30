@@ -1,4 +1,5 @@
 import { db, uid } from '../db/db';
+import type { ClosingShift } from '../domain/closingMoves';
 import { dubaiDate, nowIso, onDubaiDay } from '../domain/dates';
 import { isCustomerDebt, orderDue } from '../domain/debts';
 import { amountDue } from '../domain/invoice';
@@ -10,7 +11,7 @@ import { opKey, writtenAtOf } from '../domain/finance';
 import type { LedgerSource } from '../domain/ledger';
 import { cleanPaperLines, expenseNoteLine } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CreditPayment, Expense, ExpenseMethod, Income, Media, PaperLine, PayMethod, Payment } from '../domain/types';
-import { closingFor, closingOfPayment, recountClosing } from './cashDays';
+import { closingFor, closingOfPayment, recountClosing, type ClosingCause } from './cashDays';
 import { AppError } from './errors';
 import { owedFields } from './lenders';
 import { copyMedia } from './media';
@@ -89,6 +90,9 @@ export interface RemovedEntry {
   /** The closings whose figures it changed and the jobs whose payments went: worked out again after "Undo". */
   closings: string[];
   orders: string[];
+  /** v1.140: what a counted day's difference moved by, and by how much. */
+  cause?: ClosingCause;
+  shifts?: ClosingShift[];
 }
 
 const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -287,9 +291,51 @@ async function resettle(orderIds: Iterable<string>) {
 }
 
 /** After money changed: the closings' figures, the jobs' debts — from what is there now. */
-async function followUp(closings: Iterable<string>, orders: Iterable<string>) {
-  for (const id of closings) await recountClosing(id);
+async function followUp(closings: Iterable<string>, orders: Iterable<string>, cause?: ClosingCause): Promise<ClosingShift[]> {
+  const shifts: ClosingShift[] = [];
+  for (const id of closings) {
+    const s = await recountClosing(id, cause);
+    if (s) shifts.push(s);
+  }
   await resettle(orders);
+  return shifts;
+}
+
+/** Which operation moves a counted day (v1.140): the one it is a part of; a count deleted — an operation of its own, no cause. */
+async function causeOf(ref: EntryRef): Promise<ClosingCause | undefined> {
+  const job = async (id: string | undefined) => {
+    const o = id ? await db.orders.get(id) : undefined;
+    return o ? `№${o.number}` : undefined;
+  };
+  switch (ref.source) {
+    case 'expense': {
+      const e = await db.expenses.get(ref.id);
+      return { key: `expense:${ref.id}`, what: e?.vendor || e?.note || (await job(e?.orderId)) };
+    }
+    case 'income': {
+      const i = await db.incomes.get(ref.id);
+      return { key: `income:${ref.id}`, what: i?.note || (await job(i?.orderId)) };
+    }
+    case 'payment': {
+      const p = await db.payments.get(ref.id);
+      return p?.incomeId ? causeOf({ source: 'income', id: p.incomeId }) : { key: `payment:${ref.id}`, what: await job(p?.orderId) };
+    }
+    case 'credit': {
+      const c = await db.creditPayments.get(ref.id);
+      const e = c?.expenseId ? await db.expenses.get(c.expenseId) : undefined;
+      return { key: `credit:${ref.id}`, what: e?.vendor || c?.voucher?.vendor || c?.note };
+    }
+    case 'movement': {
+      const m = await db.cashMovements.get(ref.id);
+      if (m?.paymentId && (await db.payments.get(m.paymentId))) return causeOf({ source: 'payment', id: m.paymentId });
+      if (m?.incomeId && (await db.incomes.get(m.incomeId))) return causeOf({ source: 'income', id: m.incomeId });
+      if (m?.expenseId && (await db.expenses.get(m.expenseId))) return causeOf({ source: 'expense', id: m.expenseId });
+      if (m?.creditPaymentId && (await db.creditPayments.get(m.creditPaymentId))) return causeOf({ source: 'credit', id: m.creditPaymentId });
+      return { key: `movement:${ref.id}`, what: m?.note };
+    }
+    default:
+      return undefined;
+  }
 }
 
 /**
@@ -300,8 +346,10 @@ async function followUp(closings: Iterable<string>, orders: Iterable<string>) {
 export async function takeJobPayments(orderId: string): Promise<RemovedEntry> {
   const t = new Touch();
   for (const p of await db.payments.where('orderId').equals(orderId).toArray()) await takePayment(t, p);
-  for (const id of t.closings) await recountClosing(id);
-  return t.removed();
+  const o = await db.orders.get(orderId);
+  const cause = { key: `order:${orderId}`, what: o ? `№${o.number}` : undefined };
+  for (const id of t.closings) await recountClosing(id, cause);
+  return { ...(await t.removed()), cause };
 }
 
 /** The debts of a job signed and open — asked right before a payment, for `undoPaid`. */
@@ -330,9 +378,10 @@ export async function removeEntry(ref: EntryRef): Promise<RemovedEntry> {
   const t = new Touch();
   let removed: RemovedEntry | undefined;
   await db.transaction('rw', db.tables, async () => {
+    const cause = await causeOf(ref);
     await takeRef(t, ref);
-    await followUp(t.closings, t.orders);
-    removed = await t.removed();
+    const shifts = await followUp(t.closings, t.orders, cause);
+    removed = { ...(await t.removed()), ...(cause ? { cause } : {}), ...(shifts.length ? { shifts } : {}) };
   });
   // A refund gone may leave a job paid in full: settled as after any payment.
   for (const id of t.orders) await settleIfPaid(id);
@@ -465,7 +514,7 @@ export async function restoreEntry(r: RemovedEntry): Promise<void> {
       const day = await closingOfPayment(p);
       if (day) closings.add(day);
     }
-    await followUp(closings, orders);
+    await followUp(closings, orders, r.cause);
   });
   for (const id of orders) await settleIfPaid(id);
 }
@@ -553,12 +602,14 @@ function movedPayment(p: Pick<Payment, 'receivedAt' | 'typedAt' | 'writtenAt'>, 
  * after a payment. A debt payment keeps its sum (its jobs were paid from it: delete it and take it again), and a
  * cancelled operation is only deleted.
  */
-export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<void> {
+export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<ClosingShift[]> {
   if (patch.amountFils !== undefined && !(patch.amountFils > 0)) throw new AppError('err.amountRequired');
   if (patch.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(patch.date)) throw new AppError('err.notFound');
   if (patch.date !== undefined && patch.date > dubaiDate()) throw new AppError('err.futureDate');
   const t = new Touch();
+  let shifts: ClosingShift[] = [];
   await db.transaction('rw', db.tables, async () => {
+    const cause = await causeOf(ref);
     const gone = () => new AppError('err.notFound');
     switch (ref.source) {
       case 'expense': {
@@ -697,10 +748,11 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<voi
       default:
         throw gone();
     }
-    await followUp(t.closings, t.orders);
+    shifts = await followUp(t.closings, t.orders, cause);
   });
   // Paid in full now: the job settles as after any payment (its debt paid; a car already gone — closed).
   for (const id of t.orders) await settleIfPaid(id);
+  return shifts;
 }
 
 /**
@@ -722,6 +774,8 @@ export interface SplitBack {
   was: Partial<Expense>;
   now: Partial<Expense>;
   added: string[];
+  /** A day counted already: how its difference moved (v1.140). */
+  shifts: ClosingShift[];
 }
 
 const expenseCash = (e: Expense): Omit<CashMovement, 'id'> | null =>
@@ -759,8 +813,8 @@ export async function splitExpense(id: string, parts: ExpensePart[], owedTo?: Ow
       }
       await syncCash(t, 'expenseId', x.id, expenseCash(x), { becameCash: i !== own || e.method !== 'cash', day: x.date, typedAt: x.createdAt, dayMoved: false });
     }
-    await followUp(t.closings, t.orders);
-    return { id, was: { amountFils: e.amountFils, vatFils: e.vatFils, method: e.method, splitId: undefined, ...(e.wayAsk ? { wayAsk: e.wayAsk } : {}), ...owed }, now, added };
+    const shifts = await followUp(t.closings, t.orders, await causeOf({ source: 'expense', id }));
+    return { id, shifts, was: { amountFils: e.amountFils, vatFils: e.vatFils, method: e.method, splitId: undefined, ...(e.wayAsk ? { wayAsk: e.wayAsk } : {}), ...owed }, now, added };
   });
   // The receipt with each part, as `addExpense` keeps it: a part is an operation of its own (deleted with its photos).
   const photos = (await db.media.where('ownerId').equals(id).toArray()).filter((m) => m.kind === 'photo' && (m.slot === 'receipt' || m.slot === 'proof'));
@@ -788,7 +842,7 @@ export async function undoSplitExpense(back: SplitBack): Promise<void> {
     await db.expenses.update(e.id, back.was);
     const x = { ...e, ...back.was } as Expense;
     await syncCash(t, 'expenseId', e.id, expenseCash(x), { becameCash: e.method !== 'cash', day: x.date, typedAt: x.createdAt, dayMoved: false });
-    await followUp(t.closings, t.orders);
+    await followUp(t.closings, t.orders, await causeOf({ source: 'expense', id: back.id }));
   });
 }
 

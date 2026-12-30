@@ -500,7 +500,7 @@ export async function paperToExpense(id: string): Promise<{ expenseId: string; u
     lines: (p.lines ?? []).map((l) => ({ name: l.name, qty: l.qty, ...(l.unitFils ? { unitFils: l.unitFils } : {}) })),
     ...(blob ? { receipt: new File([blob], 'supplier-invoice.jpg', { type: blob.type || 'image/jpeg' }) } : {}),
     scanned: true,
-    overLimitComment: 'receipt',
+    noLimit: true,
   });
   await db.papers.update(id, { expenseId: expense.id, updatedAt: nowIso() });
   // v1.79: its oils and filters put onto the shelf before — bought by this expense (the report counts them once: as stock)

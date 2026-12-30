@@ -30,7 +30,7 @@ import { dubaiDate, formatDate, monthLong } from '../../domain/dates';
 import { DEBTS_CODE } from '../../domain/debtPay';
 import { byMonths, debtQueue, historyKey, monthKeys, spread, type DebtJob, type DebtMonth, type HistoryDue } from '../../domain/debts';
 import { PART_WAYS, partRows, partsOf, partsRest, VAT_IN_CATEGORIES, vatInside } from '../../domain/expenseParts';
-import { catByStats, OTHER_CODE, saysSomething } from '../../domain/expenseCats';
+import { catByStats, OTHER_CODE, saysSomething, expenseCatName } from '../../domain/expenseCats';
 import { incomeCategoryName, KEPT_INCOME, renamedIn } from '../../domain/incomeCategories';
 import { isPerson, pickKey, type OwedPick } from '../../domain/lenders';
 import { formatAed } from '../../domain/money';
@@ -60,6 +60,8 @@ import { AiMark } from '../ai/Ai';
 import { CarFinder, FindField, LinkPicker } from './LinkPicker';
 import { SignField, type SignFieldHandle } from './PaidSign';
 import { PaperLines } from './PaperLines';
+import { shiftWords } from './closingWords';
+import { expenseKeys, shiftsOf } from '../../services/cashDays';
 
 /** The garage's income categories, in their order — taken out ones too (their entries show their names). */
 export function useIncomeCategories(): IncomeCategory[] | undefined {
@@ -321,7 +323,7 @@ export function SplitExpense({ id, amountFils, method, ways, onDone }: { id: str
             const back = await splitExpense(id, parts!, credit ? owed : undefined);
             haptic('success');
             onDone();
-            undoToast(`${t('expense.split')} · ${parts!.map((p) => formatAed(p.amountFils)).join(' + ')}`, t('common.undo'), () => void run(() => undoSplitExpense(back)));
+            undoToast([`${t('expense.split')} · ${parts!.map((p) => formatAed(p.amountFils)).join(' + ')}`, ...shiftWords(t, back.shifts)].join(' · '), t('common.undo'), () => void run(() => undoSplitExpense(back)));
           })
         }
       >
@@ -603,9 +605,9 @@ function DebtorField({ value, onChange, amountFils, onAmount }: { value: DebtPic
 
 /** The expense categories in one fixed order (v0.99, audit Ф11): the usual ones first, the garage's own after them. */
 const CAT_ORDER = ['parts', 'consumables', 'tools', 'salaries', 'rent', 'utilities', 'marketing', 'incidents', 'debts', 'other'];
-export function expenseCatOrder(a: { code: string; nameRu: string }, b: { code: string; nameRu: string }): number {
+export function expenseCatOrder(a: { code: string; nameRu: string; nameEn: string }, b: { code: string; nameRu: string; nameEn: string }): number {
   const rank = (code: string) => (CAT_ORDER.indexOf(code) < 0 ? 50 : CAT_ORDER.indexOf(code));
-  return rank(a.code) - rank(b.code) || a.nameRu.localeCompare(b.nameRu);
+  return rank(a.code) - rank(b.code) || expenseCatName(a, 'ru').localeCompare(expenseCatName(b, 'ru'));
 }
 
 export interface EntryPreset {
@@ -843,6 +845,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     }
     return run(async () => {
       let undo: (() => Promise<unknown>) | undefined;
+      let keys: string[] = [];
       if (kind === 'in') {
         const way = method === 'credit' ? 'cash' : method;
         if (job) {
@@ -850,13 +853,14 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           const p = await addPayment(job.orderId, { kind: job.payKind, method: way as PayMethod, amountFils: amount ?? 0, date, reference: note });
           haptic('success');
           onClose();
-          undoToast(t('ledger.savedJob', { n: job.number }) + ' · ' + formatAed(p.amountFils), t('common.undo'), () => void undoPaid(p, signed));
+          undoToast([t('ledger.savedJob', { n: job.number }), formatAed(p.amountFils), ...shiftWords(t, await shiftsOf(`payment:${p.id}`))].join(' · '), t('common.undo'), () => void undoPaid(p, signed));
           return;
         }
         const inc = debtIn
           ? await addIncome({ date, category: 'debt', amountFils: amount ?? 0, method: way, note, customerId: debt.customerId, orderId: debt.orderId, months: debt.months, keys: debt.keys })
           : await addIncome({ date, category: incomeCat, amountFils: amount ?? 0, method: way, note, ...link });
         undo = () => removeEntry({ source: 'income', id: inc.id });
+        keys = [`income:${inc.id}`];
       } else if (debtOut) {
         // A debt given back (v1.61): what the app keeps owed to him is paid first, what is over it — an expense of «Долги».
         const to = paidTo!;
@@ -872,7 +876,8 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
         });
         haptic('success');
         onClose();
-        undoToast(`${t('debtPay.done', { sum: formatAed(amount ?? 0) })} · ${to.name}`, t('common.undo'), () => void undoDebtPaid(paid));
+        const moved = await shiftsOf(...paid.payments.map((p) => `credit:${p.id}`), ...(paid.expense ? [`expense:${paid.expense.id}`] : []));
+        undoToast([t('debtPay.done', { sum: formatAed(amount ?? 0) }), to.name, ...shiftWords(t, moved)].join(' · '), t('common.undo'), () => void undoDebtPaid(paid));
         return;
       } else {
         const input = {
@@ -895,12 +900,13 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
         const ex = fromVoucher ? await buyFromVoucher({ ...input, wayAsk: wayAsk && !split && method === 'cash' }, fromVoucher, toPay ? (split ?? [{ method, amountFils: toPay }]) : []) : await addExpense({ ...input, method, parts: split, wayAsk: wayAsk && !split && method === 'cash' });
         if (!cat) sortSoon();
         // Paid in parts — «Отменить» takes every part (v1.18.3, audit Д10).
+        keys = await expenseKeys(ex);
         undo = ex.splitId ? () => removeSplit(ex.splitId!) : () => removeEntry({ source: 'expense', id: ex.id });
       }
       haptic('success');
       onClose();
       // «Отменить» right after (v0.99, audit Ф18): a slip was a search through «Учёт» and «Удалить».
-      const words = t(kind === 'in' ? 'ledger.savedIn' : 'ledger.savedOut') + (amount ? ' · ' + formatAed(amount) : '');
+      const words = [t(kind === 'in' ? 'ledger.savedIn' : 'ledger.savedOut'), ...(amount ? [formatAed(amount)] : []), ...shiftWords(t, await shiftsOf(...keys))].join(' · ');
       if (undo) undoToast(words, t('common.undo'), () => void undo!());
       else notifications.show({ color: 'green', message: words });
     });
@@ -1069,7 +1075,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
                     }
                   }}
                 >
-                  {lang === 'ru' ? c.nameRu : c.nameEn}
+                  {expenseCatName(c, lang)}
                 </button>
               ))}
             </div>

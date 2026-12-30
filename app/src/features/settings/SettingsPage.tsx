@@ -83,6 +83,7 @@ import { ListsTab } from './ListsTab';
 import { ServicesTab } from './ServicesTab';
 import { LabourTab } from './LabourTab';
 import { EaglecartImportCard, EaglecartUndoRow } from './EaglecartImport';
+import { expenseCatName } from '../../domain/expenseCats';
 
 function Card({ title, description, children }: { title: ReactNode; description?: ReactNode; children: ReactNode }) {
   return (
@@ -493,7 +494,7 @@ function CategoriesTab() {
                 })()}
               </ThemeIcon>
             }
-            title={lang === 'ru' ? c.nameRu : c.nameEn}
+            title={expenseCatName(c, lang)}
             // v1.107: made by the garage's AI off the expenses' words — renamed or switched off here like any other.
             right={c.ai ? <AiMark size={20} label={t('ai.byAi')} /> : undefined}
             subtitle={c.monthlyLimitFils ? `${t('settings.monthlyLimit')}: ${formatAed(c.monthlyLimitFils)}` : t('settings.noLimit')}

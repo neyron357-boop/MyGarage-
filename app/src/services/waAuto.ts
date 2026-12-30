@@ -35,6 +35,7 @@ import { waStore } from './whatsapp';
 import { catSettled } from './expenseCats';
 import { remakeParts } from './waRemake';
 import { partsOfWay, withWords } from '../domain/docMessage';
+import { expenseCatName } from '../domain/expenseCats';
 
 /*
  * What the garage's WhatsApp says by itself (v0.79, the rules — domain/waAuto.ts): what happens here (a job in, the
@@ -577,7 +578,7 @@ async function expenseEvent(parts: Expense[], s: WaAuto, x: MoneySince & { full?
     amount: parts.reduce((n, p) => n + p.amountFils, 0),
     method: ways.length === 1 ? ways[0].method : e.method,
     ...(parts.length === 1 && e.wayAsk ? { wayAsk: true as const } : {}),
-    category: cat ? (s.boss.lang === 'ru' ? cat.nameRu : cat.nameEn) : '',
+    category: cat ? expenseCatName(cat, s.boss.lang) : '',
     vendor: await sellerName(e),
     note: e.note,
     car: vehicle ? { make: vehicle.make, model: vehicle.model, year: vehicle.year, plate: vehicle.plate } : undefined,
@@ -696,7 +697,7 @@ async function moneyFace(kind: MoneyKind, recs: MoneyRec[], s: WaAuto): Promise<
   const x = r as Income;
   const customer = nameOf(x.customerId ? await db.customers.get(x.customerId) : undefined) || undefined;
   const cat = (await db.incomeCategories.toArray()).find((c) => c.code === x.category);
-  const what = [cat ? (s.boss.lang === 'ru' ? cat.nameRu : cat.nameEn) : '', x.note?.trim() ?? ''].filter(Boolean).join(' · ');
+  const what = [cat ? expenseCatName(cat, s.boss.lang) : '', x.note?.trim() ?? ''].filter(Boolean).join(' · ');
   return {
     ...base,
     day: x.date,

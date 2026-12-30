@@ -32,6 +32,26 @@ import { LazySheet } from '../../ui/lazy';
 /** "05/2026"; the whole — "Всего". */
 const monthLabel = (m: string, all: string) => (m === 'all' ? all : `${m.slice(5, 7)}/${m.slice(0, 4)}`);
 
+/** «Выписка с инвойсами» over a company's jobs (v1.140, the audit of 30/12, №38: it was past its cars, documents and drivers). */
+export function CustomerStatement({ customer }: { customer: Customer }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  const any = useScreenLiveQuery(async () => {
+    if (await db.historyInvoices.where('customerId').equals(customer.id).count()) return true;
+    const orders = await db.orders.where('customerId').equals(customer.id).primaryKeys();
+    return !!orders.length && (await db.invoices.where('orderId').anyOf(orders).filter((i) => i.type !== 'credit_note' && i.status === 'issued').count()) > 0;
+  }, [customer.id]);
+  if (!any) return null;
+  return (
+    <Box mt="xl">
+      <List>
+        <ListRow left={<IconFileDollar size={22} stroke={1.8} />} title={t('statement.row')} chevron onClick={() => setOpen(true)} />
+      </List>
+      <LazySheet opened={open}>{(o) => <StatementSheet customerId={customer.id} opened={o} onClose={() => setOpen(false)} />}</LazySheet>
+    </Box>
+  );
+}
+
 export function CustomerHistory({ customer }: { customer: Customer }) {
   const { t } = useTranslation();
   const [importing, setImporting] = useState(false);
@@ -59,7 +79,7 @@ export function CustomerHistory({ customer }: { customer: Customer }) {
     <>
       <Section title={t('history.title')}>
         <List>
-          {(stats.n > 0 || stats.own > 0) && <ListRow left={<IconFileDollar size={22} stroke={1.8} />} title={t('statement.row')} chevron onClick={() => setStating(true)} />}
+          {customer.type !== 'company' && (stats.n > 0 || stats.own > 0) && <ListRow left={<IconFileDollar size={22} stroke={1.8} />} title={t('statement.row')} chevron onClick={() => setStating(true)} />}
           {stats.n > 0 && (
             <ListRow
               left={<IconFileText size={22} stroke={1.8} />}

@@ -23,6 +23,7 @@ import { notifications } from '@mantine/notifications';
 import { jobQuickNow, useJobPlusKind, type JobQuick } from '../../ui/jobQuick';
 import { holdKeyboard } from '../../ui/keyboard';
 import { barOf } from '../../ui/stack';
+import { expenseCatName } from '../../domain/expenseCats';
 
 /*
  * The big button of the bar and its quick actions (v0.28). v1.108 (the owner's note №108: «почти всегда пользуюсь камерой для
@@ -184,7 +185,7 @@ function RecordedExpense({ id, others, opened, onClose }: { id: string; others: 
   const expense = data?.expense;
   if (!data || !expense) return null;
   const cat = data.cats.find((c) => c.id === expense.categoryId);
-  return <EntryDetails entry={{ ...expenseEntry(expense), cashAfter: 0, cardAfter: 0 }} label={cat ? (lang === 'ru' ? cat.nameRu : cat.nameEn) : ''} onClose={onClose} cats={data.cats} opened={opened} suggest={others} />;
+  return <EntryDetails entry={{ ...expenseEntry(expense), cashAfter: 0, cardAfter: 0 }} label={cat ? expenseCatName(cat, lang) : ''} onClose={onClose} cats={data.cats} opened={opened} suggest={others} />;
 }
 
 /** A press held this long brings the actions up. */

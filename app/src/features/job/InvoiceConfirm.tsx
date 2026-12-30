@@ -167,7 +167,7 @@ export function InvoiceConfirmBody({ b, day, onDay, total, onTotal, agreeing, on
         </Group>
       )}
       {/* What goes on it (v1.18.5, stress audit В6: the window said only the sum): up to six lines, «ещё N». */}
-      <Stack gap={2} mt="sm" data-invoice-lines>
+      <Stack gap={2} mt="sm" ta="left" data-invoice-lines>
         {invoiceLinesShown.slice(0, 6).map((i) => (
           <Group key={i.id} justify="space-between" wrap="nowrap" gap="sm">
             <Text size="sm" lineClamp={1}>

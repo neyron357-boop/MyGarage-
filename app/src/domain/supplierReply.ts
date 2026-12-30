@@ -4,6 +4,7 @@ import { roundFils } from './money';
 import { PART_WORDS, partWordsIn, partWordsOf } from './partWords';
 import { isSignatureLine } from './signature';
 import { isShopHead, isShopTotal, isShopWord } from './shopTalk';
+import { cutWords } from './cutWords';
 
 /*
  * A supplier's answer to the garage's parts request, read without AI (v0.79, the user: «прочитать переписки с
@@ -693,7 +694,7 @@ function offersOf(text: string, ctx: { qty: number; wants?: OfferKind; make?: st
     if (d !== undefined) o.days = d;
     // a set priced part by part: the parts' prices kept with the sum
     const said = [factsOf(k), [found[k].sum, n].filter(Boolean).join(' ')].filter(Boolean).join(' · ');
-    if (said) o.note = said.slice(0, 80);
+    if (said) o.note = cutWords(said, 160);
   });
   return offers;
 }
@@ -711,7 +712,7 @@ function note(t: string, ws: WordAt[], used: number[], found: Atom[] = [], name:
   // how soon, as the supplier said it: «1 HOUR ORDER»
   const hour = /\b(\d{1,2})\s*(hours?|hrs?)\b(\s*order)?/i.exec(t);
   const s = [hour ? hour[0].toUpperCase().replace(/\s+/g, ' ') : '', ...left, ...whole.map((x) => x.say)].filter(Boolean).join(' ').trim();
-  return s.length > 1 ? s.slice(0, 80) : '';
+  return s.length > 1 ? cutWords(s, 80) : '';
 }
 
 /** «Not available» with something more said («for this car», «only Honda»): that, without the «sorry». */
@@ -726,7 +727,7 @@ function naNote(t: string): string {
     .filter((w) => w && !/^(na|no|not|n)$/i.test(w))
     .join(' ')
     .trim();
-  return s.length >= 3 ? s.slice(0, 80) : '';
+  return s.length >= 3 ? cutWords(s, 80) : '';
 }
 
 /* ---------- Which part a line is about ---------- */

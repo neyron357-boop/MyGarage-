@@ -1,7 +1,8 @@
 import { db } from '../db/db';
 import { nonCashTotals } from '../domain/cash';
+import { noteMove, type ClosingShift } from '../domain/closingMoves';
 import { dubaiDate, nowIso } from '../domain/dates';
-import type { CashClosing, Payment } from '../domain/types';
+import type { CashClosing, CashMovement, Expense, Payment } from '../domain/types';
 
 /*
  * Which day closing counted an operation (v0.23.1) — the cash counted then already held, or missed, its money:
@@ -48,10 +49,10 @@ export async function closingOfPayment(p: Pick<Payment, 'receivedAt' | 'typedAt'
 
 /**
  * A closing's figures from what it holds now — its movements; the job payments by card and transfer it counted — the
- * counted cash stays, the difference moves. Returns the closing as it was, if any figure changed. (Call inside a
+ * counted cash stays, the difference moves — by `cause`, kept with it (v1.140). Returns how it moved. (Call inside a
  * transaction over cashClosings, cashMovements and payments.)
  */
-export async function recountClosing(id: string): Promise<CashClosing | undefined> {
+export async function recountClosing(id: string, cause?: ClosingCause): Promise<ClosingShift | undefined> {
   const sorted = (await db.cashClosings.toArray()).sort(byTime);
   const c = sorted.find((x) => x.id === id);
   if (!c) return undefined;
@@ -70,8 +71,34 @@ export async function recountClosing(id: string): Promise<CashClosing | undefine
   const expectedFils = c.openingFils + cashInFils - cashOutFils;
   const next = { cashInFils, cashOutFils, expectedFils, diffFils: c.actualFils - expectedFils, cardTotalFils: nonCash.card, transferTotalFils: nonCash.transfer };
   if ((Object.keys(next) as (keyof typeof next)[]).every((k) => c[k] === next[k])) return undefined;
-  await db.cashClosings.update(id, next);
-  return c;
+  const by = next.diffFils - c.diffFils;
+  await db.cashClosings.update(id, { ...next, ...(by && cause ? { moved: noteMove(c.moved, { ...cause, at: now, byFils: by }) } : {}) });
+  return by ? { id, date: c.date, was: c.diffFils, now: next.diffFils } : undefined;
+}
+
+/** An operation just typed into a day counted already: how that day's difference moved (v1.140) — read from what is kept with the count. */
+export async function shiftsOf(...keys: string[]): Promise<ClosingShift[]> {
+  return (await db.cashClosings.toArray()).flatMap((c) => {
+    const by = (c.moved ?? []).reduce((s, m) => s + (keys.includes(m.key) ? m.byFils : 0), 0);
+    return by ? [{ id: c.id, date: c.date, was: c.diffFils - by, now: c.diffFils }] : [];
+  });
+}
+
+/** The keys of an expense just typed — each part's, when it was paid in parts. */
+export async function expenseKeys(e: Pick<Expense, 'id' | 'splitId'>): Promise<string[]> {
+  const all = e.splitId ? (await db.expenses.filter((x) => x.splitId === e.splitId).toArray()).map((x) => x.id) : [];
+  return [...new Set([e.id, ...all])].map((id) => `expense:${id}`);
+}
+
+/** The operation that moved a counted day: its key (`expense:<id>`) and whose it is. */
+export type ClosingCause = { key: string; what?: string };
+
+/** …read from the cash movement it made. */
+async function causeOf(m: CashMovement | undefined): Promise<ClosingCause | undefined> {
+  if (!m) return undefined;
+  const key = m.expenseId ? `expense:${m.expenseId}` : m.incomeId ? `income:${m.incomeId}` : m.paymentId ? `payment:${m.paymentId}` : m.creditPaymentId ? `credit:${m.creditPaymentId}` : `movement:${m.id}`;
+  const job = m.orderId && !m.note ? await db.orders.get(m.orderId) : undefined;
+  return { key, what: m.note || (job ? `№${job.number}` : undefined) };
 }
 
 /**
@@ -80,10 +107,10 @@ export async function recountClosing(id: string): Promise<CashClosing | undefine
  * day is not counted yet.
  */
 export async function placeInDay(day: string, typedAt: string, movementId?: string): Promise<void> {
-  await db.transaction('rw', db.cashMovements, db.cashClosings, db.payments, async () => {
+  await db.transaction('rw', db.cashMovements, db.cashClosings, db.payments, db.orders, async () => {
     const cid = await closingFor(day, typedAt);
     if (!cid) return;
     if (movementId) await db.cashMovements.update(movementId, { closingId: cid });
-    await recountClosing(cid);
+    await recountClosing(cid, movementId ? await causeOf(await db.cashMovements.get(movementId)) : undefined);
   });
 }

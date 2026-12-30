@@ -176,6 +176,8 @@ export interface Vehicle {
    * The garage's AI read this VIN (v0.48, domain/ai.ts): asked once a VIN — what it filled (only empty fields), and what
    * they were, for «Отменить».
    */
+  /** v1.140: the year the import put and nothing confirmed — taken off (domain/importYear.ts), kept for «Отменить». */
+  yearWas?: { year: number; at: string };
   vinAi?: {
     vin: string;
     at: string;
@@ -1445,6 +1447,8 @@ export interface ShelfUse {
   by: 'app' | 'hand';
   /** Off the shelf since (the invoice's moment at «Готово»). */
   out?: string;
+  /** v1.140: what one litre or piece cost when it went, without VAT (none — the product's cost of today). */
+  costFils?: number;
 }
 
 /**
@@ -2194,6 +2198,16 @@ export interface CashClosing {
   cardTotalFils: number;
   transferTotalFils: number;
   closedAt: string;
+  /** v1.140: what changed of the day after it was counted, and by how much its difference moved (domain/closingMoves.ts). */
+  moved?: ClosingMove[];
+}
+
+export interface ClosingMove {
+  /** `expense:<id>`, `payment:<id>`… — one line an operation. */
+  key: string;
+  what?: string;
+  at: string;
+  byFils: number;
 }
 
 export interface ExpenseCategory {

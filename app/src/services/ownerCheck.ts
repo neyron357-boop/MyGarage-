@@ -16,6 +16,8 @@ import { loadJobSpending } from './jobSpending';
 import { cardUrl, forgetMediaUrl } from './media';
 import { loadOrderBundle, type OrderBundle } from './orders';
 import { chatOfPhone, waCan, waPicture } from './whatsapp';
+import { expenseCatName } from '../domain/expenseCats';
+import { shelfCost } from '../domain/shelf';
 
 /*
  * The job for the owner to check (v0.82, domain/ownerCheck.ts — what it says; pdf/ownerCheck.tsx — how): its PDF and the
@@ -71,10 +73,11 @@ export async function ownerCheckFile(orderId: string, appLang: Lang): Promise<Ow
     partsCategoryId: spending.partsCategoryId,
     categoryName: (id) => {
       const c = cats.find((x) => x.id === id);
-      return c ? (lang === 'ru' ? c.nameRu : c.nameEn) : '';
+      return c ? expenseCatName(c, lang) : '';
     },
     profit: p.profit,
     partsBeyond: p.partsBeyond,
+    shelf: { fils: p.shelf, name: t('ownerCheck.fromShelf'), lines: new Set(b.items.filter((i) => shelfCost(i, spending.shelfCosts, spending.bought) > 0).map((i) => i.id)) },
     bills: p.bills,
     covered: p.covered,
     docLang: b.order.docLanguage,

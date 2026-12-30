@@ -17,6 +17,7 @@ import { cardBlob, mediaBlob } from './media';
 import { paperKindOf, paperPageBlob } from './paperScan';
 import { getSettings } from './settings';
 import { blobBase64 } from './waOutbox';
+import { expenseCatName } from '../domain/expenseCats';
 
 /*
  * The day's money for the owner (v1.90; v1.90.1 — the user: «максимально по-простому… движение денег в хронологическом порядке…
@@ -230,7 +231,7 @@ function wordsFor(d: DayData, lang: Lang) {
     if (e.source === 'closing') return w('count');
     if (e.source === 'movement') return e.category === 'collection' ? w('handed') : t(`cashReason.${e.category}`);
     const c = d.cats.find((x) => x.id === e.category);
-    return c ? (lang === 'ru' ? c.nameRu : c.nameEn) : t('ledger.out');
+    return c ? expenseCatName(c, lang) : t('ledger.out');
   };
   const wayKey = (e: LedgerEntry): DayWayKey => (e.purse === 'credit' ? 'credit' : wayOf(e));
   const way = (k: DayWayKey) => w(`way.${k}`);

@@ -5,6 +5,7 @@ import { pnKeys, pnMatch, samePn } from './partNumbers';
 import { carWordsOf, partName, partSimilarity } from './partMatch';
 import { orderKind } from './supplierOrder';
 import type { Order, OrderItem, PricePoint, Vehicle } from './types';
+import { catalogueMake } from './stockCars';
 
 /*
  * The price book (v0.91.7, the owner: «автосбор цен и автоформирование прайс-листов исходя из ответов поставщиков — ИИ должен
@@ -55,6 +56,8 @@ export interface PriceGroup {
   points: PricePoint[];
   /** The lowest price said (not «not available»). */
   best?: PricePoint;
+  /** v1.140: what it usually costs — the middle one of its prices (a real one), not the lowest: one misread price was the part's price. */
+  usual?: number;
   makes: string[];
   suppliers: number;
   last: string;
@@ -71,10 +74,10 @@ export function groupPrices(points: PricePoint[], opts: { query?: string; make?:
   const words = q.split(/\s+/).filter(Boolean);
   const by = new Map<string, PricePoint[]>();
   for (const p of points) {
-    if (opts.make && p.make !== opts.make) continue;
+    if (opts.make && (!p.make || catalogueMake(p.make) !== catalogueMake(opts.make))) continue;
     if (words.length) {
       // v1.07: its part's number too, as written and by its letters and digits («90210-AB123» found by «90210AB123»)
-      const hay = fold(`${p.part} ${p.partRu ?? ''} ${p.make ?? ''} ${p.model ?? ''} ${p.vin ?? ''} ${p.brand ?? ''} ${p.partNumber ?? ''} ${pnKeys(p.partNumber).join(' ')} ${p.name ?? ''}`);
+      const hay = fold(`${p.part} ${p.partRu ?? ''} ${p.make ?? ''} ${p.make ? catalogueMake(p.make) : ''} ${p.model ?? ''} ${p.vin ?? ''} ${p.brand ?? ''} ${p.partNumber ?? ''} ${pnKeys(p.partNumber).join(' ')} ${p.name ?? ''}`);
       if (!words.every((w) => hay.includes(w))) continue;
     }
     by.set(p.part, [...(by.get(p.part) ?? []), p]);
@@ -89,7 +92,8 @@ export function groupPrices(points: PricePoint[], opts: { query?: string; make?:
       partRu: sorted.find((p) => p.partRu)?.partRu,
       points: sorted,
       best,
-      makes: [...new Set(sorted.map((p) => p.make).filter((m): m is string => !!m))],
+      usual: usualPrice(priced.map((p) => p.costFils!)),
+      makes: [...new Set(sorted.flatMap((p) => (p.make ? [catalogueMake(p.make)] : [])))],
       suppliers: new Set(sorted.map((p) => p.supplierId)).size,
       last: sorted[0].at,
     });
@@ -97,10 +101,15 @@ export function groupPrices(points: PricePoint[], opts: { query?: string; make?:
   return out.sort((a, b) => b.last.localeCompare(a.last) || a.part.localeCompare(b.part));
 }
 
-/** The makes the book has prices for, the most priced first. */
+/** The middle price (of two middle ones — the higher). */
+export function usualPrice(fils: number[]): number | undefined {
+  return [...fils].sort((a, b) => a - b)[Math.floor(fils.length / 2)];
+}
+
+/** The makes the book has prices for, the most priced first — one make however it was written (v1.140). */
 export function bookMakes(points: PricePoint[]): { make: string; n: number }[] {
   const n = new Map<string, number>();
-  for (const p of points) if (p.make) n.set(p.make, (n.get(p.make) ?? 0) + 1);
+  for (const p of points) if (p.make) n.set(catalogueMake(p.make), (n.get(catalogueMake(p.make)) ?? 0) + 1);
   return [...n.entries()].map(([make, k]) => ({ make, n: k })).sort((a, b) => b.n - a.n || a.make.localeCompare(b.make));
 }
 
@@ -151,12 +160,14 @@ export function matchPrices(points: PricePoint[], line: PricedLine, minSim = 0.8
   const cars = new Set(carWordsOf(line.make, line.model));
   const me = partName(line.part, cars);
   const same = (a?: string, b?: string) => !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+  // (v1.140: one make however it was written — «MERCEDES» is Mercedes-Benz)
+  const sameMake = (a?: string, b?: string) => !!a && !!b && catalogueMake(a.trim()).toLowerCase() === catalogueMake(b.trim()).toLowerCase();
   const fit = points
     .filter((p) => p.itemId !== line.itemId && !p.na && p.costFils !== undefined)
     // v1.07: the same part's number — the very part, whatever it was called and whatever car (4, before all)
     .map((p) => ({ p, num: samePn(line.partNumber, p.partNumber), sim: p.part === lineName(line.part) ? 1 : partSimilarity(me, partName(p.part, cars)) }))
     .filter((x) => x.num || x.sim >= minSim)
-    .map(({ p, num }) => ({ point: p, near: num ? 4 : line.vin && p.vin === line.vin ? 3 : (same(p.model, line.model) && same(p.make, line.make)) || fitsCar(p, line) ? 2 : same(p.make, line.make) || fitsMake(p, line) ? 1 : 0 }))
+    .map(({ p, num }) => ({ point: p, near: num ? 4 : line.vin && p.vin === line.vin ? 3 : (same(p.model, line.model) && sameMake(p.make, line.make)) || fitsCar(p, line) ? 2 : sameMake(p.make, line.make) || fitsMake(p, line) ? 1 : 0 }))
     // Another make's part is another part (a Toyota's pads are not a Nissan's): only when the car is not known.
     .filter((h) => !line.make || h.near > 0 || !h.point.make);
   return fit.sort((a, b) => b.near - a.near || b.point.at.localeCompare(a.point.at));

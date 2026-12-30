@@ -43,6 +43,7 @@ import { AiMark } from '../ai/Ai';
 import { GallerySheet } from './GallerySheet';
 import { feedWords, HistoryRun, signOf } from './HistoryRows';
 import { HeardWords, noteGist, Quote, useNotesKit, VoiceNote } from './Notes';
+import { shownNotes } from '../../domain/noteWorth';
 
 /*
  * A job's «История» (v1.108, the owner's note №121: «переделать дизайн истории, исходя из данных сервера, часто что туда попадает…
@@ -365,7 +366,9 @@ export function HistoryFeed({ b, editable, history, suppliers }: { b: OrderBundl
     window.setTimeout(() => root.current?.querySelector('.hf-day')?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 60);
   }, []);
   // (a round video is titled by a line of the job — not of the draft, which nobody else ever reads)
-  const kit = useNotesKit({ orderId: b.order.id, notes: b.notes, editable, lines: notDraft(b.order, b.items), docLang, root, onSent: toNew });
+  // v1.140 (№34): the AI's notes that say nothing are left out.
+  const notes = useMemo(() => shownNotes(b.notes), [b.notes]);
+  const kit = useNotesKit({ orderId: b.order.id, notes, editable, lines: notDraft(b.order, b.items), docLang, root, onSent: toNew });
   const { player, openFilm } = kit;
 
   // The job's photos and videos: read again when the notes', the lines' or the car's change.
@@ -373,10 +376,10 @@ export function HistoryFeed({ b, editable, history, suppliers }: { b: OrderBundl
   const media = useScreenLiveQuery(() => loadGallery(b, docLang), [b.order.id, files, docLang]);
   const photos = useMemo(() => (media ?? []).filter((m) => !m.video), [media]);
 
-  const counts = useMemo(() => feedCounts(b.notes, history), [b.notes, history]);
+  const counts = useMemo(() => feedCounts(notes, history), [notes, history]);
   const kinds = FEED_KINDS.filter((k) => counts.get(k));
-  const all = useMemo(() => jobFeed(b.notes, history), [b.notes, history]);
-  const days = useMemo(() => (only ? jobFeed(b.notes, history, only) : all), [b.notes, history, only, all]);
+  const all = useMemo(() => jobFeed(notes, history), [notes, history]);
+  const days = useMemo(() => (only ? jobFeed(notes, history, only) : all), [notes, history, only, all]);
   const rows = all.reduce((n, d) => n + d.items.length, 0);
   const total = days.reduce((n, d) => n + d.items.length, 0);
   const { limit, more } = useMoreRows(total, only ?? '', 20, 0, 8);

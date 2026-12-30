@@ -1826,6 +1826,16 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
   min-width: 0;
   max-width: 100%;
 }
+button.cl-car {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
 .cl-car-name {
   overflow: hidden;
   text-overflow: ellipsis;

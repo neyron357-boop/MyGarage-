@@ -3,7 +3,7 @@ import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { buyerName } from '../domain/invoice';
 import { MAX_KM } from '../domain/odometer';
-import { compareDiags, DEFAULT_SCANNER, diagTime, diagTitle, earlierOf, isHistory, mileageKm, mileageOf, ofVisit, planLink, scannerOf } from '../domain/scanDiag';
+import { compareDiags, DEFAULT_SCANNER, diagTime, diagTitle, earlierOf, isHistory, mileageKm, mileageOf, ofVisit, planLink, scannerOf, planAgain } from '../domain/scanDiag';
 import { diagInput } from '../domain/diagSummary';
 import { knownSummary } from './diagSummary';
 import { knownExplains } from './dtcAi';
@@ -94,11 +94,14 @@ async function settleNew(now: string, news: [ScanDiag, ScanLink][]): Promise<num
   const [diags, links] = await Promise.all([db.scanDiags.toArray(), db.scanLinks.toArray()]);
   const have = new Set(links.map((l) => l.id));
   const fresh = diags.filter((d) => !have.has(d.id));
-  if (!fresh.length) {
+  // v1.140 (№36): «Новая машина» of before — its car may be in the base by now
+  const unknown = new Set(links.filter((l) => l.newCar && l.by === 'auto').map((l) => l.id));
+  const again = diags.filter((d) => unknown.has(d.id));
+  if (!fresh.length && !again.length) {
     await settleMileages(links, diags, prefs);
     return 0;
   }
-  const vins = [...new Set(fresh.map((d) => d.vin).filter(Boolean) as string[])];
+  const vins = [...new Set([...fresh, ...again].map((d) => d.vin).filter(Boolean) as string[])];
   const cars = vins.length ? (await db.vehicles.where('vin').anyOf(vins).toArray()).filter((v) => !v.archivedAt) : [];
   const open = cars.length ? (await db.orders.where('vehicleId').anyOf(cars.map((c) => c.id)).toArray()).filter(OPEN) : [];
   let n = 0;
@@ -122,6 +125,18 @@ async function settleNew(now: string, news: [ScanDiag, ScanLink][]): Promise<num
     links.push(link);
     n++;
     if (prefs.notify && !isHistory(d)) news.push([d, link]);
+  }
+  // (Silent, and no job made: it was told of when it came. A link put by hand meanwhile stands.)
+  for (const d of again) {
+    const plan = planAgain(d, cars, open, prefs);
+    if (plan.kind === 'none' || plan.kind === 'newCar') continue;
+    const was = await db.scanLinks.get(d.id);
+    if (!was?.newCar || was.by !== 'auto') continue;
+    const { newCar: _new, ...rest } = was;
+    const link: ScanLink = { ...rest, vehicleId: plan.vehicleId, ...(plan.kind === 'job' ? { orderId: plan.orderId } : plan.kind === 'choose' ? { choose: true } : {}), at: now };
+    await db.scanLinks.put(link);
+    links.splice(links.findIndex((l) => l.id === d.id), 1, link);
+    n++;
   }
   await settleMileages(links, diags, prefs);
   return n;

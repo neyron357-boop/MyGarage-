@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { catByStats, catFaces, catStats, MAX_AI_CATS, takeCats, tellingWords } from './expenseCats';
+import { catByStats, catFaces, catStats, expenseCatName, MAX_AI_CATS, takeCats, tellingWords } from './expenseCats';
 import type { ExpenseCategory } from './types';
 
 /* v1.107 — the owner 22/12: «дай ИИ автоматически создавать категории расходов исходя из статистики и описания». */
@@ -69,4 +69,18 @@ describe('the AI’s word, checked', () => {
     const many = [...cats, ...Array.from({ length: MAX_AI_CATS }, (_, k) => cat(`cat:ai:${k}`, `Kind ${'abcdefghijkl'[k]}xx`, { ai: true }))];
     expect(takeCats([{ i: 1, cat: 0, newEn: 'Fuel', newRu: 'Топливо', sure: 1 }], 1, faces, many).size).toBe(0);
   });
+});
+
+it('v1.140: a category’s name — in the language asked, else the one it has', () => {
+  expect(expenseCatName({ nameRu: 'Запчасти', nameEn: 'Parts' }, 'ru')).toBe('Запчасти');
+  expect(expenseCatName({ nameRu: 'Запчасти', nameEn: 'Parts' }, 'en')).toBe('Parts');
+  expect(expenseCatName({ nameRu: '', nameEn: 'Parking' }, 'ru')).toBe('Parking');
+  expect(expenseCatName({ nameRu: 'Парковка', nameEn: '' }, 'en')).toBe('Парковка');
+});
+
+it('v1.140: no screen or paper picks a category’s name by itself — a name in one language only would be empty', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? files(`${dir}/${d.name}`) : /\.tsx?$/.test(d.name) && !/\.test\./.test(d.name) ? [`${dir}/${d.name}`] : []));
+  const bad = files('src').filter((f) => /=== 'ru' \? \w+\??\.nameRu : \w+\??\.nameEn(?!\) \|\| )/.test(readFileSync(f, 'utf8')));
+  expect(bad).toEqual([]);
 });

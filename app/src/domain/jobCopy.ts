@@ -80,6 +80,9 @@ export function lineCopy(i: OrderItem, to: { orderId: string; id: string; at: st
     shopNow: _shopNow,
     // v1.45: its group is the job's own (a group within the same job — services/lineGroups.ts puts it)
     group: _group,
+    // v1.140: what its line took off the shelf is that line's; only what the manager picked goes along — not taken yet
+    shelf,
+    shelfIds: _shelfIds,
     outsource,
     ...kept
   } = i;
@@ -93,6 +96,8 @@ export function lineCopy(i: OrderItem, to: { orderId: string; id: string; at: st
     position: to.position,
     createdAt: to.at,
   };
+  const picked = (shelf ?? []).flatMap(({ out: _out, costFils: _cost, ...u }) => (u.by === 'hand' ? [u] : []));
+  if (picked.length) Object.assign(copy, { shelf: picked, shelfIds: [...new Set(picked.flatMap((u) => (u.id ? [u.id] : [])))] });
   // Work done outside — who does it, not its payment (the expense is the job's it was paid on).
   if (outsource) copy.outsource = { ...(outsource.supplierId ? { supplierId: outsource.supplierId } : {}), state: outsource.state === 'back' ? 'back' : 'todo' };
   return copy;

@@ -464,6 +464,8 @@ export interface ExpenseInput {
   /** The receipt's positions (v0.77): a list of their own, not in the note. */
   lines?: PaperLine[];
   overLimitComment?: string;
+  /** v1.140: the money is spent already (a receipt scanned, the old sheet read) — the category's limit is not asked about. */
+  noLimit?: true;
   receipt?: Blob;
   /** v1.107: 'wait' — no category picked: it stands in `categoryId` («Прочее») until the garage's AI sorts it; 'off' — «Прочее» by hand. */
   catAi?: 'wait' | 'off';
@@ -502,7 +504,7 @@ export async function addExpense(input: ExpenseInput): Promise<Expense> {
   if (!cat) throw new AppError('err.categoryRequired');
   const spent = await categoryMonthSpent(cat.id, input.date.slice(0, 7));
   // (one waiting to be sorted is not «Прочее»'s: its limit is not asked about)
-  if (input.catAi !== 'wait' && cat.monthlyLimitFils > 0 && spent + input.amountFils > cat.monthlyLimitFils && !input.overLimitComment?.trim()) {
+  if (input.catAi !== 'wait' && cat.monthlyLimitFils > 0 && spent + input.amountFils > cat.monthlyLimitFils && !input.noLimit && !input.overLimitComment?.trim()) {
     throw new AppError('err.overLimitComment');
   }
   // A job brings its car and customer; a car brings its owner.

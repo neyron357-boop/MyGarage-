@@ -1,4 +1,4 @@
-import type { Expense, ExpenseCategory } from './types';
+import type { Expense, ExpenseCategory, Lang } from './types';
 import { CAR_CATALOG } from './carCatalog';
 
 /*
@@ -180,4 +180,9 @@ export function takeCats(words: CatWord[], n: number, faces: CatFace[], cats: Ex
     out.set(i, pick);
   }
   return out;
+}
+
+/** A category's name in the language asked, or the one it has (v1.140, the audit of 30/12, №44: made by the AI in English only — empty in Russian). */
+export function expenseCatName(c: Pick<ExpenseCategory, 'nameRu' | 'nameEn'>, lang: Lang): string {
+  return (lang === 'ru' ? c.nameRu || c.nameEn : c.nameEn || c.nameRu).trim();
 }

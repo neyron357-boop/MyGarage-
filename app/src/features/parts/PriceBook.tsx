@@ -58,7 +58,7 @@ export function PriceBookTab() {
       ) : (
         <List>
           {groups.slice(0, limit).map((g) => (
-            <GroupRow key={g.part} g={g} suppliers={book!.suppliers} onOpen={setOpen} />
+            <GroupRow key={g.part} g={g} onOpen={setOpen} />
           ))}
           {more()}
         </List>
@@ -68,19 +68,18 @@ export function PriceBookTab() {
   );
 }
 
-const GroupRow = memo(function GroupRow({ g, suppliers, onOpen }: { g: PriceGroup; suppliers: Map<string, Supplier>; onOpen: (g: PriceGroup) => void }) {
+const GroupRow = memo(function GroupRow({ g, onOpen }: { g: PriceGroup; onOpen: (g: PriceGroup) => void }) {
   const { t } = useTranslation();
-  const best = g.best;
   return (
     <ListRow
       onClick={() => onOpen(g)}
       title={<span data-price-part={g.part}>{g.part}</span>}
-      subtitle={[g.makes.slice(0, 3).join(', '), t('priceBook.prices', { count: g.points.length }), best ? suppliers.get(best.supplierId ?? '')?.name : ''].filter(Boolean).join(' · ')}
+      subtitle={[g.makes.slice(0, 3).join(', '), t('priceBook.prices', { count: g.points.length })].filter(Boolean).join(' · ')}
       right={
-        best ? (
+        g.usual !== undefined ? (
           <span className="price-book-best">
-            <span className="price-book-from">{t('priceBook.from')}</span>
-            <Money fils={best.costFils!} />
+            {g.points.filter((p) => p.costFils !== undefined && !p.na).length > 1 && <span className="price-book-from">{t('priceBook.usual')}</span>}
+            <Money fils={g.usual} />
           </span>
         ) : (
           <Text size="sm" c="dimmed">

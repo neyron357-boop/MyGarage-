@@ -1,3 +1,5 @@
+import { moveWords, shiftWords } from './closingWords';
+import type { ClosingShift } from '../../domain/closingMoves';
 import { ActionIcon, Box, Button, Group, Modal, Stack, Text, TextInput, ThemeIcon, UnstyledButton } from '@mantine/core';
 import { BossSend } from './BossSend';
 import { DayReportButton } from './DayReport';
@@ -43,6 +45,7 @@ import { SalaryEntryBlock, salaryLabel } from './Salaries';
 import { SheetFor } from '../../ui/lazy';
 import { ShelfIntake } from '../parts/ShelfIntake';
 import { receiptSeen } from '../../domain/shelfRead';
+import { expenseCatName } from '../../domain/expenseCats';
 
 type KindFilter = 'all' | 'in' | 'out';
 
@@ -62,7 +65,7 @@ export function useCategoryLabel(cats: ExpenseCategory[] | undefined) {
       if (e.source === 'closing') return t('ledger.cat.closing');
       if (e.source === 'movement') return t(`cashReason.${e.category}`);
       const c = cats?.find((x) => x.id === e.category);
-      return c ? (lang === 'ru' ? c.nameRu : c.nameEn) : t('ledger.out');
+      return c ? expenseCatName(c, lang) : t('ledger.out');
     },
     [t, lang, income, cats],
   );
@@ -293,12 +296,14 @@ export function EntryDetails({
   const signedFils = entry.kind === 'in' ? entry.amountFils : -entry.amountFils;
   // Every change says what it did, with «Отменить» back to what it was (v0.99, audit Ф19): a dirty finger on «Карта»
   // while scrolling moved the money out of the cash, and «Сохранено» did not say so.
+  // …and a day counted already: how its difference moved (v1.140, the audit of 30/12, №28).
+  const withShift = (words: string, shifts: ClosingShift[] | undefined) => [words, ...shiftWords(t, shifts)].join(' · ');
   const undoable = (words: string, back: () => Promise<unknown>) => undoToast(words, t('common.undo'), () => void run(back));
   const change = (patch: EntryPatch) =>
     run(async () => {
-      await updateEntry(ref, patch);
-      if (patch.method) undoable(t('ledger.changedWay', { way: wayLabel(t, patch.method, entry.source === 'payment' ? 'in' : entry.kind) }), () => updateEntry(ref, { method: entry.method ?? 'cash', ...(entry.wayAsk ? { wayAsk: true as const } : {}) }));
-      else if (patch.date) undoable(t('ledger.changedDay', { day: formatDate(patch.date) }), () => updateEntry(ref, { date: entry.date }));
+      const moved = await updateEntry(ref, patch);
+      if (patch.method) undoable(withShift(t('ledger.changedWay', { way: wayLabel(t, patch.method, entry.source === 'payment' ? 'in' : entry.kind) }), moved), () => updateEntry(ref, { method: entry.method ?? 'cash', ...(entry.wayAsk ? { wayAsk: true as const } : {}) }));
+      else if (patch.date) undoable(withShift(t('ledger.changedDay', { day: formatDate(patch.date) }), moved), () => updateEntry(ref, { date: entry.date }));
     });
   const linkTo = (l: Links) =>
     entry.source === 'income' ? updateIncome(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId }) : updateExpense(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId });
@@ -317,7 +322,7 @@ export function EntryDetails({
       const removed = await removeEntry(ref);
       onClose();
       haptic('light');
-      undoToast(t('ledger.removed'), t('common.undo'), () => void restoreEntry(removed));
+      undoToast(withShift(t('ledger.removed'), removed.shifts), t('common.undo'), () => void restoreEntry(removed));
     });
   /** Its sheet right after the photo (the likely jobs are given): the way and the jobs go first. */
   const receipt = !!suggest;
@@ -356,11 +361,11 @@ export function EntryDetails({
               onCancel={() => setPricing(false)}
               onSave={(amountFils) =>
                 run(async () => {
-                  await updateEntry(ref, { amountFils });
+                  const moved = await updateEntry(ref, { amountFils });
                   haptic('light');
                   setPricing(false);
                   // v1.18.3, audit Д9: a new sum — with «Отменить», as the day and the way.
-                  undoable(t('ledger.changedAmount', { sum: formatAed(amountFils) }), () => updateEntry(ref, { amountFils: entry.amountFils }));
+                  undoable(withShift(t('ledger.changedAmount', { sum: formatAed(amountFils) }), moved), () => updateEntry(ref, { amountFils: entry.amountFils }));
                 })
               }
             />
@@ -429,6 +434,11 @@ export function EntryDetails({
         {entry.closing && (
           <Text size="sm">
             {t('ledger.closingText', { actual: formatAed(entry.closing.actualFils), diff: formatAed(entry.closing.diffFils) })}
+            {moveWords(t, entry.closing.moved).map((w, i) => (
+              <Text key={i} span display="block" size="sm" c="dimmed" data-closing-moved>
+                {w}
+              </Text>
+            ))}
           </Text>
         )}
         {relinkable && entry.source === 'income' && (
@@ -462,7 +472,7 @@ export function EntryDetails({
                   })
                 }
               >
-                {lang === 'ru' ? c.nameRu : c.nameEn}
+                {expenseCatName(c, lang)}
               </button>
             ))}
           </div>
@@ -538,14 +548,15 @@ export function EntryDetails({
  */
 /**
  * The month under the balance (v1.108, the owner's note №125: «почти никогда на них не обращаю внимание. Убрать или сделать
- * компактнее» — a tile for each way until then, v0.32): one line — what came in and what went out, whichever way; a tap says it by the way.
+ * компактнее» — a tile for each way until then, v0.32): one line — what came in and what went out; a tap says it by the way. v1.140 (the audit of 30/12,
+ * №17): the line is the till's own — it stands under the till's balance; the card and the money past the till — behind the tap.
  */
 function MonthMoves({ totals, purses }: { totals: ReturnType<typeof periodTotals>; purses: readonly ('cash' | 'card' | 'outside')[] }) {
   const { t } = useTranslation();
   const lang = useLang();
   const [open, setOpen] = useState(false);
-  const came = purses.reduce((s, p) => s + totals[p].inFils, 0);
-  const went = purses.reduce((s, p) => s + totals[p].outFils, 0);
+  const came = totals.cash.inFils;
+  const went = totals.cash.outFils;
   const name = (p: 'cash' | 'card' | 'outside') => (p === 'outside' ? t('ledger.outside') : t(`payment.method.${p}`));
   const figure = (kind: 'in' | 'out', fils: number) => (
     <span className={`money-card-${kind}`} data-zero={fils === 0 || undefined}>

@@ -209,8 +209,8 @@ function Row({ l, v }: { l: OwnerLine; v: OwnerCheckView }) {
       {l.buy && !l.own ? (
         <Amount w={W.buy} net={l.buy.net} vat={l.buy.vat} words={w} each={l.each?.buy} qty={l.qty} />
       ) : (
-        <Cell w={W.buy} right color={l.own ? DIM : l.kind === 'part' || l.outside ? ORANGE : DIM}>
-          {l.own ? '—' : l.kind === 'part' || l.outside ? w.noCost : '—'}
+        <Cell w={W.buy} right color={l.own || l.shelf ? DIM : l.kind === 'part' || l.outside ? ORANGE : DIM}>
+          {l.own || l.shelf ? '—' : l.kind === 'part' || l.outside ? w.noCost : '—'}
         </Cell>
       )}
       {l.sale.gross ? (

@@ -8,7 +8,8 @@ import { db } from '../../db/db';
 import { dayShort } from '../../domain/dates';
 import { formatPhone } from '../../domain/phone';
 import type { Customer, Vehicle } from '../../domain/types';
-import { EmptyState, List, ListRow, PageHeader, PersonAvatar, SearchField } from '../../ui/components';
+import { customerFace, manyCars } from '../../domain/customerName';
+import { EmptyState, List, ListRow, PageHeader, PersonAvatar, PlateText, SearchField } from '../../ui/components';
 import { DataTable, type Column } from '../../ui/DataTable';
 import { useMoreRows } from '../../ui/moreRows';
 import { CustomerModal } from './forms';
@@ -66,6 +67,12 @@ export function CustomersPage() {
   }, [all, q]);
   const drawn = useMoreRows(phone ? (list?.length ?? 0) : 0, q, 14);
   const nameOf = (c: Customer) => (c.type === 'company' && c.companyName ? c.companyName : c.name);
+  // v1.140 (the audit of 30/12, №37): without a name — the car's number, then the phone; many cars — their number, not every name.
+  const face = (r: Pick<Row, 'c' | 'cars'>) => {
+    const f = customerFace(r.c, r.cars);
+    return !f ? t('customer.noName') : 'name' in f ? f.name : 'plate' in f ? <PlateText plate={f.plate} size="sm" /> : formatPhone(f.phone);
+  };
+  const carsWords = (cars: Vehicle[]) => (manyCars(cars.length) ? t('carFind.cars', { count: cars.length }) : cars.map((v) => [v.make, v.model].filter(Boolean).join(' ')).filter(Boolean).join(', '));
   const open1 = (c: Customer) => navigate(`/customers/${c.id}`);
   // On a PC (v0.41): one table — a customer a line, sorted by a click on a head.
   const cols: Column<Row>[] = [
@@ -76,12 +83,12 @@ export function CustomersPage() {
       cell: (r) => (
         <span className="dt-who">
           <PersonAvatar name={r.c.companyName || r.c.name} company={r.c.type === 'company'} size={34} />
-          <span className="dt-main dt-clip">{nameOf(r.c) || t('customer.noName')}</span>
+          <span className="dt-main dt-clip">{face(r)}</span>
         </span>
       ),
     },
     { key: 'phone', label: t('desk.col.phone'), cell: (r) => (r.c.phone ? formatPhone(r.c.phone) : ''), sort: (r) => r.c.phone, muted: true, nowrap: true, width: 190 },
-    { key: 'cars', label: t('desk.col.cars'), cell: (r) => <span className="dt-clip">{r.cars.map((v) => [v.make, v.model].filter(Boolean).join(' ')).filter(Boolean).join(', ')}</span>, sort: (r) => r.cars.length, desc: true },
+    { key: 'cars', label: t('desk.col.cars'), cell: (r) => <span className="dt-clip">{carsWords(r.cars)}</span>, sort: (r) => r.cars.length, desc: true },
     { key: 'visits', label: t('desk.col.visits'), cell: (r) => r.visits, sort: (r) => r.visits, desc: true, align: 'right', width: 110 },
     {
       key: 'last',
@@ -129,13 +136,8 @@ export function CustomersPage() {
               left={
                 <PersonAvatar name={c.companyName || c.name} company={c.type === 'company'} size={44} />
               }
-              title={c.type === 'company' && c.companyName ? c.companyName : c.name}
-              subtitle={
-                <>
-                  {formatPhone(c.phone)}
-                  {cars.length ? ` · ${cars.map((v) => `${v.make} ${v.model}`).join(', ')}` : ''}
-                </>
-              }
+              title={face({ c, cars })}
+              subtitle={[c.phone && (nameOf(c) || cars.some((v) => v.plate?.number)) ? formatPhone(c.phone) : '', carsWords(cars)].filter(Boolean).join(' · ')}
               right={
                 <Box ta="right" visibleFrom="xs" style={{ flexShrink: 0 }}>
                   <Text size="sm" fw={700} className="tnum">

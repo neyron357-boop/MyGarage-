@@ -613,7 +613,7 @@ function buildLedger(input) {
       amountFils: Math.abs(c.diffFils),
       category: "closing",
       note: c.comment,
-      closing: { actualFils: c.actualFils, diffFils: c.diffFils }
+      closing: { actualFils: c.actualFils, diffFils: c.diffFils, ...c.moved ? { moved: c.moved } : {} }
     });
   }
   raw.sort((a, b) => a.at.localeCompare(b.at) || (a.source === "closing" ? 1 : 0) - (b.source === "closing" ? 1 : 0));
@@ -1944,12 +1944,21 @@ var MODELS = {
 };
 var flat = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 var tokens = (s) => s.toLowerCase().match(new RegExp("\\p{L}+|\\p{N}+", "gu")) ?? [];
+var known = /* @__PURE__ */ new Map();
+function catalogueMake(make) {
+  let m = known.get(make);
+  if (m === void 0) {
+    m = canonicalMake(make);
+    if (!modelsFor(m).length) m = MAKES[flat(make)] ?? m;
+    known.set(make, m);
+  }
+  return m;
+}
 function catalogueCar(make, model) {
-  let m = canonicalMake(make);
+  let m = catalogueMake(make);
   let typed = model.trim();
   const mk = flat(make);
   if (mk === "rangerover") [m, typed] = ["Land Rover", `Range Rover ${typed}`.trim()];
-  else if (!modelsFor(m).length && MAKES[mk]) m = MAKES[mk];
   const models = modelsFor(m);
   if (!models.length || !typed) return void 0;
   const words = tokens(typed);

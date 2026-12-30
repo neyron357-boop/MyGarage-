@@ -66,3 +66,9 @@ describe('the reports', () => {
     expect(est).toContain('1. BRAKE PADS FRONT — 472.50 AED');
   });
 });
+
+it('v1.140: the language of what the AI writes — the garage’s, Russian unless said', () => {
+  expect(waAutoOf(undefined).todo.lang).toBe('ru');
+  expect(waAutoOf({ todo: { lang: 'en' } }).todo.lang).toBe('en');
+  expect(waAutoOf({ todo: { lang: 'xx' as 'ru' } }).todo.lang).toBe('ru');
+});

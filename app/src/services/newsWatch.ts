@@ -14,6 +14,7 @@ import { tellNews } from './news';
 import { bundleAmountDue, loadOrderBundle } from './orders';
 import { paymentShotOf } from './paymentShot';
 import { knownPeople, onWaEvent } from './whatsapp';
+import { cutWords } from '../domain/cutWords';
 
 /*
  * What happened, told as news (v0.97, services/news.ts) — looked for by any device of the garage that is open (the PC at
@@ -73,7 +74,7 @@ export async function lookAt(phone: string, msg: Pick<WaMessage, 'type'>): Promi
   if (answers.length) {
     const p = answers[0].p;
     const url = `#/orders/${p.orderId}`;
-    const words = `«${p.text.slice(0, 120)}»`;
+    const words = `«${cutWords(p.text, 120)}»`;
     if (p.which) {
       const cars = p.which.map((w) => [w.job.car, w.job.plate].filter(Boolean).join(' · ')).join(' / ');
       // (his words are in the body only: the title is kept until it is seen — services/news.ts)

@@ -21,6 +21,7 @@ import {
 import { productOf, seenAmount, type ShelfSeen } from '../domain/shelfRead';
 import type { OrderItem, ShelfRole, ShelfUse, StockMove, StockPart } from '../domain/types';
 import { AppError } from './errors';
+import { boughtForJob } from './jobReceipts';
 import { keptRead, wholeTable } from './tableCache';
 
 /*
@@ -97,12 +98,19 @@ export async function shelfForJob(orderId: string): Promise<JobShelf | undefined
   if (!products.length) return undefined;
   const order = await db.orders.get(orderId);
   if (!order || order.stage === 'cancelled') return undefined;
-  const [items, vehicle, past, left] = await Promise.all([db.items.where('orderId').equals(orderId).toArray(), db.vehicles.get(order.vehicleId), shelfPast(), shelfLefts(products)]);
+  const [items, vehicle, past, left, bought] = await Promise.all([
+    db.items.where('orderId').equals(orderId).toArray(),
+    db.vehicles.get(order.vehicleId),
+    shelfPast(),
+    shelfLefts(products),
+    boughtForJob(order),
+  ]);
   const plan = planJob(
     items.sort((a, b) => (a.position ?? 0) - (b.position ?? 0)),
     { vehicleId: order.vehicleId, ...(vehicle?.make ? { make: vehicle.make } : {}), ...(vehicle?.model ? { model: vehicle.model } : {}) },
     products,
     past,
+    bought,
   );
   if (!plan.length) return undefined;
   const byRole = new Map<ShelfRole, StockPart[]>();
@@ -118,6 +126,9 @@ async function putUses(itemId: string, uses: ShelfUse[] | undefined): Promise<vo
   await db.items.update(itemId, uses?.length ? { shelf: uses, shelfIds: idsOf(uses) } : { shelf: undefined, shelfIds: undefined });
 }
 
+/** Its cost, kept with the use as it goes (v1.140). */
+const costNow = (p: StockPart | undefined) => (p?.costFils ? { costFils: p.costFils } : {});
+
 /** The manager's choice for a role of a line: a product and how much, «не с полки» (`'off'`), or back to the app's own (`null`). */
 export type ShelfChoice = { id: string; qty: number } | 'off' | null;
 
@@ -132,7 +143,7 @@ export async function setLineShelf(itemId: string, role: ShelfRole, choice: Shel
   const next: ShelfUse[] =
     choice === null
       ? rest
-      : [...rest, choice === 'off' ? { role, qty: 0, by: 'hand' } : { role, id: choice.id, qty: roundQty(choice.qty), by: 'hand', ...(was?.out ? { out: was.out } : {}) }];
+      : [...rest, choice === 'off' ? { role, qty: 0, by: 'hand' } : { role, id: choice.id, qty: roundQty(choice.qty), by: 'hand', ...(was?.out ? { out: was.out, ...(was.id === choice.id ? (was.costFils !== undefined ? { costFils: was.costFils } : {}) : costNow(await db.stock.get(choice.id))) } : {}) }];
   await putUses(itemId, next);
   return before;
 }
@@ -154,7 +165,9 @@ export async function outShelf(orderId: string, at: string): Promise<number> {
   let n = 0;
   await db.transaction('rw', db.items, async () => {
     for (const lineId of lines) {
-      const uses = usesAtInvoice(js.plan, lineId, at);
+      // (Taken before — an invoice opened for changes, issued again: at the price it went at then.)
+      const taken = (role: ShelfRole) => js.plan.some((p) => p.lineId === lineId && p.role === role && !!p.out);
+      const uses = usesAtInvoice(js.plan, lineId, at).map((u) => (u.id && !taken(u.role) ? { ...u, ...costNow(js.products.get(u.id)) } : u));
       if (!uses.length) continue;
       n += uses.filter((u) => u.out === at).length;
       await putUses(lineId, uses);

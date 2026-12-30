@@ -1,9 +1,10 @@
 import { liveLines } from './flow';
-import { lineName } from './items';
+import { itemCostPaid, lineName } from './items';
 import { isLabourCharge } from './linePrices';
+import { paperOf } from './paperLines';
 import { pnKeys, samePn } from './partNumbers';
 import { stockCar, stockTaken } from './stock';
-import type { OrderItem, ShelfRole, ShelfUse, StockMove, StockPart } from './types';
+import type { Expense, OrderItem, ShelfRole, ShelfUse, StockMove, StockPart } from './types';
 
 /*
  * The standing stock (v1.79, the owner 14/12 with a photo of the garage's shelves: «нету мониторинга остатков масла, то, что у
@@ -142,6 +143,39 @@ function rolesOfLine(i: OrderItem): ShelfNeed[] {
   return out;
 }
 
+/** Bought for the job: from a supplier, outside, or with a purchase price of its own. */
+const ownBuy = (i: Pick<OrderItem, 'kind' | 'supplierId' | 'outsource' | 'costPriceFils'>): boolean => (i.costPriceFils ?? 0) > 0 || !!i.outsource || (i.kind === 'part' && !!i.supplierId);
+
+/** A position that is about the oil or the filter, not the thing itself: its seal, cooler, hose, housing. */
+const PART_OF =
+  /\b(seal|gasket|hose|pipe|cooler|pump|pan|sump|sensor|switch|cap|tank|reservoir|washer|plug|bolt|line|housing|cover|filter|strainer|belt|solenoid|valve|thermostat|flange|dipstick|gauge|mount)s?\b|сальник|прокладк|патруб|шланг|трубк|радиатор|насос|поддон|датчик|бачок|крышк|корпус|пробк|фильтр|ремень|ремня|клапан|соленоид|термостат|фланец|щуп/i;
+const FILTER_PART = /\b(housing|cover|cap|drier|dryer|box|hose|pipe|duct)s?\b|корпус|крышк|патруб|шланг/i;
+const NOT_ITSELF: Record<ShelfRole, RegExp> = { engineOil: PART_OF, gearOil: PART_OF, coolant: PART_OF, brakeFluid: PART_OF, oilFilter: new RegExp(`${FILTER_PART.source}|\\b(gear|gearbox|transmission|atf|cvt)\\b|коробк`, 'i'), airFilter: FILTER_PART, cabinFilter: FILTER_PART, fuelFilter: FILTER_PART };
+
+/** The roles the job's receipts bought (v1.140, №27): by their positions' names; what of a receipt went onto the shelf itself (`onShelf`: the expense — the roles) — not. */
+export function boughtRoles(expenses: Pick<Expense, 'id' | 'splitId' | 'lines' | 'note' | 'receiptMediaId' | 'voidedAt'>[], onShelf: ReadonlyMap<string, ReadonlySet<ShelfRole>>): Set<ShelfRole> {
+  const out = new Set<ShelfRole>();
+  for (const e of expenses) {
+    if (e.voidedAt) continue;
+    // (Paid in parts — one receipt: put on the shelf from any of them.)
+    const paper = expenses.filter((x) => (x.splitId ?? x.id) === (e.splitId ?? e.id));
+    for (const l of paperOf(e).lines) {
+      const role = roleOf(l.name);
+      if (role && !NOT_ITSELF[role].test(l.name) && !paper.some((x) => onShelf.get(x.id)?.has(role))) out.add(role);
+    }
+  }
+  return out;
+}
+
+/**
+ * What a line took off the shelf cost, with VAT (v1.140): the product's price then, else today's (`costs`); one with a purchase price of its
+ * own — in it already; one the app took by itself, though a receipt of the job bought it (`bought`: recorded after «Готово») — in that receipt.
+ */
+export function shelfCost(i: OrderItem, costs?: ReadonlyMap<string, number>, bought?: ReadonlySet<ShelfRole>): number {
+  if (!i.shelf?.length || !holdsShelf(i) || (i.costPriceFils ?? 0) > 0) return 0;
+  return i.shelf.reduce((s, u) => s + (u.id && u.out && (u.by === 'hand' || !bought?.has(u.role)) ? itemCostPaid({ kind: 'part', qty: u.qty, costPriceFils: u.costFils ?? costs?.get(u.id) ?? 0, vatRateBp: i.vatRateBp }) : 0), 0);
+}
+
 /** What a line is to the shelf by its own words (v1.80, domain/groupPhotos.ts: the job's oil change, its gear oil). */
 export function lineRoles(i: OrderItem): ShelfRole[] {
   return rolesOfLine(i).map((n) => n.role);
@@ -149,17 +183,19 @@ export function lineRoles(i: OrderItem): ShelfRole[] {
 
 /**
  * What a job's line uses off the shelf. A role another line of the job carries as a line of its own («OIL FILTER» beside «OIL
- * CHANGE») is that line's, not taken twice. A part bought from a supplier for the job is not off the shelf.
+ * CHANGE») is that line's, not taken twice — the customer's own oil and one off «Взять» too (v1.140). What was bought for the job — from a
+ * supplier, with a purchase price of its own, on a receipt (`bought`) — is not off the shelf.
  */
-export function needsOf(i: OrderItem, lines: OrderItem[]): ShelfNeed[] {
+export function needsOf(i: OrderItem, lines: OrderItem[], bought?: ReadonlySet<ShelfRole>): ShelfNeed[] {
   if (!couldUse(i)) return [];
-  if (i.kind === 'part' && i.supplierId && !i.shelf?.length) return [];
-  const own = rolesOfLine(i);
+  if (ownBuy(i)) return rolesOfLine(i).filter((n) => !!keptUse(i, n.role));
+  // (v1.140: what a receipt on the job bought is not taken off the shelf as well — unless picked by hand)
+  const own = rolesOfLine(i).filter((n) => !bought?.has(n.role) || !!keptUse(i, n.role));
   if (!own.length || i.kind !== 'labor') return own;
   // A service's role that a part line of the job is about: the part line's.
   const others = new Set(
     lines
-      .filter((o) => o.id !== i.id && o.kind === 'part' && couldUse(o))
+      .filter((o) => o.id !== i.id && o.kind === 'part' && !o.follow)
       .flatMap(rolesOfLine)
       .map((n) => n.role),
   );
@@ -202,8 +238,9 @@ export interface PlannedUse {
   litres?: LitresFrom;
   /** The manager said: not off the shelf. */
   off?: true;
-  /** Off the shelf already (the invoice went). */
+  /** Off the shelf already (the invoice went), at this cost of one. */
   out?: string;
+  costFils?: number;
   /** Who said the kept use (`hand` — the manager). */
   by?: 'app' | 'hand';
 }
@@ -284,13 +321,13 @@ const keptUse = (i: OrderItem, role: ShelfRole): ShelfUse | undefined => i.shelf
  * What each line of a job uses off the shelf — `lines` the job's lines (the ones that count are planned), the products of the
  * standing stock, the history of uses. A role no product of the shelf is for — nothing (the garage does not keep it).
  */
-export function planJob(lines: OrderItem[], car: ShelfCar, products: StockPart[], past: ShelfPast[]): PlannedUse[] {
+export function planJob(lines: OrderItem[], car: ShelfCar, products: StockPart[], past: ShelfPast[], bought?: ReadonlySet<ShelfRole>): PlannedUse[] {
   const shelf = products.filter((p) => p.role && !p.goneAt);
   const roles = new Set(shelf.map((p) => p.role!));
   const out: PlannedUse[] = [];
   const live = liveLines(lines);
   for (const i of live) {
-    const needs = needsOf(i, live);
+    const needs = needsOf(i, live, bought);
     // A use by hand or taken stays, even if the line's words no longer say it (the manager's word).
     const kept = (i.shelf ?? []).filter((u) => !needs.some((n) => n.role === u.role));
     for (const u of kept) out.push(planKept(i, u));
@@ -328,6 +365,7 @@ function planKept(i: OrderItem, u: ShelfUse): PlannedUse {
     from: u.out ? 'out' : 'hand',
     ...(inLitres(u.role) ? { litres: u.out ? ('out' as const) : ('hand' as const) } : {}),
     ...(u.out ? { out: u.out } : {}),
+    ...(u.out && u.costFils !== undefined ? { costFils: u.costFils } : {}),
     by: u.by,
   };
 }
@@ -342,6 +380,7 @@ export function usesAtInvoice(plan: PlannedUse[], lineId: string, at: string): S
       qty: u.qty,
       by: u.by ?? (u.from === 'hand' || u.off ? ('hand' as const) : ('app' as const)),
       ...(u.id ? { out: u.out ?? at } : {}),
+      ...(u.id && u.costFils !== undefined ? { costFils: u.costFils } : {}),
     }));
 }
 

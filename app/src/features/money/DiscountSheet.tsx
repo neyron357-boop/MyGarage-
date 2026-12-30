@@ -70,7 +70,7 @@ export function DiscountSheet({ b, opened, onClose, profit }: { b: OrderBundle; 
   const paid = paidNet(b.payments);
   // (counted as the job counts it — `jobProfit`, with the discount it has now; a part whose cost is not known — no figure)
   const costs = liveLines(b.items).filter((i) => !i.customerSupplied && (i.kind === 'part' || !!i.outsource));
-  const known = !!profit?.known && costs.every((i) => i.costPriceFils !== undefined);
+  const known = !!profit?.known && costs.every((i) => i.costPriceFils !== undefined || (i.shelf?.some((u) => u.out) && i.shelf.every((u) => !u.id || u.costFils !== undefined)));
   const profitAfter = known ? profit!.profit - grossOf(discountLines(b.items)) - off : undefined;
   const error = off > before || (mode === 'total' && total !== undefined && total > before) ? t('err.discountTooBig') : inv && after < paid ? t('err.discountOverPaid') : undefined;
   const changed = !sameSpec(spec, now);

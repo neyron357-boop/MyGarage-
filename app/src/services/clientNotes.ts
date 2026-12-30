@@ -1,5 +1,4 @@
 import { db } from '../db/db';
-import i18n from '../i18n';
 import { jobsToNote, worthNoting } from '../domain/clientNotes';
 import { dubaiTime } from '../domain/dates';
 import { voiceWords } from '../domain/foreignText';
@@ -15,6 +14,8 @@ import { addNote } from './notes';
 import { getSettings } from './settings';
 import { ensureChats, fetchChatMessages, loadPeople, onWaEvent, waFileBlob, waReady, waStore } from './whatsapp';
 import { lineOf, quiet } from './workNotes';
+import { appMessage } from '../domain/workTalk';
+import { cleanNote, idleNote } from '../domain/noteWorth';
 
 /*
  * A customer's chat in the job's notes (v1.14, the owner: «есть функция, которая запоминает из рабочего чата, если речь идёт про
@@ -124,7 +125,9 @@ async function readNow(chatId: string, opts: { now?: boolean }): Promise<number>
   const last = fresh.at(-1)!;
   if (!opts.now && Date.now() - last.t < CLIENT_QUIET_MS && fresh.length < MANY) return 0;
   // nothing said (thanks, «ok», the garage's own estimate): no question — read up to here
-  if (!worthNoting(fresh)) {
+  // (v1.140: the app's own messages do not make it ask, and their photos are not looked at; they stay in the talk — the answer is to them)
+  const said = fresh.filter((m) => !appMessage(m));
+  if (!worthNoting(said)) {
     await keepNotesThrough(chatId, last.t);
     return 0;
   }
@@ -137,16 +140,16 @@ async function readNow(chatId: string, opts: { now?: boolean }): Promise<number>
   const name = ((customer.type === 'company' && customer.companyName) || customer.name || '').trim();
   // voice messages written down (three minutes at most; v1.86 — three at a time, their words only)
   const voice = new Map<string, string>();
-  const heard = await hearVoices(fresh.filter((m) => kindOf(m.type) === 'voice' && (m.file?.sec ?? 0) <= 180).map((m) => m.id));
+  const heard = await hearVoices(said.filter((m) => kindOf(m.type) === 'voice' && (m.file?.sec ?? 0) <= 180).map((m) => m.id));
   // v1.59.2: a customer's Tajik — as the AI put it into Russian (voiceWords)
   for (const [id, v] of heard) if (v.text) voice.set(id, voiceWords(v).replace(/\s+/g, ' ').trim());
   const short = new Map(fresh.map((m, k) => [m.id, `m${k + 1}`]));
   const byShort = new Map(fresh.map((m, k) => [`m${k + 1}`, m]));
   const lines = fresh.map((m) => lineOf(m, short.get(m.id), voice, name || undefined));
   const earlier = all.filter((m) => m.t <= from).slice(-6).map((m) => lineOf(m, undefined, voice, name || undefined));
-  const photos = fresh.filter((m) => kindOf(m.type) === 'photo').slice(-8).map((m) => ({ id: m.id, label: short.get(m.id)! }));
+  const photos = said.filter((m) => kindOf(m.type) === 'photo').slice(-8).map((m) => ({ id: m.id, label: short.get(m.id)! }));
   const jobs = await jobLines(orders);
-  const topics = await aiClientNotes({ jobs: jobs.map((j) => j.line), lines, earlier, lang: i18n.language === 'en' ? 'en' : 'ru', photos, who: name });
+  const topics = await aiClientNotes({ jobs: jobs.map((j) => j.line), lines, earlier, lang: s.todo.lang, photos, who: name });
   // the AI did not answer: read again later, from the same place — by any device
   if (!topics) {
     await releaseClaim(claim);
@@ -159,14 +162,16 @@ async function readNow(chatId: string, opts: { now?: boolean }): Promise<number>
     if (!orderId) continue;
     const covered = t.messages.map((id) => byShort.get(id)).filter((m): m is WaMessage => !!m);
     const ai: NonNullable<JobNote['ai']> = { from: 'client', span, msgs: covered.map((m) => m.id).slice(0, 60) };
-    const note = await addNote(orderId, { text: t.note, ai });
-    written++;
+    // (nothing said by it — «sent 3 photos» — its photos alone)
+    const text = cleanNote(t.note) || t.note.trim();
+    const note = idleNote(text) ? undefined : await addNote(orderId, { text, ai });
+    if (note) written++;
     for (const id of t.photos) {
       const m = byShort.get(id);
       if (!m || kindOf(m.type) !== 'photo') continue;
       const file = await waFileBlob(m).catch(() => undefined);
       if (!file) continue;
-      await addNote(orderId, { photo: file, text: m.text?.trim() || undefined, replyTo: note.id, ai: { from: 'client', span, msgs: [m.id] } });
+      await addNote(orderId, { photo: file, text: m.text?.trim() || undefined, replyTo: note?.id, ai: { from: 'client', span, msgs: [m.id] } });
       written++;
     }
   }

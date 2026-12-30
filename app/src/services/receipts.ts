@@ -290,7 +290,7 @@ export async function scanReceipt(file: File): Promise<ReceiptScan> {
     // No job (v0.81): the manager picks it in the sheet — and only then may it go to the boss, by hand.
     scanned: true,
     // The category's monthly limit is the manager's own warning: a receipt in hand is already spent.
-    overLimitComment: 'receipt',
+    noLimit: true,
   });
   // The likely jobs, the likeliest first (at most three): a tap each in the expense's sheet.
   const others: JobOption[] = ranked

@@ -4,6 +4,7 @@ import { moneyBookTotals, type MoneyWay } from '../domain/moneyBook';
 import { buildWorkbook, sheetRef, type XCell, type XChart, type XCondRule, type XSheet, type XStyle } from '../domain/xlsx';
 import { aed, cashStatus, countReason, dmy, reportFileName, splitWords, type ReportViewModel } from './financeDocs';
 import { sheetRowOf, type SheetLookups, type SheetRow } from './moneySheet';
+import { expenseCatName } from '../domain/expenseCats';
 
 /*
  * The Money Tracker workbook (v1.96): nine sheets — Overview (opens first: the main figures, the summary in words, the cash
@@ -580,7 +581,7 @@ export function financeWorkbook({ v, sheet }: FinanceBookInput): Uint8Array {
   const catFirst = catHead + 1;
   const catName = (id: string) => {
     const c = v.data.lookups.expenseCats.get(id);
-    return c ? (v.lang === 'ru' ? c.nameRu : c.nameEn) || c.nameEn : t('fin.line.workshop');
+    return c ? expenseCatName(c, v.lang) : t('fin.line.workshop');
   };
   for (const c of r.spend) ov.push([cell(catName(c.id)), money(c.fils, S.moneyOut), cell(c.count, { color: INK })]);
   const catLast = catFirst + Math.max(0, r.spend.length - 1);

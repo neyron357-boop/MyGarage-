@@ -1,7 +1,7 @@
 import { db } from '../db/db';
 import { muteLocalWrites } from '../db/syncHooks';
 import { dubaiDate, nowIso } from '../domain/dates';
-import { catFaces, catStats, OTHER_CODE, saysSomething, takeCats, type CatStats, type CatWord } from '../domain/expenseCats';
+import { catFaces, catStats, OTHER_CODE, saysSomething, takeCats, type CatStats, type CatWord, expenseCatName } from '../domain/expenseCats';
 import type { Expense, ExpenseCategory } from '../domain/types';
 import { aiOn, askAi, notifyAi } from './ai';
 import { claimWork, LEASE_MS, releaseClaim } from './claim';
@@ -99,10 +99,11 @@ export function sortExpenses(): Promise<number> {
     );
     if (!moved.length) return 0;
     const names = new Map((await db.expenseCategories.toArray()).map((c) => [c.id, c]));
+    const named = (c: ExpenseCategory | undefined) => ({ ru: c ? expenseCatName(c, 'ru') : '', en: c ? expenseCatName(c, 'en') : '' });
     notifyAi({
       kind: 'expenseCats',
-      moves: moved.map((m) => ({ expenseId: m.id, what: m.what, amountFils: m.amountFils, cat: { ru: names.get(m.to)?.nameRu ?? '', en: names.get(m.to)?.nameEn ?? '' } })),
-      made: made.map((c) => ({ ru: c.nameRu, en: c.nameEn })),
+      moves: moved.map((m) => ({ expenseId: m.id, what: m.what, amountFils: m.amountFils, cat: named(names.get(m.to)) })),
+      made: made.map(named),
       undo: () => undoSorted(moved, made, other),
     });
     return moved.length;

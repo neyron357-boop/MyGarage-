@@ -1553,6 +1553,10 @@ html.desk .desk-twin [data-pane-page='new'] .sticky-bar > .mantine-Button-root {
   html.desk .job-desk-aside {
     margin-bottom: 18px;
   }
+  /* v1.140 (the audit of 30/12, №41): one column — the tiles are behind «…» of the head, as in a half of the window; the lines come up. */
+  html.desk .job-desk-actions {
+    display: none;
+  }
 }
 
 /* ---------- Tables (ui/DataTable.tsx): the lists of a PC, a row a line, sorted by a click on a head ---------- */

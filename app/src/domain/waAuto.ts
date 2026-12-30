@@ -66,6 +66,8 @@ export interface WaAuto {
     on: boolean;
     personal: boolean;
     groups: boolean;
+    /** v1.140: the language the AI writes notes and things to do in — the garage's one, not of the device that happened to read the chat. */
+    lang: Lang;
   };
   /** The boss: what happens to the money, as it happens. */
   boss: {
@@ -136,7 +138,7 @@ export const WA_AUTO: WaAuto = {
   work: { on: true, lang: 'en', checkin: false, agreed: true, done: false, complaint: true, lines: true, mechanics: true, notes: true, photos: true },
   client: { on: true, lang: 'en', driver: true, mileage: true, lines: true, complaint: false, photos: 1, done: false },
   chats: { notes: true, place: true },
-  todo: { on: true, personal: true, groups: true },
+  todo: { on: true, personal: true, groups: true, lang: 'ru' },
   boss: { on: true, lang: 'en', estimate: true, invoice: true, payment: true, income: true, expense: true, pdf: true, photo: true, daily: true },
   wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false, read: true, markup: 10 },
   ask: { gapSec: 8, max: 15, read: true, prices: 'price', vat: 'net', prefer: 'oem', turnMin: 20, noDays: 7, v: ASK_V },
@@ -158,6 +160,7 @@ export function waAutoOf(kept?: Deep<WaAuto> | null): WaAuto {
     ask: { ...WA_AUTO.ask, ...k.ask },
     self: waSelfOf(k.self as Partial<WaSelf> | undefined),
   } as WaAuto;
+  if (out.todo.lang !== 'en') out.todo.lang = 'ru';
   out.wash.words = (out.wash.words ?? []).map((w) => w.trim()).filter(Boolean);
   if (!out.wash.words.length) out.wash.words = WASH_WORDS;
   out.wash.markup = Number.isFinite(Number(out.wash.markup)) ? Math.min(500, Math.max(0, Math.round(Number(out.wash.markup)))) : WA_AUTO.wash.markup;
