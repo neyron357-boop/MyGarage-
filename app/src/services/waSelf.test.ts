@@ -1108,7 +1108,8 @@ describe('opened again', () => {
 });
 
 describe('v1.139: the way the paper did not say, picked before the boss hears', () => {
-  const cat = async () => (await db.expenseCategories.toCollection().first())!.id;
+  // (any without a month's limit: the ids are random, the first one had it now and then)
+  const cat = async () => (await db.expenseCategories.filter((c) => !c.monthlyLimitFils).first())!.id;
   const spend = async () => addExpense({ date: dubaiDate(), categoryId: await cat(), amountFils: 48_000, vatFils: 0, method: 'cash', note: 'Test part', wayAsk: true });
   for (const mode of ['ask', 'self'] as const)
     it(`${mode === 'ask' ? 'in the review' : 'waiting for its time'}: «Cash?» becomes «Cash»`, async () => {

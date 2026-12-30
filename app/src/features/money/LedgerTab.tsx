@@ -38,6 +38,7 @@ import { LinkPicker } from './LinkPicker';
 import { ExpenseOwedTo, OwedName } from './OwedTo';
 import { PaidSignLine } from './PaidSign';
 import { ExpenseSeller } from './ExpenseSeller';
+import { MoneyTrailBlock } from './MoneyTrail';
 import { Proofs } from './Proofs';
 import { VoucherOffer, VoucherUses } from './Vouchers';
 import { EntryWritten } from './WrittenAt';
@@ -394,6 +395,8 @@ export function EntryDetails({
         <EntryWritten entry={entry} />
         {/* Whose it is (v0.99, audit Ф20): a job's car, number and customer; a credit's payment — to whom. */}
         <EntryWho entry={entry} />
+        {/* v1.141: money in — what went out of it since, what is left; its PDF for the owner. */}
+        <MoneyTrailBlock entry={entry} />
         {/* v1.138 (the audit of 30/12, №3): a receipt just photographed — first how it was paid and which job, then its photo and the rest. */}
         {receipt && (
           <div className="receipt-ask" data-receipt-ask>

@@ -9942,6 +9942,40 @@ button.day-check {
 .day-check-photo {
   padding: 2px 0 4px 26px;
 }
+/* v1.141: in a money in's sheet — what went out since, what is left, its PDF. */
+.money-trail {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px 14px;
+  border-radius: 16px;
+  background: var(--app-soft);
+}
+.money-trail-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+/* One under another where two do not fit (a 320 px phone). */
+.money-trail-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.money-trail-figures > div {
+  display: grid;
+  gap: 2px;
+}
+.money-trail-figures span {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.money-trail-figures b {
+  font-size: 20px;
+  line-height: 1.2;
+}
+.money-trail-figures b[data-low] {
+  color: var(--mantine-color-red-7);
+}
 /* The owner's check: its four figures. */
 .owner-figures {
   display: grid;

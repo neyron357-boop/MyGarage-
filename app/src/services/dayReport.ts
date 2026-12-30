@@ -143,11 +143,12 @@ const within = <T>(ms: number, p: Promise<T>) => Promise.race([p, new Promise<un
 
 /**
  * A photo at the size it is kept — what the owner zooms into: a paper — its scan (straight and white, as the app shows it; «Фото»
- * picked for it — the photo), else the photo itself (here, or from the server); none there — its card (1080).
+ * picked for it — the photo), else the photo itself (here, or from the server); none there — its card (1080). `card` (v1.141) — the card
+ * first: a file with dozens of photos.
  */
-export async function pictureOf(m: Media): Promise<string | undefined> {
+export async function pictureOf(m: Media, card = false): Promise<string | undefined> {
   const kind = paperKindOf(m);
-  const tries: (() => Promise<Blob | undefined>)[] = [...(kind ? [() => paperPageBlob(m.id, kind, 'full')] : []), () => mediaBlob(m.id), () => cardBlob(m.id)];
+  const tries: (() => Promise<Blob | undefined>)[] = [...(card ? [() => cardBlob(m.id)] : []), ...(kind ? [() => paperPageBlob(m.id, kind, 'full')] : []), () => mediaBlob(m.id), () => cardBlob(m.id)];
   for (const t of tries) {
     const b = await within(20_000, t()).catch(() => undefined);
     const src = b && (await asPicture(b).catch(() => undefined));
@@ -210,7 +211,7 @@ const plus = (fils: number) => (fils ? `+ ${money(fils)}` : money(0));
 const minus = (fils: number) => (fils ? `− ${money(fils)}` : money(0));
 
 /** The words of the day for one language: what a line of the book is called, whose it is, how it was paid. */
-function wordsFor(d: DayData, lang: Lang) {
+export function wordsFor(d: Pick<DayData, 'orders' | 'vehicles' | 'customers' | 'cats' | 'incomeCats'>, lang: Lang) {
   const t = tFor(lang);
   const w = (k: string, o?: Record<string, unknown>) => t(`dayReport.pdf.${k}`, o);
   const car = (v?: Vehicle) => (v ? [v.make, v.model].filter(Boolean).join(' ') : '');
@@ -248,7 +249,7 @@ function wordsFor(d: DayData, lang: Lang) {
 type Words = ReturnType<typeof wordsFor>;
 
 /** The receipt's positions, short: «PADS × 2 · DISC · OIL FILTER (+3)». */
-function positions(e: LedgerEntry): string {
+export function positions(e: LedgerEntry): string {
   const lines = e.lines ?? [];
   if (!lines.length) return '';
   const head = lines.slice(0, 4).map((l) => (l.qty > 1 ? `${l.name} × ${l.qty}` : l.name));
@@ -256,7 +257,7 @@ function positions(e: LedgerEntry): string {
 }
 
 /** Numbers the photos as they first come in the report (the same file — one number, one page). */
-class Album {
+export class Album {
   list: DayPhoto[] = [];
   private bySrc = new Map<string, number>();
   constructor(private pics: ReadonlyMap<string, string[]>) {}

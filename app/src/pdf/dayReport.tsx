@@ -344,11 +344,11 @@ export function PaperHead({ garage, logo, title, right, made }: { garage: string
 }
 
 /** Each photo on a page of its own, as large as the page lets it («#photo-n» — where its preview leads). */
-export function PhotoPages({ title, list }: { title: string; list: DayPhoto[] }) {
+export function PhotoPages({ title, list, top }: { title: string; list: DayPhoto[]; /** On a page of their own already (v1.141): the first makes no new one. */ top?: boolean }) {
   return (
     <>
-      {list.map((p) => (
-        <View key={p.n} break id={`photo-${p.n}`}>
+      {list.map((p, i) => (
+        <View key={p.n} break={!top || i > 0} id={`photo-${p.n}`}>
           <Text style={{ fontSize: 7.2, fontWeight: 'bold', color: C.dim, letterSpacing: 0.6 }}>{title}</Text>
           <View style={{ flexDirection: 'row', alignItems: 'flex-start', marginTop: 3, marginBottom: 6 }}>
             <View style={{ backgroundColor: C.ink, borderRadius: 7, paddingHorizontal: 5, paddingVertical: 1, marginRight: 6, marginTop: 1 }}>
