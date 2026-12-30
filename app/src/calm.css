@@ -4460,6 +4460,33 @@ html.desk [data-job-money] .list-row[data-below] > .row-below {
   font-weight: 600;
   color: var(--mantine-color-orange-light-color);
 }
+/* v1.138: a receipt just photographed — how it was paid, which job. */
+.receipt-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* v1.137: what the shop asks now, what it was asked about — a line of its own under the name (the facts are one run, cut at its end). */
+.line-shop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 2px;
+  font-weight: 600;
+  color: var(--mantine-color-orange-light-color);
+}
+.line-shop .qty-short {
+  position: relative;
+  min-height: 28px;
+  padding: 2px 12px;
+}
+/* (a touch of 44 pt around it) */
+.line-shop .qty-short::after {
+  content: '';
+  position: absolute;
+  inset: -8px -5px;
+}
 .invoice-twins {
   display: flex;
   flex-wrap: wrap;

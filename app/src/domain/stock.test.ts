@@ -95,7 +95,7 @@ describe('pieces left', () => {
 });
 
 describe('what taking writes on the line', () => {
-  const s = { defaultMarkupBp: 3000, vatRateBp: 500, pricesIncludeVat: false };
+  const s = { partMarkup: [3000, 3000, 3000] as [number, number, number], vatRateBp: 500, pricesIncludeVat: false };
   it('its cost and the customer’s price by the markup on a draft without one; here when all pieces are', () => {
     const p = stockPatch(line({ qty: 1 }), part({ costFils: 10000, partNumber: 'X-1', brand: 'DEPO' }), 1, '2026-12-01T09:00:00.000Z', s);
     expect(p).toMatchObject({ fromStock: { id: 's1', qty: 1 }, costPriceFils: 10000, unitPriceFils: 13000, partNumber: 'X-1', brand: 'DEPO', procurementStatus: 'received' });

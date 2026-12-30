@@ -202,7 +202,8 @@ export function PursePicker({
   parts,
   onParts,
 }: {
-  value: ExpenseMethod;
+  /** Undefined (v1.138) — nobody picked it yet: no chip is lit. */
+  value?: ExpenseMethod;
   onChange: (m: ExpenseMethod) => void;
   kind: 'in' | 'out';
   /** "On credit" offered too (a new expense). */
@@ -231,7 +232,7 @@ export function PursePicker({
       onParts(undefined);
       onChange(parts[0]);
       // The usual case first (the user: «часть наличными, а часть в кредит остаётся»): the way picked and on credit.
-    } else onParts(value === 'credit' ? ['cash', 'credit'] : [value, 'credit']);
+    } else onParts(!value || value === 'credit' ? ['cash', 'credit'] : [value, 'credit']);
   };
   return (
     <Stack gap={4}>

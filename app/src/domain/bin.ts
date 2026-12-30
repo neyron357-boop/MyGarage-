@@ -63,6 +63,8 @@ export function draftLike(i: OrderItem, id: string, now: string): OrderItem {
     doneAt: undefined,
     outsource: i.outsource ? { state: 'todo', supplierId: i.outsource.supplierId } : undefined,
     restoredAt: undefined,
+    // (a new line is in no request: nothing could take it off)
+    shopNow: undefined,
     position: undefined,
     createdAt: now,
   };

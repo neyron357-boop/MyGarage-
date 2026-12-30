@@ -455,6 +455,8 @@ export interface EntryPatch {
   amountFils?: number;
   /** How it was paid; "credit" only for an expense — nothing paid yet, the garage owes it. */
   method?: ExpenseMethod;
+  /** With `method`, for «Отменить»: the way was the paper's guess again (`Expense.wayAsk`); a way picked takes the mark off. */
+  wayAsk?: true;
   /** The note (a job payment's: its reference). */
   note?: string;
   /**
@@ -553,7 +555,7 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<voi
         const lines = patch.lines !== undefined ? cleanPaperLines(patch.lines) : e.lines;
         // The seller's VAT was a part of the sum: a new sum carries its share.
         const vatFils = amountFils === e.amountFils || !e.vatFils ? e.vatFils : Math.round((e.vatFils * amountFils) / e.amountFils);
-        await db.expenses.update(e.id, { date, amountFils, vatFils, method, note, lines });
+        await db.expenses.update(e.id, { date, amountFils, vatFils, method, note, lines, ...(patch.method !== undefined && (e.wayAsk || patch.wayAsk) ? { wayAsk: patch.wayAsk } : {}) });
         await syncCash(t, 'expenseId', e.id, method === 'cash' ? { at: e.createdAt, direction: 'out', amountFils, reason: 'expense', expenseId: e.id, note: e.vendor ?? note } : null, {
           becameCash: e.method !== 'cash',
           day: date,
@@ -725,7 +727,7 @@ export async function splitExpense(id: string, parts: ExpensePart[], owedTo?: Ow
     const added: string[] = [];
     let now: Partial<Expense> = {};
     for (const [i, p] of parts.entries()) {
-      const mine = { amountFils: p.amountFils, vatFils: vats[i], method: p.method, splitId: e.id, ...(p.method === 'credit' ? owe : nobody) };
+      const mine = { amountFils: p.amountFils, vatFils: vats[i], method: p.method, splitId: e.id, ...(e.wayAsk ? { wayAsk: undefined } : {}), ...(p.method === 'credit' ? owe : nobody) };
       const x: Expense = i === own ? { ...e, ...mine } : { ...bought, ...mine, id: uid() };
       if (i === own) {
         now = mine;
@@ -737,7 +739,7 @@ export async function splitExpense(id: string, parts: ExpensePart[], owedTo?: Ow
       await syncCash(t, 'expenseId', x.id, expenseCash(x), { becameCash: i !== own || e.method !== 'cash', day: x.date, typedAt: x.createdAt, dayMoved: false });
     }
     await followUp(t.closings, t.orders);
-    return { id, was: { amountFils: e.amountFils, vatFils: e.vatFils, method: e.method, splitId: undefined, ...owed }, now, added };
+    return { id, was: { amountFils: e.amountFils, vatFils: e.vatFils, method: e.method, splitId: undefined, ...(e.wayAsk ? { wayAsk: e.wayAsk } : {}), ...owed }, now, added };
   });
   // The receipt with each part, as `addExpense` keeps it: a part is an operation of its own (deleted with its photos).
   const photos = (await db.media.where('ownerId').equals(id).toArray()).filter((m) => m.kind === 'photo' && (m.slot === 'receipt' || m.slot === 'proof'));

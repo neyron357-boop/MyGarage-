@@ -6,6 +6,7 @@ import { amendingInvoice, chooseInvoiceType } from '../../domain/invoice';
 import { isAwaitingClient, itemAmounts, itemTitle } from '../../domain/items';
 import { jobDay } from '../../domain/jobDay';
 import { isApart } from '../../domain/lineGroups';
+import { lineLoss } from '../../domain/lineFigures';
 import { extraTwins, lineTwins } from '../../domain/lineTwins';
 import { LineCheckList, useLineCheck } from './LineCheck';
 import { formatAed } from '../../domain/money';
@@ -76,6 +77,8 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
   // v1.106 (the owner's note №105): the rest of what the rules and the garage's AI found in the lines (the same line twice — above).
   const check = useLineCheck(b);
   const issues = check.issues.filter((x) => x.kind !== 'twice');
+  // v1.137 (the audit of 30/12, №22): sold under their cost — the last look before the invoice.
+  const losses = invoiceLinesShown.filter((i) => lineLoss(i) > 0);
   return (
     <>
       {issues.length > 0 && (
@@ -113,6 +116,11 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
           {t('job.freeLines', { names: freeLines.map((i) => itemTitle(i, lang)).join(', ') })}
         </Text>
       )}
+      {losses.length > 0 && (
+        <Text size="sm" c="red.7" fw={600} mb="xs" data-invoice-loss>
+          {t('job.belowCost', { names: losses.map((i) => itemTitle(i, docLang)).join(', '), sum: formatAed(losses.reduce((n, i) => n + lineLoss(i), 0), lang) })}
+        </Text>
+      )}
       {agreeing && toAgree > 0 && (
         <Text size="sm" c="dimmed" mb="xs" data-agree-on-done>
           {t('job.agreeOnDone', { count: toAgree })}
@@ -140,7 +148,7 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
             <Text size="sm" lineClamp={1}>
               {itemTitle(i, docLang)}
             </Text>
-            <Text size="sm" className="tnum" style={{ flexShrink: 0 }}>
+            <Text size="sm" className="tnum" c={lineLoss(i) ? 'red.7' : undefined} style={{ flexShrink: 0 }}>
               {formatAed(itemAmounts(i).gross, lang)}
             </Text>
           </Group>

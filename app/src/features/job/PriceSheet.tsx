@@ -6,6 +6,7 @@ import type { PricePoint } from '../../domain/types';
 import { useTranslation } from 'react-i18next';
 import { itemAmounts, itemTitle, keptBuyVat } from '../../domain/items';
 import { lineFigures } from '../../domain/lineFigures';
+import { markupFor, pricedByApp, saleInMode } from '../../domain/markup';
 import { formatAed, withMarkup } from '../../domain/money';
 import { nameCount } from '../../domain/sides';
 import type { OrderItem } from '../../domain/types';
@@ -39,7 +40,7 @@ const unpriced = (x: OrderItem | undefined) => !!x && x.approvalState === 'draft
  * «Закупке», цифровая клавиатура; после ввода закупки рассчитать продажу через существующую логику (30 % и налог)…
  * продажную цену можно изменить вручную»). The prices of a draft line, as its card counts them (LineSheet.tsx):
  *  - the cost is typed without VAT (a part as bought, a service — what we pay those who do it);
- *  - the customer's price is the cost at the garage's markup (`withMarkup`, «Наценка» in the settings — 30 % by default),
+ *  - the customer's price is the cost at the garage's markup (`withMarkup`, «Наценка» in the settings; a part — by the steps, to five dirhams: domain/markup.ts, v1.137),
  *    in the line's VAT mode (VAT on top, or in the price when prices are typed with VAT — `vatModeOf`): a price typed
  *    by hand stays as typed, a cost typed after it moves it only while it is still the markup's;
  *  - work (the labour charge) has no cost: the price alone.
@@ -66,7 +67,9 @@ export function PriceSheet({ b, roughs, item, opened, onClose, serviceOf, seq }:
   // The prices of a car not said (v1.06.1, the audit of 29/11: four of five, beside the one bought for this make — not to compare): folded.
   const [noCarOpen, setNoCarOpen] = useState(false);
   // design/calm (the owner's series 5–6): the markup picked by a chip — the price follows the cost at it.
-  const [markupBp, setMarkupBp] = useState(b.settings.defaultMarkupBp);
+  const [markupBp, setMarkupBp] = useState<number>();
+  /** The price was typed here by hand: it does not follow the cost, whatever it comes to (v1.137). */
+  const [byHand, setByHand] = useState(false);
   // v1.62: the history's price taken here — its supplier goes on the line with its cost (as the panel under the line did).
   const [picked, setPicked] = useState<PricePoint>();
   // What the sheet showed as the line came on it: what changed since is what a step or «Сохранить» writes. State, not a ref (v1.95):
@@ -100,7 +103,8 @@ export function PriceSheet({ b, roughs, item, opened, onClose, serviceOf, seq }:
     setNoBuyVat(x.purchaseVatFils === 0);
     setOff(x.lineOff);
     setNoCarOpen(false);
-    setMarkupBp(b.settings.defaultMarkupBp);
+    setMarkupBp(undefined);
+    setByHand(false);
     setPicked(undefined);
     setShown(valuesOf(x));
   };
@@ -145,14 +149,21 @@ export function PriceSheet({ b, roughs, item, opened, onClose, serviceOf, seq }:
   // v0.91.7: what the suppliers said before for this part — this car, its model, its make first (the price book); a tap — the cost.
   const hints = useCalmQuery(['priceBook', 'suppliers', 'vehicles', 'items'], () => (opened && i && part ? priceHintsFor(i.id) : Promise.resolve(undefined)), [opened, i?.id, part], 800);
   if (!i) return null;
-  const fromCost = (c: number | undefined, bp = markupBp) => (c === undefined ? undefined : enteredPrice({ unitPriceFils: withMarkup(c, bp) }, taxRate, mode));
+  // v1.137: a part — by the steps (domain/markup.ts) or the chip picked, to five dirhams; work outside — by the one markup, as it is.
+  const fromCost = (c: number | undefined, bp = markupBp, n = qty) =>
+    c === undefined ? undefined : part ? saleInMode(c, taxRate, mode, b.settings, n, bp) : enteredPrice({ unitPriceFils: withMarkup(c, bp ?? b.settings.defaultMarkupBp) }, taxRate, mode);
+  /** The price is the markup's (or none yet): it follows the cost. */
+  const ruled = !price || (!byHand && (price === fromCost(cost) || (price === shown?.price && pricedByApp(i, b.settings))));
   /** A price of the book taken: the cost, and the customer's price with it while it is the markup's (or none). */
   const take = (p: PricePoint) => {
     haptic('selection');
-    if (!price || price === fromCost(cost)) setPrice(fromCost(p.costFils));
+    if (ruled) setPrice(fromCost(p.costFils));
     setCost(p.costFils);
     setPicked(p);
   };
+  const markups = markupChoices(!part ? b.settings.defaultMarkupBp : cost ? markupFor(cost, b.settings) : 0).map((bp) => ({ bp, at: cost ? fromCost(cost, bp) : undefined }));
+  const lit = markups.filter((m) => m.at !== undefined && m.at === price).map((m) => m.bp);
+  const markupOn = [markupBp, part && cost ? markupFor(cost, b.settings) : undefined].find((bp) => bp !== undefined && lit.includes(bp)) ?? lit[0];
   // v1.134: the rough price — a tap makes it the customer's price; the cost stays empty (nobody has said it), a supplier's answer puts it.
   const rough = wantsRough(i) && cost === undefined && mode === shown?.mode ? roughs?.get(i.id) : undefined;
   const lineQty = counts ? qty || 1 : (i.qty ?? 1);
@@ -281,17 +292,19 @@ export function PriceSheet({ b, roughs, item, opened, onClose, serviceOf, seq }:
           cost={cost}
           onCost={(c) => {
             // The price follows the cost while it is still the markup's (or none) — a price typed by hand stays.
-            if (!price || price === fromCost(cost)) setPrice(fromCost(c));
+            if (ruled) setPrice(fromCost(c));
             setCost(c);
           }}
           price={price}
-          onPrice={setPrice}
-          markups={markupChoices(b.settings.defaultMarkupBp).map((bp) => ({ bp, at: cost ? fromCost(cost, bp) : undefined }))}
-          onMarkup={(bp, at) => (setMarkupBp(bp), setPrice(at))}
+          onPrice={(p) => (setByHand(true), setPrice(p))}
+          markupOn={markupOn}
+          markups={markups}
+          onMarkup={(bp, at) => (setMarkupBp(bp), setByHand(false), setPrice(at))}
           roundBase={price ? (mode === 'add' ? fromNet(price, pricedNow.vatRateBp).gross : price) : undefined}
           onRound={(r) => {
             // A round sum is with VAT: a price typed without it is kept as typed with VAT (so it does not drift by a fils).
             if (mode === 'add') setMode('incl');
+            setByHand(true);
             setPrice(r);
           }}
           mode={mode}
@@ -299,7 +312,11 @@ export function PriceSheet({ b, roughs, item, opened, onClose, serviceOf, seq }:
           rate={taxRate / 100}
           counts={counts}
           qty={qty}
-          onQty={setQty}
+          onQty={(n) => {
+            // (a cheap piece of several is rounded to a dirham, one — to five: domain/markup.ts)
+            if (part && cost && price && !byHand && price === fromCost(cost)) setPrice(fromCost(cost, undefined, n));
+            setQty(n);
+          }}
           off={off}
           onOff={setOff}
           figures={figures}

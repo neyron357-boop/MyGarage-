@@ -1,7 +1,7 @@
 /**
  * The prices a line's price sheet offers beside the fields (design/calm, the owner's series 5–6, 02/12/2026): the cost's
- * markups as chips — «+20 · +30 · +40 %», the garage's own markup among them — and, beside the customer's price, round prices
- * to pick — «392 · 395 · 400» («Выбираю сам»: no rule rounds by itself). Pure: amounts in fils, markups in basis points.
+ * markups as chips — «+20 · +30 · +40 %», the garage's own markup for that cost among them — and, beside the customer's price, round prices
+ * to pick — «392 · 395 · 400». (A part's markup gives a price already to five dirhams — v1.137, domain/markup.ts.) Pure: amounts in fils, markups in basis points.
  */
 
 /** The markups offered for a cost: 20, 30 and 40 %, and the garage's own («Наценка» in the settings) if it is another. */

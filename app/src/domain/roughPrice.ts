@@ -1,7 +1,7 @@
 import { itemAmounts, lineName } from './items';
-import { withMarkup } from './money';
+import { costOfSale, markupFor, saleInMode, type MarkupSettings, type SaleSettings } from './markup';
 import { matchPrices, type PricedLine } from './priceBook';
-import { enteredPrice, priceFromEntered, vatModeOf } from './vat';
+import { priceFromEntered, vatModeOf } from './vat';
 import type { OrderItem, PricePoint } from './types';
 
 /*
@@ -72,7 +72,7 @@ export function roughPrice(points: PricePoint[], line: PricedLine, now: number):
 }
 
 /** A part sold on another job as a price of it: what the customer agreed to pay without VAT, the garage's markup taken off (a draft's price — nobody's yet). */
-export function soldPoint(i: OrderItem, car: { make?: string; model?: string; vin?: string } | undefined, at: string, markupBp: number): PricePoint | undefined {
+export function soldPoint(i: OrderItem, car: { make?: string; model?: string; vin?: string } | undefined, at: string, s: MarkupSettings): PricePoint | undefined {
   if (i.kind !== 'part' || i.customerSupplied || !(i.unitPriceFils > 0) || i.approvalState !== 'approved' || i.unconfirmed) return undefined;
   const part = lineName((i.titleEn || i.titleRu || '').trim());
   if (!part) return undefined;
@@ -83,7 +83,7 @@ export function soldPoint(i: OrderItem, car: { make?: string; model?: string; vi
     ...(car?.model ? { model: car.model } : {}),
     ...(car?.vin ? { vin: car.vin } : {}),
     supplierId: SOLD,
-    costFils: Math.round((i.unitPriceFils * 10_000) / (10_000 + markupBp)),
+    costFils: costOfSale(i.unitPriceFils, s),
     kind: 'aftermarket',
     unsure: true,
     via: 'hand',
@@ -99,9 +99,6 @@ export function soldPoint(i: OrderItem, car: { make?: string; model?: string; vi
 export const wantsRough = (i: OrderItem): boolean =>
   i.kind === 'part' && i.approvalState === 'draft' && !i.customerSupplied && !i.zeroByHand && !i.unitPriceFils && i.costPriceFils === undefined && (i.procurementStatus ?? 'needed') === 'needed';
 
-/** To whole five dirhams: a guide has no fils. */
-const five = (fils: number) => Math.max(500, Math.round(fils / 500) * 500);
-
 export interface RoughSale {
   /** The customer's price of one, as the line's price is typed (with VAT in it or without). */
   entered: number;
@@ -112,10 +109,12 @@ export interface RoughSale {
 }
 
 /** The rough price as the customer's, by the garage's markup, in the line's own VAT mode. */
-export function roughSale(item: OrderItem, rough: RoughPrice, s: { defaultMarkupBp: number; vatRateBp: number; pricesIncludeVat: boolean }): RoughSale {
+export function roughSale(item: OrderItem, rough: RoughPrice, s: SaleSettings): RoughSale {
   const rate = item.vatRateBp || s.vatRateBp;
   const mode = vatModeOf(item, s.pricesIncludeVat);
-  const sale = (cost: number) => five(enteredPrice({ unitPriceFils: withMarkup(cost, s.defaultMarkupBp) }, rate, mode));
+  // (the range by the markup of the price itself: each end by its own step came out the wrong way round)
+  const bp = markupFor(rough.costFils, s);
+  const sale = (cost: number) => saleInMode(cost, rate, mode, s, item.qty, bp);
   const entered = sale(rough.costFils);
   return { entered, lo: sale(rough.loFils), hi: sale(rough.hiFils), grossFils: itemAmounts({ ...item, ...priceFromEntered(entered, rate, mode) }).gross };
 }

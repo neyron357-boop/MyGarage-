@@ -19,8 +19,8 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../../db/db';
 import { formatPhone } from '../../domain/phone';
-import type { Order } from '../../domain/types';
-import { search, type SearchHit } from '../../services/customers';
+import type { Customer, Order } from '../../domain/types';
+import { jobByNumber, search, type SearchHit } from '../../services/customers';
 import { PersonAvatar, PlateText } from '../../ui/components';
 import { CarThumb } from '../job/CarCover';
 import { useQuickActions } from '../quick/QuickActions';
@@ -28,15 +28,16 @@ import { useQuickActions } from '../quick/QuickActions';
 type Row = { key: string; left: ReactNode; title: ReactNode; sub?: ReactNode; right?: ReactNode; run: () => void };
 
 /** The cars and customers found, and the job each car is in now (the one a manager means when he types a plate). */
-async function findAll(q: string): Promise<{ hits: SearchHit[]; open: Map<string, Order> }> {
-  const hits = await search(q, 8);
+type Found = { hits: SearchHit[]; open: Map<string, Order>; job?: Awaited<ReturnType<typeof jobByNumber>> };
+async function findAll(q: string): Promise<Found> {
+  const [hits, job] = await Promise.all([search(q, 8), jobByNumber(q)]);
   const ids = hits.map((h) => h.vehicle?.id).filter((x): x is string => !!x);
   const open = new Map<string, Order>();
   if (ids.length) {
     const orders = await db.orders.where('vehicleId').anyOf(ids).toArray();
     for (const o of orders.filter((o) => o.stage !== 'closed' && o.stage !== 'cancelled').sort((a, b) => a.createdAt.localeCompare(b.createdAt))) open.set(o.vehicleId, o);
   }
-  return { hits, open };
+  return { hits, open, job };
 }
 
 /**
@@ -51,7 +52,7 @@ export function DeskPalette({ opened, onClose }: { opened: boolean; onClose: () 
   const quick = useQuickActions();
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
-  const [found, setFound] = useState<{ q: string; hits: SearchHit[]; open: Map<string, Order> }>({ q: '', hits: [], open: new Map() });
+  const [found, setFound] = useState<Found & { q: string }>({ q: '', hits: [], open: new Map() });
   const deferred = useDeferredValue(q.trim());
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -104,10 +105,32 @@ export function DeskPalette({ opened, onClose }: { opened: boolean; onClose: () 
   ];
   const typed = q.trim().toLowerCase();
   const shownActions = typed ? actions.filter((a) => String(a.title).toLowerCase().includes(typed)) : actions;
-  const current = found.q === deferred ? found : { hits: [], open: new Map<string, Order>() };
-  const people: Row[] = current.hits.map((h) => {
+  const current: Found = found.q === deferred ? found : { hits: [], open: new Map() };
+  const whoOf = (c: Customer) => (c.type === 'company' && c.companyName ? c.companyName : c.name) || (c.phone ? formatPhone(c.phone) : t('customer.noName'));
+  // v1.138 (№7): the job of the number typed — first, so Ctrl K, its number and Enter open it.
+  const j = current.job;
+  const job: Row[] = j
+    ? [
+        {
+          key: `j-${j.order.id}`,
+          left: <CarThumb vehicleId={j.order.vehicleId} size={32} />,
+          title: (
+            <span className="desk-pal-car">
+              {j.vehicle && <PlateText plate={j.vehicle.plate} size="xs" />}
+              <span>{[j.vehicle?.make, j.vehicle?.model, j.vehicle?.year].filter(Boolean).join(' ') || t('newOrder.noMake')}</span>
+            </span>
+          ),
+          sub: j.customer ? whoOf(j.customer) : undefined,
+          right: <span className="desk-pal-job">№{j.order.number}</span>,
+          run: go(`/orders/${j.order.id}`),
+        },
+      ]
+    : [];
+  const people: Row[] = current.hits
+    .filter((h) => !j || !h.vehicle || current.open.get(h.vehicle.id)?.id !== j.order.id)
+    .map((h) => {
     const c = h.customer;
-    const who = (c.type === 'company' && c.companyName ? c.companyName : c.name) || (c.phone ? formatPhone(c.phone) : t('customer.noName'));
+    const who = whoOf(c);
     if (!h.vehicle)
       return {
         key: `c-${c.id}`,
@@ -147,6 +170,7 @@ export function DeskPalette({ opened, onClose }: { opened: boolean; onClose: () 
       ]
     : [];
   const groups: { key: string; title: string; rows: Row[] }[] = [
+    { key: 'job', title: t('search.jobs'), rows: job },
     { key: 'found', title: t('desk.palette.found'), rows: people },
     { key: 'actions', title: t('desk.palette.actions'), rows: shownActions },
     { key: 'more', title: '', rows: everywhere },

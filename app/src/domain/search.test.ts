@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { expandToken, indexText, matchJobs, normalizeText, splitWords, stem, tokenize, wordMatches, type JobDoc, type JobField } from './search';
+import { expandToken, indexText, jobNumberOf, matchJobs, normalizeText, splitWords, stem, tokenize, wordMatches, type JobDoc, type JobField } from './search';
 
 function doc(id: string, createdAt: string, items: string[], extra: Partial<JobDoc<null>> = {}): JobDoc<null> {
   const fields: JobField[] = items.map((t) => ({ kind: 'item', text: t, index: indexText(t) }));
@@ -19,6 +19,11 @@ const docs = [
     ],
   }),
 ];
+
+it('v1.138: the job’s number typed alone', () => {
+  expect(['648', '№ 648', '#0648', 'INV-2026-00648', ' 648 '].map(jobNumberOf)).toEqual([648, 648, 648, 648, 648]);
+  expect(['A 648', '0501234567', 'camry 648', '6-48', '0', ''].map(jobNumberOf)).toEqual(Array(6).fill(undefined));
+});
 
 const ids = (q: string) => matchJobs(docs, q).matches.map((m) => m.doc.orderId);
 

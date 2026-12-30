@@ -159,18 +159,15 @@ export function AiNotices() {
                   {day(n.date)}
                   {n.dateSure ? '' : '?'}
                 </span>
-                {n.method && (
+                {/* (v1.137: not on the paper — the sheet under the card asks it: «Как оплачено?», and the job; the card is short over it) */}
+                {n.method && n.methodSure && (
                   <>
                     {' · '}
-                    {/* How it was paid (v1.18.3, audit Д7): not on the paper — the cash said by default, orange. */}
-                    <span className={n.methodSure ? undefined : 'ai-unsure'} data-receipt-method={n.method}>
-                      {t(`payment.method.${n.method}`)}
-                      {n.methodSure ? '' : '?'}
-                    </span>
+                    {/* How it was paid (v1.18.3, audit Д7). */}
+                    <span data-receipt-method={n.method}>{t(`payment.method.${n.method}`)}</span>
                   </>
                 )}
-                {' · '}
-                {[n.job ? `№${n.job.number}${n.job.car ? ` · ${n.job.car}` : ''}` : t('ai.receiptNoJob'), n.supplier?.added ? t('ai.receiptSupplierNew') : '', t('ai.receiptItems', { count: n.items })].filter(Boolean).join(' · ')}
+                {['', n.job ? `№${n.job.number}${n.job.car ? ` · ${n.job.car}` : ''}` : '', n.supplier?.added ? t('ai.receiptSupplierNew') : ''].filter((x, k) => !k || !!x).join(' · ')}
               </span>
             </>
           );

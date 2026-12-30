@@ -448,6 +448,8 @@ export interface ExpenseInput {
   supplierId?: string;
   /** "credit" — not paid yet: no money moves, the garage owes it (services/debts.ts, `payCredit`). */
   method: ExpenseMethod;
+  /** v1.138: the paper did not say the way (`Expense.wayAsk`). */
+  wayAsk?: boolean;
   /** What it was spent on: a job, or a car / a customer without a job. */
   orderId?: string;
   vehicleId?: string;
@@ -526,6 +528,7 @@ export async function addExpense(input: ExpenseInput): Promise<Expense> {
       lines: cleanPaperLines(input.lines),
       overLimitComment: input.overLimitComment?.trim() || undefined,
       ...(input.scanned ? { scanned: true as const } : {}),
+      ...(input.wayAsk ? { wayAsk: true as const } : {}),
       ...(input.catAi ? { catAi: input.catAi } : {}),
       createdAt,
       splitId: split ? ids[0] : undefined,

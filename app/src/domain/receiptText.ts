@@ -381,7 +381,10 @@ function linesOf(all: Row[], totalRow: number): Line[] {
   return out;
 }
 
-/** How it was paid: a card slip on the paper — the card; «Paid on Cash» — cash; «Sales Credit», a balance due — credit. */
+/**
+ * How it was paid: a card slip on the paper — the card; «Paid on Cash» — cash; «Sales Credit», a balance due — credit. Nothing of it on
+ * the paper — '' (v1.138, the audit of 30/12, №3: it said «cash», and the app took its own guess for the paper's word).
+ */
 function wayOf(all: string): string {
   const slipWords = new Set((all.match(new RegExp(SLIP.source, 'gi')) ?? []).map((w) => w.toUpperCase()));
   if (slipWords.size >= 2) return 'card';
@@ -389,7 +392,7 @@ function wayOf(all: string): string {
   // «Sales Credit» as a faint print reads: «Sales Cradlt», «Sales Credlt».
   if (/\b(SALES?\s+CR[AE][DT]\w{0,4}|ON\s+CREDIT|CREDIT\s+(SALE|INVOICE)|BALANCE\b.*\bDR\b|NOT\s+RECEIVED|PAYMENT\s+DUE|AMOUNT\s+DUE\s*:?\s*[1-9])/i.test(all)) return 'credit';
   if (/\b(BANK\s+)?TRANSFER\b/i.test(all) && !/\bTRANSFER\s*$/i.test(all)) return 'transfer';
-  return 'cash';
+  return '';
 }
 
 /** What the paper is for: fuel and food are not parts (their category is the manager's). */
@@ -515,7 +518,7 @@ export function mergePapers(a: PaperRead | undefined, b: PaperRead | undefined):
   const db = b.read.date || '';
   const agreed = !!da && da === db;
   const date = agreed ? da : main.dateLabelled && main.read.date ? main.read.date : other.dateLabelled && other.read.date ? other.read.date : main.read.date || other.read.date || '';
-  const way = a.slip || b.slip ? 'card' : [a.read.paymentMethod, b.read.paymentMethod].includes('credit') ? 'credit' : main.read.paymentMethod;
+  const way = a.slip || b.slip ? 'card' : [a.read.paymentMethod, b.read.paymentMethod].includes('credit') ? 'credit' : main.read.paymentMethod || other.read.paymentMethod || '';
   const seller = a.seller ?? b.seller;
   if (apart) why.push('the two readings differ');
   const read: ReceiptRead = {

@@ -1669,7 +1669,7 @@ async function launchBrowser() {
     await offersTable.waitFor({ state: 'detached' });
     await dlg.getByRole('button', { name: /^Запрос/ }).waitFor();
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
-    await page.getByText('409.50').first().waitFor(); // 300 + 30 % markup + 5 % VAT
+    await page.getByText('346.50').first().waitFor(); // 300 + 10 % (the steps of v1.137: dearer than 200) + 5 % VAT
     // Work outside: the paint shop, what we pay them.
     // (v0.81: added quickly — its card is a service's: what we pay them is right there.)
     await addLine('service', 'Bumper paint');
@@ -1697,10 +1697,10 @@ async function launchBrowser() {
     await dlg.getByText(/^Оплачено/).waitFor();
     await shot('34e-outside-paid');
     await page.locator('.mantine-Modal-close').first().click();
-    // The profit (blurred until tapped), with VAT since v0.22: 934.50 (409.50 + 525.00) − 315 (the part, 300 with the
+    // The profit (blurred until tapped), with VAT since v0.22: 871.50 (346.50 + 525.00) − 315 (the part, 300 with the
     // seller's 5 % — v0.31) − 315 (the paint shop's 300 with their 5 % — v1.87, note #65).
     await front('[data-job-earn]').click();
-    await page.locator('.profit-amount[data-shown="true"]').getByText('304.50').waitFor();
+    await page.locator('.profit-amount[data-shown="true"]').getByText('241.50').waitFor();
     // Two mechanics on the job (v0.17.2): each chip on by itself; the task goes to both.
     await jobTab('Машина');
     const crewChips = front('.car-crew button.mechanic-chip');

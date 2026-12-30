@@ -1,6 +1,7 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack } from '@mantine/core';
 import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconArrowRight, IconChevronRight, IconX, IconCar, IconCloudDownload, IconExternalLink, IconLayoutColumns, IconLayoutKanban, IconListNumbers, IconPlus, IconUserDollar } from '@tabler/icons-react';
 import { boardMatches } from '../../domain/boardSearch';
+import { jobNumberOf } from '../../domain/search';
 import { jobOpenedAt } from '../../ui/recentJobs';
 import { SearchResults } from '../search/SearchPage';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
@@ -562,6 +563,7 @@ export function BoardPage() {
   );
   const pinnedIds = new Set(mobile ? pins : []);
   // Searching (v0.81): the board's cars that match — whatever the filter, those taken off the board too — freshest first.
+  const typedNo = finding ? jobNumberOf(q) : undefined;
   const found = finding
     ? [...jobs, ...archived].filter((j) =>
         boardMatches(
@@ -569,6 +571,8 @@ export function BoardPage() {
           q,
         ),
       )
+        // v1.138: the job of the very number typed — first (the sort is stable)
+        .sort((a, b) => Number(b.b.order.number === typedNo) - Number(a.b.order.number === typedNo))
     : [];
   const foundIds = new Set(found.map((j) => j.b.order.id));
   const customerName = (b: OrderBundle) => ((b.customer.type === 'company' && b.customer.companyName?.trim()) || b.customer.name.trim() || (b.customer.phone ? formatPhone(b.customer.phone) : '')).trim();

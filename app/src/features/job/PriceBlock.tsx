@@ -46,6 +46,8 @@ export function PriceBlock(p: {
   onPrice: (p: number | undefined) => void;
   /** The customer's price at each markup (none — no cost yet); a tap puts it. «+ Цена» only. */
   markups?: { bp: number; at?: number }[];
+  /** v1.137: which of them is lit — rounded, two may come to one sum. */
+  markupOn?: number;
   onMarkup?: (bp: number, at: number) => void;
   /** The customer's price of one, with VAT — the round sums above it (none — no price yet). «+ Цена» only. */
   roundBase?: number;
@@ -157,8 +159,8 @@ export function PriceBlock(p: {
                     type="button"
                     className="chip pb-markup"
                     disabled={at === undefined}
-                    data-active={at !== undefined && p.price === at ? 'true' : undefined}
-                    aria-pressed={at !== undefined && p.price === at}
+                    data-active={bp === p.markupOn ? 'true' : undefined}
+                    aria-pressed={bp === p.markupOn}
                     onMouseDown={keep}
                     onClick={() => {
                       if (at === undefined) return;

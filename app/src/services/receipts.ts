@@ -281,6 +281,7 @@ export async function scanReceipt(file: File): Promise<ReceiptScan> {
     vendor: seller?.supplier.name ?? fields.vendor,
     supplierId: seller?.supplier.id,
     method: fields.method,
+    wayAsk: !fields.methodSure,
     note: fields.note,
     // What the paper lists — a list of its own in the sheet, not one line of the note (v0.77).
     // v1.77: with its price per piece when the paper printed one (the invoices' search says it beside the line).

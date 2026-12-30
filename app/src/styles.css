@@ -7471,6 +7471,10 @@ html.desk .wa-pending {
   color: var(--app-label-2);
 }
 /* Not confirmed (v0.88): its sum is out of the job's total — grey. */
+/* v1.137: sold under its cost — in red. */
+.price-tap-row[data-loss] {
+  color: var(--mantine-color-red-7);
+}
 .price-tap-row[data-off] {
   color: var(--app-label-3);
 }

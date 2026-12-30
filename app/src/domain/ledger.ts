@@ -58,6 +58,8 @@ export interface LedgerEntry {
   owedTo?: string;
   /** The shop it was bought at, when the one owed is another (v1.111, №127 — `shopBeside`). */
   shop?: string;
+  /** v1.138: how it was paid is a guess (`Expense.wayAsk`). */
+  wayAsk?: true;
   note?: string;
   /** Expenses: where it was bought and the note as typed (`note` shows both, and the positions after them). */
   vendor?: string;
@@ -156,6 +158,7 @@ export function expenseEntry(e: Expense): Omit<LedgerEntry, 'cashAfter' | 'cardA
     vehicleId: e.vehicleId,
     customerId: e.customerId,
     splitId: e.splitId,
+    ...(e.wayAsk ? { wayAsk: true as const } : {}),
   };
 }
 

@@ -3,6 +3,7 @@ import { labourWords, plainLabour } from './labourName';
 import type { TogetherHint } from './together';
 import type { ServicePrices } from './servicePrice';
 import type { ApprovalState, Lang, PricePoint, VehicleType } from './types';
+import { markupFor, roundSale, type MarkupSettings } from './markup';
 import { withMarkup } from './money';
 
 /*
@@ -181,7 +182,7 @@ export function buildSuggestions(lines: HistLine[], jobs: Map<string, HistJob>, 
  * the suppliers' paper invoices) among a job's part suggestions — on a title of the history, said beside it; a title only
  * bought, offered with its cost at the markup as the customer's price. The newest of the nearest per title.
  */
-export function withBought(part: Suggestions, points: PricePoint[], ctx: Pick<PriceContext, 'make' | 'model'>, markupBp: number, who: Map<string, string>): Suggestions {
+export function withBought(part: Suggestions, points: PricePoint[], ctx: Pick<PriceContext, 'make' | 'model'>, s: MarkupSettings, who: Map<string, string>): Suggestions {
   if (!ctx.make) return part;
   const make = ctx.make.toLowerCase();
   const model = ctx.model?.toLowerCase();
@@ -201,7 +202,7 @@ export function withBought(part: Suggestions, points: PricePoint[], ctx: Pick<Pr
   const list = new Map(part.list);
   for (const [title, b] of best) {
     const had = list.get(title);
-    list.set(title, had ? { ...had, bought: b } : { titleRu: '', titleEn: title, price: withMarkup(b.fils, markupBp), uses: 1, from: b.near >= 2 ? 'model' : 'make', at: b.at.slice(0, 10), bought: b });
+    list.set(title, had ? { ...had, bought: b } : { titleRu: '', titleEn: title, price: roundSale(withMarkup(b.fils, markupFor(b.fils, s)), b.fils), uses: 1, from: b.near >= 2 ? 'model' : 'make', at: b.at.slice(0, 10), bought: b });
   }
   return { list, top: part.top };
 }

@@ -184,9 +184,7 @@ function RecordedExpense({ id, others, opened, onClose }: { id: string; others: 
   const expense = data?.expense;
   if (!data || !expense) return null;
   const cat = data.cats.find((c) => c.id === expense.categoryId);
-  // The other likely jobs, a tap each (v0.50.2) — not the one it is on now.
-  const suggest = others.filter((o) => o.orderId !== expense.orderId);
-  return <EntryDetails entry={{ ...expenseEntry(expense), cashAfter: 0, cardAfter: 0 }} label={cat ? (lang === 'ru' ? cat.nameRu : cat.nameEn) : ''} onClose={onClose} cats={data.cats} opened={opened} suggest={suggest} />;
+  return <EntryDetails entry={{ ...expenseEntry(expense), cashAfter: 0, cardAfter: 0 }} label={cat ? (lang === 'ru' ? cat.nameRu : cat.nameEn) : ''} onClose={onClose} cats={data.cats} opened={opened} suggest={others} />;
 }
 
 /** A press held this long brings the actions up. */

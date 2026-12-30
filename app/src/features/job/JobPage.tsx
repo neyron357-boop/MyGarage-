@@ -113,7 +113,7 @@ import { debtPdf, invoicePdf, openPdf, quotationPdf, versionPdf } from '../../se
 import { addItem, ensureLabourLine, quoteAgain, updateItem } from '../../services/estimate';
 import { onLabourGone } from '../../services/labourLine';
 import { untouched as untouchedFollow } from '../../domain/followUps';
-import { onAnswerMoved } from '../../services/waAsk';
+import { askSuppliers, onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
 import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack, undoRefuse } from '../../services/flow';
@@ -140,6 +140,9 @@ import { useLabourTime } from './useLabourTime';
 import { timeText } from '../../domain/labourTime';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { comingOf } from '../../domain/shopTalk';
+import { askedOtherwise } from '../../domain/askedName';
+import { lineLoss } from '../../domain/lineFigures';
+import { shopAsksNow } from '../../domain/shopNow';
 import { shortSupplier } from '../../domain/suppliers';
 import { historyOffersFor, priceFromHistory, roughPricesFor, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
 import { hasAutopilot } from '../../services/autopilot';
@@ -878,6 +881,8 @@ interface LineApi {
   card: (i: OrderItem) => void;
   /** v1.133: the part's confirmations — its card. */
   part: (id: string) => void;
+  /** v1.137: the shop whose price stands on a renamed line, asked about it as it is now. */
+  askAgain: (i: OrderItem) => void;
   grip: ReturnType<typeof useSortable>;
   /** Drafts into their group's archive (with «Отменить») or back out of it (v1.72, note #53). */
   archive: (ids: string[], on: boolean) => void;
@@ -909,6 +914,7 @@ const JobLine = memo(function JobLine({
   shelfJs,
   card,
   pc,
+  askedAs,
   make,
   docLang,
   lang,
@@ -943,6 +949,8 @@ const JobLine = memo(function JobLine({
   card?: BatteryWarranty | null;
   /** v1.133: what the mechanic said of the part, while there is something to say. */
   pc?: PartStatus | 'issue';
+  /** v1.137: the part its shop was asked about, while the line has become another one at that price. */
+  askedAs?: string;
   make?: string;
   docLang: Lang;
   lang: Lang;
@@ -955,6 +963,8 @@ const JobLine = memo(function JobLine({
   // A line with no price yet: «+ Цена» on it; one that goes with the quote stops it (an unconfirmed one does not).
   const noPrice = i.approvalState === 'draft' && !freeLine(i) && itemAmounts(i).gross === 0;
   const unpriced = isToSend(i) && noPrice;
+  // v1.137 (№22): sold under its cost — its sum in red.
+  const loss = lineLoss(i);
   const kind = lineKindOf(i);
   const title = lineTitleOf(i, docLang);
   const run = (f: () => Promise<unknown>) => void api.current.run(f);
@@ -1129,7 +1139,9 @@ const JobLine = memo(function JobLine({
   const sub = (() => {
     const desc = tidyDetail(i.detail);
     const meta = facts.filter(Boolean);
-    if (!title.detail && !desc && !meta.length) return undefined;
+    const asks = shopAsksNow(i);
+    const was = picking ? undefined : askedAs;
+    if (!title.detail && !desc && !meta.length && !asks && !was) return undefined;
     return (
       <>
         {/* A labour charge's words after «:» (v1.06.2): under its name, quieter — not four lines of capitals. */}
@@ -1148,6 +1160,29 @@ const JobLine = memo(function JobLine({
           </span>
         )}
         <LineMeta parts={meta} />
+        {/* v1.137 (№21): what the shop asks now of a line the customer has the price of — its cost stays. */}
+        {asks && (
+          <span className="line-shop" data-shop-now={asks.fils} title={asks.who}>
+            {t('job.shopNow', { sum: formatAed(asks.fils, lang, false) })}
+          </span>
+        )}
+        {/* …(№23): renamed into another part after its shop priced it — asked again in one tap (through «Проверить и отправить»). */}
+        {was && (
+          <span className="line-shop">
+            <span>{t('job.askedAs', { name: was })}</span>
+            <button
+              type="button"
+              className="qty-short"
+              data-ask-again={i.id}
+              onClick={(e) => {
+                e.stopPropagation();
+                api.current.askAgain(i);
+              }}
+            >
+              {t('job.askAgain')}
+            </button>
+          </span>
+        )}
       </>
     );
   })();
@@ -1235,6 +1270,8 @@ const JobLine = memo(function JobLine({
             className={!noPrice ? 'price-tap-row tnum' : rough ? 'price-add price-rough tnum' : 'price-add'}
             // In the archive (v0.88, v1.72): its sum is out of the total — grey.
             data-off={isUnconfirmed(i) || undefined}
+            data-loss={loss || undefined}
+            title={loss ? t('job.lossBy', { sum: formatAed(loss, lang, false) }) : undefined}
             aria-label={!noPrice ? t('job.changePrice') : rough ? t('price.roughAdd', { sum: roughText(rough) }) : t('price.add')}
             data-rough={noPrice && rough ? rough : undefined}
             onClick={(e) => {
@@ -1259,7 +1296,7 @@ const JobLine = memo(function JobLine({
             ?
           </Text>
         ) : (
-          <Money fils={itemAmounts(i).gross} bare={phone} c={i.kind === 'discount' ? 'green.7' : i.approvalState === 'declined' ? 'dimmed' : undefined} />
+          <Money fils={itemAmounts(i).gross} bare={phone} c={loss ? 'red.7' : i.kind === 'discount' ? 'green.7' : i.approvalState === 'declined' ? 'dimmed' : undefined} />
         )
       }
       // The grip is always there (the user's call, v0.17.2): a line is moved up or down without edit mode.
@@ -1537,7 +1574,7 @@ export function JobPage() {
     .filter(wantsRough)
     .map((i) => `${i.id}:${i.titleEn ?? i.titleRu ?? ''}:${i.partNumber ?? ''}:${i.qty}:${i.vatRateBp}`)
     .join('|');
-  const roughs = useCalmQuery(['priceBook'], () => (id && roughKey ? roughPricesFor(id) : Promise.resolve(new Map<string, RoughSale>())), [id, roughKey, b?.vehicle.make, b?.vehicle.model, b?.settings.defaultMarkupBp]);
+  const roughs = useCalmQuery(['priceBook'], () => (id && roughKey ? roughPricesFor(id) : Promise.resolve(new Map<string, RoughSale>())), [id, roughKey, b?.vehicle.make, b?.vehicle.model, JSON.stringify(b?.settings.partMarkup)]);
   // «Цены из истории · N»: the parts without a cost that have a price bought for this very car.
   const fromHistory = [...(history?.entries() ?? [])].filter(([itemId, o]) => !!o.best && b?.items.find((i) => i.id === itemId)?.costPriceFils === undefined).length;
 
@@ -1965,6 +2002,13 @@ export function JobPage() {
     shelf: (u) => setShelfUse(u),
     card: (i) => setCardOf({ itemId: i.id }),
     part: (pid) => setPartsOpen({ part: pid }),
+    askAgain: (i) =>
+      void run(async () => {
+        const r = await askSuppliers(oid, [{ supplierId: i.supplierId!, again: true }], { items: [i], sheets: [], usedFiles: [] });
+        haptic('light');
+        const off = [...r.noNumber, ...r.noWa];
+        if (off.length) notifications.show({ color: 'orange', message: t('ask.noWaFor', { names: off.map(shortSupplier).join(', ') }) });
+      }),
     grip: sortGrip,
     // v1.72 (note #53): into the archive — out of sight, so said with «Отменить»; out of it — it is back among the lines, seen.
     archive: (ids, on) =>
@@ -2000,6 +2044,7 @@ export function JobPage() {
       shelfJs={shelfJs}
       card={aside || !wantsCard(i) ? undefined : (cards?.get(i.id) ?? null)}
       pc={aside ? undefined : lineWord(jp?.by.get(i.id))}
+      askedAs={aside || !editable ? undefined : askedOtherwise(i, b.order.asks)?.was}
       make={b.vehicle.make}
       docLang={docLang}
       lang={lang}

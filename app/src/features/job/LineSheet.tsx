@@ -6,6 +6,7 @@ import { db, uid } from '../../db/db';
 import { getSettings } from '../../services/settings';
 import { daysBetween, dubaiDate, shiftDay } from '../../domain/dates';
 import { itemAmounts, itemTitle, keptBuyVat, lineName } from '../../domain/items';
+import { pricedByApp, saleInMode } from '../../domain/markup';
 import { withMarkup } from '../../domain/money';
 import { lineFigures } from '../../domain/lineFigures';
 import { lineFilled } from '../../domain/lineFilled';
@@ -141,7 +142,7 @@ async function loadSuggestions(ctx: PriceContext): Promise<SuggestionSet> {
   const set = buildSuggestions(items, jobs, priceList, ctx);
   // What usually goes together (audit 27/11): the garage's own jobs, then the starter rules.
   // v1.73: a service's own price by the nearest car — the one price a line added from the history takes by itself.
-  return { ...set, part: withBought(set.part, bought, ctx, settings.defaultMarkupBp, new Map(sups.map((s) => [s.id, s.name]))), together: buildTogether(items, ctx.lang, rules, templates), svc: servicePrices(items, jobs, ctx) };
+  return { ...set, part: withBought(set.part, bought, ctx, settings, new Map(sups.map((s) => [s.id, s.name]))), together: buildTogether(items, ctx.lang, rules, templates), svc: servicePrices(items, jobs, ctx) };
 }
 
 /** Add or edit one line: what was done (or which part), quantity and price; for a part — where it stands. */
@@ -212,6 +213,7 @@ export function LineSheet({
   const [noted, setNoted] = useState<number | undefined>();
   // The price as typed; `mode` says how it is counted: VAT on top, VAT inside, or no VAT on this line.
   const [price, setPrice] = useState<number | undefined>();
+  const [byHand, setByHand] = useState(false);
   const [cost, setCost] = useState<number | undefined>();
   // v1.87 (note #65): the seller — a part's, the contractor of work outside — charged no VAT on the cost (`purchaseVatFils` 0).
   const [noBuyVat, setNoBuyVat] = useState(false);
@@ -292,6 +294,7 @@ export function LineSheet({
     const m = vatModeOf(item, incl);
     setMode(m);
     setPrice(item ? enteredPrice(item, taxRate, m) : undefined);
+    setByHand(false);
     setCost(item?.costPriceFils);
     setNoBuyVat(item?.purchaseVatFils === 0);
     setOff(item?.lineOff);
@@ -344,7 +347,10 @@ export function LineSheet({
     haptic('selection');
   };
   /** The customer's price from the purchase cost and the garage's markup, as prices are typed now. */
-  const fromCost = (c: number | undefined) => (c === undefined ? undefined : enteredPrice({ unitPriceFils: withMarkup(c, b.settings.defaultMarkupBp) }, taxRate, mode));
+  const fromCost = (c: number | undefined, n = qty) =>
+    c === undefined ? undefined : kind === 'part' ? saleInMode(c, taxRate, mode, b.settings, n) : enteredPrice({ unitPriceFils: withMarkup(c, b.settings.defaultMarkupBp) }, taxRate, mode);
+  /** The price is the markup's (or none yet): it follows the cost; one typed here by hand does not (v1.137). */
+  const ruled = !price || (!byHand && (price === fromCost(cost) || (!!item && price === startOf().price && pricedByApp(item, b.settings))));
   const own = kind === 'part' && part === 'customer';
   // Work is one (an edited line keeps the quantity it has); a part and a service — as many as typed (v0.68: a service's
   // quantity, the user: «по услугам добавить количество»).
@@ -429,7 +435,7 @@ export function LineSheet({
     if (o.costFils !== undefined) {
       // The customer's price follows only while it is the markup's (or none) — a price typed by hand stays (v1.18.4, stress
       // audit Б7), as the cost field does.
-      if (!price || price === fromCost(cost)) setPrice(fromCost(o.costFils));
+      if (ruled) setPrice(fromCost(o.costFils));
       setCost(o.costFils);
     }
     haptic('selection');
@@ -440,7 +446,7 @@ export function LineSheet({
     const pt = p.hint.point;
     setSupplierId(pt.supplierId);
     if (pt.costFils !== undefined) {
-      if (!price || price === fromCost(cost)) setPrice(fromCost(pt.costFils));
+      if (ruled) setPrice(fromCost(pt.costFils));
       setCost(pt.costFils);
     }
     if (!partNumber.trim() && pt.partNumber) setPartNumber(pt.partNumber);
@@ -769,17 +775,20 @@ export function LineSheet({
             cost={cost}
             onCost={(c) => {
               // The price follows the cost while it is still the markup's (or none) — a price typed by hand stays.
-              if (!price || price === fromCost(cost)) setPrice(fromCost(c));
+              if (ruled) setPrice(fromCost(c));
               setCost(c);
             }}
             price={price}
-            onPrice={setPrice}
+            onPrice={(p) => (setByHand(true), setPrice(p))}
             mode={mode}
             onMode={setMode}
             rate={rate}
             counts={counts}
             qty={qty}
-            onQty={setQty}
+            onQty={(n) => {
+              if (kind === 'part' && cost && price && !byHand && price === fromCost(cost)) setPrice(fromCost(cost, n));
+              setQty(n);
+            }}
             off={off}
             onOff={setOff}
             figures={figures}

@@ -1,3 +1,5 @@
+import { askedOtherwise } from '../domain/askedName';
+import { shopAsksNow } from '../domain/shopNow';
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
@@ -575,9 +577,9 @@ describe('suppliers', () => {
       ['oem', 18000, true, false],
       ['aftermarket', 9500, true, false],
     ]);
-    // the original put on the line, and its price to the customer by the markup (30 %)
+    // the original put on the line, and its price to the customer by its step (up to 200 — 20 %), to five dirhams (v1.137)
     expect(p.costPriceFils).toBe(18000);
-    expect(p.unitPriceFils).toBe(23400);
+    expect(p.unitPriceFils).toBe(21500);
     const f = (await db.items.get(filter.id))!;
     expect(f.offers?.map((x) => [x.kind, x.costFils, !!x.unsure])).toEqual([['oem', 2500, false]]);
     expect(f.costPriceFils).toBe(2500);
@@ -720,8 +722,7 @@ describe('suppliers', () => {
     await loadChats(true);
     expect(await readReplies()).toBe(1);
     const p = (await db.items.get(pads.id))!;
-    const markup = (await db.settings.get('main'))!.defaultMarkupBp;
-    expect([p.costPriceFils, p.unitPriceFils]).toEqual([18000, Math.round((18000 * (10000 + markup)) / 10000)]);
+    expect([p.costPriceFils, p.unitPriceFils]).toEqual([18000, 21500]);
     const done = (await autopilotOf(o.id))!;
     expect(done.step).toBe('quote');
     await wait(() => told.some((n) => n.key.startsWith('quote:')));
@@ -952,6 +953,49 @@ describe('a supplier’s chat read as a conversation (v1.04)', () => {
     expect(await readReplies()).toBe(1);
     const q = (await db.items.get(pads.id))!;
     expect([q.costPriceFils, q.offers?.map((x) => x.costFils)]).toEqual([25000, [22000]]);
+  });
+
+  it('v1.137: the customer has the price — a shop’s new one is said on the line, the cost it was made of stays; the old price again — nothing said', async () => {
+    const one = await car(VIN1, '1011', 'Toyota', 'Corolla');
+    const pads = await addItem(one.id, { kind: 'part', block: 'A', titleEn: 'Front brake pads', unitPriceFils: 0 });
+    const sup = await supplier();
+    await recordLinkAsk(one.id, sup, [pads], `*Toyota Corolla*\nVIN: ${VIN1}\n\n1. FRONT BRAKE PADS`);
+    const at = Date.now() + 5000;
+    chatMsgs[CHAT] = [msg(false, at, '300')];
+    await loadChats(true);
+    expect(await readReplies()).toBe(1);
+    await db.items.update(pads.id, { approvalState: 'approved', unitPriceFils: 33000 });
+    const now = async () => (await db.items.get(pads.id))!;
+    for (const [k, text, asks] of [[1, '330', 33000], [2, '340', 34000], [3, '300', undefined]] as const) {
+      chatMsgs[CHAT].push(msg(false, at + k * 1000, text));
+      expect(await readReplies()).toBe(1);
+      const i = await now();
+      expect([i.costPriceFils, i.unitPriceFils, shopAsksNow(i)?.fils]).toEqual([30000, 33000, asks]);
+    }
+    chatMsgs[CHAT].push(msg(false, at + 9000, '330'));
+    await readReplies();
+    expect(shopAsksNow(await now())).toMatchObject({ who: 'Noor Parts', was: 30000 });
+    // the new cost taken by hand — nothing more to say
+    await updateItem(pads.id, { costPriceFils: 33000 });
+    expect(shopAsksNow(await now())).toBeUndefined();
+  });
+
+  it('v1.137: a line renamed into another part at that shop’s price — whom to ask again; asked again — said no more', async () => {
+    const one = await car(VIN1, '1012', 'Toyota', 'Corolla');
+    const lamp = await addItem(one.id, { kind: 'part', block: 'A', titleEn: 'Fog lamp left', unitPriceFils: 0 });
+    const sup = await supplier();
+    await recordLinkAsk(one.id, sup, [lamp], `*Toyota Corolla*\nVIN: ${VIN1}\n\n1. FOG LAMP LEFT`);
+    chatMsgs[CHAT] = [msg(false, Date.now() + 5000, '120')];
+    await loadChats(true);
+    expect(await readReplies()).toBe(1);
+    const moved = async () => askedOtherwise((await db.items.get(lamp.id))!, (await db.orders.get(one.id))!.asks);
+    expect(await moved()).toBeUndefined();
+    await updateItem(lamp.id, { titleEn: 'Fog lamp left genuine' });
+    expect(await moved()).toBeUndefined();
+    await updateItem(lamp.id, { titleEn: 'Fog lamp left & right' });
+    expect(await moved()).toEqual({ supplierId: sup, was: 'FOG LAMP LEFT' });
+    await recordLinkAsk(one.id, sup, [(await db.items.get(lamp.id))!], 'FOG LAMP LEFT & RIGHT');
+    expect(await moved()).toBeUndefined();
   });
 
   it('asked by hand in the chat — the car’s VIN and a line of an open job: its answer goes on that job, kept as a request', async () => {

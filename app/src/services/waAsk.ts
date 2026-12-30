@@ -8,13 +8,13 @@ import { db, uid, whereAnyOf } from '../db/db';
 import { wholeTable } from './tableCache';
 import { nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
-import { withMarkup } from '../domain/money';
+import { salePrice } from '../domain/markup';
+import { shopNowOf } from '../domain/shopNow';
 import { kindOnly, netUnit, numbersSaid, ownLines, parseReply, plainAnswer, saysPrice, type AskLine, type ParsedReply } from '../domain/supplierReply';
 import { focusIndexes, namesLine, readThreads, type Thread, type ThreadJob } from '../domain/supplierThread';
 import { aiPictureText, aiReadReply, aiVoiceText, type AiReply } from './ai';
 import { kindOf, msgKey, type WaMessage } from '../domain/whatsapp';
 import type { Order, OrderItem, PartAsk, PartOffer, Supplier, Vehicle } from '../domain/types';
-import { enteredPrice, priceFromEntered, vatModeOf } from '../domain/vat';
 import { waAutoOf } from '../domain/waAuto';
 import { waDigits } from '../domain/whatsapp';
 import { AppError } from './errors';
@@ -191,7 +191,7 @@ export async function askSuppliers(
     const text = partsRequestText(vehicle as Vehicle, fresh, { diagrams: !isUsed && sheets.length > 0, used: isUsed, photos: !isUsed && pics.length > 0, from: garageSigner(settings) });
     const key = `ask:${orderId}:${batch}:${sup.id}`;
     // Asked when it goes: an answer is looked for after it.
-    const ask: PartAsk = { id: `${batch}:${sup.id}`, supplierId: sup.id, phone, at: later ? new Date(later).toISOString() : nowIso(), items: fresh.map((i) => i.id), text, via: 'server', key, used: isUsed || undefined };
+    const ask: PartAsk = { id: `${batch}:${sup.id}`, supplierId: sup.id, phone, at: later ? new Date(later).toISOString() : nowIso(), items: fresh.map((i) => i.id), names: askNames(fresh), text, via: 'server', key, used: isUsed || undefined };
     asks.push(ask);
     items.push({ key, phone, gap: s.ask.gapSec, title: `#${order.number} · ${sup.name}`, parts: [{ text }, ...files, ...pics.map((media) => ({ media }))], ask: { orderId, ask }, ...(later ? { after: later } : {}) });
   }
@@ -241,8 +241,11 @@ export async function recordLinkAsk(orderId: string, supplierId: string, items: 
   const sup = await db.suppliers.get(supplierId);
   const phone = sup ? phoneOf(sup) : '';
   if (!phone || !items.length) return;
-  await keepAsks(orderId, [{ id: `${uid().slice(0, 8)}:${supplierId}`, supplierId, phone, at: nowIso(), items: items.map((i) => i.id), text, via: 'link' }]);
+  await keepAsks(orderId, [{ id: `${uid().slice(0, 8)}:${supplierId}`, supplierId, phone, at: nowIso(), items: items.map((i) => i.id), names: askNames(items), text, via: 'link' }]);
 }
+
+/** The parts' names as asked (v1.137). */
+const askNames = (items: OrderItem[]): Record<string, string> => Object.fromEntries(items.map((i) => [i.id, itemTitle(i, 'en')]));
 
 async function keepAsks(orderId: string, asks: PartAsk[]) {
   const order = await db.orders.get(orderId);
@@ -893,7 +896,15 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
     // answers put and nobody changed since (v1.04); not bought yet.
     const best = bestOffer(offers, s.ask.prefer);
     const byAnswers = !!item.costBy && item.costPriceFils === item.costBy.fils;
-    const free = (item.costPriceFils === undefined || byAnswers) && (!item.procurementStatus || item.procurementStatus === 'needed') && !item.customerSupplied;
+    // v1.137 (the audit of 30/12, №21): the customer has the price already — the cost it was made of stays; what the shop asks now is
+    // said on the line (`shopNow`), not put silently.
+    const given = item.approvalState !== 'draft' && item.costPriceFils !== undefined;
+    const now = shopNowOf(item, offers, ask.supplierId);
+    if (now !== 'same') {
+      const who = now ? (await db.suppliers.get(ask.supplierId))?.name : undefined;
+      patch.shopNow = now && { ...now, ...(who ? { who } : {}), at: new Date(m.t).toISOString() };
+    }
+    const free = !given && (item.costPriceFils === undefined || byAnswers) && (!item.procurementStatus || item.procurementStatus === 'needed') && !item.customerSupplied;
     // v0.98: a job of a request (its autopilot) takes the customer's price too — the quote is to be ready by itself.
     const prices = order.fromChat ? 'price' : s.ask.prices;
     if (best && best.costFils !== undefined && free && (prices === 'cost' || prices === 'price') && (best.costFils !== item.costPriceFils || best.id !== item.costBy?.offer)) {
@@ -907,14 +918,11 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
       if (best.ai) aiTrust('reply', 'taken');
       // Whose answer and when — said on the line (v1.18.4, stress audit Б6: the cost and the price moved, unmarked).
       const who = best.supplierId ? (await db.suppliers.get(best.supplierId))?.name : undefined;
-      const by: NonNullable<OrderItem['costBy']> = { offer: best.id, fils: best.costFils, who, at: new Date(m.t > 1e12 ? m.t : m.t * 1000).toISOString() };
+      const by: NonNullable<OrderItem['costBy']> = { offer: best.id, fils: best.costFils, kind: best.kind, who, at: new Date(m.t > 1e12 ? m.t : m.t * 1000).toISOString() };
       // …and the customer's price by the garage's markup — a draft line without a price, or with the one the answers put.
       const priceByAnswers = item.costBy?.price !== undefined && item.unitPriceFils === item.costBy.price;
       if (prices === 'price' && item.approvalState === 'draft' && !item.zeroByHand && (!item.unitPriceFils || priceByAnswers)) {
-        const rate = item.vatRateBp || settings.vatRateBp;
-        const mode = vatModeOf(item, settings.pricesIncludeVat);
-        const net = withMarkup(best.costFils, settings.defaultMarkupBp);
-        Object.assign(patch, priceFromEntered(enteredPrice({ unitPriceFils: net }, rate, mode), rate, mode));
+        Object.assign(patch, salePrice(best.costFils, item, settings));
         by.price = patch.unitPriceFils;
         // A price the manager may have seen already, moved by a newer answer: said (the job's screen shows it).
         if (priceByAnswers && patch.unitPriceFils !== item.unitPriceFils) answerMoved.forEach((f) => f(orderId, item.id, who));
@@ -925,7 +933,7 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
       await updateItem(item.id, patch);
     } catch {
       // a line sent to the customer keeps its price: the offers alone
-      await updateItem(item.id, { offers });
+      await updateItem(item.id, { offers, ...('shopNow' in patch ? { shopNow: patch.shopNow } : {}) });
     }
   }
   // The message kept with the request (read once; its words shown on the job's suppliers screen).

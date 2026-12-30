@@ -1,8 +1,7 @@
 import { lineName } from './items';
 import { expandToken, indexText, matchToken } from './search';
-import { withMarkup } from './money';
+import { salePrice, type SaleSettings } from './markup';
 import { pnKeys, pnMatch, samePn } from './partNumbers';
-import { enteredPrice, priceFromEntered, vatModeOf } from './vat';
 import { carWordsOf, partName, partSimilarity } from './partMatch';
 import { orderKind } from './supplierOrder';
 import type { Order, OrderItem, PricePoint, Vehicle } from './types';
@@ -322,7 +321,7 @@ export function searchBought(points: PricePoint[], words: { tokens: string[]; ca
  * on a draft without a customer's price, or with the one the history put — the customer's price by the garage's markup
  * (`withMarkup`, in the line's VAT mode, as «+ Цена» counts it). The AI's and the answers' marks go: the history set it.
  */
-export function historyPatch(item: Pick<OrderItem, 'approvalState' | 'unitPriceFils' | 'unitGrossFils' | 'vatRateBp' | 'costFrom'> & Partial<Pick<OrderItem, 'partNumber' | 'supplierId' | 'purchaseVatFils'>>, point: Pick<PricePoint, 'id' | 'costFils' | 'supplierId' | 'at'> & { partNumber?: string }, s: { defaultMarkupBp: number; vatRateBp: number; pricesIncludeVat: boolean }): Partial<OrderItem> {
+export function historyPatch(item: Pick<OrderItem, 'approvalState' | 'unitPriceFils' | 'unitGrossFils' | 'vatRateBp' | 'costFrom'> & Partial<Pick<OrderItem, 'qty' | 'partNumber' | 'supplierId' | 'purchaseVatFils'>>, point: Pick<PricePoint, 'id' | 'costFils' | 'supplierId' | 'at'> & { partNumber?: string }, s: SaleSettings): Partial<OrderItem> {
   const fils = point.costFils ?? 0;
   const from: NonNullable<OrderItem['costFrom']> = { point: point.id, fils, at: point.at, ...(point.supplierId ? { supplierId: point.supplierId } : {}) };
   const patch: Partial<OrderItem> = { costPriceFils: fils, supplierId: point.supplierId, costAi: undefined, costBy: undefined };
@@ -330,9 +329,7 @@ export function historyPatch(item: Pick<OrderItem, 'approvalState' | 'unitPriceF
   if (item.purchaseVatFils === 0 && item.supplierId && item.supplierId !== point.supplierId) patch.purchaseVatFils = undefined;
   const byHistory = item.costFrom?.price !== undefined && item.unitPriceFils === item.costFrom.price;
   if (item.approvalState === 'draft' && (!item.unitPriceFils || byHistory)) {
-    const rate = item.vatRateBp || s.vatRateBp;
-    const mode = vatModeOf(item, s.pricesIncludeVat);
-    Object.assign(patch, priceFromEntered(enteredPrice({ unitPriceFils: withMarkup(fils, s.defaultMarkupBp) }, rate, mode), rate, mode));
+    Object.assign(patch, salePrice(fils, item, s));
     from.price = patch.unitPriceFils;
   }
   patch.costFrom = from;

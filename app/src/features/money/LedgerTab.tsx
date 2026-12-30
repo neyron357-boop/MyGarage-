@@ -297,7 +297,7 @@ export function EntryDetails({
   const change = (patch: EntryPatch) =>
     run(async () => {
       await updateEntry(ref, patch);
-      if (patch.method) undoable(t('ledger.changedWay', { way: wayLabel(t, patch.method, entry.source === 'payment' ? 'in' : entry.kind) }), () => updateEntry(ref, { method: entry.method ?? 'cash' }));
+      if (patch.method) undoable(t('ledger.changedWay', { way: wayLabel(t, patch.method, entry.source === 'payment' ? 'in' : entry.kind) }), () => updateEntry(ref, { method: entry.method ?? 'cash', ...(entry.wayAsk ? { wayAsk: true as const } : {}) }));
       else if (patch.date) undoable(t('ledger.changedDay', { day: formatDate(patch.date) }), () => updateEntry(ref, { date: entry.date }));
     });
   const linkTo = (l: Links) =>
@@ -317,6 +317,30 @@ export function EntryDetails({
       haptic('light');
       undoToast(t('ledger.removed'), t('common.undo'), () => void restoreEntry(removed));
     });
+  /** Its sheet right after the photo (the likely jobs are given): the way and the jobs go first. */
+  const receipt = !!suggest;
+  const wayNode = wayable && (
+          // A job's refund leaves the card account (no "it does not reduce the card" note under it): passed as money in.
+          <PursePicker value={entry.wayAsk ? undefined : (entry.method ?? 'cash')} onChange={(method) => !splitting && (method !== entry.method || entry.wayAsk) && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} cheque={chequeOk} parts={splitting} onParts={splittable ? setWays : undefined} />
+        );
+  const jobsNode = relinkable && !!suggest?.length && (
+    <div className="chip-row" aria-label={t('ledger.otherJobs')} data-suggest-jobs>
+      {suggest.map((s) => (
+        <button
+          key={s.orderId}
+          type="button"
+          className="chip"
+          aria-pressed={entry.orderId === s.orderId}
+          data-active={entry.orderId === s.orderId}
+          // (a second tap — off it again)
+          onClick={() => relink(entry.orderId === s.orderId ? {} : { orderId: s.orderId, vehicleId: s.vehicleId, customerId: s.customerId }, true)}
+        >
+          №{s.number}
+          {s.car && <span className="chip-note">{s.car}</span>}
+        </button>
+      ))}
+    </div>
+  );
   return (
     // Whom it was paid to is said once (Л18: «Al Futtaim Parts» in the title and again in the sheet's own row). v1.111 (№127): the shop
     // when another one paid for it.
@@ -362,6 +386,18 @@ export function EntryDetails({
         <EntryWritten entry={entry} />
         {/* Whose it is (v0.99, audit Ф20): a job's car, number and customer; a credit's payment — to whom. */}
         <EntryWho entry={entry} />
+        {/* v1.138 (the audit of 30/12, №3): a receipt just photographed — first how it was paid and which job, then its photo and the rest. */}
+        {receipt && (
+          <div className="receipt-ask" data-receipt-ask>
+            {entry.wayAsk && (
+              <Text size="sm" fw={600} c="orange.7" data-way-ask>
+                {t('ledger.howPaid')}
+              </Text>
+            )}
+            {wayNode}
+            {jobsNode}
+          </div>
+        )}
         {salary && <SalaryEntryBlock expenseId={entry.id} />}
         {/* The receipt and the proofs on top (v0.77, the owner: «фотографии чеков — сверху»), what the paper lists under them. */}
         <Proofs entry={entry} />
@@ -370,10 +406,7 @@ export function EntryDetails({
         {live && entry.source === 'expense' && entry.lines && <ShelfIntake seen={receiptSeen(entry.lines)} keyOf={(n) => `expense:${entry.splitId ?? entry.id}:${n}`} expenseId={entry.splitId ?? entry.id} />}
         {/* The receiver's signature (v1.61): a debt paid — taken with the money, or here later. */}
         {live && (entry.source === 'credit' || debtGiven) && <PaidSignLine owner={entry.source === 'credit' ? 'credit' : 'expense'} id={entry.id} name={entry.owedTo} />}
-        {wayable && (
-          // A job's refund leaves the card account (no "it does not reduce the card" note under it): passed as money in.
-          <PursePicker value={entry.method ?? 'cash'} onChange={(method) => !splitting && method !== entry.method && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} cheque={chequeOk} parts={splitting} onParts={splittable ? setWays : undefined} />
-        )}
+        {!receipt && wayNode}
         {splitting && <SplitExpense id={entry.id} amountFils={entry.amountFils} method={entry.method ?? 'cash'} ways={splitting} onDone={() => setWays(undefined)} />}
         {entry.source === 'expense' && entry.splitId && <SplitParts splitId={entry.splitId} current={entry.id} />}
         {/* v1.111 (№127): where it was bought, then whom the garage owes — the one who brought it is not always the one who paid. */}
@@ -433,16 +466,6 @@ export function EntryDetails({
         {/* Who sold it — put right by hand (v1.26.1, ZIP 02/12 #32: the AI may name the seller wrong). */}
         {relinkable && entry.source === 'expense' && <ExpenseSeller expenseId={entry.id} />}
         {relinkable && <LinkPicker value={{ orderId: entry.orderId, vehicleId: entry.vehicleId, customerId: entry.customerId }} onChange={relink} />}
-        {relinkable && !!suggest?.length && (
-          <div className="chip-row" aria-label={t('ledger.otherJobs')} data-suggest-jobs>
-            {suggest.map((s) => (
-              <button key={s.orderId} type="button" className="chip" onClick={() => relink({ orderId: s.orderId, vehicleId: s.vehicleId, customerId: s.customerId }, true)}>
-                №{s.number}
-                {s.car && <span className="chip-note">{s.car}</span>}
-              </button>
-            ))}
-          </div>
-        )}
         {noteable ? (
           // A receipt's positions go with its note (an old one kept them in it): from then on they are kept by themselves.
           <TextInput label={t('ledger.note')} value={note} onChange={(e) => setNote(e.currentTarget.value)} onBlur={() => note !== typed && noteSave.run(() => updateEntry(ref, entry.lines ? { note, lines: entry.lines } : { note }))} />
@@ -586,7 +609,7 @@ const BookLine = memo(function BookLine({ e, book, label, onOpen }: LineProps) {
   const { t } = useTranslation();
   const v = e.vehicleId ? book.vehicles.get(e.vehicleId) : undefined;
   const o = e.orderId ? book.orders.get(e.orderId) : undefined;
-  const sub = [e.method ? (fullyFromVoucher(e) ? t('voucher.from') : wayLabel(t, e.method, e.kind)) : '', o ? `№${o.number}` : '', whoOf(e, book)]
+  const sub = [e.method ? (fullyFromVoucher(e) ? t('voucher.from') : wayLabel(t, e.method, e.kind) + (e.wayAsk ? '?' : '')) : '', o ? `№${o.number}` : '', whoOf(e, book)]
     .filter(Boolean)
     // («·» goes with what follows it: a cut line ended «Наличные ·…»; «AED» stands once a row, at the sum — v1.123)
     .join(` ·${NBSP}`);
@@ -835,7 +858,7 @@ export function LedgerTab() {
       cell: (e) => (
         <>
         <span className="dt-clip">
-          {fullyFromVoucher(e) ? t('voucher.from') : e.method ? wayLabel(t, e.method, e.kind) : e.purse === 'outside' ? wayLabel(t, 'outside', e.kind) : t(`payment.method.${e.purse === 'credit' ? 'credit' : e.purse === 'cash' ? 'cash' : 'card'}`)}
+          {fullyFromVoucher(e) ? t('voucher.from') : e.method ? wayLabel(t, e.method, e.kind) + (e.wayAsk ? '?' : '') : e.purse === 'outside' ? wayLabel(t, 'outside', e.kind) : t(`payment.method.${e.purse === 'credit' ? 'credit' : e.purse === 'cash' ? 'cash' : 'card'}`)}
         </span>
         {e.purse === 'credit' && (
           <span className="dt-sub dt-clip" style={{ color: e.leftFils ? 'var(--mantine-color-orange-7)' : undefined }}>

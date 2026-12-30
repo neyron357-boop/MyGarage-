@@ -50,6 +50,8 @@ export interface Settings {
   vatRateBp: number;
   pricesIncludeVat: boolean;
   defaultMarkupBp: number;
+  /** v1.137: a part's markup by its cost — up to 50 AED · to 200 · dearer (basis points; none — domain/markup.ts). */
+  partMarkup?: [number, number, number];
   /** «Нормо-час» — kept in old data, read by nothing (its field gone in v1.69, PC audit Р1). */
   laborRateFils: number;
   /**
@@ -1255,7 +1257,7 @@ export interface OrderItem {
    * The cost (and the customer's price, by the markup) as a supplier's answer put them (v1.04, «ALL PRICES NOT SAME» —
    * the supplier's corrected prices stayed behind the first ones): while the line still has them, a newer answer moves them.
    */
-  costBy?: { offer: string; fils: number; price?: number; /** v1.18.4 (Б6): whose answer and when — said on the line. */ who?: string; at?: string };
+  costBy?: { offer: string; fils: number; price?: number; /** v1.137: of which kind his price was. */ kind?: PartOffer['kind']; /** v1.18.4 (Б6): whose answer and when — said on the line. */ who?: string; at?: string };
   /**
    * v1.06: its cost taken from the garage's history (a part bought before for this car — a paper invoice, or a supplier's word on
    * another job): the record (`PricePoint`), its cost, and the customer's price it put by the markup. Typed by hand — gone.
@@ -1367,6 +1369,11 @@ export interface OrderItem {
     /** «The price is the same» — to a price that is on the line itself, not among his offers. */
     price?: { at: string; fils: number };
   };
+  /**
+   * v1.137: the shop named another price after the customer had the line's — its cost stays (`was`), the new price is said on the line
+   * while that cost stands (domain/shopNow.ts).
+   */
+  shopNow?: { fils: number; was: number; offer: string; supplierId: string; who?: string; at: string };
   /** Work done outside (paint shop, machining, alignment, a mobile electrician): who, when it comes back, paid or not. */
   outsource?: Outsource;
   /** Who does this line (one of the mechanics); otherwise the job's mechanic. */
@@ -1756,6 +1763,8 @@ export interface PartAsk {
   items: string[];
   /** The words sent (its car line and VIN tell which request an answer quotes). */
   text: string;
+  /** v1.137: the parts' names as they were asked about, by line — a line renamed since is another part (domain/askedName.ts). */
+  names?: Record<string, string>;
   /** `chat` (v1.04): asked by hand in the supplier's chat (the car and the lines named), found when its answer came. */
   via: 'server' | 'link' | 'chat';
   /** The server's outbox key (sent by the server). */
@@ -2253,6 +2262,8 @@ export interface Expense {
    * share of the VAT); the parts share this id (domain/expenseParts.ts). Each is changed and deleted as any expense.
    */
   splitId?: string;
+  /** v1.138: the paper did not say how it was paid — counted as cash, said with «?», until a person picks a way. */
+  wayAsk?: true;
   /**
    * Recorded off a scanned receipt (v0.81, the user's brief: «отключить автоматическую привязку расхода к заказу… отправка
    * только после сохранения ручной привязки»): it is put on a job by hand, and goes to the boss only by «Отправить

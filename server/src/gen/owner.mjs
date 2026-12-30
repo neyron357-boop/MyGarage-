@@ -473,7 +473,8 @@ function expenseEntry(e) {
     orderId: e.orderId,
     vehicleId: e.vehicleId,
     customerId: e.customerId,
-    splitId: e.splitId
+    splitId: e.splitId,
+    ...e.wayAsk ? { wayAsk: true } : {}
   };
 }
 function incomeEntry(i) {
