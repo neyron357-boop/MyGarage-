@@ -30,6 +30,8 @@ import { createMyReply } from './myReply.mjs';
  *   POST /api/claim/release {key, tried?} — its AI did not answer: the work let go for any device's next pass (v1.86)
  *   GET  /api/ai/status, POST /api/ai/vin {vin}, /api/ai/part-name {name, make, model, year}, /api/ai/detail {detail, part, make, model, year},
  *        /api/ai/receipt {image, light?}  — the garage's AI (v0.48, ai.mjs; the part-number search — gone, v0.85)
+ *        /api/ai/day-video {steps}        — the gist of each money for the owner's video: a title, a sentence (v1.142)
+ *        /api/ai/story-voice {lines}      — its words said by Gemini's voice, one WAV (v1.142)
  *        /api/ai/trust {day, kinds}       — how the AI's work was taken: taken · undone · edited by kind (v1.48)
  *        /api/ai/answer {lines, texts}   — a customer's answer read (v1.49; the reply drafted for them — gone, v1.56.7; its route, v1.86)
  *        /api/ai/labour {parts, work}, /api/ai/reply {text, quote, asks}, /api/ai/roles {chats} — v0.86, light models
@@ -388,6 +390,13 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       const body = await readJson(req, 8 * 1024);
       ai.allow(device.id);
       return send(res, 200, { audio: await ai.speech({ text: body.text, lang: body.lang }) });
+    }
+    // v1.142: the owner's video — the gist of each money told, and the whole of it said aloud. Asked again with the same words (the line
+    // lost, the tunnel's own limit), it is the same sound: kept a while (ai.mjs, `briefly`).
+    if (req.method === 'POST' && (parts[2] === 'day-video' || parts[2] === 'story-voice')) {
+      const body = await readJson(req, 128 * 1024);
+      ai.allow(device.id);
+      return send(res, 200, parts[2] === 'day-video' ? await ai.dayVideo(body) : await ai.storyVoice(body));
     }
     // v1.79: a shelf of the standing stock off its photo (~2400 px) — the stocktaking, the boxes that came.
     if (req.method === 'POST' && parts[2] === 'shelf') {

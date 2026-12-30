@@ -8,7 +8,7 @@ import { fitsCaption } from '../../domain/docMessage';
 import type { LedgerEntry } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { hasTrail, type MoneyTrail } from '../../domain/moneyTrail';
-import { waAutoOf, type WaTarget } from '../../domain/waAuto';
+import type { WaTarget } from '../../domain/waAuto';
 import { openPdf, viewPdf } from '../../services/documents';
 import { loadTrail, loadTrailData, trailFile, trailKey, trailMark, trailNoReceipt, trailPdf, trailText, type TrailData, type TrailFile } from '../../services/moneyTrail';
 import { saveWaAuto } from '../../services/waAuto';
@@ -24,6 +24,8 @@ import { downloadFile, shareOrDownload } from '../../ui/share';
 import { useWaSel } from '../../ui/waSel';
 import { ChatPicker } from '../whatsapp/ChatPicker';
 import { useCategoryLabel } from './LedgerTab';
+import { useOwnerChat } from './ownerChat';
+import { OwnerVideoButton } from './OwnerVideo';
 import { Proofs } from './Proofs';
 
 /*
@@ -65,6 +67,7 @@ export function MoneyTrailBlock({ entry }: { entry: LedgerEntry }) {
         <Button variant="default" px="xs" leftSection={<IconBrandWhatsapp size={18} />} disabled={!trail} onClick={() => setOpen(true)} data-trail-open>
           {t('moneyTrail.toOwner1')}
         </Button>
+        <OwnerVideoButton of={ref} disabled={!trail} variant="default" />
       </div>
       <LazySheet opened={open}>{(o) => <MoneyTrailSheet entry={entry} opened={o} onClose={() => setOpen(false)} />}</LazySheet>
     </div>
@@ -121,7 +124,6 @@ export function MoneyTrailSheet({ entry, opened, onClose }: { entry: LedgerEntry
   const pics = useRef(new Map<string, string>());
   const ready = useWaSel(waReady);
   const [picking, setPicking] = useState(false);
-  const [picked, setPicked] = useState<WaTarget>();
   const { run, busy } = useAction({ exclusive: true });
 
   useEffect(() => {
@@ -191,7 +193,7 @@ export function MoneyTrailSheet({ entry, opened, onClose }: { entry: LedgerEntry
   const pdf = current?.pdf;
   const file = useMemo(() => (pdf ? new File([pdf.blob], pdf.filename, { type: 'application/pdf' }) : undefined), [pdf]);
   const making = !!data && current === undefined;
-  const owner = picked ?? (data ? waAutoOf(data.settings.waAuto).boss.to : undefined);
+  const owner = useOwnerChat();
   const label = useCategoryLabel(data?.cats);
   const none = data ? trailNoReceipt(data).map(trailKey) : [];
   const lines = data ? [...data.trail.rows.map((r) => r.e), ...data.trail.unpaid.map((x) => x.e)].filter((e) => asked.includes(trailKey(e))) : [];
@@ -226,7 +228,6 @@ export function MoneyTrailSheet({ entry, opened, onClose }: { entry: LedgerEntry
   // The owner's chat picked here: the boss of the automation from now on — its reports stay as they were set (as the day report's).
   const pickOwner = (to: WaTarget) => {
     void saveWaAuto('boss', data?.settings.waAuto?.boss?.on === undefined ? { to, on: false } : { to });
-    setPicked(to);
     toOwner(to);
   };
   const onSaving = (_: string, on: boolean) => {
@@ -324,6 +325,7 @@ export function MoneyTrailSheet({ entry, opened, onClose }: { entry: LedgerEntry
             {t('moneyTrail.download')}
           </Button>
         </Group>
+        <OwnerVideoButton of={{ source: entry.source, id: entry.id, till }} disabled={!data} />
         <div className="sheet-footer">
           {ready ? (
             <Stack gap={4}>

@@ -142,7 +142,7 @@ async function launch() {
     const cash = await page.evaluate(async () => (await (await import('/src/services/ledger.ts')).loadLedger()).cash);
     check(fig.left === cash && fig.out > 0, 'what is left is the cash box', { fig, cash });
     const boxes = await block.locator('button').evaluateAll((l) => l.map((e) => ({ h: Math.round(e.getBoundingClientRect().height), over: [...e.querySelectorAll('span')].some((s) => s.scrollWidth > s.clientWidth + 1 && getComputedStyle(s).display !== 'inline') })));
-    check(boxes.length === 2 && boxes.every((b) => !b.over && b.h >= (desk ? 30 : 44)), 'two buttons, words whole', boxes);
+    check(boxes.length === 3 && boxes.every((b) => !b.over && b.h >= (desk ? 30 : 44)), 'three buttons, words whole', boxes);
 
     // 2. The PDF straight from the card.
     await press(block.locator('[data-trail-pdf]'));

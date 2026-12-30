@@ -9976,6 +9976,55 @@ button.day-check {
 .money-trail-figures b[data-low] {
   color: var(--mantine-color-red-7);
 }
+.money-trail-buttons > [data-owner-video] {
+  grid-column: 1 / -1;
+}
+/* v1.142: the owner's video — the same place while it is made and once it plays (nothing jumps). */
+.owner-video {
+  position: relative;
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  aspect-ratio: 9 / 16;
+  height: min(58dvh, 620px);
+  max-width: 100%;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #000;
+  color: #fff;
+}
+.owner-video video {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.owner-video-making {
+  display: grid;
+  gap: 14px;
+  width: 72%;
+  text-align: center;
+  font-size: 15px;
+}
+.owner-video-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 18%);
+}
+.owner-video-bar > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  background: #fff;
+  transform: translateX(calc(-100% + var(--p, 0) * 100%));
+  transition: transform 0.4s linear;
+}
+/* The voice is waited for up to a minute, and says nothing of itself: the bar goes slowly. */
+.owner-video-bar[data-slow] > i {
+  transition: transform 45s cubic-bezier(0.2, 0.6, 0.3, 1);
+}
 /* The owner's check: its four figures. */
 .owner-figures {
   display: grid;

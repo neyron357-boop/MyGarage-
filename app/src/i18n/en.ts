@@ -2288,6 +2288,28 @@ export const en: typeof ru = {
   },
   // v1.119 (№141, №142): what is owed and what for — one PDF for the owner, the invoices in it.
   // v1.141: where one money that came in went — the operation's own block, the sheet for the owner, the PDF (English).
+  ownerVideo: {
+    button: 'Video',
+    title: 'Video for the owner',
+    read: 'Reading the books',
+    voice: 'Adding the voice',
+    draw: 'Making the video',
+    noVoice: 'No voice · Try again',
+    changed: 'Figures changed · Redo',
+    failed: 'Not made · Try again',
+    cannot: 'This browser cannot make videos — update it',
+    none: 'No money moved that day',
+    gone: 'This entry is no longer there',
+    toOwner: 'To the owner',
+    share: 'Share',
+    save: 'Download',
+    sent: 'The video went to the owner',
+    pickOwner: 'The owner’s chat',
+    missing_one: '{{count}} photo missing · Retry',
+    missing_few: '{{count}} photos missing · Retry',
+    missing_many: '{{count}} photos missing · Retry',
+    missing_other: '{{count}} photos missing · Retry',
+  },
   moneyTrail: {
     title: 'Where this money went',
     out: 'Went out',

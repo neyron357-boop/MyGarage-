@@ -3,7 +3,7 @@ import { IconAlertTriangle, IconBrandWhatsapp, IconCircleCheck, IconFileSpreadsh
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dubaiDate } from '../../domain/dates';
-import { waAutoOf, type WaTarget } from '../../domain/waAuto';
+import type { WaTarget } from '../../domain/waAuto';
 import type { DayTile } from '../../pdf/dayReport';
 import { markDaySent } from '../../services/dailySummary';
 import { dayChecks, dayReportFile, dayText, dayToReport, dayView, loadDay, type DayCheck, type DayData } from '../../services/dayReport';
@@ -20,6 +20,8 @@ import { downloadFile } from '../../ui/share';
 import { useWaSel } from '../../ui/waSel';
 import { ChatPicker } from '../whatsapp/ChatPicker';
 import { EntryDetails, useCategoryLabel } from './LedgerTab';
+import { useOwnerChat } from './ownerChat';
+import { OwnerVideoButton } from './OwnerVideo';
 import { PURSE_ICON } from './MoneyEntry';
 
 /**
@@ -88,7 +90,7 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
   const label = useCategoryLabel(data?.cats);
   // What the sheet shows — the PDF's own tiles, said in the manager's language.
   const view = useMemo(() => (data ? dayView(data, appLang) : undefined), [data, appLang]);
-  const owner = data ? waAutoOf(data.settings.waAuto).boss.to : undefined;
+  const owner = useOwnerChat();
   const file = pdf ? new File([pdf.blob], pdf.filename, { type: 'application/pdf' }) : undefined;
   const sent = () => {
     if (data) markDaySent(data.r.day);
@@ -183,6 +185,7 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
             {t('dayReport.excel')}
           </Button>
         </Group>
+        <OwnerVideoButton of={day ? { day } : undefined} disabled={!data} />
         {ready ? (
           <Stack gap={4}>
             <Group gap={10} wrap="nowrap">

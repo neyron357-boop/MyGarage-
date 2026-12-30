@@ -16,6 +16,7 @@ import { loadLedger } from './ledger';
 import { cardBlob, mediaBlob } from './media';
 import { paperKindOf, paperPageBlob } from './paperScan';
 import { getSettings } from './settings';
+import { wholeTable } from './tableCache';
 import { blobBase64 } from './waOutbox';
 import { expenseCatName } from '../domain/expenseCats';
 
@@ -64,20 +65,20 @@ export async function loadDay(day = dubaiDate()): Promise<DayData> {
   ] = await Promise.all([
     getSettings(),
     loadLedger(),
-    db.orders.toArray(),
-    db.invoices.toArray(),
-    db.items.toArray(),
-    db.payments.toArray(),
-    db.incomes.toArray(),
-    db.cashClosings.toArray(),
-    db.debts.toArray(),
-    db.cashMovements.toArray(),
-    db.creditPayments.toArray(),
-    db.expenses.toArray(),
-    db.expenseCategories.toArray(),
+    wholeTable(db.orders),
+    wholeTable(db.invoices),
+    wholeTable(db.items),
+    wholeTable(db.payments),
+    wholeTable(db.incomes),
+    wholeTable(db.cashClosings),
+    wholeTable(db.debts),
+    wholeTable(db.cashMovements),
+    wholeTable(db.creditPayments),
+    wholeTable(db.expenses),
+    wholeTable(db.expenseCategories),
     loadIncomeCategories(),
-    db.vehicles.toArray(),
-    db.customers.toArray(),
+    wholeTable(db.vehicles),
+    wholeTable(db.customers),
     loadDebtors(),
     loadCompanyDebts(),
   ]);
@@ -144,11 +145,11 @@ const within = <T>(ms: number, p: Promise<T>) => Promise.race([p, new Promise<un
 /**
  * A photo at the size it is kept — what the owner zooms into: a paper — its scan (straight and white, as the app shows it; «Фото»
  * picked for it — the photo), else the photo itself (here, or from the server); none there — its card (1080). `card` (v1.141) — the card
- * first: a file with dozens of photos.
+ * first: a file with dozens of photos; `page` (v1.142) — the scan at that size, as the app shows it: the owner's video.
  */
-export async function pictureOf(m: Media, card = false): Promise<string | undefined> {
+export async function pictureOf(m: Media, card: boolean | 'page' = false): Promise<string | undefined> {
   const kind = paperKindOf(m);
-  const tries: (() => Promise<Blob | undefined>)[] = [...(card ? [() => cardBlob(m.id)] : []), ...(kind ? [() => paperPageBlob(m.id, kind, 'full')] : []), () => mediaBlob(m.id), () => cardBlob(m.id)];
+  const tries: (() => Promise<Blob | undefined>)[] = [...(card === 'page' && kind ? [() => paperPageBlob(m.id, kind, 'card')] : []), ...(card ? [() => cardBlob(m.id)] : []), ...(kind ? [() => paperPageBlob(m.id, kind, 'full')] : []), () => mediaBlob(m.id), () => cardBlob(m.id)];
   for (const t of tries) {
     const b = await within(20_000, t()).catch(() => undefined);
     const src = b && (await asPicture(b).catch(() => undefined));

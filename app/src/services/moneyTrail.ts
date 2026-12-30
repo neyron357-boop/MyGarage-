@@ -155,7 +155,7 @@ const money = (fils: number) => (fils < 0 ? `−${formatAed(-fils, DAY_LANG, fal
 const plus = (fils: number) => `+ ${money(fils)}`;
 const minus = (fils: number) => `− ${money(fils)}`;
 
-function words(d: TrailData) {
+export function words(d: TrailData) {
   const k = wordsFor(d, DAY_LANG);
   const w = (key: string, o?: Record<string, unknown>) => k.t(`moneyTrail.pdf.${key}`, o);
   const cash = d.trail.purse === 'cash';
