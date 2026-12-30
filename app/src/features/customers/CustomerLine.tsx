@@ -8,6 +8,7 @@ import { lineKey, loadCustomerLines } from '../../services/customerLine';
 import { batched, useBatched } from '../../ui/batched';
 import { useLang } from '../../ui/hooks';
 import { statusTime, statusWords, StatusTag } from '../job/phase';
+import { PlateText } from '../../ui/components';
 
 /*
  * The customer in one line (v1.54, the status audit, С6): «Должен 12 450 · ноябрь · Camry у нас — Ждём ответ · 2 ч» — on the customer's
@@ -64,8 +65,11 @@ export function useCustomerLine(customerId: string | undefined, debtOnly = false
   return useBatched(lines, customerId && lineKey(customerId, debtOnly));
 }
 
-/** The line drawn: the debt (red past its term), then each car in the garage with its status. `debt` — the debt only (a car's row). */
-export function CustomerLineView({ line, debt, max = 3 }: { line: CustomerLine; debt?: boolean; max?: number }) {
+/**
+ * The line drawn: the debt (red past its term), then each car in the garage with its status. `debt` — the debt only (a car's row).
+ * `onCar` (v1.140, the audit of 30/12, №38) — the customer's page: each car with its number, a tap opens its job.
+ */
+export function CustomerLineView({ line, debt, max = 3, onCar }: { line: CustomerLine; debt?: boolean; max?: number; onCar?: (orderId: string) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const cars = debt ? [] : line.cars;
@@ -79,13 +83,23 @@ export function CustomerLineView({ line, debt, max = 3 }: { line: CustomerLine; 
       )}
       {cars.slice(0, max).map((c) => {
         const time = statusTime(c.status, lang, t, c.bookedFor);
-        return (
-          <span key={c.orderId} className="cl-car" data-cl-car={c.status.kind}>
+        const inside = (
+          <>
+            {onCar && c.plate && <PlateText plate={c.plate} size="xs" />}
             <span className="cl-car-name">
               {c.name}
               {c.status.where === 'here' ? ` ${t('cline.here')}` : ''}
             </span>
             <StatusTag status={c.status}>{time ? <span data-late={c.status.late || undefined}> · {time}</span> : null}</StatusTag>
+          </>
+        );
+        return onCar ? (
+          <button key={c.orderId} type="button" className="cl-car tap" onClick={() => onCar(c.orderId)} data-cl-car={c.status.kind}>
+            {inside}
+          </button>
+        ) : (
+          <span key={c.orderId} className="cl-car" data-cl-car={c.status.kind}>
+            {inside}
           </span>
         );
       })}
@@ -95,8 +109,8 @@ export function CustomerLineView({ line, debt, max = 3 }: { line: CustomerLine; 
 }
 
 /** A customer's line read and drawn (nothing while it is read or when there is nothing to say). */
-export function CustomerLineOf({ customerId, debt, max }: { customerId: string; debt?: boolean; max?: number }) {
+export function CustomerLineOf({ customerId, debt, max, onCar }: { customerId: string; debt?: boolean; max?: number; onCar?: (orderId: string) => void }) {
   const line = useCustomerLine(customerId, !!debt);
   if (!line || lineIsEmpty(line)) return null;
-  return <CustomerLineView line={line} debt={debt} max={max} />;
+  return <CustomerLineView line={line} debt={debt} max={max} onCar={onCar} />;
 }

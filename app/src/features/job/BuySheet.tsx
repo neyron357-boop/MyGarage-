@@ -14,6 +14,7 @@ import { formatAed } from '../../domain/money';
 import { consentOf } from '../../domain/jobStatus';
 import { offerSource, priceSaidAt } from '../../domain/offerSource';
 import { priceOldDays } from '../../domain/shopTalk';
+import { shopAsksNow } from '../../domain/shopNow';
 import { buyChoice, collectOf, collectWhens, orderable, orderKind, takenFirst, toBuy, type BuyChoice, type CollectWhen } from '../../domain/supplierOrder';
 import { shortSupplier } from '../../domain/suppliers';
 import type { OrderItem, PartOffer, Supplier } from '../../domain/types';
@@ -174,6 +175,9 @@ export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: Orde
     // («the same» said to it since — it holds)
     const holds = !!asked && ((c.offer?.costFils === c.costFils && (c.offer?.still ?? '') > asked) || (i.shopSaid?.price?.fils === c.costFils && i.shopSaid?.by === c.supplierId && (i.shopSaid?.price?.at ?? '') > asked));
     if (!holds && since.length && c.costFils && !since.some((o) => o.costFils === c.costFils)) return { now: since[0].costFils };
+    // v1.137: he said another price by himself since the customer agreed — said here too, before anything is ordered at the old one
+    const raised = holds ? undefined : shopAsksNow(i);
+    if (raised && raised.supplierId === c.supplierId && raised.was === c.costFils) return { now: raised.fils };
     if (asking.has(`${c.supplierId}:${i.id}`)) return { going: true };
     const at = priceSaidAt(i, c, b.order.asks);
     const days = priceOldDays(at, (c.costFils ?? 0) * i.qty, now);

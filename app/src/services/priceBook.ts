@@ -2,6 +2,9 @@ import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
 import { lineName } from '../domain/items';
 import { bookMakes, boughtLinePoint, groupPrices, historyBefore, historyBest, historyOffers, historyPatch, pointsOf, priceHints, purchaseHints, samePoint, searchBought, searchByNumber, type BoughtHit, type PriceGroup, type PriceHint, type PurchaseHint } from '../domain/priceBook';
+import type { MarkupSettings } from '../domain/markup';
+import { readyPrice } from '../domain/readyPrice';
+import { waAutoOf } from '../domain/waAuto';
 import { roughPrice, roughSale, soldPoint, wantsRough, type RoughSale } from '../domain/roughPrice';
 import type { Order, OrderItem, PricePoint, Supplier, SupplierPaper, Vehicle } from '../domain/types';
 import { updateItem } from './estimate';
@@ -237,6 +240,27 @@ export async function takeHistoryPrice(itemId: string, pointId: string): Promise
 }
 
 /**
+ * v1.138: a draft part's ready price taken (a tap on its row, domain/readyPrice.ts) — and, made of a shop's offer, its cost and the shop.
+ * What the line had, for «Отменить».
+ */
+export async function takeReadyPrice(itemId: string): Promise<Partial<OrderItem> | undefined> {
+  const [item, settings] = await Promise.all([db.items.get(itemId), getSettings()]);
+  const ready = item && readyPrice(item, settings, waAutoOf(settings.waAuto).ask.prefer);
+  if (!item || !ready) return undefined;
+  const o = ready.offer;
+  const who = o?.supplierId ? (await db.suppliers.get(o.supplierId))?.name : undefined;
+  const { unitPriceFils } = ready.price;
+  await updateItem(itemId, {
+    ...ready.price,
+    ...(o ? { costPriceFils: ready.costFils, supplierId: o.supplierId, costAi: o.ai ? true : undefined, costBy: { offer: o.id, fils: ready.costFils, price: unitPriceFils, kind: o.kind, ...(who ? { who } : {}) } } : {}),
+    // the cost put by a shop's answer or the history keeps saying whose it is — the price is by it now
+    ...(!o && item.costBy?.fils === ready.costFils ? { costBy: { ...item.costBy, price: unitPriceFils } } : {}),
+    ...(!o && item.costFrom?.fils === ready.costFils ? { costFrom: { ...item.costFrom, price: unitPriceFils } } : {}),
+  });
+  return historyBefore(item);
+}
+
+/**
  * «Цены из истории» (the owner's dream: the parts written down after the diagnosis, their prices from what the garage paid
  * for the same part for the same car — the quote to the customer without waiting for the suppliers): every part of the job
  * without a cost that has one bought (or told) for this very car — its newest. What each line had, for «Отменить».
@@ -270,9 +294,9 @@ const SALES_MS = 5 * 60_000;
  * What the garage bought and sold on its other jobs, as prices (v1.134). Kept as the labour's history is (services/labourLine.ts): this
  * job's own lines do not count in what «changed» — each part added to it would read every line, job and car of the garage again.
  */
-async function otherJobsPrices(orderId: string, markupBp: number): Promise<PricePoint[]> {
+async function otherJobsPrices(orderId: string, s: MarkupSettings): Promise<PricePoint[]> {
   const [allLines, allJobs, own] = await Promise.all([db.items.count(), db.orders.count(), db.items.where('orderId').equals(orderId).count()]);
-  const key = `${db.name}|${orderId}|${allLines - own}|${allJobs}|${markupBp}`;
+  const key = `${db.name}|${orderId}|${allLines - own}|${allJobs}|${s.partMarkup ?? ''}`;
   if (sales && sales.key === key && Date.now() - sales.at < SALES_MS) return sales.points;
   const [lines, orders, vehicles] = await Promise.all([wholeTable(db.items), wholeTable(db.orders), wholeTable(db.vehicles)]);
   const jobs = new Map(orders.map((o) => [o.id, o]));
@@ -284,7 +308,7 @@ async function otherJobsPrices(orderId: string, markupBp: number): Promise<Price
     if (!o || o.stage === 'cancelled') continue;
     const v = cars.get(o.vehicleId);
     // Bought — its cost; else what the customer agreed to: one line, one price.
-    const p = boughtLinePoint(i, v) ?? soldPoint(i, v, o.arrivedAt ?? o.createdAt, markupBp);
+    const p = boughtLinePoint(i, v) ?? soldPoint(i, v, o.arrivedAt ?? o.createdAt, s);
     if (p) points.push(p);
   }
   sales = { key, at: Date.now(), points };
@@ -303,7 +327,7 @@ export async function roughPricesFor(orderId: string): Promise<Map<string, Rough
   const items = (await db.items.where('orderId').equals(orderId).toArray()).filter(wantsRough);
   if (!items.length) return out;
   const [car, settings, book] = await Promise.all([db.vehicles.get(order.vehicleId), getSettings(), wholeTable(db.priceBook)]);
-  const points = [...book.filter((p) => !!p.supplierId && !p.service && p.orderId !== orderId), ...(await otherJobsPrices(orderId, settings.defaultMarkupBp))];
+  const points = [...book.filter((p) => !!p.supplierId && !p.service && p.orderId !== orderId), ...(await otherJobsPrices(orderId, settings))];
   const now = Date.now();
   for (const i of items) {
     const part = lineName((i.titleEn || i.titleRu || '').trim());

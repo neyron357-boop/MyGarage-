@@ -6,6 +6,7 @@ import { expenseNoteLine } from '../domain/paperLines';
 import type { Lang } from '../domain/types';
 import { toCsv } from './backup';
 import { wholeTable } from './tableCache';
+import { expenseCatName } from '../domain/expenseCats';
 
 /*
  * The accountant's files of a period (v0.22; v1.118, №138 — from the Money Tracker's «Отчёт», the page «Отчёты» they were on is gone): the
@@ -36,7 +37,7 @@ export async function accountantSheets(from: string, to: string, lang: Lang): Pr
   const credit = ex.filter((e) => e.method === 'credit');
   const [lenders, sellers] = await Promise.all([credit.length ? db.lenders.toArray() : [], recordsOf(db.suppliers, owedSupplierIds(credit))]);
   const owed = owedIndex(sellers.filter((s) => !!s), lenders);
-  const names = new Map(cats.map((c) => [c.id, lang === 'ru' ? c.nameRu : c.nameEn]));
+  const names = new Map(cats.map((c) => [c.id, expenseCatName(c, lang)]));
 
   const pays = payments.filter((p) => within(dubaiDate(p.receivedAt))).sort((a, b) => a.receivedAt.localeCompare(b.receivedAt));
   return [
@@ -44,7 +45,12 @@ export async function accountantSheets(from: string, to: string, lang: Lang): Pr
       filename: `invoices-${from}-${to}.csv`,
       rows: [
         ['number', 'type', 'date', 'buyer', 'buyer_trn', 'net_aed', 'vat_aed', 'total_aed', 'status'],
-        ...inv.map((i) => [i.number, i.type, formatDate(i.issuedAt), buyer(i).name, i.buyer.trn, aed(i.subtotalFils), aed(i.vatFils), aed(i.totalFils), i.status]),
+        // v1.136 (the audit 30/12, №18): a credit note takes off — with a minus: the invoice it cancels stands above with its plus, and the
+        // columns add up to what was really sold.
+        ...inv.map((i) => {
+          const sum = (fils: number) => aed(i.type === 'credit_note' && fils ? -fils : fils);
+          return [i.number, i.type, formatDate(i.issuedAt), buyer(i).name, i.buyer.trn, sum(i.subtotalFils), sum(i.vatFils), sum(i.totalFils), i.status];
+        }),
       ],
     },
     {

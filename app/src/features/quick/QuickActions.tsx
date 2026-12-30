@@ -23,6 +23,7 @@ import { notifications } from '@mantine/notifications';
 import { jobQuickNow, useJobPlusKind, type JobQuick } from '../../ui/jobQuick';
 import { holdKeyboard } from '../../ui/keyboard';
 import { barOf } from '../../ui/stack';
+import { expenseCatName } from '../../domain/expenseCats';
 
 /*
  * The big button of the bar and its quick actions (v0.28). v1.108 (the owner's note №108: «почти всегда пользуюсь камерой для
@@ -97,7 +98,7 @@ export function useQuickActions(live = false) {
         } else {
           // Fuel, food, another kind of paper: read, but which category is the manager's call — the sheet, filled in, no word.
           if (r.failed !== 'kind') notifications.show({ color: 'orange', message: t(r.failed === 'unsure' ? 'ai.receiptCheck' : 'ai.receiptFailed') });
-          setSheet({ kind: 'out', receipt: file, expense: r.fields ? { amountFils: r.fields.amountFils || undefined, vatFils: r.fields.vatFils || undefined, vendor: r.fields.vendor, note: r.fields.note, lines: r.fields.items.map((i) => ({ name: i.name, qty: i.qty })), date: r.fields.date } : undefined });
+          setSheet({ kind: 'out', receipt: file, expense: r.fields ? { amountFils: r.fields.amountFils || undefined, vatFils: r.fields.vatFils || undefined, vendor: r.fields.vendor, note: r.fields.note, lines: r.fields.items.map((i) => ({ name: i.name, qty: i.qty })), date: r.fields.date, method: r.fields.methodSure ? r.fields.method : undefined, wayAsk: !r.fields.methodSure } : undefined });
         }
       })
       .finally(() => setScanning(false));
@@ -147,6 +148,7 @@ export function useQuickActions(live = false) {
       {cam === 'plate' && (
         <LiveCamera
           label={t('quick.photo')}
+          letGo
           onShot={shot}
           onClose={() => ((seen.current = undefined), setCam(false))}
           overlay={(video, live, shoot) => <PlateScan video={video} live={live} onTally={(x) => (seen.current = x)} onTap={shoot} />}
@@ -183,9 +185,7 @@ function RecordedExpense({ id, others, opened, onClose }: { id: string; others: 
   const expense = data?.expense;
   if (!data || !expense) return null;
   const cat = data.cats.find((c) => c.id === expense.categoryId);
-  // The other likely jobs, a tap each (v0.50.2) — not the one it is on now.
-  const suggest = others.filter((o) => o.orderId !== expense.orderId);
-  return <EntryDetails entry={{ ...expenseEntry(expense), cashAfter: 0, cardAfter: 0 }} label={cat ? (lang === 'ru' ? cat.nameRu : cat.nameEn) : ''} onClose={onClose} cats={data.cats} opened={opened} suggest={suggest} />;
+  return <EntryDetails entry={{ ...expenseEntry(expense), cashAfter: 0, cardAfter: 0 }} label={cat ? expenseCatName(cat, lang) : ''} onClose={onClose} cats={data.cats} opened={opened} suggest={others} />;
 }
 
 /** A press held this long brings the actions up. */

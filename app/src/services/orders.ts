@@ -9,6 +9,7 @@ import { orderDue } from '../domain/debts';
 import { activeInvoice, reissueDue } from '../domain/invoice';
 import { byPosition } from '../domain/items';
 import { flagged } from '../domain/lineGroups';
+import { leftWithOriginal } from '../domain/jobCopy';
 import { keepParts } from '../domain/keepSame';
 import { lockedMonthOf } from '../domain/monthLock';
 import { checkTransition, isBackward, type StageContext } from '../domain/stages';
@@ -255,6 +256,24 @@ export interface OrderBundle {
   /** The manager's notes on the job (text, photo, voice), oldest first. */
   notes: JobNote[];
   settings: Settings;
+  /** v1.139: a copy whose original was handed over — the car left with it (set by every read here). */
+  carLeft?: boolean;
+}
+
+/** The copies among these jobs whose car left with the original (domain/jobCopy.ts) — no read at all when there is no copy. */
+async function carsLeft(orders: Order[]): Promise<Set<string>> {
+  const copies = orders.filter((o) => o.copyOf && o.stage !== 'booked');
+  if (!copies.length) return new Set();
+  const byId = new Map(orders.map((o) => [o.id, o]));
+  let need = copies.map((o) => o.copyOf!.id);
+  for (let k = 0; k < 5 && need.length; k++) {
+    const missing = [...new Set(need.filter((id) => !byId.has(id)))];
+    if (!missing.length) break;
+    const got = (await db.orders.bulkGet(missing)).filter((o): o is Order => !!o);
+    for (const o of got) byId.set(o.id, o);
+    need = got.flatMap((o) => (o.copyOf ? [o.copyOf.id] : []));
+  }
+  return new Set(copies.filter((o) => leftWithOriginal(o, byId)).map((o) => o.id));
 }
 
 /**
@@ -312,9 +331,9 @@ function freshen(row: OrderBundle, from: number): void {
   const id = row.order.id;
   const was = seen.get(id);
   if (!was || (seenFrom.get(id) ?? 0) > from) return;
-  const { order, customer, vehicle, items, versions, decisions, payments, invoices, debts, incidents, settings } = row;
+  const { order, customer, vehicle, items, versions, decisions, payments, invoices, debts, incidents, settings, carLeft } = row;
   const mechanic = was.mechanic?.id === order.mechanicId ? was.mechanic : undefined;
-  const b = keepParts(was, { ...was, order, customer, vehicle, mechanic, items, versions, decisions, payments, invoices, debts, incidents, settings });
+  const b = keepParts(was, { ...was, order, customer, vehicle, mechanic, items, versions, decisions, payments, invoices, debts, incidents, settings, carLeft });
   if (b === was) return;
   seen.set(id, b);
   tell(id);
@@ -349,6 +368,7 @@ export async function loadOrderBundle(orderId: string): Promise<OrderBundle | un
       db.notes.where('orderId').equals(orderId).sortBy('createdAt'),
     ]);
   if (!customer || !vehicle) return undefined;
+  const carLeft = (await carsLeft([order])).has(orderId);
   // Prefer the signed act if, for any reason, more than one exists.
   const pick = (kind: Inspection['kind']) =>
     inspections.filter((i) => i.kind === kind).sort((a, c) => Number(c.locked) - Number(a.locked) || a.createdAt.localeCompare(c.createdAt))[0];
@@ -385,6 +405,7 @@ export async function loadOrderBundle(orderId: string): Promise<OrderBundle | un
     claims,
     notes,
     settings,
+    carLeft,
   }, from);
 }
 
@@ -402,7 +423,7 @@ export async function loadOrderBundles(orders: Order[], from = startRead()): Pro
   // board waited 1.3–2.8 s at every start on the iPhone, 69 open jobs; one cursor walks such a table record by record — v0.37,
   // `whereAnyOf`). A record or two a job (versions, invoices, payments…) — one cursor, as before. The same order either way.
   const many = <T extends { orderId?: string }>(table: Table<T, string>) => whereAnyOf(table, 'orderId', ids).then(byOrder);
-  const [settings, customers, vehicles, items, versions, decisions, inspections, payments, invoices, debts, events, messages, incidents, claims, notes, mechanics] = await Promise.all([
+  const [settings, customers, vehicles, items, versions, decisions, inspections, payments, invoices, debts, events, messages, incidents, claims, notes, mechanics, left] = await Promise.all([
     getSettings(),
     recordsOf(db.customers, [...new Set(orders.map((o) => o.customerId))]),
     recordsOf(db.vehicles, [...new Set(orders.map((o) => o.vehicleId))]),
@@ -423,6 +444,7 @@ export async function loadOrderBundles(orders: Order[], from = startRead()): Pro
       const got = want.length ? await db.employees.bulkGet(want) : [];
       return new Map(got.filter((e): e is Employee => !!e).map((e) => [e.id, e]));
     })(),
+    carsLeft(orders),
   ]);
   const customerBy = new Map(customers.filter((c): c is Customer => !!c).map((c) => [c.id, c]));
   const vehicleBy = new Map(vehicles.filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));
@@ -481,6 +503,7 @@ export async function loadOrderBundles(orders: Order[], from = startRead()): Pro
       claims: claims.get(id) ?? [],
       notes: sortedBy(notes.get(id) ?? [], 'createdAt'),
       settings,
+      carLeft: left.has(id),
     }, from);
   });
 }
@@ -496,7 +519,7 @@ export async function loadOrderBundles(orders: Order[], from = startRead()): Pro
 export async function loadRowBundles(orders: Order[], from?: number): Promise<(OrderBundle | undefined)[]> {
   if (!orders.length) return [];
   const ids = orders.map((o) => o.id);
-  const [settings, customers, vehicles, items, versions, decisions, payments, invoices, debts, incidents] = await Promise.all([
+  const [settings, customers, vehicles, items, versions, decisions, payments, invoices, debts, incidents, left] = await Promise.all([
     getSettings(),
     recordsOf(db.customers, [...new Set(orders.map((o) => o.customerId))]),
     recordsOf(db.vehicles, [...new Set(orders.map((o) => o.vehicleId))]),
@@ -507,6 +530,7 @@ export async function loadRowBundles(orders: Order[], from?: number): Promise<(O
     db.invoices.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.debts.where('orderId').anyOf(ids).toArray().then(byOrder),
     db.incidents.where('orderId').anyOf(ids).toArray().then(byOrder),
+    carsLeft(orders),
   ]);
   const customerBy = new Map(customers.filter((c): c is Customer => !!c).map((c) => [c.id, c]));
   const vehicleBy = new Map(vehicles.filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));
@@ -534,6 +558,7 @@ export async function loadRowBundles(orders: Order[], from?: number): Promise<(O
       claims: [],
       notes: [],
       settings,
+      carLeft: left.has(id),
     };
     if (from !== undefined) freshen(row, from);
     return row;

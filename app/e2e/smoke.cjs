@@ -961,10 +961,10 @@ async function launchBrowser() {
     if (JSON.stringify(own) !== JSON.stringify([['simplified_tax_invoice', 30945, 2]])) throw new Error('v1.107: one invoice, changed twice in place: ' + JSON.stringify(own));
     await shot('32b-job-amended', true);
     await page.getByRole('button', { name: /^Оплата ·/ }).click();
+    // v1.138: paid in full — the car goes with it (the row «Выдать машину» is on); back on the board, «… выдана · Отменить».
+    await dlg.locator('[data-pay-leave][aria-checked="true"]').waitFor();
     await dlg.locator('[data-pay-save]').click();
-    await page.getByRole('button', { name: 'Выдать' }).click();
-    // v0.99: handed over — back on the board, «Выдана · Отменить».
-    await page.locator('.undo-toast').getByText(/Выдана/).waitFor();
+    await page.locator('.undo-toast').getByText(/выдана/).waitFor();
     await shot('33-job-closed', true);
     // The board shows the cars by step; the closed one is gone from it.
     await page.goto(BASE + '#/');
@@ -1669,7 +1669,7 @@ async function launchBrowser() {
     await offersTable.waitFor({ state: 'detached' });
     await dlg.getByRole('button', { name: /^Запрос/ }).waitFor();
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
-    await page.getByText('409.50').first().waitFor(); // 300 + 30 % markup + 5 % VAT
+    await page.getByText('346.50').first().waitFor(); // 300 + 10 % (the steps of v1.137: dearer than 200) + 5 % VAT
     // Work outside: the paint shop, what we pay them.
     // (v0.81: added quickly — its card is a service's: what we pay them is right there.)
     await addLine('service', 'Bumper paint');
@@ -1697,10 +1697,10 @@ async function launchBrowser() {
     await dlg.getByText(/^Оплачено/).waitFor();
     await shot('34e-outside-paid');
     await page.locator('.mantine-Modal-close').first().click();
-    // The profit (blurred until tapped), with VAT since v0.22: 934.50 (409.50 + 525.00) − 315 (the part, 300 with the
+    // The profit (blurred until tapped), with VAT since v0.22: 871.50 (346.50 + 525.00) − 315 (the part, 300 with the
     // seller's 5 % — v0.31) − 315 (the paint shop's 300 with their 5 % — v1.87, note #65).
     await front('[data-job-earn]').click();
-    await page.locator('.profit-amount[data-shown="true"]').getByText('304.50').waitFor();
+    await page.locator('.profit-amount[data-shown="true"]').getByText('241.50').waitFor();
     // Two mechanics on the job (v0.17.2): each chip on by itself; the task goes to both.
     await jobTab('Машина');
     const crewChips = front('.car-crew button.mechanic-chip');
@@ -1844,6 +1844,8 @@ async function launchBrowser() {
     await page.getByRole('button', { name: /^Готово/ }).click();
     await dlg.getByRole('button', { name: 'Выписать инвойс' }).click();
     await page.getByRole('button', { name: /^Оплата ·/ }).click();
+    // (v1.138: the car stays for now — two moments)
+    await dlg.locator('[data-pay-leave]').click();
     await dlg.locator('[data-pay-save]').click();
     await page.locator('.celebration').getByText('Оплачено').waitFor();
     await page.getByRole('button', { name: 'Выдать' }).click();
@@ -2224,6 +2226,7 @@ async function launchBrowser() {
     await front('button').filter({ hasText: /^Оплата/ }).first().click();
     await pickDay(dlg);
     await shot('23d-pay-job');
+    await dlg.locator('[data-pay-leave]').click();
     await dlg.locator('[data-pay-save]').click();
     await dlg.waitFor({ state: 'detached' });
     const at = await page.evaluate(async (id) => {
@@ -3865,8 +3868,8 @@ async function launchBrowser() {
     if (await front('[data-rule="price"]').count()) throw new Error('«Назвать цену» is still a notification');
     // v0.97 («99 % не замечаю»): a customer who has not answered — a line of the plan of the day, not a notification of
     // its own; the news (a customer's answer, a supplier's prices, a payment, a request; v1.24.1 — a part in stock; v1.102 — a
-    // scanner diagnostic; v1.133 — a mechanic's word on a part) — at once.
-    if ((await front('[data-news]').count()) !== 7) throw new Error('seven kinds of news are to be told at once');
+    // scanner diagnostic; v1.133 — a mechanic's word on a part; v1.136 — the server is back) — at once.
+    if ((await front('[data-news]').count()) !== 8) throw new Error('eight kinds of news are to be told at once');
     const answer = front('.list-row').filter({ has: page.locator('[data-rule="answer"]') }).first();
     if (!(await front('[data-notify-when="plan"] [data-rule="answer"]').count())) throw new Error('«Клиент не ответил» must be in the plan of the day by default (v0.97)');
     // v1.49: and a customer's question nobody answered (once a message, as news is)

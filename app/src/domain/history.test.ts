@@ -63,7 +63,7 @@ describe('v1.06: a part’s prices of the history on a job', () => {
     expect(historyBest(yaris)).toBeUndefined();
   });
   it('taken: the cost (one piece, without VAT), its supplier, the customer’s price by the markup — only when it has none', () => {
-    const s = { defaultMarkupBp: 3000, vatRateBp: 500, pricesIncludeVat: false };
+    const s = { partMarkup: [3000, 3000, 3000] as [number, number, number], vatRateBp: 500, pricesIncludeVat: false };
     const draft = { approvalState: 'draft', unitPriceFils: 0 } as OrderItem;
     const p = historyPatch(draft, POINTS[0], s);
     expect(p).toMatchObject({ costPriceFils: 45000, supplierId: 's1', unitPriceFils: 58500, costFrom: { point: 'paper:a:0', fils: 45000, price: 58500 } });
@@ -71,9 +71,9 @@ describe('v1.06: a part’s prices of the history on a job', () => {
     expect(historyPatch({ ...draft, unitPriceFils: 70000 }, POINTS[0], s).unitPriceFils).toBeUndefined();
     // the history's own price follows another pick
     const again = historyPatch({ ...draft, unitPriceFils: 58500, costFrom: { point: 'paper:a:0', fils: 45000, price: 58500 } }, POINTS[1], s);
-    expect([again.costPriceFils, again.unitPriceFils]).toEqual([52000, 67600]);
+    expect([again.costPriceFils, again.unitPriceFils]).toEqual([52000, 67500]);
     // prices typed with VAT: the gross kept
-    expect(historyPatch(draft, POINTS[0], { ...s, pricesIncludeVat: true })).toMatchObject({ unitPriceFils: 58500, unitGrossFils: 61425 });
+    expect(historyPatch(draft, POINTS[0], { ...s, pricesIncludeVat: true })).toMatchObject({ unitPriceFils: 58571, unitGrossFils: 61500 });
     // what it had, for «Отменить»
     expect(historyBefore({ ...draft, costPriceFils: 1, supplierId: 'x' } as OrderItem)).toMatchObject({ costPriceFils: 1, supplierId: 'x', unitPriceFils: 0 });
   });
@@ -117,7 +117,7 @@ describe('v1.06: the suggestions — what was bought for this car, said beside i
       ]),
       top: [],
     };
-    const set = withBought(part, [...POINTS, pt('paper:g:0', { part: 'FRONT GRILLE', make: 'Toyota', model: 'Land Cruiser', costFils: 20000 })], { make: 'Toyota', model: 'Land Cruiser' }, 3000, new Map([['s2', 'Desert Star']]));
+    const set = withBought(part, [...POINTS, pt('paper:g:0', { part: 'FRONT GRILLE', make: 'Toyota', model: 'Land Cruiser', costFils: 20000 })], { make: 'Toyota', model: 'Land Cruiser' }, { partMarkup: [3000, 3000, 3000] }, new Map([['s2', 'Desert Star']]));
     expect(set.list.get('FRONT BUMPER')?.bought).toMatchObject({ point: 'paper:b:0', fils: 52000, who: 'Desert Star', near: 2 });
     expect(set.list.get('FRONT BUMPER')?.price).toBe(60000);
     expect(set.list.get('FRONT GRILLE')).toMatchObject({ price: 26000, bought: { near: 2 } });

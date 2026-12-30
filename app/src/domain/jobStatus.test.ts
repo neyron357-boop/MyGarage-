@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { jobPhase } from './flow';
-import { consentOf, jobStatus, type StatusFacts } from './jobStatus';
+import { consentOf, jobStatus, quoteReady, readyFirst, type StatusFacts } from './jobStatus';
 import type { EstimateVersion, Invoice, ItemDecision, Order, OrderItem, Payment } from './types';
 
 /*
@@ -18,10 +18,10 @@ const facts = (f: Partial<StatusFacts>): StatusFacts => ({ order: order(), items
 const invoice = (i: Partial<Invoice> = {}): Invoice => ({ id: 'inv', orderId: 'o1', number: 'INV-2026-500', type: 'tax_invoice', status: 'issued', issuedAt: '2026-11-29T10:00:00Z', totalFils: 76834, ...i }) as Invoice;
 
 describe('«Чей ход» — one status of a job, read off its facts (v1.52)', () => {
-  it('№367: lines without a price — «Нужна цена · 5», the manager’s move, red after a day since the first of them', () => {
+  it('№367: lines without a price — «Нужна цена · 5», the manager’s move, since the first of them (v1.139: not red — a price is waited for from others)', () => {
     const items = [...Array.from({ length: 4 }, () => line()), ...Array.from({ length: 5 }, () => line({ unitPriceFils: 0, createdAt: '2026-11-16T07:00:00Z' }))];
     const s = jobStatus(facts({ order: order({ stageChangedAt: '2026-11-16T06:00:00Z' }), items }));
-    expect([s.kind, s.turn, s.count, s.tab, s.late, s.since]).toEqual(['needPrice', 'me', 5, 'me', true, '2026-11-16T07:00:00Z']);
+    expect([s.kind, s.turn, s.count, s.tab, s.late, s.since]).toEqual(['needPrice', 'me', 5, 'me', false, '2026-11-16T07:00:00Z']);
   });
 
   it('№495: every line priced, nothing told — «Сказать цену · 4», not «Нужна цена»', () => {
@@ -60,7 +60,7 @@ describe('«Чей ход» — one status of a job, read off its facts (v1.52)'
     const v = { id: 'v1', sentAt: '2026-12-01T09:00:00Z' } as EstimateVersion;
     const items = [line({ approvalState: 'pending', lastVersionId: 'v1' }), line({ approvalState: 'pending', lastVersionId: 'v1' })];
     const s = jobStatus(facts({ order: order({ boardTab: 'request', stage: 'awaiting_approval' }), items, versions: [v] }));
-    expect([s.kind, s.turn, s.where, s.tab, s.since, s.late]).toEqual(['waitAnswer', 'client', 'away', 'away', '2026-12-01T09:00:00Z', true]);
+    expect([s.kind, s.turn, s.where, s.tab, s.since, s.late]).toEqual(['waitAnswer', 'client', 'away', 'away', '2026-12-01T09:00:00Z', false]);
   });
 
   it('№441: five lines wait for the second quote, five agreed — «Ждём ответ»', () => {
@@ -73,10 +73,13 @@ describe('«Чей ход» — one status of a job, read off its facts (v1.52)'
     const decisions = items.map((i) => ({ itemId: i.id, decision: 'approve', decidedAt: '2026-11-25T10:00:00Z' }) as ItemDecision);
     const o = order({ stage: 'awaiting_parts', boardTab: 'wait' });
     const s = jobStatus(facts({ order: o, items, decisions }));
-    expect([s.kind, s.turn, s.tab, s.since, s.late, s.hold]).toEqual(['work', 'mech', 'mech', '2026-11-25T10:00:00Z', true, undefined]);
+    expect([s.kind, s.turn, s.tab, s.since, s.late, s.hold]).toEqual(['work', 'mech', 'mech', '2026-11-25T10:00:00Z', false, undefined]);
     // «Стоит · Деталь едет» till the 8th: under «Поставщик», not late before its day.
     const held = jobStatus(facts({ order: { ...o, hold: { reason: 'part', at: '2026-12-04T10:00:00Z', on: 'work', until: '2026-12-08' } }, items, decisions }));
     expect([held.kind, held.hold?.reason, held.tab, held.late]).toEqual(['work', 'part', 'supplier', false]);
+    // its day passed — red; no day named — not, however long (v1.139)
+    const late = (until?: string) => jobStatus(facts({ order: { ...o, hold: { reason: 'part', at: '2026-11-26T10:00:00Z', on: 'work', until } }, items, decisions })).late;
+    expect([late('2026-12-04'), late()]).toEqual([true, false]);
   });
 
   it('«Стоит» is over by itself once the facts move on (the invoice issued, the customer answered)', () => {
@@ -125,6 +128,44 @@ describe('«Чей ход» — one status of a job, read off its facts (v1.52)'
     const s = jobStatus(facts({ order: order({ stage: 'booked', bookedFor: '2026-12-05T06:00:00Z' }) }));
     expect([s.kind, s.where, s.tab, s.late]).toEqual(['coming', 'away', 'away', true]);
     expect(jobStatus(facts({ order: order({ stage: 'booked', bookedFor: '2026-12-06T06:00:00Z' }) })).late).toBe(false);
+  });
+
+  it('v1.139 (№24): a copy whose car left with its original — under «Машины нет» by itself; said by hand that it stayed — here', () => {
+    const s = jobStatus(facts({ items: [line()], carLeft: true }));
+    expect([s.kind, s.where, s.tab, s.left, s.late]).toEqual(['tellPrice', 'away', 'away', true, false]);
+    const here = jobStatus(facts({ order: order({ boardTab: 'here' }), items: [line()], carLeft: true }));
+    expect([here.where, here.tab, here.left]).toEqual(['here', 'me', undefined]);
+  });
+
+  it('v1.139: a copy left with its original — its unpaid invoice is under «Клиент»; empty — not «Ждём машину»', () => {
+    const o = order({ stage: 'ready' });
+    const pay = jobStatus(facts({ order: o, items: [line({ approvalState: 'approved' })], invoices: [invoice()], dueFils: 10_000, carLeft: true }));
+    expect([pay.kind, pay.where, pay.tab, pay.left]).toEqual(['waitPay', 'away', 'client', true]);
+    const empty = jobStatus(facts({ order: order({ bookedFor: '2026-11-01T06:00:00Z' }), carLeft: true }));
+    expect([empty.kind, empty.tab, empty.late]).toEqual(['inspect', 'away', false]);
+  });
+
+  it('v1.139 (№40): red — a day since the price came, not since the line; not while options are with the customer; a request too', () => {
+    const old = '2026-11-20T06:00:00Z';
+    const late = (f: Partial<StatusFacts>) => jobStatus(facts(f)).late;
+    expect(late({ items: [line({ createdAt: old })] })).toBe(true);
+    expect(late({ items: [line({ createdAt: old, pricedAt: NOW })] })).toBe(false);
+    const i = line({ createdAt: old });
+    expect(late({ order: order({ quoteOptions: [{ id: 'q', name: 'A', itemIds: [i.id], sentAt: old }] as never }), items: [i] })).toBe(false);
+    expect(late({ order: order({ stage: 'booked', boardTab: 'request' }), items: [line({ createdAt: old })] })).toBe(true);
+    expect(late({ order: order({ stage: 'booked', bookedFor: old }), items: [line({ createdAt: NOW, unitPriceFils: 0 })] })).toBe(true);
+    expect(late({ items: [line({ createdAt: old })], carLeft: true })).toBe(false);
+  });
+
+  it('v1.139 (№6): a quote ready to go — not with an unpriced line, not one that stands; the ready first, the rest as they were', () => {
+    const ready = (f: Partial<StatusFacts>) => quoteReady(jobStatus(facts(f)));
+    expect(ready({ items: [line(), line()] })).toBe(true);
+    expect(ready({ items: [line(), line({ unitPriceFils: 0 })] })).toBe(false);
+    expect(ready({ items: [line()], consent: 'none' })).toBe(false);
+    expect(ready({ items: [line()], order: order({ hold: { reason: 'client', at: NOW, on: 'tellPrice' } }) })).toBe(false);
+    expect(readyFirst([1, 2, 3, 4, 5], (x) => x % 2 === 0)).toEqual([2, 4, 1, 3, 5]);
+    const all = [1, 3];
+    expect(readyFirst(all, () => false)).toBe(all);
   });
 
   it('one threshold — a day (the owner: «один порог — 1 день»): 23 hours is not late, 25 is', () => {

@@ -2,7 +2,7 @@ import { dubaiDate, inRange } from './dates';
 import { owedToOf, type OwedIndex, shopBeside } from './debts';
 import { expenseNoteLine, paperOf } from './paperLines';
 import { machineNote } from './payroll';
-import type { CashClosing, CashMovement, CreditPayment, Expense, ExpenseMethod, Income, Order, PaperLine, Payment, SalaryPayment } from './types';
+import type { CashClosing, CashMovement, ClosingMove, CreditPayment, Expense, ExpenseMethod, Income, Order, PaperLine, Payment, SalaryPayment } from './types';
 
 /*
  * The money book, kept the way the garage keeps its money sheet:
@@ -58,6 +58,8 @@ export interface LedgerEntry {
   owedTo?: string;
   /** The shop it was bought at, when the one owed is another (v1.111, №127 — `shopBeside`). */
   shop?: string;
+  /** v1.138: how it was paid is a guess (`Expense.wayAsk`). */
+  wayAsk?: true;
   note?: string;
   /** Expenses: where it was bought and the note as typed (`note` shows both, and the positions after them). */
   vendor?: string;
@@ -74,7 +76,7 @@ export interface LedgerEntry {
    */
   salary?: { paymentId: string; employeeId: string; kind: SalaryPayment['kind']; month: string; signed: boolean };
   /** Day closing: counted cash and the difference. */
-  closing?: { actualFils: number; diffFils: number };
+  closing?: { actualFils: number; diffFils: number; moved?: ClosingMove[] };
   /**
    * A cash movement of a cancelled operation (its own, or the reversal the old «Отменить запись» left): the book leaves
    * it out, the cash box shows it; it is only deleted — with its operation, the pair at once (services/entries.ts).
@@ -156,6 +158,7 @@ export function expenseEntry(e: Expense): Omit<LedgerEntry, 'cashAfter' | 'cardA
     vehicleId: e.vehicleId,
     customerId: e.customerId,
     splitId: e.splitId,
+    ...(e.wayAsk ? { wayAsk: true as const } : {}),
   };
 }
 
@@ -344,7 +347,7 @@ export function buildLedger(input: LedgerInput): LedgerResult {
       amountFils: Math.abs(c.diffFils),
       category: 'closing',
       note: c.comment,
-      closing: { actualFils: c.actualFils, diffFils: c.diffFils },
+      closing: { actualFils: c.actualFils, diffFils: c.diffFils, ...(c.moved ? { moved: c.moved } : {}) },
     });
   }
 

@@ -91,6 +91,15 @@ export function roundTotals(grossFils: number): number[] {
   return out.slice(0, 3);
 }
 
+/** v1.138: the round totals of «Выписать инвойс?» — not under what is paid already. */
+export const roundChoices = (grossFils: number, paidFils = 0): number[] => roundTotals(grossFils).filter((to) => to >= paidFils);
+
+/** The discount that brings the lines to this total (the job's own one, if any, gives way to it); none — nothing to take off. */
+export function discountTo(items: OrderItem[], toFils: number): DiscountSpec | undefined {
+  const before = grossOf(discountBase(items));
+  return toFils > 0 && toFils < before ? { grossFils: before - toFils } : undefined;
+}
+
 /* ---------------- The discount on documents ---------------- */
 
 /**

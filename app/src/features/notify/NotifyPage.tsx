@@ -31,6 +31,8 @@ const NEWS_META: Record<NewsKind, { icon: Icon; color: string }> = {
   scan: { icon: IconStethoscope, color: 'red' },
   // v1.133: what a mechanic said of a part
   parts: { icon: IconTool, color: 'orange' },
+  // v1.136: the garage's server was away and is back
+  server: { icon: IconServer, color: 'gray' },
 };
 
 /** Sunday is 0; the week is shown from Monday. */

@@ -27,6 +27,7 @@ export function JobSums({ total, profit, whenPaid, shown, onShow }: { total?: Su
   if (!top && !profit.known) return null;
   const parts = [
     { k: 'parts', fils: profit.parts },
+    { k: 'shelf', fils: profit.shelf },
     { k: 'outside', fils: profit.outside },
     { k: 'other', fils: profit.expenses },
   ].filter((x) => x.fils > 0);

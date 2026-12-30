@@ -16,7 +16,9 @@ import { loadLedger } from './ledger';
 import { cardBlob, mediaBlob } from './media';
 import { paperKindOf, paperPageBlob } from './paperScan';
 import { getSettings } from './settings';
+import { wholeTable } from './tableCache';
 import { blobBase64 } from './waOutbox';
+import { expenseCatName } from '../domain/expenseCats';
 
 /*
  * The day's money for the owner (v1.90; v1.90.1 — the user: «максимально по-простому… движение денег в хронологическом порядке…
@@ -63,20 +65,20 @@ export async function loadDay(day = dubaiDate()): Promise<DayData> {
   ] = await Promise.all([
     getSettings(),
     loadLedger(),
-    db.orders.toArray(),
-    db.invoices.toArray(),
-    db.items.toArray(),
-    db.payments.toArray(),
-    db.incomes.toArray(),
-    db.cashClosings.toArray(),
-    db.debts.toArray(),
-    db.cashMovements.toArray(),
-    db.creditPayments.toArray(),
-    db.expenses.toArray(),
-    db.expenseCategories.toArray(),
+    wholeTable(db.orders),
+    wholeTable(db.invoices),
+    wholeTable(db.items),
+    wholeTable(db.payments),
+    wholeTable(db.incomes),
+    wholeTable(db.cashClosings),
+    wholeTable(db.debts),
+    wholeTable(db.cashMovements),
+    wholeTable(db.creditPayments),
+    wholeTable(db.expenses),
+    wholeTable(db.expenseCategories),
     loadIncomeCategories(),
-    db.vehicles.toArray(),
-    db.customers.toArray(),
+    wholeTable(db.vehicles),
+    wholeTable(db.customers),
     loadDebtors(),
     loadCompanyDebts(),
   ]);
@@ -105,6 +107,7 @@ export async function loadDay(day = dubaiDate()): Promise<DayData> {
     payments,
     incomes,
     debts,
+    customers: new Map(customers.map((c) => [c.id, c])),
     typedAt,
     signed,
     owed: { customersFils: debtors.reduce((s, d) => s + d.totalFils, 0), customers: debtors.length, weFils: credits.reduce((s, c) => s + c.leftFils, 0), we: credits.length },
@@ -131,21 +134,22 @@ export const pictureOrder = (a: Media, b: Media) =>
   a.id.localeCompare(b.id);
 
 /** A file the PDF takes in as it is (JPEG or PNG — the photos and signatures the app keeps), as a picture's address. */
-async function asPicture(b: Blob): Promise<string | undefined> {
+export async function asPicture(b: Blob): Promise<string | undefined> {
   const h = new Uint8Array(await b.slice(0, 4).arrayBuffer());
   const mime = h[0] === 0xff && h[1] === 0xd8 && h[2] === 0xff ? 'image/jpeg' : h[0] === 0x89 && h[1] === 0x50 && h[2] === 0x4e && h[3] === 0x47 ? 'image/png' : undefined;
   return mime ? `data:${mime};base64,${await blobBase64(b)}` : undefined;
 }
 
-const within = <T>(ms: number, p: Promise<T>) => Promise.race([p, new Promise<undefined>((ok) => setTimeout(() => ok(undefined), ms))]);
+export const within = <T>(ms: number, p: Promise<T>) => Promise.race([p, new Promise<undefined>((ok) => setTimeout(() => ok(undefined), ms))]);
 
 /**
  * A photo at the size it is kept — what the owner zooms into: a paper — its scan (straight and white, as the app shows it; «Фото»
- * picked for it — the photo), else the photo itself (here, or from the server); none there — its card (1080).
+ * picked for it — the photo), else the photo itself (here, or from the server); none there — its card (1080). `card` (v1.141) — the card
+ * first: a file with dozens of photos; `page` (v1.142) — the scan at that size, as the app shows it: the owner's video.
  */
-export async function pictureOf(m: Media): Promise<string | undefined> {
+export async function pictureOf(m: Media, card: boolean | 'page' = false): Promise<string | undefined> {
   const kind = paperKindOf(m);
-  const tries: (() => Promise<Blob | undefined>)[] = [...(kind ? [() => paperPageBlob(m.id, kind, 'full')] : []), () => mediaBlob(m.id), () => cardBlob(m.id)];
+  const tries: (() => Promise<Blob | undefined>)[] = [...(card === 'page' && kind ? [() => paperPageBlob(m.id, kind, 'card')] : []), ...(card ? [() => cardBlob(m.id)] : []), ...(kind ? [() => paperPageBlob(m.id, kind, 'full')] : []), () => mediaBlob(m.id), () => cardBlob(m.id)];
   for (const t of tries) {
     const b = await within(20_000, t()).catch(() => undefined);
     const src = b && (await asPicture(b).catch(() => undefined));
@@ -208,7 +212,7 @@ const plus = (fils: number) => (fils ? `+ ${money(fils)}` : money(0));
 const minus = (fils: number) => (fils ? `− ${money(fils)}` : money(0));
 
 /** The words of the day for one language: what a line of the book is called, whose it is, how it was paid. */
-function wordsFor(d: DayData, lang: Lang) {
+export function wordsFor(d: Pick<DayData, 'orders' | 'vehicles' | 'customers' | 'cats' | 'incomeCats'>, lang: Lang) {
   const t = tFor(lang);
   const w = (k: string, o?: Record<string, unknown>) => t(`dayReport.pdf.${k}`, o);
   const car = (v?: Vehicle) => (v ? [v.make, v.model].filter(Boolean).join(' ') : '');
@@ -229,7 +233,7 @@ function wordsFor(d: DayData, lang: Lang) {
     if (e.source === 'closing') return w('count');
     if (e.source === 'movement') return e.category === 'collection' ? w('handed') : t(`cashReason.${e.category}`);
     const c = d.cats.find((x) => x.id === e.category);
-    return c ? (lang === 'ru' ? c.nameRu : c.nameEn) : t('ledger.out');
+    return c ? expenseCatName(c, lang) : t('ledger.out');
   };
   const wayKey = (e: LedgerEntry): DayWayKey => (e.purse === 'credit' ? 'credit' : wayOf(e));
   const way = (k: DayWayKey) => w(`way.${k}`);
@@ -246,7 +250,7 @@ function wordsFor(d: DayData, lang: Lang) {
 type Words = ReturnType<typeof wordsFor>;
 
 /** The receipt's positions, short: «PADS × 2 · DISC · OIL FILTER (+3)». */
-function positions(e: LedgerEntry): string {
+export function positions(e: LedgerEntry): string {
   const lines = e.lines ?? [];
   if (!lines.length) return '';
   const head = lines.slice(0, 4).map((l) => (l.qty > 1 ? `${l.name} × ${l.qty}` : l.name));
@@ -254,7 +258,7 @@ function positions(e: LedgerEntry): string {
 }
 
 /** Numbers the photos as they first come in the report (the same file — one number, one page). */
-class Album {
+export class Album {
   list: DayPhoto[] = [];
   private bySrc = new Map<string, number>();
   constructor(private pics: ReadonlyMap<string, string[]>) {}

@@ -1,5 +1,6 @@
 import { db } from '../db/db';
-import i18n from '../i18n';
+import { waAutoOf } from '../domain/waAuto';
+import { getSettings } from './settings';
 import { nowIso } from '../domain/dates';
 import type { JobNote } from '../domain/types';
 import { aiHeard, aiOn, notifyAi } from './ai';
@@ -36,7 +37,8 @@ const HEAR_TRIES = 3;
 /** This device's own count — a server before v1.86 counts nothing. */
 const tried = new Map<string, number>();
 
-const lang = () => (i18n.language === 'en' ? 'en' : 'ru');
+/** The garage's language for what the AI writes (v1.140), not this device's. */
+const lang = async () => waAutoOf((await getSettings()).waAuto).todo.lang;
 
 /** A note still to be written down: the talk recorded while lines were added, nothing said of it yet, not too old. */
 export const toHear = (n: Pick<JobNote, 'heard' | 'mediaId' | 'heardText' | 'kind' | 'createdAt'>, now = Date.now()): boolean =>
@@ -56,7 +58,7 @@ export async function hearNote(id: string): Promise<'kept' | 'removed' | 'later'
   if (took === 'spent') tried.set(id, HEAR_TRIES);
   if (took === 'off') return 'later';
   if (took !== 'mine') return 'skip';
-  const r = await aiHeard(n.mediaId!, lang());
+  const r = await aiHeard(n.mediaId!, await lang());
   // its file not on the server yet — no try; the AI silent — a try, the recording free for any device's next pass
   if (r === 'later') await releaseClaim(claim, false);
   if (!r) {

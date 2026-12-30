@@ -7,6 +7,7 @@ import { financeExcelFile } from './financeExcel';
 import { loadFinance, reportOf, type FinanceData } from './finance';
 import { picturesOf } from './dayReport';
 import type { SheetLookups } from './moneySheet';
+import { expenseCatName } from '../domain/expenseCats';
 
 /*
  * The owner's report files (v1.96): the PDF (pdf/finance.tsx) in the report's words, the workbook (services/financeExcel.ts) and
@@ -110,7 +111,7 @@ export function financePdfView(v: ReportViewModel, pics: ReadonlyMap<string, str
   });
   const catName = (id: string) => {
     const c = v.data.lookups.expenseCats.get(id);
-    return c ? (lang === 'ru' ? c.nameRu : c.nameEn) || c.nameEn : t('fin.line.workshop');
+    return c ? expenseCatName(c, lang) : t('fin.line.workshop');
   };
   const categories: FinBar[] = r.spend.slice(0, 10).map((c) => ({ label: catName(c.id), fils: c.fils, text: plain(c.fils), tone: 'out' }));
 

@@ -11,9 +11,7 @@ import { addPapers, loadPapers, notePaperPrices, paperToExpense, readPapers, rem
 import { askAgainText, historyOffersFor, paperIdOf, priceFromHistory, priceHintsFor, searchBoughtParts, undoHistoryPrices } from './priceBook';
 import { loadInvoiceIndex } from './invoiceSearch';
 import { matchInvoices } from '../domain/invoiceSearch';
-import { getSettings } from './settings';
 import { updateItem } from './estimate';
-import { withMarkup } from '../domain/money';
 import { ensureSeed } from './seed';
 import { suppliersForJob, suppliersRanked } from './supplierRank';
 
@@ -197,8 +195,7 @@ describe('the suppliers’ paper invoices read in bulk (v1.05)', () => {
     const had = await priceFromHistory(o.id);
     expect(had.size).toBe(1);
     const priced = (await db.items.get(pads.id))!;
-    const s = await getSettings();
-    expect([priced.costPriceFils, priced.supplierId, priced.unitPriceFils, priced.costFrom?.fils]).toEqual([17500, noor.id, withMarkup(17500, s.defaultMarkupBp), 17500]);
+    expect([priced.costPriceFils, priced.supplierId, priced.unitPriceFils, priced.costFrom?.fils]).toEqual([17500, noor.id, 21000, 17500]);
     // a cost typed by hand is no longer the history's
     await updateItem(pads.id, { costPriceFils: 16000 });
     expect((await db.items.get(pads.id))!.costFrom).toBeUndefined();
@@ -210,7 +207,7 @@ describe('the suppliers’ paper invoices read in bulk (v1.05)', () => {
     await undoHistoryPrices(again);
     // the customer's price was there before (the first one's) — it stays; the cost goes
     const back = (await db.items.get(pads.id))!;
-    expect([back.costPriceFils, back.costFrom, back.unitPriceFils]).toEqual([undefined, undefined, withMarkup(17500, s.defaultMarkupBp)]);
+    expect([back.costPriceFils, back.costFrom, back.unitPriceFils]).toEqual([undefined, undefined, 21000]);
     // «Поставщики» → the search: the part and the car typed
     const found = await searchBoughtParts('front brake pads toyota hiace');
     expect(found.car).toEqual({ make: 'Toyota', model: 'Hiace' });

@@ -15,7 +15,7 @@ import { checkIn, deleteJob, restoreJob } from './orders';
 import { ensureSeed } from './seed';
 import { SyncError } from './sync/api';
 import { expenseGoes, expenseTold, saveWaAuto, sendAsked, sendAskedAt, sendExpenseToBoss, setCustomerGroup, setSelfMode, setSelfRule, setWaAutoDelays, startWaAuto } from './waAuto';
-import { resetWaAsks, waAsks } from './waConfirm';
+import { resetWaAsks, waAsks, editAsk } from './waConfirm';
 import { sendDailySummary, markDaySent } from './dailySummary';
 import { doTodo, doTodos, keepTodo, resetSelf } from './waSelf';
 import { heldMarks, resetMarks, settleMarks } from './waSentMarks';
@@ -1104,5 +1104,45 @@ describe('opened again', () => {
     await door.doTodos();
     expect(queue).toHaveLength(1);
     d.db.close();
+  });
+});
+
+describe('v1.139: the way the paper did not say, picked before the boss hears', () => {
+  // (any without a month's limit: the ids are random, the first one had it now and then)
+  const cat = async () => (await db.expenseCategories.filter((c) => !c.monthlyLimitFils).first())!.id;
+  const spend = async () => addExpense({ date: dubaiDate(), categoryId: await cat(), amountFils: 48_000, vatFils: 0, method: 'cash', note: 'Test part', wayAsk: true });
+  for (const mode of ['ask', 'self'] as const)
+    it(`${mode === 'ask' ? 'in the review' : 'waiting for its time'}: «Cash?» becomes «Cash»`, async () => {
+      await setSelfMode('boss.expense', mode);
+      if (mode === 'self') await setSelfRule('boss.expense', { wait: 5 });
+      const now = () => (mode === 'ask' ? waAsks().map((a) => words(a.item)) : queue.map(words)).join('\n');
+      const e = await spend();
+      await until(() => now().includes('Cash?'));
+      await updateEntry({ source: 'expense', id: e.id }, { method: 'cash' });
+      await until(() => /Cash(?!\?)/.test(now()) && !now().includes('Cash?'));
+      expect(mode === 'ask' ? waAsks() : queue).toHaveLength(1);
+    });
+  it('its words put right by hand stay; a part in cash of a split — too; told already and asked to say again — it stays in the review', async () => {
+    await setSelfMode('boss.expense', 'ask');
+    const now = () => waAsks().map((a) => words(a.item)).join('\n');
+    const e = await spend();
+    await until(() => now().includes('Cash?'));
+    const a = waAsks()[0]!;
+    editAsk(a.id, { ...a.item, parts: a.item.parts.map((p) => (p.text ? { ...p, text: `${p.text}\nMine` } : { ...p, caption: `${p.caption}\nMine` })) });
+    await updateEntry({ source: 'expense', id: e.id }, { method: 'cash' });
+    await until(() => !now().includes('Cash?'));
+    expect(now()).toContain('Mine');
+    resetWaAsks();
+    const s = await addExpense({ date: dubaiDate(), categoryId: await cat(), amountFils: 48_000, vatFils: 0, method: 'credit', parts: [{ method: 'credit', amountFils: 40_000 }, { method: 'cash', amountFils: 8_000 }], wayAsk: true });
+    await until(() => now().includes('Cash? 80.00'));
+    const cash = (await db.expenses.filter((x) => x.splitId === s.splitId && x.method === 'cash').first())!;
+    await updateEntry({ source: 'expense', id: cash.id }, { method: 'cash' });
+    await until(() => now().includes('Cash 80.00'));
+    expect(waAsks()).toHaveLength(1);
+  });
+  it('part of it on another way: the question at the part in cash only', async () => {
+    const e = await addExpense({ date: dubaiDate(), categoryId: await cat(), amountFils: 48_000, vatFils: 0, method: 'credit', parts: [{ method: 'credit', amountFils: 40_000 }, { method: 'cash', amountFils: 8_000 }], wayAsk: true });
+    const parts = await db.expenses.filter((x) => x.splitId === e.splitId).toArray();
+    expect(parts.map((p) => [p.method, !!p.wayAsk]).sort()).toEqual([['cash', true], ['credit', false]]);
   });
 });

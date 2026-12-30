@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dubaiAt, dueShort, shiftDay, whenParts } from './dates';
+import type { DebtTerm } from './debts';
 import { jobProfit } from './profit';
 import { parseCsv, sameSupplier, suppliersFromRows } from './supplierSheet';
 import { todayTasks, wasOilService, type OpenJob, type PastJob } from './today';
@@ -24,10 +25,9 @@ const job = (p: Partial<OpenJob> & { promisedReadyAt?: string; stageChangedAt?: 
   order: { id: 'o1', vehicleId: 'v1', customerId: 'c1', promisedReadyAt: p.promisedReadyAt, stageChangedAt: p.stageChangedAt ?? NOW },
   phase: p.phase ?? 'work',
   items: p.items ?? [],
-  debts: p.debts ?? [],
   waitingSince: p.waitingSince,
 });
-const run = (open: OpenJob[], past: PastJob[] = [], vehicles = new Map()) => todayTasks({ open, past, vehicles, warnHours: 2, alertHours: 24, now: NOW });
+const run = (open: OpenJob[], past: PastJob[] = [], vehicles = new Map(), debts: DebtTerm[] = []) => todayTasks({ open, past, vehicles, debts, warnHours: 2, alertHours: 24, now: NOW });
 
 describe('dates for promises', () => {
   it('says today, tomorrow, a weekday or the date — in Dubai time', () => {
@@ -91,16 +91,17 @@ describe('Today list', () => {
     // v1.54 (З8): a car gone — its invoice changed by a credit note, paid — is not «Готова · ждёт».
     const gone = job({ phase: 'out', stageChangedAt: '2026-11-10T08:00:00.000Z' });
     expect(run([{ ...gone, order: { ...gone.order, stage: 'delivered' } }])).toEqual([]);
-    expect(run([job({ phase: 'debt', debts: [{ id: 'd', status: 'open', dueDate: '2026-11-10', amountFils: 30000 }] })])).toMatchObject([{ kind: 'debt', late: true, amountFils: 30000 }]);
+    const owes: DebtTerm = { customerId: 'c1', orderId: 'o1', vehicleId: 'v1', debtId: 'd', due: '2026-11-10', dueFils: 30000, count: 1 };
+    expect(run([job({ phase: 'debt' })], [], undefined, [owes])).toMatchObject([{ kind: 'debt', key: 'debt:d', orderId: 'o1', late: true, amountFils: 30000 }]);
+    // v1.136: its job put in the archive (not among the jobs on the board) — owed all the same
+    expect(run([], [], undefined, [owes])).toMatchObject([{ kind: 'debt', key: 'debt:d', amountFils: 30000 }]);
   });
 
   it('v1.53: a company on account — one task for the month by its term, not one a car by the days signed; the term itself is not late', () => {
-    const debt = (id: string, dueDate: string) => ({ id, status: 'open' as const, dueDate, amountFils: 10000 });
-    const acc = (id: string, due: string) => ({ ...job({ phase: 'debt' }), order: { ...job().order, id }, debts: [debt(`d${id}`, '2026-10-20')], account: { month: '2026-10', due } });
-    expect(run([acc('a', '2026-11-15'), acc('b', '2026-11-15')])).toEqual([]);
-    const today = run([acc('a', '2026-11-12'), acc('b', '2026-11-12')]);
-    expect(today).toMatchObject([{ kind: 'debt', month: '2026-10', count: 2, amountFils: 20000, late: false }]);
-    expect(run([acc('a', '2026-11-10')])).toMatchObject([{ kind: 'debt', month: '2026-10', late: true }]);
+    const month = (due: string): DebtTerm => ({ customerId: 'c1', month: '2026-10', due, dueFils: 20000, count: 2, orderId: 'a' });
+    expect(run([], [], undefined, [month('2026-11-15')])).toEqual([]);
+    expect(run([], [], undefined, [month('2026-11-12')])).toMatchObject([{ kind: 'debt', key: 'debt:m:c1:2026-10', month: '2026-10', count: 2, amountFils: 20000, late: false }]);
+    expect(run([], [], undefined, [month('2026-11-10')])).toMatchObject([{ kind: 'debt', month: '2026-10', late: true }]);
   });
 
   it('customers to write to: how is the car, time for an oil service', () => {

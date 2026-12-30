@@ -6,6 +6,7 @@ import { layers } from './historyLayer';
 import { mainTabs, stepMainTab, watchMainSwipe } from './mainSwipe';
 import { waitToFollow } from './keyboardBar';
 import { edgeLock } from './edgeSwipe';
+import { bringFieldInSight, coversOf } from './fieldSight';
 
 /*
  * The phone's navigation stack, built like UINavigationController.
@@ -831,6 +832,23 @@ export function useViewportSync() {
     const geometry = () =>
       vv ? `${Math.round(vv.offsetTop)}|${Math.round(vv.height)}|${window.innerHeight}|${window.innerWidth}|${Math.round(window.scrollY)}|${editableFocused()}` : '';
 
+    let showTimer = 0;
+    let rose = false;
+    const show = (up = false) => {
+      rose ||= up;
+      window.clearTimeout(showTimer);
+      showTimer = window.setTimeout(() => {
+        const a = document.activeElement;
+        const first = rose;
+        rose = false;
+        if (!(a instanceof HTMLElement) || !editable(a)) return;
+        if (!bringFieldInSight(a) && first) a.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }, 60);
+    };
+    // A text that grows as it is typed grows under the buttons too, and a bar may come with the first letter («Сохранить»): their sizes
+    // are watched, not every key.
+    const grows = typeof ResizeObserver === 'function' ? new ResizeObserver(() => kbWas && show()) : undefined;
+
     const apply = () => {
       frame = 0;
       if (window.innerWidth !== width) {
@@ -871,11 +889,9 @@ export function useViewportSync() {
         html.style.removeProperty('--vv-top');
         html.style.removeProperty('--vv-h');
       }
-      // The field being typed into stays in view in its screen.
-      if (kb && !kbWas) {
-        const a = document.activeElement as HTMLElement | null;
-        window.setTimeout(() => a?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }), 60);
-      }
+      // The field being typed into stays in sight: over the sheet's buttons, under its title (v1.135.1, ui/fieldSight.ts) — as the
+      // keyboard comes, when it takes more of the screen, and from field to field.
+      if (kb && (!kbWas || document.activeElement !== shownFor || (vv?.height ?? 0) < shownH - 1)) show(!kbWas);
       kbWas = kb;
       shownTop = vv?.offsetTop ?? 0;
       shownH = vv?.height ?? 0;
@@ -912,8 +928,12 @@ export function useViewportSync() {
       schedule();
     };
     const onFocusIn = (e: FocusEvent) => {
-      if (editable(e.target)) schedule();
-      else if (!frame) frame = requestAnimationFrame(apply);
+      if (editable(e.target)) {
+        grows?.disconnect();
+        if (e.target instanceof HTMLTextAreaElement) grows?.observe(e.target);
+        for (const c of coversOf(e.target as Element)) grows?.observe(c);
+        schedule();
+      } else if (!frame) frame = requestAnimationFrame(apply);
     };
     const onFocusOut = (e: FocusEvent) => {
       if (editable(e.target)) follow();
@@ -923,6 +943,12 @@ export function useViewportSync() {
         heal();
       }, 140);
     };
+    // A long text in a sheet: the caret put into another line of it by a finger.
+    const onCaret = () => {
+      const a = document.activeElement;
+      if (kbWas && a instanceof HTMLTextAreaElement && a.closest('.mantine-Modal-content')) show();
+    };
+    document.addEventListener('selectionchange', onCaret);
     vv?.addEventListener('resize', schedule);
     vv?.addEventListener('scroll', schedule);
     window.addEventListener('resize', schedule);
@@ -935,6 +961,9 @@ export function useViewportSync() {
       cancelAnimationFrame(followFrame);
       window.clearTimeout(healTimer);
       window.clearTimeout(holdTimer);
+      window.clearTimeout(showTimer);
+      grows?.disconnect();
+      document.removeEventListener('selectionchange', onCaret);
       vv?.removeEventListener('resize', schedule);
       vv?.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);

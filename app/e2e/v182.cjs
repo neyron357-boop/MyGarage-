@@ -211,7 +211,7 @@ async function launch() {
       });
       await says.waitFor({ timeout: 5000 });
       await settle(450);
-      check((await says.getAttribute('data-zam-says')) === 'news' && (await says.getAttribute('data-tail')) === 'true', `${tag}: news — a bubble at the corner`);
+      check((await says.getAttribute('data-zam-says')) === 'news' && ((await says.getAttribute('data-tail')) === 'true' || (await says.getAttribute('data-low')) === 'true'), `${tag}: news — a bubble at the corner, on a phone under the tabs (v1.139)`);
       await shot('1-news');
       const withNews = await until((v) => v.deck.some((x) => x.news), 6000);
       check(withNews.deck.some((x) => x.news === 1), `${tag}: the news is in the stories too (not seen yet)`);

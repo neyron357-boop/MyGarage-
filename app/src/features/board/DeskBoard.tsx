@@ -25,7 +25,7 @@ import { memo, useLayoutEffect, useRef, useState, type CSSProperties, type React
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import type { Phase } from '../../domain/flow';
-import { TURN_TABS, type TurnTab } from '../../domain/jobStatus';
+import { readyFirst, TURN_TABS, type TurnTab } from '../../domain/jobStatus';
 import type { Lang, Order } from '../../domain/types';
 import { invoicePdf, openPdf, quotationPdf } from '../../services/documents';
 import { useOpenChat } from '../whatsapp/openChat';
@@ -42,7 +42,7 @@ import { useAction, useLang } from '../../ui/hooks';
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { statusTime, TURN_META } from '../job/phase';
 import { DeleteJobModal } from '../orders/DeleteJob';
-import { jobAmount, jobFacts, type JobFacts } from './jobFacts';
+import { isReady, jobAmount, jobFacts, type JobFacts } from './jobFacts';
 import { QueueBadge, QueueSheet } from './QueueSheet';
 import { queueFirst, queueOpen as queueOpenNow, queueRanks } from '../../domain/workQueue';
 import { addToQueue, takeFromQueue, undoQueue } from '../../services/workQueue';
@@ -251,7 +251,7 @@ function JobMenu({ target, onClose, archive, ranks, onQueue }: { target: { j: De
 /** The board list's columns when it is narrow (v1.70): the status wider, the plate and the sum just as wide as they need. */
 const NARROW_W: Record<string, number> = { plate: 104, step: 200, amount: 104 };
 
-function DeskList({ jobs, steps, covers, onMenu, ranks }: { jobs: DeskJob[]; steps: TurnTab[]; covers?: Map<string, string>; onMenu: OnMenu; ranks: Map<string, number> }) {
+function DeskList({ jobs, steps, covers, onMenu, ranks, mine }: { jobs: DeskJob[]; steps: TurnTab[]; /** Under «Мне»: the quotes ready to go — a group of their own, first (v1.139). */ mine: boolean; covers?: Map<string, string>; onMenu: OnMenu; ranks: Map<string, number> }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
@@ -331,12 +331,15 @@ function DeskList({ jobs, steps, covers, onMenu, ranks }: { jobs: DeskJob[]; ste
   };
   const top = pinnedFirst(jobs, (j) => j.b.order.id, desk.pinned).filter((j) => pinned.has(j.b.order.id));
   // v1.106: the queue of cars to finish — a group of its own after the pinned ones, in its order
-  const queued = queueFirst(jobs, (j) => j.b.order.id, ranks).filter((j) => ranks.has(j.b.order.id) && !pinned.has(j.b.order.id));
+  const quotes = mine ? jobs.filter((j) => isReady(j) && !pinned.has(j.b.order.id)) : [];
+  const apart = new Set(quotes.map((j) => j.b.order.id));
+  const queued = queueFirst(jobs, (j) => j.b.order.id, ranks).filter((j) => ranks.has(j.b.order.id) && !pinned.has(j.b.order.id) && !apart.has(j.b.order.id));
   const sections: TableSection<DeskJob>[] = [
     ...(top.length ? [{ key: 'pinned', head: head('pinned', t('deskBoard.pinned'), top, undefined, true), rows: top }] : []),
+    ...(quotes.length ? [{ key: 'ready', head: head('ready', t('status.kind.tellPrice'), quotes, turnVars('me')), rows: quotes }] : []),
     ...(queued.length ? [{ key: 'queue', head: head('queue', t('queue.title'), queued), rows: queued }] : []),
     ...steps
-      .map((p) => ({ p, rows: jobs.filter((j) => j.st.tab === p && !pinned.has(j.b.order.id) && !ranks.has(j.b.order.id)) }))
+      .map((p) => ({ p, rows: jobs.filter((j) => j.st.tab === p && !pinned.has(j.b.order.id) && !ranks.has(j.b.order.id) && !apart.has(j.b.order.id)) }))
       .filter((s) => s.rows.length)
       .map((s) => ({ key: s.p, head: head(s.p, t(`status.turn.${s.p}`), s.rows, turnVars(s.p)), rows: s.rows })),
   ];
@@ -415,7 +418,9 @@ export function DeskBoard({
   const [queueAt, setQueueAt] = useState(false);
   const sorted = pinnedFirst(queueFirst(byStep, (j) => j.b.order.id, ranks), (j) => j.b.order.id, desk.pinned);
   // v1.19 (п. 11): «Все» without the jobs awaiting their money — they are the customer's move (v1.52: under «Клиент»).
-  const shown = step ? sorted.filter((j) => j.st.tab === step) : sorted.filter((j) => j.st.kind !== 'waitPay');
+  const listed = step ? sorted.filter((j) => j.st.tab === step) : sorted.filter((j) => j.st.kind !== 'waitPay');
+  // v1.139 (№6, the owner: «Да, первыми»): under «Мне» the quotes ready to go stand first, after the pinned ones.
+  const shown = step === 'me' ? pinnedFirst(readyFirst(listed, isReady), (j) => j.b.order.id, desk.pinned) : listed;
   const sum = shown.reduce((s, j) => s + jobAmount(j.b), 0);
   return (
     <>
@@ -477,7 +482,7 @@ export function DeskBoard({
       ) : !shown.length ? (
         <EmptyState icon={IconLayoutKanban} title={t('board.emptyTitle')} />
       ) : desk.mode === 'list' ? (
-        <DeskList jobs={shown} steps={steps} covers={covers} onMenu={onMenu} ranks={ranks} />
+        <DeskList jobs={shown} steps={steps} covers={covers} onMenu={onMenu} ranks={ranks} mine={step === 'me'} />
       ) : (
         <List animate className="dboard-grid">
           {shown.map((j) => (

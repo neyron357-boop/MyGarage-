@@ -6,7 +6,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db, whereAnyOf } from '../../db/db';
 import { formatDate } from '../../domain/dates';
 import { formatPhone } from '../../domain/phone';
-import { matchJobs, type JobMatch } from '../../domain/search';
+import { jobNumberOf, matchJobs, type JobMatch } from '../../domain/search';
 import { Marked } from './Marked';
 import type { Customer, Order, Stage } from '../../domain/types';
 import { search, type SearchHit } from '../../services/customers';
@@ -186,7 +186,23 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
   const invSec = q && !!invoices?.total && <InvoiceHits found={invoices} q={dq} mt={hits?.length || byNumber?.hits.length ? 'xl' : 0} />;
   // (v1.108: a word finds thirty cars and as many jobs — the first ones at once, the next as they are scrolled to)
   const hitRows = useMoreRows(hits?.length ?? 0, dq, 6);
-  const jobRows = useMoreRows(jobs?.matches.length ?? 0, dq, 6);
+  // v1.138 (№7): the job of the very number typed — above everything else found.
+  const jobNo = jobNumberOf(dq);
+  const isExact = (m: JobMatch) => !!jobNo && m.byNumber && m.doc.number === jobNo;
+  const exact = jobs?.matches.filter(isExact) ?? [];
+  const otherJobs = exact.length ? jobs!.matches.filter((m) => !isExact(m)) : (jobs?.matches ?? []);
+  const jobRows = useMoreRows(otherJobs.length, dq, 6);
+  const exactSec = q && exact.length > 0 && (
+    <div data-search-exact={jobNo} style={{ marginBottom: 24 }}>
+      <Section title={t('search.jobs')} mt={0}>
+        <List key="exact">
+          {exact.map((m) => (
+            <JobRow key={m.doc.orderId} m={m} data-route={`/orders/${m.doc.orderId}`} onClick={() => navigate(`/orders/${m.doc.orderId}`)} />
+          ))}
+        </List>
+      </Section>
+    </div>
+  );
   // What was found: the cars and customers, the jobs, the suppliers.
   const carsSec = q && !!hits?.length && (
     <Section title={t('search.cars')} mt={0}>
@@ -241,14 +257,14 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
       {hitRows.more()}
     </Section>
   );
-  const jobsSec = q && !!jobs?.total && (
+  const jobsSec = q && !!jobs?.total && otherJobs.length > 0 && (
     <Section
       title={t('search.jobs')}
-      description={jobs.total > jobs.matches.length ? t('search.jobsMore', { n: jobs.matches.length, total: jobs.total }) : undefined}
+      description={jobs.total > jobs.matches.length ? t('search.jobsMore', { n: otherJobs.length, total: jobs.total - exact.length }) : undefined}
       mt={hits?.length || (phone && invoices?.total) ? 'xl' : 0}
     >
       <List key="jobs">
-        {jobs.matches.slice(0, jobRows.limit).map((m) => (
+        {otherJobs.slice(0, jobRows.limit).map((m) => (
           <JobRow key={m.doc.orderId} m={m} data-route={`/orders/${m.doc.orderId}`} onClick={() => navigate(`/orders/${m.doc.orderId}`)} />
         ))}
       </List>
@@ -296,6 +312,7 @@ export function SearchResults({ q, exclude, quiet }: { q: string; exclude?: Set<
           {t('search.noResultsHint')}
         </EmptyState>
       )}
+      {exactSec}
       {phone ? (
         <>
           {numSec}

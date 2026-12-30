@@ -3,6 +3,7 @@ import { labourWords, plainLabour } from './labourName';
 import type { TogetherHint } from './together';
 import type { ServicePrices } from './servicePrice';
 import type { ApprovalState, Lang, PricePoint, VehicleType } from './types';
+import { markupFor, roundSale, type MarkupSettings } from './markup';
 import { withMarkup } from './money';
 
 /*
@@ -161,18 +162,40 @@ export function buildSuggestions(lines: HistLine[], jobs: Map<string, HistJob>, 
       if (!had) m.set(title, { titleRu: p.titleRu, titleEn: p.titleEn, price: p.unitPriceFils, from: 'list', uses: 0, rank: 0, score: 0 });
       else if (!had.price && p.unitPriceFils > 0) Object.assign(had, { price: p.unitPriceFils, gross: undefined, rate: undefined, from: 'list', at: undefined });
     }
-  const pack = (m: Map<string, Acc>, keep: (title: string) => boolean = () => true): Suggestions => ({
+  const pack = (m: Map<string, Acc>, keep: (title: string) => boolean = () => true, keyOf: (title: string) => string = (x) => x): Suggestions => ({
     list: m,
     top: [...m.entries()]
       .filter(([title, s]) => s.price > 0 && keep(title))
       .sort((a, b) => b[1].score + b[1].uses - (a[1].score + a[1].uses) || (b[1].at ?? '').localeCompare(a[1].at ?? ''))
+      .filter(firstOfKey(keyOf))
       .slice(0, 12)
       .map(([k]) => k),
   });
   // v1.129 (note №150, the owner: «в подсказках оплата труда не нужны!»): a labour charge is offered nowhere — it has its own place under
   // the lines (features/job/LabourPin.tsx). The history still knows its titles (`list`: what kind a typed name is).
-  const work = pack(maps.work, (t) => !isLabourCharge(t));
+  const work = pack(maps.work, (t) => !isLabourCharge(t), sameWorkKey);
   return { labor: { list: maps.work, top: [] }, service: work, part: pack(maps.part), work };
+}
+
+/** Keeps the first of each key. */
+function firstOfKey(keyOf: (title: string) => string): (e: [string, unknown]) => boolean {
+  const seen = new Set<string>();
+  return ([title]) => {
+    const k = keyOf(title);
+    return !seen.has(k) && !!seen.add(k);
+  };
+}
+
+const OIL = new Set(['OIL', 'МАСЛА', 'МАСЛО']);
+const OIL_WORK = new Set(['CHANGE', 'CHANGED', 'CHANGING', 'REPLACE', 'REPLACEMENT', 'SERVICE', 'ЗАМЕНА', 'FILTER', 'FILTERS', 'ФИЛЬТР', 'ФИЛЬТРА']);
+const OIL_REST = new Set(['ENGINE', 'AND', 'WITH', 'THE', 'И', 'ДВИГАТЕЛЯ']);
+/**
+ * One work under several names (v1.140, the audit of 30/12, №44: «OIL CHANGE», «CHANGE OIL & FILTER», «CHANGE OIL / FILTER» took three of the
+ * twelve places): the engine's oil change — its words and nothing else; gear oil, brake oil, a grade — works of their own. Any other — its title.
+ */
+export function sameWorkKey(title: string): string {
+  const words = title.toUpperCase().match(/\p{L}+|\p{N}+/gu) ?? [];
+  return words.some((w) => OIL.has(w)) && words.some((w) => OIL_WORK.has(w)) && words.every((w) => OIL.has(w) || OIL_WORK.has(w) || OIL_REST.has(w)) ? 'oil-change' : title;
 }
 
 /**
@@ -181,7 +204,7 @@ export function buildSuggestions(lines: HistLine[], jobs: Map<string, HistJob>, 
  * the suppliers' paper invoices) among a job's part suggestions — on a title of the history, said beside it; a title only
  * bought, offered with its cost at the markup as the customer's price. The newest of the nearest per title.
  */
-export function withBought(part: Suggestions, points: PricePoint[], ctx: Pick<PriceContext, 'make' | 'model'>, markupBp: number, who: Map<string, string>): Suggestions {
+export function withBought(part: Suggestions, points: PricePoint[], ctx: Pick<PriceContext, 'make' | 'model'>, s: MarkupSettings, who: Map<string, string>): Suggestions {
   if (!ctx.make) return part;
   const make = ctx.make.toLowerCase();
   const model = ctx.model?.toLowerCase();
@@ -201,7 +224,7 @@ export function withBought(part: Suggestions, points: PricePoint[], ctx: Pick<Pr
   const list = new Map(part.list);
   for (const [title, b] of best) {
     const had = list.get(title);
-    list.set(title, had ? { ...had, bought: b } : { titleRu: '', titleEn: title, price: withMarkup(b.fils, markupBp), uses: 1, from: b.near >= 2 ? 'model' : 'make', at: b.at.slice(0, 10), bought: b });
+    list.set(title, had ? { ...had, bought: b } : { titleRu: '', titleEn: title, price: roundSale(withMarkup(b.fils, markupFor(b.fils, s)), b.fils), uses: 1, from: b.near >= 2 ? 'model' : 'make', at: b.at.slice(0, 10), bought: b });
   }
   return { list, top: part.top };
 }

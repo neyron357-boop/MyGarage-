@@ -3,6 +3,7 @@ import { plateHabitsOf, type PlateHabits } from '../domain/plateHabits';
 import { aiReadVinLater } from './ai';
 import { nowIso } from '../domain/dates';
 import { normalizePhone } from '../domain/phone';
+import { jobNumberOf } from '../domain/search';
 import { canonicalMake, canonicalModel } from '../domain/carCatalog';
 import { normalizePlate, plateMatches, plateSearchKey } from '../domain/plates';
 import type { Customer, Order, Vehicle } from '../domain/types';
@@ -245,6 +246,17 @@ export async function popularModels(make: string, catalogue: string[], limit = 1
   if (!mk) return [];
   const own = (await db.vehicles.toArray()).filter((v) => canonicalMake(v.make) === mk && v.model).map((v) => v.model);
   return chipNames(own, (s) => canonicalModel(mk, s), catalogue, limit);
+}
+
+/** v1.138: the job of the number typed (`jobNumberOf`); two of one number (made offline) — the newest, one not cancelled first. */
+export async function jobByNumber(query: string): Promise<{ order: Order; vehicle?: Vehicle; customer?: Customer } | undefined> {
+  const n = jobNumberOf(query);
+  if (!n) return undefined;
+  const found = await db.orders.where('number').equals(n).toArray();
+  const order = found.sort((a, b) => Number(a.stage === 'cancelled') - Number(b.stage === 'cancelled') || b.createdAt.localeCompare(a.createdAt))[0];
+  if (!order) return undefined;
+  const [vehicle, customer] = await Promise.all([db.vehicles.get(order.vehicleId), db.customers.get(order.customerId)]);
+  return { order, vehicle, customer };
 }
 
 export interface SearchHit {

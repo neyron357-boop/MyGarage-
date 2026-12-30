@@ -1,3 +1,4 @@
+import { moveWords } from './closingWords';
 import { ActionIcon, Alert, Badge, Box, Button, Group, Modal, Progress, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
 import {
   IconArrowDownLeft,
@@ -51,6 +52,8 @@ import { MoneySheetActions } from './MoneySheetActions';
 import { MoneyOverview } from './MoneyOverview';
 import { OwedName } from './OwedTo';
 import { SalariesTab } from './Salaries';
+import { expenseCatName } from '../../domain/expenseCats';
+import { limitWords } from '../../domain/overLimit';
 
 const METHOD_ICON: Record<ExpenseMethod, Icon> = PURSE_ICON;
 
@@ -257,7 +260,7 @@ function CashTab() {
               <ListRow
                 key={c.id}
                 title={closings.filter((x) => x.date === c.date).length > 1 ? formatDateTime(c.closedAt) : formatDate(c.date)}
-                subtitle={`${t('cash.expected')} ${formatAed(c.expectedFils)} · ${t('cash.actual')} ${formatAed(c.actualFils)} · ${t('payment.method.card')} ${formatAed(c.cardTotalFils)}${c.comment ? ` · ${c.comment}` : ''}`}
+                subtitle={`${t('cash.expected')} ${formatAed(c.expectedFils)} · ${t('cash.actual')} ${formatAed(c.actualFils)} · ${t('payment.method.card')} ${formatAed(c.cardTotalFils)}${c.comment ? ` · ${c.comment}` : ''}${moveWords(t, c.moved).map((w) => ` · ${w}`).join('')}`}
                 right={c.diffFils !== 0 ? <Badge color={c.diffFils < 0 ? 'red' : 'orange'}>{`${c.diffFils > 0 ? '+' : '−'}${formatAed(Math.abs(c.diffFils))}`}</Badge> : <Badge color="green">{t('cash.matched')}</Badge>}
               />
             ))}
@@ -349,9 +352,9 @@ const ExpenseRow = memo(function ExpenseRow({ e, data, onOpen }: { e: Expense; d
   const c = data.cats.find((x) => x.id === e.categoryId);
   const I = METHOD_ICON[e.method];
   const owed = e.method === 'credit' ? data.owed.get(e.id) ?? 0 : 0;
-  const title = `${c ? (lang === 'ru' ? c.nameRu : c.nameEn) : ''}${e.vendor ? ` ·${NBSP}${e.vendor}` : ''}`;
+  const title = `${c ? expenseCatName(c, lang) : ''}${e.vendor ? ` ·${NBSP}${e.vendor}` : ''}`;
   const plate = e.vehicleId ? data.vehicles.get(e.vehicleId)?.plate : undefined;
-  const rest = [expenseNoteLine(e) ?? '', e.overLimitComment ? `⚠ ${e.overLimitComment}` : ''].filter(Boolean).join(` ·${NBSP}`);
+  const rest = [expenseNoteLine(e) ?? '', limitWords(e) ? `⚠ ${limitWords(e)}` : ''].filter(Boolean).join(` ·${NBSP}`);
   return (
     <ListRow
       onClick={() => onOpen(e.id)}
@@ -417,7 +420,7 @@ const ExpenseRow = memo(function ExpenseRow({ e, data, onOpen }: { e: Expense; d
                 {` · ${t('debt.leftSum', { sum: formatAed(owed) })}`}
               </Text>
             )}
-            {`${e.vatFils ? ` · VAT ${formatAed(e.vatFils)}` : ''}${expenseNoteLine(e) ? ` · ${expenseNoteLine(e)}` : ''}${e.overLimitComment ? ` · ⚠ ${e.overLimitComment}` : ''}`}
+            {`${e.vatFils ? ` · VAT ${formatAed(e.vatFils)}` : ''}${expenseNoteLine(e) ? ` · ${expenseNoteLine(e)}` : ''}${limitWords(e) ? ` · ⚠ ${limitWords(e)}` : ''}`}
           </Text>
         </Group>
         )
@@ -490,7 +493,7 @@ function ExpensesTab({ addOpen }: { addOpen: boolean }) {
               <div key={c.id}>
                 <Group justify="space-between" mb={4} wrap="nowrap">
                   <Text size="sm" fw={500}>
-                    {lang === 'ru' ? c.nameRu : c.nameEn}
+                    {expenseCatName(c, lang)}
                   </Text>
                   <Text size="sm" className="tnum" c={pct > 100 ? 'red' : undefined} fw={600}>
                     <Money fils={s} />
@@ -598,7 +601,7 @@ export function MoneyPage() {
         }
       />
       {phone ? (
-        tabs
+        <div data-zam-under>{tabs}</div>
       ) : (
         <div ref={head} className="money-head" data-money-head>
           {/* v1.19.6: the whole of the money at a glance on a PC — the cash, the month in and out, the debts both ways */}

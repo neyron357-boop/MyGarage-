@@ -1,10 +1,11 @@
 import { SOON_DAYS, type ServiceKey } from './regularService';
 import { SERVICE_MIN_DAYS, type ServiceForecast } from './serviceDue';
+import { overdue, type DebtTerm } from './debts';
 import { addDays, dubaiDate, hoursBetween, nowIso, shiftDay } from './dates';
 import { detailChips } from './lineDetail';
 import type { Phase } from './flow';
 import { isLate, isOpen, prioOf, todoMoment } from './todos';
-import type { Debt, Order, OrderItem, Reminder, Todo, Vehicle } from './types';
+import type { Order, OrderItem, Reminder, Todo, Vehicle } from './types';
 
 /**
  * The day's to-do list across all the cars: what needs the manager now, read from the jobs' facts —
@@ -36,6 +37,8 @@ export interface Task {
   amountFils?: number;
   /** v1.53: a customer on account — the month whose term this debt task is about (YYYY-MM); `count` — its jobs. */
   month?: string;
+  /** v1.136: a company's statement — the first month it is from, when months before this one are still owed (YYYY-MM). */
+  from?: string;
   /** A service by the mileage (audit 27/11): the car's mileage now as its pace says, and at its last service. */
   kmNow?: number;
   kmAt?: number;
@@ -85,14 +88,10 @@ export interface OpenJob {
   /** The customer can be written to (a booking reminded the evening before). */
   hasPhone?: boolean;
   items: OrderItem[];
-  debts: Pick<Debt, 'id' | 'status' | 'dueDate' | 'amountFils'>[];
   /** When the lines waiting for the customer's answer were sent (the oldest). */
   waitingSince?: string;
-  /**
-   * v1.53: its customer pays on account — the month its debt belongs to and that month's term (domain/debts.ts `accountDue`): one
-   * task for the month, not one a car by the days signed on each paper.
-   */
-  account?: { month: string; due: string };
+  /** v1.139: a copy whose car left with its original — nothing to collect. */
+  carLeft?: boolean;
 }
 
 export interface PastJob {
@@ -122,6 +121,11 @@ export interface TodayInput {
   vehicles: Map<string, Pick<Vehicle, 'id' | 'serviceRemindedAt'> & Partial<Pick<Vehicle, 'regExpires' | 'regRemindedFor'>>>;
   warnHours: number;
   alertHours: number;
+  /**
+   * What customers owe, by its terms (v1.136, domain/debts.ts `debtTerms`): a customer on account (v1.53) — one thing a month, not one a
+   * car by the days signed on each paper; another — a thing a job. Not read off the jobs on the board: those put in the archive owe too.
+   */
+  debts?: DebtTerm[];
   /** The manager's own reminders (v0.74), not done yet. */
   reminders?: Pick<Reminder, 'id' | 'text' | 'at' | 'orderId' | 'doneAt'>[];
   /**
@@ -146,9 +150,13 @@ export interface StatementDue {
   customerId: string;
   /** YYYY-MM — the month of the invoices. */
   month: string;
-  /** How many invoices in force, and their sum. */
+  /** How many invoices in force, and their sum — with what is still owed of the months before (v1.136). */
   count: number;
   totalFils: number;
+  /** v1.136: the first month before this one still owed (YYYY-MM) — the statement is from it. */
+  from?: string;
+  /** …and the last month with an invoice on it, when none is of this month. */
+  to?: string;
   /** The Monday its statement was last sent or put aside (`Customer.statementSentFor`). */
   sentFor?: string;
 }
@@ -170,7 +178,7 @@ export function statementTasks(list: StatementDue[], today: string): Task[] {
   const monday = mondayOf(today);
   return list
     .filter((s) => s.count > 0 && s.month === today.slice(0, 7) && s.sentFor !== monday)
-    .map((s) => ({ kind: 'statement' as const, key: `statement:${s.customerId}:${monday}`, vehicleId: '', customerId: s.customerId, at: `${monday}${STATEMENT_AT_UTC}`, late: false, month: s.month, count: s.count, amountFils: s.totalFils }));
+    .map((s) => ({ kind: 'statement' as const, key: `statement:${s.customerId}:${monday}`, vehicleId: '', customerId: s.customerId, at: `${monday}${STATEMENT_AT_UTC}`, late: false, month: s.to ?? s.month, ...(s.from ? { from: s.from } : {}), count: s.count, amountFils: s.totalFils }));
 }
 
 export interface WaitingIn {
@@ -224,8 +232,6 @@ export function todayTasks(input: TodayInput): Task[] {
   const today = dubaiDate(now);
   const tasks: Task[] = [];
   const openVehicles = new Set<string>();
-  // v1.53: the debts of customers on account, by customer and month (the first job of it — where its task points).
-  const months = new Map<string, { orderId: string; vehicleId: string; customerId: string; month: string; due: string; amountFils: number; count: number }>();
   for (const j of input.open) {
     const o = j.order;
     openVehicles.add(o.vehicleId);
@@ -236,7 +242,7 @@ export function todayTasks(input: TodayInput): Task[] {
       tasks.push({ ...base, kind: 'bookedTomorrow', key: `bookedTomorrow:${o.id}`, at: `${today}${BOOKED_EVE_UTC}`, late: false });
     // A car booked for today (v0.74): due at its time; its time gone and the car not here — late.
     if (j.phase === 'booked' && o.bookedFor && dubaiDate(o.bookedFor) <= today) tasks.push({ ...base, kind: 'booked', key: `booked:${o.id}`, at: o.bookedFor, late: o.bookedFor < now });
-    if (o.promisedReadyAt && working.includes(j.phase) && dubaiDate(o.promisedReadyAt) <= today)
+    if (o.promisedReadyAt && !j.carLeft && working.includes(j.phase) && dubaiDate(o.promisedReadyAt) <= today)
       tasks.push({ ...base, kind: 'promised', key: `promised:${o.id}`, at: o.promisedReadyAt, late: o.promisedReadyAt < now });
     // (v1.126, №146: a booked car's quote is waited for too)
     if ((j.phase === 'wait' || j.phase === 'booked') && j.waitingSince && since(j.waitingSince) >= input.warnHours)
@@ -263,24 +269,17 @@ export function todayTasks(input: TodayInput): Task[] {
     }
     // Ready and not collected for a day — a car still here (v1.54, the status audit З8: a car gone, its invoice changed by a credit
     // note and paid, came back as «Готова · ждёт»).
-    if ((j.phase === 'out' || j.phase === 'pay') && o.stage !== 'delivered' && since(o.stageChangedAt) >= input.alertHours)
+    if ((j.phase === 'out' || j.phase === 'pay') && o.stage !== 'delivered' && !j.carLeft && since(o.stageChangedAt) >= input.alertHours)
       tasks.push({ ...base, kind: 'collect', key: `collect:${o.id}`, at: o.stageChangedAt, late: since(o.stageChangedAt) >= input.alertHours * 3 });
-    const open = j.debts.filter((d) => d.status === 'open');
-    if (j.account && open.length) {
-      // On account (v1.53): into its month.
-      const k = `${o.customerId}:${j.account.month}`;
-      const m = months.get(k) ?? months.set(k, { ...base, month: j.account.month, due: j.account.due, amountFils: 0, count: 0 }).get(k)!;
-      m.amountFils += open.reduce((a, d) => a + d.amountFils, 0);
-      m.count++;
-    } else
-      for (const d of open)
-        if (d.dueDate <= today) tasks.push({ ...base, kind: 'debt', key: `debt:${d.id}`, at: `${d.dueDate}T00:00:00.000Z`, late: d.dueDate < today, amountFils: d.amountFils });
   }
 
-  // A month on account (v1.53): from its term on — «срок сегодня», then overdue; the customer's months page.
-  for (const m of months.values())
-    if (m.due <= today)
-      tasks.push({ kind: 'debt', key: `debt:m:${m.customerId}:${m.month}`, orderId: m.orderId, vehicleId: '', customerId: m.customerId, at: `${m.due}T00:00:00.000Z`, late: m.due < today, amountFils: m.amountFils, month: m.month, count: m.count });
+  // Debts — from their term on: «срок сегодня», then overdue. A month on account (v1.53) opens the customer's months page.
+  for (const d of input.debts ?? []) {
+    if (d.due > today || d.dueFils <= 0) continue;
+    const said = { kind: 'debt' as const, ...(d.orderId ? { orderId: d.orderId } : {}), customerId: d.customerId, at: `${d.due}T00:00:00.000Z`, late: overdue(d.due, today), amountFils: d.dueFils };
+    if (d.month) tasks.push({ ...said, key: `debt:m:${d.customerId}:${d.month}`, vehicleId: '', month: d.month, count: d.count });
+    else tasks.push({ ...said, key: `debt:${d.debtId ?? d.orderId}`, vehicleId: d.vehicleId ?? '' });
+  }
 
   // What the manager set for himself (v0.74): from its day on, until it is done; its time gone — late.
   for (const w of input.waiting ?? [])

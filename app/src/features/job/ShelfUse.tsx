@@ -20,8 +20,8 @@ import { QtyStepper } from '../../ui/QtyStepper';
 
 /** A job's plan of the shelf, read calmly (other jobs take from the shelf too); nothing when its lines use none. */
 export function useJobShelf(orderId: string | undefined, items: OrderItem[] | undefined): JobShelf | undefined {
-  const key = (items ?? []).map((i) => `${i.id}:${i.titleEn ?? ''}:${i.titleRu ?? ''}:${i.approvalState}:${i.unconfirmed ?? ''}:${i.qty}:${i.unit}:${i.supplierId ?? ''}:${JSON.stringify(i.shelf ?? '')}`).join('|');
-  return useCalmQuery(['stock', 'stockMoves', 'items'], () => (orderId && items?.length ? shelfForJob(orderId) : Promise.resolve(undefined)), [orderId, key], 600) ?? undefined;
+  const key = (items ?? []).map((i) => `${i.id}:${i.titleEn ?? ''}:${i.titleRu ?? ''}:${i.approvalState}:${i.unconfirmed ?? ''}:${i.qty}:${i.unit}:${i.supplierId ?? ''}:${i.costPriceFils ? 1 : ''}:${i.outsource ? 1 : ''}:${i.customerSupplied ? 1 : ''}:${i.fromStock ? 1 : ''}:${JSON.stringify(i.shelf ?? '')}`).join('|');
+  return useCalmQuery(['stock', 'stockMoves', 'items', 'expenses'], () => (orderId && items?.length ? shelfForJob(orderId) : Promise.resolve(undefined)), [orderId, key], 600) ?? undefined;
 }
 
 /** «4.5 л», «1 шт.». */

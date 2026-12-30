@@ -20,6 +20,16 @@ export interface LineFigures {
   profit?: { fils: number; pct?: number };
 }
 
+/**
+ * v1.137 (the audit of 30/12, №22): how much a line loses — what it costs us over what the customer pays, both with VAT, as its card counts
+ * it; 0 — it does not, or not both are known. Given free on purpose (0 AED) or out of the job — not a loss to shout about.
+ */
+export function lineLoss(i: OrderItem): number {
+  if (i.kind === 'discount' || i.customerSupplied || i.costPriceFils === undefined || (i.kind !== 'part' && !i.outsource) || i.approvalState === 'declined' || i.approvalState === 'cancelled') return 0;
+  const gross = itemAmounts(i).gross;
+  return gross > 0 ? Math.max(0, itemCostPaid(i) - gross) : 0;
+}
+
 export function lineFigures(a: {
   kind: 'part' | 'labor';
   /** Work done outside: what we pay them is its cost (their VAT on top, v1.87). */

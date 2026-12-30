@@ -10,7 +10,7 @@ import { activeInvoice } from '../domain/invoice';
 import { itemTitle } from '../domain/items';
 import { isFirstQuote, shownQuote } from '../domain/wholeQuote';
 import type { Customer, Expense, Income, Invoice, ItemDecision, Media, Order, OrderItem, Payment, EstimateVersion, Settings, ToldBoss } from '../domain/types';
-import { ASK_V, bossText, clientText, isWash, waAutoOf, washText, workText, type BossEvent, type CarFace, type LineFace, type MoneySince, type WaAuto, type WaTarget, type WorkTrigger } from '../domain/waAuto';
+import { ASK_V, bossText, clientText, isWash, waAutoOf, washText, workText, type BossEvent, type CarFace, type LineFace, type MoneySince, type WaAuto, type WaTarget, type WorkTrigger, wayPicked } from '../domain/waAuto';
 import { fromNow, goesSelf, isRemind, modeOf, REMIND_OPS, ruleOf, SCAN_WAIT, withMode, type SelfGroup, type SelfMode, type SelfOp, type SelfRule } from '../domain/waSelf';
 import { COVER_SLOTS, coverOf } from './cover';
 import { expenseFilePdf, invoicePdf, quotationPdf, versionPdf } from './documents';
@@ -35,6 +35,7 @@ import { waStore } from './whatsapp';
 import { catSettled } from './expenseCats';
 import { remakeParts } from './waRemake';
 import { partsOfWay, withWords } from '../domain/docMessage';
+import { expenseCatName } from '../domain/expenseCats';
 
 /*
  * What the garage's WhatsApp says by itself (v0.79, the rules — domain/waAuto.ts): what happens here (a job in, the
@@ -570,13 +571,14 @@ async function expenseEvent(parts: Expense[], s: WaAuto, x: MoneySince & { full?
   const took = parts.some((p) => p.method === 'credit') ? (await db.creditPayments.where('expenseId').anyOf(parts.map((p) => p.id)).toArray()).filter((c) => c.voucherId && !c.voidedAt) : [];
   const ways = parts.flatMap((p) => {
     const fils = took.filter((c) => c.expenseId === p.id).reduce((n, c) => n + c.amountFils, 0);
-    return [...(fils ? [{ method: 'voucher', amount: fils }] : []), ...(p.amountFils > fils ? [{ method: p.method as string, amount: p.amountFils - fils }] : [])];
+    return [...(fils ? [{ method: 'voucher', amount: fils }] : []), ...(p.amountFils > fils ? [{ method: p.method as string, amount: p.amountFils - fils, ...(p.wayAsk ? { ask: true as const } : {}) }] : [])];
   });
   return {
     kind: 'expense',
     amount: parts.reduce((n, p) => n + p.amountFils, 0),
     method: ways.length === 1 ? ways[0].method : e.method,
-    category: cat ? (s.boss.lang === 'ru' ? cat.nameRu : cat.nameEn) : '',
+    ...(parts.length === 1 && e.wayAsk ? { wayAsk: true as const } : {}),
+    category: cat ? expenseCatName(cat, s.boss.lang) : '',
     vendor: await sellerName(e),
     note: e.note,
     car: vehicle ? { make: vehicle.make, model: vehicle.model, year: vehicle.year, plate: vehicle.plate } : undefined,
@@ -610,6 +612,8 @@ interface MoneyHint {
   again?: boolean;
   /** Put right just now, in what he is told (another device's message may have gone with what was before). */
   moved?: boolean;
+  /** v1.139: the way the paper did not say — picked now («Cash?» → «Cash»). */
+  way?: boolean;
 }
 interface MoneyFace {
   said: string;
@@ -693,7 +697,7 @@ async function moneyFace(kind: MoneyKind, recs: MoneyRec[], s: WaAuto): Promise<
   const x = r as Income;
   const customer = nameOf(x.customerId ? await db.customers.get(x.customerId) : undefined) || undefined;
   const cat = (await db.incomeCategories.toArray()).find((c) => c.code === x.category);
-  const what = [cat ? (s.boss.lang === 'ru' ? cat.nameRu : cat.nameEn) : '', x.note?.trim() ?? ''].filter(Boolean).join(' · ');
+  const what = [cat ? expenseCatName(cat, s.boss.lang) : '', x.note?.trim() ?? ''].filter(Boolean).join(' · ');
   return {
     ...base,
     day: x.date,
@@ -780,7 +784,15 @@ async function settleMoney(kind: MoneyKind, root: string, h: MoneyHint, made: nu
       continue;
     }
     const m = a.item.boss ?? a.item.told;
-    if (!m || m.said === now?.said) continue;
+    if (!m) continue;
+    if (now && m.said === now.said) {
+      // v1.139: only the way was picked — in place: the words he put right himself in the review stay.
+      if (!h.way) continue;
+      const e = await now.event({} as MoneySince);
+      const parts = a.item.parts.map((p) => ({ ...p, ...(p.text ? { text: wayPicked(p.text, e, s.boss.lang) } : {}), ...(p.caption ? { caption: wayPicked(p.caption, e, s.boss.lang) } : {}) }));
+      if (waAsks().some((x) => x.id === a.id)) editAsk(a.id, { ...a.item, parts });
+      continue;
+    }
     if (!now || now.told?.said === now.said) {
       if (!now) putAside(base, [a], []);
       forgetAsks([a.id]);
@@ -908,11 +920,11 @@ function moneyHeard(writes: LocalWrite[], s: WaAuto) {
       continue;
     }
     const was = w.was as unknown as MoneyRec;
-    const look = (x: MoneyRec) => [saidOf(kind, x), (x as Expense).note ?? '', (x as Expense).categoryId ?? '', (x as Expense).vehicleId ?? ''].join('|');
+    const look = (x: MoneyRec) => [saidOf(kind, x), (x as Expense).note ?? '', (x as Expense).categoryId ?? '', (x as Expense).vehicleId ?? '', (x as Expense).wayAsk ? '?' : ''].join('|');
     if (look(was) === look(r)) continue;
     const e = r as Expense;
     const before = was as Expense;
-    add(kind, rootOf(r), { ...(saidOf(kind, was) !== saidOf(kind, r) ? { moved: true } : {}), ...(kind === 'expense' && e.scanned && e.orderId && !before.orderId ? { job: true } : {}), ...(before.orderId && !e.orderId && goneOrders.has(before.orderId) ? { withJob: true } : {}) });
+    add(kind, rootOf(r), { ...(saidOf(kind, was) !== saidOf(kind, r) ? { moved: true } : {}), ...(!!before.wayAsk !== !!e.wayAsk ? { way: true } : {}), ...(kind === 'expense' && e.scanned && e.orderId && !before.orderId ? { job: true } : {}), ...(before.orderId && !e.orderId && goneOrders.has(before.orderId) ? { withJob: true } : {}) });
   }
   for (const { kind, root, h } of seen.values()) {
     const self = goesSelf(s, `boss.${kind}`);

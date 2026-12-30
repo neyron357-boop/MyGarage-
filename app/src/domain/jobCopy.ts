@@ -29,6 +29,28 @@ export function copyableDraft(order: Pick<Order, 'lineGroups'>, items: OrderItem
 }
 
 /**
+ * v1.139 (the audit of 30/12, №24): the car left with the job this one was copied from — both are of one visit, and a car handed over is not
+ * here for its second invoice either. A car that came again after that — here. A cancelled original says nothing (it often only gave way to
+ * its copy). `byId` — the originals up the chain (a copy of a copy).
+ */
+export function leftWithOriginal(copy: Pick<Order, 'id' | 'copyOf' | 'stage' | 'arrivedAt' | 'createdAt'>, byId: ReadonlyMap<string, Pick<Order, 'id' | 'copyOf' | 'stage' | 'arrivedAt' | 'deliveredAt' | 'closedAt' | 'stageChangedAt' | 'boardTab'>>): boolean {
+  if (copy.stage === 'booked') return false;
+  const came = copy.arrivedAt ?? copy.createdAt;
+  const been = new Set([copy.id]);
+  let up = copy.copyOf?.id;
+  while (up && !been.has(up)) {
+    been.add(up);
+    const o = byId.get(up);
+    if (!o) return false;
+    if ((o.stage === 'delivered' || o.stage === 'closed') && (came === o.arrivedAt || came <= (o.deliveredAt ?? o.closedAt ?? o.stageChangedAt))) return true;
+    // (said by hand: the car stayed — for its own copies too)
+    if (o.boardTab === 'here' && o.stage !== 'cancelled') return false;
+    up = o.copyOf?.id;
+  }
+  return false;
+}
+
+/**
  * One line for the copy: what it is (name, kind, quantity, price, VAT, its own discount, number, brand) and how it was bought
  * (supplier, cost, offers, where the purchase stands) — as a draft: not sent, not agreed, not done, no versions. Not its
  * photos and diagrams: they are the job's own (they go with it if it is deleted).
@@ -52,9 +74,15 @@ export function lineCopy(i: OrderItem, to: { orderId: string; id: string; at: st
     aiFind: _find,
     fitment: _fit,
     autoKind: _kind,
+    pricedAt: _priced,
     autoLabour: _auto,
+    // a new line is in no request: nothing could take «Магазин теперь просит» off it
+    shopNow: _shopNow,
     // v1.45: its group is the job's own (a group within the same job — services/lineGroups.ts puts it)
     group: _group,
+    // v1.140: what its line took off the shelf is that line's; only what the manager picked goes along — not taken yet
+    shelf,
+    shelfIds: _shelfIds,
     outsource,
     ...kept
   } = i;
@@ -68,6 +96,8 @@ export function lineCopy(i: OrderItem, to: { orderId: string; id: string; at: st
     position: to.position,
     createdAt: to.at,
   };
+  const picked = (shelf ?? []).flatMap(({ out: _out, costFils: _cost, ...u }) => (u.by === 'hand' ? [u] : []));
+  if (picked.length) Object.assign(copy, { shelf: picked, shelfIds: [...new Set(picked.flatMap((u) => (u.id ? [u.id] : [])))] });
   // Work done outside — who does it, not its payment (the expense is the job's it was paid on).
   if (outsource) copy.outsource = { ...(outsource.supplierId ? { supplierId: outsource.supplierId } : {}), state: outsource.state === 'back' ? 'back' : 'todo' };
   return copy;

@@ -1,3 +1,4 @@
+import { quoteOut } from './autopilot';
 import { isToSend, liveLines, unpriced } from './flow';
 import { activeInvoice, paidNet } from './invoice';
 import { isAwaitingClient } from './items';
@@ -84,8 +85,13 @@ export const TURN_OF: Record<StatusKind, Turn | undefined> = {
 /** The tab a reason puts a standing job in (another reason — where its facts put it). */
 const HOLD_TAB: Record<HoldReason, Turn | undefined> = { client: 'client', part: 'supplier', outside: 'mech', other: undefined };
 
-/** One threshold (the owner, 05/12: «один порог — 1 день»): waiting longer than a day since this wait began — red. */
+/** One threshold (the owner, 05/12: «один порог — 1 день»): waiting longer than a day since this wait began. */
 export const LATE_MS = 24 * 3600_000;
+/**
+ * v1.139 (the audit of 30/12, №40: two cars of three were red, and red said nothing): after a day red is only what is the garage's own to
+ * end now — a quote ready and not told. The rest keeps its days in grey; a day that was named and passed is red as before.
+ */
+const RED_AFTER_DAY: ReadonlySet<StatusKind> = new Set<StatusKind>(['tellPrice']);
 
 /**
  * Whether a customer is asked before the work (v1.52, the owner: «компании — без согласия, частные — устно, смета в
@@ -97,7 +103,7 @@ export function consentOf(c: Pick<Customer, 'type' | 'consent'> | undefined): Co
 }
 
 export interface StatusFacts {
-  order: Pick<Order, 'stage' | 'outcome' | 'arrivedAt' | 'createdAt' | 'stageChangedAt' | 'bookedFor' | 'boardTab' | 'hold' | 'deliveredAt' | 'closedAt' | 'asks' | 'waived'>;
+  order: Pick<Order, 'stage' | 'outcome' | 'arrivedAt' | 'createdAt' | 'stageChangedAt' | 'bookedFor' | 'boardTab' | 'hold' | 'deliveredAt' | 'closedAt' | 'asks' | 'waived'> & Partial<Pick<Order, 'quoteOptions' | 'lineGroups' | 'groupOn' | 'groupsSent' | 'groupsAre'>>;
   items: OrderItem[];
   invoices: Invoice[];
   payments: Payment[];
@@ -107,6 +113,8 @@ export interface StatusFacts {
   dueFils: number;
   /** Whether this customer is asked before the work (`consentOf`). */
   consent: Consent;
+  /** v1.139: a copy whose original was handed over — the car left with it (domain/jobCopy.ts `leftWithOriginal`). */
+  carLeft?: boolean;
   now: string;
 }
 
@@ -126,6 +134,8 @@ export interface JobStatus {
   hold?: Hold;
   /** Its tab on the board; none — not on the board (gone, closed). */
   tab?: TurnTab;
+  /** v1.139: not here because its original's car was handed over (nobody said it by hand). */
+  left?: boolean;
   /** A closed job: how it closed (v1.54, С7) — paid, let go without payment, paid to the owner; none — nothing was to be paid. */
   how?: ClosedHow;
 }
@@ -136,11 +146,14 @@ const billable = (i: OrderItem) => i.kind !== 'discount';
 const earliest = (xs: (string | undefined)[]) => xs.filter((x): x is string => !!x).sort()[0];
 const latest = (xs: (string | undefined)[]) => xs.filter((x): x is string => !!x).sort().at(-1);
 
+/** Gone with its original — unless said by hand that the car stayed. */
+const leftSo = (f: StatusFacts) => !!f.carLeft && f.order.stage !== 'booked' && f.order.boardTab !== 'here';
+
 /** What the job's facts say, before any hold. */
 function factStatus(f: StatusFacts): Omit<JobStatus, 'late' | 'hold' | 'tab' | 'turn'> {
   const { order: o, items } = f;
   const where: Where =
-    o.stage === 'delivered' || o.stage === 'closed' || o.stage === 'cancelled' ? 'gone' : o.stage === 'booked' || o.boardTab === 'request' ? 'away' : 'here';
+    o.stage === 'delivered' || o.stage === 'closed' || o.stage === 'cancelled' ? 'gone' : o.stage === 'booked' || o.boardTab === 'request' || leftSo(f) ? 'away' : 'here';
   const arrived = o.arrivedAt ?? o.createdAt;
   if (o.stage === 'cancelled') return { kind: 'cancelled', where, since: o.stageChangedAt };
   if (o.stage === 'closed') return { kind: 'closed', where, since: o.closedAt ?? o.stageChangedAt, how: closedHow(f) };
@@ -162,11 +175,11 @@ function factStatus(f: StatusFacts): Omit<JobStatus, 'late' | 'hold' | 'tab' | '
     const allAsked = noPrice.every((i) => asks.some((a) => a.items.includes(i.id)));
     const offered = noPrice.some((i) => i.offers?.some((x) => !x.na && (x.costFils ?? 0) > 0));
     if (allAsked && !offered)
-      return { kind: 'waitPrice', where, count: asks.filter((a) => a.replies?.length).length, of: new Set(asks.map((a) => a.supplierId)).size, since: earliest(asks.map((a) => a.at)) ?? arrived };
+      return { kind: 'waitPrice', where, count: new Set(asks.filter((a) => a.replies?.length).map((a) => a.supplierId)).size, of: new Set(asks.map((a) => a.supplierId)).size, since: earliest(asks.map((a) => a.at)) ?? arrived };
     return { kind: 'needPrice', where, count: noPrice.length, since: earliest(noPrice.map((i) => i.createdAt)) ?? arrived };
   }
   const toTell = live.filter(isToSend);
-  if (toTell.length && f.consent === 'ask') return { kind: 'tellPrice', where, count: toTell.length, since: latest(toTell.map((i) => i.createdAt)) ?? arrived };
+  if (toTell.length && f.consent === 'ask') return { kind: 'tellPrice', where, count: toTell.length, since: latest(toTell.map((i) => i.pricedAt ?? i.createdAt)) ?? arrived };
   const waiting = live.filter(isAwaitingClient);
   if (waiting.length) {
     const sent = earliest(f.versions.filter((v) => waiting.some((i) => i.lastVersionId === v.id)).map((v) => v.sentAt));
@@ -180,7 +193,7 @@ function factStatus(f: StatusFacts): Omit<JobStatus, 'late' | 'hold' | 'tab' | '
     return { kind: 'work', where, since: yes ?? earliest(doing.map((i) => i.createdAt)) ?? arrived };
   }
   // Nothing here yet: a car not come — its booking; one here — the mechanics look.
-  if (where === 'away') return { kind: 'coming', where, since: o.bookedFor ?? o.createdAt };
+  if (where === 'away' && !leftSo(f)) return { kind: 'coming', where, since: o.bookedFor ?? o.createdAt };
   return { kind: 'inspect', where, since: arrived };
 }
 
@@ -200,14 +213,24 @@ export function jobStatus(f: StatusFacts): JobStatus {
   const hold = onBoard && f.order.hold && f.order.hold.on === s.kind ? f.order.hold : undefined;
   const today = f.now.slice(0, 10);
   const late = hold
-    ? hold.until
-      ? hold.until < today
-      : hoursOf(hold.at, f.now) >= LATE_MS
+    ? !!hold.until && hold.until < today
     : s.kind === 'coming'
       ? !!f.order.bookedFor && f.order.bookedFor < f.now
-      : onBoard && hoursOf(s.since, f.now) >= LATE_MS;
-  const tab: TurnTab | undefined = !onBoard ? undefined : s.where === 'away' ? 'away' : ((hold && HOLD_TAB[hold.reason]) ?? turn);
-  return { ...s, turn, late, hold, tab };
+      : (f.order.stage === 'booked' && !!f.order.bookedFor && f.order.bookedFor < f.now) ||
+        // (options or groups with the customer: told — it is their answer we wait for)
+        (onBoard && !leftSo(f) && RED_AFTER_DAY.has(s.kind) && !quoteOut(f.order, f.items) && hoursOf(s.since, f.now) >= LATE_MS);
+  // (a copy whose car left, its invoice not paid: the customer owes it — under «Клиент», not among the cars gone)
+  const tab: TurnTab | undefined = !onBoard ? undefined : s.where === 'away' && !(s.kind === 'waitPay' && leftSo(f)) ? 'away' : ((hold && HOLD_TAB[hold.reason]) ?? turn);
+  return { ...s, turn, late, hold, tab, ...(s.where === 'away' && leftSo(f) ? { left: true } : {}) };
+}
+
+/** Every line priced, the customer not told: a quote ready to go (v1.139, №6) — not one that is said to stand. */
+export const quoteReady = (s: JobStatus): boolean => s.kind === 'tellPrice' && !s.hold;
+
+/** Those ready first, each part in the order it came (the same list when there is nothing to move). */
+export function readyFirst<T>(list: T[], ready: (x: T) => boolean): T[] {
+  const first = list.filter(ready);
+  return first.length && first.length < list.length ? [...first, ...list.filter((x) => !ready(x))] : list;
 }
 
 /** The moment a status is counted from, a hold's own when there is one. */

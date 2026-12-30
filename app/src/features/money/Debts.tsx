@@ -48,6 +48,7 @@ import { VoucherList, VoucherOffer, VoucherTaken } from './Vouchers';
 import { ExpenseOwedTo, LenderSheet } from './OwedTo';
 import { SignField, type SignFieldHandle } from './PaidSign';
 import { StatementSheet } from './Statement';
+import { expenseCatName } from '../../domain/expenseCats';
 
 /*
  * Who owes whom (v0.20): the customers' debts as one card per customer — the board's "Debts" and "Money → Debts"
@@ -371,7 +372,7 @@ function useCategoryName(cats?: ExpenseCategory[]) {
   const lang = useLang();
   return (id: string) => {
     const c = cats?.find((x) => x.id === id);
-    return c ? (lang === 'ru' ? c.nameRu : c.nameEn) : t('ledger.out');
+    return c ? expenseCatName(c, lang) : t('ledger.out');
   };
 }
 

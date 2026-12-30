@@ -66,6 +66,8 @@ export interface WaAuto {
     on: boolean;
     personal: boolean;
     groups: boolean;
+    /** v1.140: the language the AI writes notes and things to do in — the garage's one, not of the device that happened to read the chat. */
+    lang: Lang;
   };
   /** The boss: what happens to the money, as it happens. */
   boss: {
@@ -136,7 +138,7 @@ export const WA_AUTO: WaAuto = {
   work: { on: true, lang: 'en', checkin: false, agreed: true, done: false, complaint: true, lines: true, mechanics: true, notes: true, photos: true },
   client: { on: true, lang: 'en', driver: true, mileage: true, lines: true, complaint: false, photos: 1, done: false },
   chats: { notes: true, place: true },
-  todo: { on: true, personal: true, groups: true },
+  todo: { on: true, personal: true, groups: true, lang: 'ru' },
   boss: { on: true, lang: 'en', estimate: true, invoice: true, payment: true, income: true, expense: true, pdf: true, photo: true, daily: true },
   wash: { on: true, words: WASH_WORDS, caption: 'CAR WASH', plate: false, read: true, markup: 10 },
   ask: { gapSec: 8, max: 15, read: true, prices: 'price', vat: 'net', prefer: 'oem', turnMin: 20, noDays: 7, v: ASK_V },
@@ -158,6 +160,7 @@ export function waAutoOf(kept?: Deep<WaAuto> | null): WaAuto {
     ask: { ...WA_AUTO.ask, ...k.ask },
     self: waSelfOf(k.self as Partial<WaSelf> | undefined),
   } as WaAuto;
+  if (out.todo.lang !== 'en') out.todo.lang = 'ru';
   out.wash.words = (out.wash.words ?? []).map((w) => w.trim()).filter(Boolean);
   if (!out.wash.words.length) out.wash.words = WASH_WORDS;
   out.wash.markup = Number.isFinite(Number(out.wash.markup)) ? Math.min(500, Math.max(0, Math.round(Number(out.wash.markup)))) : WA_AUTO.wash.markup;
@@ -278,9 +281,25 @@ export type BossEvent =
   | { kind: 'invoice'; number: string; car: CarFace; customer: string; total: number; jobNumber: number; was?: number }
   | ({ kind: 'payment'; amount: number; method: string; car?: CarFace; customer: string; jobNumber?: number; due?: number } & MoneySince)
   | ({ kind: 'income'; amount: number; method: string; what: string; customer?: string; debt: boolean } & MoneySince)
-  | ({ kind: 'expense'; amount: number; method: string; category: string; vendor?: string; note?: string; car?: CarFace; jobNumber?: number; parts?: { method: string; amount: number }[]; customer?: string; lines?: { name: string; qty?: number }[]; /** v1.110: a person (v1.111: or another supplier, for the shop) paid it with his own money — what is still to be returned to him. */ owed?: { name: string; fils: number } } & MoneySince);
+  | ({ kind: 'expense'; amount: number; method: string; /** The paper did not say the way (v1.138): said as a question. */ wayAsk?: true; category: string; vendor?: string; note?: string; car?: CarFace; jobNumber?: number; parts?: { method: string; amount: number; /** Its way not said by the paper. */ ask?: true }[]; customer?: string; lines?: { name: string; qty?: number }[]; /** v1.110: a person (v1.111: or another supplier, for the shop) paid it with his own money — what is still to be returned to him. */ owed?: { name: string; fils: number } } & MoneySince);
 
 const EMOJI: Record<BossEvent['kind'], string> = { estimate: '📋', invoice: '🧾', payment: '💵', income: '💵', expense: '💸' };
+
+/** The boss's message with the ways as the expense has them now (v1.139): «Cash?» → «Cash» once picked, back with «Отменить» — in its first line, the rest untouched. */
+export function wayPicked(text: string, e: BossEvent, lang: Lang): string {
+  if (e.kind !== 'expense') return text;
+  const names = W[lang].method as Record<string, string>;
+  const [head, ...rest] = text.split('\n');
+  let line = head;
+  for (const p of e.parts?.length ? e.parts : [{ method: e.method, ask: e.wayAsk }]) {
+    const word = names[p.method] ?? p.method;
+    const at = line.lastIndexOf(word);
+    if (at < 0) continue;
+    const after = line.slice(at + word.length).replace(/^\?/, '');
+    line = line.slice(0, at + word.length) + (p.ask ? '?' : '') + after;
+  }
+  return [line, ...rest].join('\n');
+}
 
 /** A line to the boss for what just happened — amounts with VAT, as the garage's money book has them. */
 export function bossText(e: BossEvent, lang: Lang): string {
@@ -310,7 +329,7 @@ export function bossText(e: BossEvent, lang: Lang): string {
       return [`${EMOJI.income} *${e.debt ? w.debt : w.income}* · ${sum(e, e.debt ? w.changedPay : w.changedExp, e.debt ? w.gone.payment : w.gone.income)} · ${way(e.method)}${on(e)}`, e.customer ? `${w.customer}: ${e.customer}` : '', e.debt ? '' : e.what].filter(Boolean).join('\n');
     case 'expense':
       return [
-        `${EMOJI.expense} *${w.expense}* · ${sum(e, w.changedExp, w.gone.expense)} · ${e.parts?.length ? e.parts.map((p) => `${way(p.method)} ${money(p.amount)}`).join(' + ') : way(e.method)}${on(e)}`,
+        `${EMOJI.expense} *${w.expense}* · ${sum(e, w.changedExp, w.gone.expense)} · ${e.parts?.length ? e.parts.map((p) => `${way(p.method)}${p.ask ? '?' : ''} ${money(p.amount)}`).join(' + ') : way(e.method) + (e.wayAsk ? '?' : '')}${on(e)}`,
         [e.category, e.vendor].filter(Boolean).join(' · '),
         e.owed ? w.owed(e.owed.name, money(e.owed.fils)) : '',
         e.note?.trim() ? e.note.trim() : '',

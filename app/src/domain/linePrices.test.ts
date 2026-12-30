@@ -85,3 +85,23 @@ describe('labour and services', () => {
     expect(['DOOR HANDLE REPAIR WITH LABOUR', 'LABOURER', 'CHANGE OIL', 'ЗАМЕНА МАСЛА'].some(isLabourCharge)).toBe(false);
   });
 });
+
+describe('v1.140 (№44): one work under several names', () => {
+  it('the engine’s oil change however it is written — one of the places, the most used; gear and brake oil — their own', () => {
+    const lines = [
+      ...Array.from({ length: 4 }, (_, i) => line('any', 'Change oil & filter', 20_000, `2026-11-1${i}`)),
+      ...Array.from({ length: 2 }, (_, i) => line('any', 'Oil change', 15_000, `2026-11-1${i}`)),
+      line('any', 'Change oil / filter', 18_000, '2026-11-01'),
+      line('any', 'Gear oil change', 25_000, '2026-11-01'),
+      line('any', 'Brake oil change', 9_000, '2026-11-01'),
+    ];
+    const s = buildSuggestions(lines, jobs, [], ctx);
+    expect(s.service.top.filter((t) => /OIL/.test(t)).sort()).toEqual(['BRAKE OIL CHANGE', 'CHANGE OIL & FILTER', 'GEAR OIL CHANGE']);
+    expect(s.service.list.has('OIL CHANGE')).toBe(true);
+    // thousands of titles of the imported history — at once (it was seconds: every title against every other)
+    const many = Array.from({ length: 4000 }, (_, i) => line('any', `Repair kind ${i.toString(36)}x`, 5_000, '2026-11-01'));
+    const t = performance.now();
+    expect(buildSuggestions(many, jobs, [], ctx).service.top).toHaveLength(12);
+    expect(performance.now() - t).toBeLessThan(2000);
+  });
+});

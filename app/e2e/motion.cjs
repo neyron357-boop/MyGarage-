@@ -654,6 +654,8 @@ const check = (name, ok, detail) => {
   check('double tap on "Issue invoice": one invoice, no false error', issue.invoices === 1 && issue.notes.length === 0, issue);
   await mainBtn('Оплата').click();
   await page.waitForTimeout(900);
+  // (v1.138: the car stays — «Выдать» is the next step here)
+  await page.locator('.mantine-Modal-content [data-pay-leave]').last().tap();
   await twoTaps(page.locator('.mantine-Modal-content [data-pay-save]').last(), 90);
   await page.waitForTimeout(1400);
   const paid = { hash: await page.evaluate(() => location.hash), ...(await facts()) };

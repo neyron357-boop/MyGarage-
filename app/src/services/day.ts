@@ -30,7 +30,7 @@ export interface Day {
 }
 
 /** The tables «Сегодня» is made of. */
-export const DAY_TABLES = ['orders', 'items', 'versions', 'payments', 'invoices', 'debts', 'incidents', 'customers', 'vehicles', 'suppliers', 'reminders', 'todos', 'news', 'settings', 'historyInvoices'];
+export const DAY_TABLES = ['orders', 'items', 'versions', 'payments', 'invoices', 'debts', 'incidents', 'customers', 'vehicles', 'suppliers', 'reminders', 'todos', 'news', 'settings', 'historyInvoices', 'incomes'];
 
 async function read(now: string): Promise<Day> {
   const orders = await db.orders.where('stage').noneOf(['closed', 'cancelled']).toArray();

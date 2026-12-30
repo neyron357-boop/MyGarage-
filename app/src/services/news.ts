@@ -27,6 +27,8 @@ export interface NewsItem {
   url?: string;
   /** v1.82: what is kept of the body until it is seen (the body quotes a customer — their words are not); none — the body. */
   kept?: string;
+  /** v1.136: the matter it is of (a job's prices): one notification on the phone, the next news of it in place of the one before. */
+  tag?: string;
   /** v1.82: what it is, when the kind says less (a request already priced, a booking made of a chat). */
   about?: 'quote' | 'booking';
 }
@@ -135,7 +137,7 @@ export async function tellNews(kind: NewsKind, item: NewsItem, { here: show = tr
   // (`here: false` — its job is on this screen: seen as it comes)
   await keepNews(kind, item, visible && !show).catch(() => undefined);
   if (visible && show) here.forEach((f) => f(item));
-  const body = { key: item.key, title: item.title, ...(item.body ? { body: item.body } : {}), url: item.url ?? '#/', except: visible };
+  const body = { key: item.key, title: item.title, ...(item.body ? { body: item.body } : {}), url: item.url ?? '#/', ...(item.tag ? { tag: item.tag } : {}), except: visible };
   try {
     if (transport) await transport(body);
     else {

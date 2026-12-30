@@ -50,17 +50,17 @@ describe('v1.134: a part’s rough price out of the garage’s history', () => {
 
   it('sold on another job: the markup taken off; the refused, the customer’s own — not', () => {
     const car = { make: 'Toyota', model: 'Camry' };
-    expect(soldPoint(item({ unitPriceFils: 27_000, approvalState: 'approved' }), car, '2026-11-01', 3500)?.costFils).toBe(20_000);
+    expect(soldPoint(item({ unitPriceFils: 27_000, approvalState: 'approved' }), car, '2026-11-01', { partMarkup: [3500, 3500, 3500] })?.costFils).toBe(20_000);
     // a draft's price is nobody's yet — a rough one taken there must not feed the next
-    expect(soldPoint(item({ unitPriceFils: 27_000 }), car, '', 3500)).toBeUndefined();
-    expect(soldPoint(item({ unitPriceFils: 27_000, approvalState: 'declined' }), car, '', 3500)).toBeUndefined();
-    expect(soldPoint(item({ unitPriceFils: 27_000, approvalState: 'approved', customerSupplied: true }), car, '', 3500)).toBeUndefined();
+    expect(soldPoint(item({ unitPriceFils: 27_000 }), car, '', { partMarkup: [3500, 3500, 3500] })).toBeUndefined();
+    expect(soldPoint(item({ unitPriceFils: 27_000, approvalState: 'declined' }), car, '', { partMarkup: [3500, 3500, 3500] })).toBeUndefined();
+    expect(soldPoint(item({ unitPriceFils: 27_000, approvalState: 'approved', customerSupplied: true }), car, '', { partMarkup: [3500, 3500, 3500] })).toBeUndefined();
   });
 
   it('to the customer by the markup, to five dirhams, with the quantity and VAT', () => {
-    const s = { defaultMarkupBp: 3500, vatRateBp: 500, pricesIncludeVat: false };
+    const s = { vatRateBp: 500, pricesIncludeVat: false };
     const r = { costFils: 20_100, loFils: 18_000, hiFils: 22_000 };
-    expect(roughSale(item({ qty: 2 }), r, s)).toEqual({ entered: 27_000, lo: 24_500, hi: 29_500, grossFils: 56_700 });
+    expect(roughSale(item({ qty: 2 }), r, s)).toEqual({ entered: 22_000, lo: 20_000, hi: 24_000, grossFils: 46_200 });
   });
 
   it('only a draft part with nothing on it asks for one', () => {

@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import { db } from '../db/db';
 import { onTables } from '../db/onTables';
-import { dayLong, dubaiDate, dubaiTime, formatDate, monthWord, nowIso, whenParts } from '../domain/dates';
+import { dayLong, dubaiDate, dubaiTime, formatDate, monthSpan, nowIso, whenParts } from '../domain/dates';
 import { itemTitle } from '../domain/items';
 import { shortAed } from '../domain/money';
 import type { StatusKind } from '../domain/jobStatus';
@@ -387,7 +387,7 @@ export function ownWords(s: ZamStory, day: Day, t: TFunction, lang: Lang, now = 
   if (s.key === 'calls') return { head: t('zam.own.calls', { count: s.tasks.length }), say: t('zam.own.callsSay') };
   if (s.key === 'statements') {
     const names = [...new Set(s.tasks.map((d) => whoName(customerOf(day, d))).filter(Boolean))];
-    return { head: t('zam.own.statements', { count: s.tasks.length }), say: t('zam.own.statementsSay', { month: monthWord(x?.month ?? dubaiDate(now).slice(0, 7), lang, now), list: names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '') }) };
+    return { head: t('zam.own.statements', { count: s.tasks.length }), say: t('zam.own.statementsSay', { month: monthSpan(s.tasks.flatMap((y) => y.from ?? []).sort()[0], s.tasks.map((y) => y.month ?? '').sort().at(-1) || dubaiDate(now).slice(0, 7), lang, now), list: names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '') }) };
   }
   // news first when it is what weighs most
   if (s.news.length && !s.tasks.some((y) => y.kind === s.lead)) {

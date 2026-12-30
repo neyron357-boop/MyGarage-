@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
 import { VERSION } from './config.mjs';
 import { DIRS, httpError } from './store.mjs';
+import { createUploads } from './uploads.mjs';
 import { withAsker } from './ai.mjs';
 import { createScanner } from './scanner.mjs';
 import { createMyReply } from './myReply.mjs';
@@ -29,6 +30,8 @@ import { createMyReply } from './myReply.mjs';
  *   POST /api/claim/release {key, tried?} — its AI did not answer: the work let go for any device's next pass (v1.86)
  *   GET  /api/ai/status, POST /api/ai/vin {vin}, /api/ai/part-name {name, make, model, year}, /api/ai/detail {detail, part, make, model, year},
  *        /api/ai/receipt {image, light?}  — the garage's AI (v0.48, ai.mjs; the part-number search — gone, v0.85)
+ *        /api/ai/day-video {steps}        — the gist of each money for the owner's video: a title, a sentence (v1.142)
+ *        /api/ai/story-voice {lines}      — its words said by Gemini's voice, one WAV (v1.142)
  *        /api/ai/trust {day, kinds}       — how the AI's work was taken: taken · undone · edited by kind (v1.48)
  *        /api/ai/answer {lines, texts}   — a customer's answer read (v1.49; the reply drafted for them — gone, v1.56.7; its route, v1.86)
  *        /api/ai/labour {parts, work}, /api/ai/reply {text, quote, asks}, /api/ai/roles {chats} — v0.86, light models
@@ -218,7 +221,11 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
    * Each part goes on the end of the file being made (`<id>.<variant>.upload`); a part not where the file ends — 409 with
    * what is here (`have`: the device goes on from there); the last one — the file kept as a whole one is (hash, place).
    */
+  const takePart = createUploads();
+  /** Files just made whole of their parts: part's path → its size, place, when. */
+  const kept = new Map();
   async function putPart(req, res, url, id, variant) {
+    for (const [k, v] of kept) if (Date.now() - v.t > 10 * 60_000) kept.delete(k);
     const type = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 100);
     const at = Number(url.searchParams.get('at'));
     const total = Number(url.searchParams.get('total'));
@@ -227,36 +234,30 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
     const dir = path.join(store.dataDir, DIRS.tmp);
     fs.mkdirSync(dir, { recursive: true });
     const part = path.join(dir, `${id}.${variant}.upload`);
-    const have = fs.existsSync(part) ? fs.statSync(part).size : 0;
-    if (at === 0) fs.rmSync(part, { force: true });
-    else if (have !== at) {
-      req.resume();
-      return send(res, 409, { ok: false, error: 'part out of place', have });
-    }
-    let size = 0;
-    await pipeline(
-      req,
-      async function* (source) {
-        for await (const chunk of source) {
-          size += chunk.length;
-          if (at + size > total) throw httpError(413, 'part too large');
-          yield chunk;
+    const got = await takePart(part, req, {
+      at,
+      total,
+      whole: async () => {
+        const h = crypto.createHash('sha256');
+        await pipeline(fs.createReadStream(part), async function (source) {
+          for await (const chunk of source) h.update(chunk);
+        });
+        try {
+          const rel = store.keepFile(id, variant, type, part, total, h.digest('hex'));
+          kept.set(part, { total, rel, t: Date.now() });
+          return rel;
+        } finally {
+          fs.rmSync(part, { force: true });
         }
       },
-      fs.createWriteStream(part, { flags: 'a' }),
-    );
-    const now = at + size;
-    if (now < total) return send(res, 200, { ok: true, partial: true, have: now });
-    const h = crypto.createHash('sha256');
-    await pipeline(fs.createReadStream(part), async function (source) {
-      for await (const chunk of source) h.update(chunk);
     });
-    try {
-      const rel = store.keepFile(id, variant, type, part, total, h.digest('hex'));
-      return send(res, 200, { ok: true, size: total, path: rel });
-    } finally {
-      fs.rmSync(part, { force: true });
-    }
+    if (got.done) return send(res, 200, { ok: true, size: total, path: got.done });
+    if (!got.moved) return send(res, 200, { ok: true, partial: true, have: got.have, exact: true });
+    // The last part came and its answer was lost on the way: the file is here, it is not asked for again.
+    const was = got.have === 0 ? kept.get(part) : null;
+    if (was && was.total === total && Date.now() - was.t < 10 * 60_000) return send(res, 200, { ok: true, size: total, path: was.rel });
+    // `exact` (v1.141.1): nobody else writes this file — the device may go on from any byte of it.
+    return send(res, 409, { ok: false, error: 'part out of place', have: got.have, exact: true });
   }
 
   /**
@@ -389,6 +390,13 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       const body = await readJson(req, 8 * 1024);
       ai.allow(device.id);
       return send(res, 200, { audio: await ai.speech({ text: body.text, lang: body.lang }) });
+    }
+    // v1.142: the owner's video — the gist of each money told, and the whole of it said aloud. Asked again with the same words (the line
+    // lost, the tunnel's own limit), it is the same sound: kept a while (ai.mjs, `briefly`).
+    if (req.method === 'POST' && (parts[2] === 'day-video' || parts[2] === 'story-voice')) {
+      const body = await readJson(req, 128 * 1024);
+      ai.allow(device.id);
+      return send(res, 200, parts[2] === 'day-video' ? await ai.dayVideo(body) : await ai.storyVoice(body));
     }
     // v1.79: a shelf of the standing stock off its photo (~2400 px) — the stocktaking, the boxes that came.
     if (req.method === 'POST' && parts[2] === 'shelf') {
@@ -647,7 +655,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
 
       // Notifications (v0.74, push.mjs): the device's subscription, the plan the app made, a test.
       if (parts[0] === 'api' && parts[1] === 'push' && parts.length === 3 && push) {
-        if (req.method === 'GET' && parts[2] === 'key') return send(res, 200, { ok: true, key: push.publicKey(), subscribed: push.subscribed(device.id) });
+        if (req.method === 'GET' && parts[2] === 'key') return send(res, 200, { ok: true, key: push.publicKey(), subscribed: push.subscribed(device.id), v: push.version });
         if (req.method === 'POST') {
           const body = await readJson(req, 2 * 1024 * 1024);
           if (parts[2] === 'subscribe') {

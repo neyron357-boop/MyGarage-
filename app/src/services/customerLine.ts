@@ -12,6 +12,7 @@ const carOf = (b: OrderBundle, now: string): LineCar => ({
   vehicleId: b.vehicle.id,
   name: [b.vehicle.make, b.vehicle.model].filter(Boolean).join(' ') || `№${b.order.number}`,
   status: statusOf(b, now),
+  ...(b.vehicle.plate?.number ? { plate: b.vehicle.plate } : {}),
   bookedFor: b.order.bookedFor,
 });
 

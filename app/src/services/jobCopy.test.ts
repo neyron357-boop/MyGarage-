@@ -131,6 +131,8 @@ describe('v1.17: a job’s copy', () => {
 describe('v1.17: what a line keeps', () => {
   const line = (x: Partial<OrderItem>): OrderItem => ({ id: 'i1', orderId: 'o1', kind: 'part', block: 'A', qty: 2, unit: 'pcs', unitPriceFils: 10000, vatRateBp: 500, approvalState: 'approved', done: true, createdAt: '2026-11-01T08:00:00.000Z', ...x });
   it('a draft of its own: not sent, agreed or done; not the job’s photos; work done outside — who, not its payment', () => {
+    // (v1.138: what the shop asks now is not copied — the new line is in no request)
+    expect(lineCopy(line({ shopNow: { fils: 200, was: 180, offer: 'x', supplierId: 's', at: '2026-11-02T08:00:00.000Z' } }), { orderId: 'o2', id: 'i2', at: '2026-11-30T08:00:00.000Z', position: 3 }).shopNow).toBeUndefined();
     const c = lineCopy(line({ lastVersionId: 'v1', introducedInVersionId: 'v1', doneAt: '2026-11-02T08:00:00.000Z', mediaIds: ['m1'], diagramIds: ['d1'], lineOff: { pctBp: 1000 }, outsource: { supplierId: 's9', state: 'back', expenseId: 'e1', sentAt: 'x' } }), { orderId: 'o2', id: 'i2', at: '2026-11-30T08:00:00.000Z', position: 3 });
     expect(c).toMatchObject({ id: 'i2', orderId: 'o2', approvalState: 'draft', done: false, position: 3, qty: 2, unitPriceFils: 10000, lineOff: { pctBp: 1000 }, outsource: { supplierId: 's9', state: 'back' } });
     for (const k of ['lastVersionId', 'introducedInVersionId', 'doneAt', 'mediaIds', 'diagramIds'] as const) expect(c[k]).toBeUndefined();

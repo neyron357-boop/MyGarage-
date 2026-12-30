@@ -1,10 +1,10 @@
 import { ActionIcon, Group, Menu } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconAlarm, IconBell, IconCheck, IconChecklist, IconChevronDown, IconCircleCheckFilled, IconClockPause, IconDots, IconEraser, IconMessages, IconPencil, IconPlus, IconRefresh, IconSettings, IconTrash } from '@tabler/icons-react';
+import { IconAlarm, IconBell, IconCheck, IconChecklist, IconChecks, IconChevronDown, IconCircleCheckFilled, IconClockPause, IconDots, IconEraser, IconMessages, IconPencil, IconPlus, IconRefresh, IconSettings, IconTrash } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { dubaiTime, nowIso } from '../../domain/dates';
+import { dubaiDate, dubaiTime, nowIso } from '../../domain/dates';
 import type { Todo } from '../../domain/types';
 import { oldTodos, sessionDeck, wholeList, type ZamStory } from '../../domain/zam';
 import { aiOn } from '../../services/ai';
@@ -163,14 +163,30 @@ export function TodoPage() {
       {day && stories.map((s) => <DayRow key={s.key} s={s} day={day} now={z.now} open={open === s.key} onOpen={setOpen} act={act} onMenu={onMenu} hide={hide} />)}
     </List>
   );
-  const group = (key: 'now' | 'wait', n: number, body: ReactNode) => (
-    <section data-day-group={key}>
-      <div className="group-title">
-        {t(`todo.group.${key}`)} <span className="count">{n}</span>
-      </div>
-      {body}
-    </section>
-  );
+  // v1.138: ticked in a row anyway — the chats' things of these rows, today's (not the job's facts, not answers owed) in one tap.
+  // (put off, or of another day — they come back at their time, not ticked with the rest)
+  const today = dubaiDate(z.now);
+  const ahead = new Set((day?.todos ?? NONE).filter((x) => x.day && x.day > today).map((x) => x.id));
+  const todosOf = (stories: ZamStory[]) => stories.flatMap((s) => s.tasks.filter((x) => x.kind === 'todo' && !backAt(x.key) && !(x.todoId && ahead.has(x.todoId))));
+  const group = (key: 'now' | 'wait', n: number, all: ZamStory[], body: ReactNode) => {
+    const things = todosOf(all);
+    return (
+      <section data-day-group={key}>
+        <div className="day-group-head">
+          <div className="group-title">
+            {t(`todo.group.${key}`)} <span className="count">{n}</span>
+          </div>
+          {things.length > 2 && (
+            <button type="button" className="day-all-done tap" onClick={() => (things.forEach((x) => hide(x.key)), act.finishAll(things))} data-day-done-all={things.length}>
+              <IconChecks size={18} stroke={2} aria-hidden />
+              {t('todo.doneAll', { n: things.length })}
+            </button>
+          )}
+        </div>
+        {body}
+      </section>
+    );
+  };
   const few = allWait || wait.length <= WAIT_ROWS + 1 ? wait : wait.slice(0, WAIT_ROWS);
   return (
     <>
@@ -214,13 +230,14 @@ export function TodoPage() {
         }
       />
       <div className="day-page" data-todo-page data-two={(now.length > 0 && wait.length > 0) || undefined}>
-        {now.length > 0 && group('now', now.length, rows(now))}
+        {now.length > 0 && group('now', now.length, now, rows(now))}
         {(wait.length > 0 || done.length > 0) && (
           <div className="day-rest">
             {wait.length > 0 &&
               group(
                 'wait',
                 wait.length,
+                few,
                 <>
                   {rows(few)}
                   {few.length < wait.length && (

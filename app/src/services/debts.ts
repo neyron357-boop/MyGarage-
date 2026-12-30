@@ -10,6 +10,7 @@ import { settleIfPaid } from './money';
 import { logEvent } from './orders';
 import { signPaid } from './paidSign';
 import { oneAtATime } from './serial';
+import { wholeTable } from './tableCache';
 
 /*
  * Who owes whom (v0.20).
@@ -53,8 +54,9 @@ async function customerGone(customerId: string): Promise<{ gone: Order[]; invoic
 async function allGone(): Promise<{ gone: Order[]; invoices: Map<string, Invoice[]>; payments: Map<string, Payment[]> }> {
   const [ids, invoices, payments] = await Promise.all([
     db.orders.where('stage').anyOf('delivered', 'closed').primaryKeys() as Promise<string[]>,
-    db.invoices.toArray().then(groupBy),
-    db.payments.toArray().then(groupBy),
+    // (v1.136: the day asks for them after every change of a job — the two tables are read again only when they changed)
+    wholeTable(db.invoices).then(groupBy),
+    wholeTable(db.payments).then(groupBy),
   ]);
   const maybe = ids.filter((id) => {
     const inv = invoices.get(id) ?? [];
@@ -103,6 +105,9 @@ export async function loadHistoryDebts(customerId?: string): Promise<{ customer:
     return dues.length ? [{ customer: c, dues }] : [];
   });
 }
+
+/** The tables the customers' debts are read from. */
+export const DEBTOR_TABLES = ['orders', 'items', 'invoices', 'payments', 'customers', 'vehicles', 'debts', 'historyInvoices', 'incomes'];
 
 /** The debts as one card per customer, whoever owes most first (with the invoices from before the app, v0.47). */
 export async function loadDebtors(): Promise<Debtor[]> {

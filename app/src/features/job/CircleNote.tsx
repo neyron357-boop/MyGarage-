@@ -134,8 +134,11 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     canvas.current = c;
   }
 
+  /** Each opening and closing counts (v1.135.1): a camera that comes after its circle was closed is let go, never left on. */
+  const opening = useRef(0);
   const cleanup = () => {
     const x = r.current;
+    opening.current++;
     cancelAnimationFrame(x.raf);
     cancelAnimationFrame(x.zRamp);
     if (x.vfc !== undefined) x.video?.cancelVideoFrameCallback?.(x.vfc);
@@ -327,6 +330,7 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
   const start = useCallback(async () => {
     if (phaseNow.current !== 'off') return;
     const x = r.current;
+    const mine = ++opening.current;
     x.send = false;
     x.chunks = [];
     x.facing = 'environment';
@@ -341,13 +345,14 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
         .getUserMedia({ video: camera('environment'), audio: VOICE })
         .catch(() => navigator.mediaDevices.getUserMedia({ video: camera('environment'), audio: false }));
     } catch {
+      if (mine !== opening.current) return;
       cleanup();
       haptic('error');
       notifications.show({ color: 'red', message: t('notes.circleNoCam') });
       return;
     }
     // × or «Назад» while the camera was asked: nothing more.
-    if ((phaseNow.current as Phase) !== 'warming') {
+    if (mine !== opening.current) {
       stream.getTracks().forEach((tr) => tr.stop());
       return;
     }
@@ -368,7 +373,7 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
       const tick = () => (v.videoWidth > 0 && v.readyState >= 2) || performance.now() > until ? resolve() : requestAnimationFrame(tick);
       tick();
     });
-    if ((phaseNow.current as Phase) !== 'warming') return;
+    if (mine !== opening.current) return;
     cancelAnimationFrame(x.raf);
     if (x.vfc !== undefined) v.cancelVideoFrameCallback?.(x.vfc);
     readZoom(stream.getVideoTracks()[0]);
@@ -427,9 +432,11 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
     const x = r.current;
     if (!x.stream || !x.video) return;
     const next: Facing = x.facing === 'environment' ? 'user' : 'environment';
+    const mine = opening.current;
     haptic('light');
     try {
       const s = await navigator.mediaDevices.getUserMedia({ video: camera(next), audio: false });
+      if (mine !== opening.current) return s.getTracks().forEach((tr) => tr.stop());
       const [track] = s.getVideoTracks();
       for (const old of x.stream.getVideoTracks()) {
         old.stop();
@@ -438,6 +445,7 @@ function useCircleRecorder(onDone: (r: Recorded) => void) {
       x.stream.addTrack(track);
       x.video.srcObject = new MediaStream([track]);
       await x.video.play().catch(() => undefined);
+      if (mine !== opening.current) return;
       x.facing = next;
       readZoom(track);
       x.heard = x.asked = performance.now();

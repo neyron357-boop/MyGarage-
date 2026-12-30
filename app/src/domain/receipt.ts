@@ -1,4 +1,4 @@
-import { dubaiDate } from './dates';
+import { daysBetween, dubaiDate } from './dates';
 import { lineName } from './items';
 import { partKey } from './partsVocab';
 import { CAR_MAKES, carWordsOf, partName, partSimilarity } from './partMatch';
@@ -208,7 +208,7 @@ export function receiptExpense(read: ReceiptRead, today = dubaiDate()): ReceiptE
   const method: ExpenseMethod = /card/.test(pm) ? 'card' : /transfer|bank/.test(pm) ? 'transfer' : /credit|unpaid|due/.test(pm) ? 'credit' : 'cash';
   const { date, sure: dateSure } = receiptDate(read, today);
   // The paper's number; its positions are kept apart (v0.77: `items` → `Expense.lines`, a list in the sheet).
-  const note = read.invoiceNo ? `#${String(read.invoiceNo).trim().slice(0, 20)}` : '';
+  const note = read.invoiceNo ? `#${String(read.invoiceNo).trim().slice(0, 40)}` : '';
   return {
     ok: total > 0 && read.isReceipt !== false && (read.confidence ?? 1) >= 0.4,
     amountFils: total,
@@ -452,15 +452,29 @@ export function guessJob(ranked: JobScore[]): JobGuess | undefined {
 /*
  * The same paper twice (v1.18.3, stress audit 30/11, Д8: one receipt photographed again — a second expense, the money
  * counted twice): the same day and the same sum, and nothing that says it is another paper — its printed number differs, or
- * both name a seller and the names differ.
+ * both name a seller and the names differ. v1.136 (the audit 30/12, №25: one paper recorded twice, its day read differently): another
+ * day too, when the number, the sum and the seller are all the same — a day misread or the paper photographed again later.
  */
+/** How far apart the days of the same paper may be read. */
+export const TWIN_DAYS = 180;
 const paperNo = (note?: string) => /#\s*([A-Za-z0-9-]+)/.exec(note ?? '')?.[1]?.toLowerCase();
+/** The whole number as printed («INV/1041», «2026/0145»): `paperNo` ends at its first separator. */
+const printedNo = (note?: string) => (/#\s*([^·\n]+)/.exec(note ?? '')?.[1] ?? '').trim().toLowerCase();
+/** One number, whatever separates its parts; words written after it by hand («#A-1042 paid by Ali») are not of it. A digit or two say
+ * little: a shop's book starts again. */
+function sameNumber(x: string, y: string): boolean {
+  const flat = (v: string) => v.replace(/[^a-z0-9]+/g, '');
+  const [short, long] = x.length <= y.length ? [x, y] : [y, x];
+  if (short.replace(/\D/g, '').length < 3) return false;
+  return flat(short) === flat(long) || (long.startsWith(short) && /^[\s,;][^\d]*$/.test(long.slice(short.length)));
+}
 const sellerKeyOf = (v?: string) => (v ?? '').toLowerCase().replace(/[^a-z0-9؀-ۿЀ-ӿ]+/g, '');
 export function sameReceipt(a: { date: string; amountFils: number; vendor?: string; note?: string }, b: { date: string; amountFils: number; vendor?: string; note?: string }): boolean {
-  if (a.date !== b.date || a.amountFils !== b.amountFils || !(a.amountFils > 0)) return false;
+  if (a.amountFils !== b.amountFils || !(a.amountFils > 0)) return false;
   const [na, nb] = [paperNo(a.note), paperNo(b.note)];
-  if (na && nb) return na === nb;
   const [va, vb] = [sellerKeyOf(a.vendor), sellerKeyOf(b.vendor)];
-  if (va && vb) return va === vb || va.includes(vb) || vb.includes(va);
-  return true;
+  const sameSeller = va && vb ? va === vb || va.includes(vb) || vb.includes(va) : undefined;
+  if (a.date !== b.date) return sameSeller === true && sameNumber(printedNo(a.note), printedNo(b.note)) && Math.abs(daysBetween(a.date, b.date)) <= TWIN_DAYS;
+  if (na && nb) return na === nb;
+  return sameSeller ?? true;
 }

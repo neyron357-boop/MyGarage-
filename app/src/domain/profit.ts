@@ -2,7 +2,8 @@ import { dubaiDate, shiftDay } from './dates';
 import { liveLines } from './flow';
 import { activeInvoice } from './invoice';
 import { itemAmounts, itemCostPaid } from './items';
-import type { Expense, ExpenseCategory, Invoice, Order, OrderItem } from './types';
+import { shelfCost } from './shelf';
+import type { Expense, ExpenseCategory, Invoice, Order, OrderItem, ShelfRole } from './types';
 
 /** Every sum with VAT (v0.22, the user's decision): money as the customer pays it and as the garage pays out. */
 export interface Profit {
@@ -15,6 +16,8 @@ export interface Profit {
   parts: number;
   /** What the work done outside cost — once too (v1.116): a line's price and the expense that paid it are one bill (`matchBills`). */
   outside: number;
+  /** v1.140: oil and filters off the garage's own shelf (domain/shelf.ts) — with `stockPaid` paid for when bought: in `stock`, not here. */
+  shelf: number;
   /** The job's other expenses, as paid. */
   expenses: number;
   /** Everything that went out for the job: parts, work outside, expenses. */
@@ -96,6 +99,10 @@ interface CostInput extends CostCategories {
   expenses: JobExpense[];
   refundFils?: number;
   stockPaid?: boolean;
+  /** What the shelf's products cost today, for the uses that went before their cost was kept. */
+  shelfCosts?: ReadonlyMap<string, number>;
+  /** What of the shelf's kinds the job's receipts bought (services/jobReceipts.ts). */
+  bought?: ReadonlySet<ShelfRole>;
 }
 
 /** A sum the same but for a dirham of rounding. */
@@ -203,6 +210,7 @@ function costSides(input: CostInput) {
     outsideLines,
     pool: expenses.filter((e) => !isParts(e)),
     reserved: liveLines(input.items).flatMap((i) => (i.outsource?.expenseId && !linked.has(i.outsource.expenseId) ? [i.outsource.expenseId] : [])),
+    shelf: sum(counted, (i) => shelfCost(i, input.shelfCosts, input.bought)),
     stock: input.stockPaid ? sum(partLines, (i) => itemCostPaid(i) - boughtCost(i)) : 0,
   };
 }
@@ -235,20 +243,22 @@ export function jobProfit(
   const forWork = (e: JobExpense) => isOutside(e) || c.reserved.includes(e.id);
   const outside = sum(c.outsideLines, (i) => bills.get(i.id)?.amountFils ?? itemCostPaid(i)) + sum(rest.filter(forWork), (e) => e.amountFils);
   const expenses = sum(rest.filter((e) => !forWork(e)), (e) => e.amountFils);
-  const spent = parts + outside + expenses;
+  const shelf = input.stockPaid ? 0 : c.shelf;
+  const spent = parts + outside + shelf + expenses;
   return {
     revenue,
     parts,
     outside,
+    shelf,
     expenses,
     spent,
     profit: revenue - spent,
-    known: c.counted.some((i) => i.costPriceFils !== undefined) || c.partsPaid > 0 || outside > 0 || expenses > 0,
+    known: c.counted.some((i) => i.costPriceFils !== undefined) || c.partsPaid > 0 || outside > 0 || expenses > 0 || shelf > 0,
     partsBeyond: parts - c.partsLines,
     bills,
     covered,
-    stock: c.stock,
-    noCost: c.counted.filter((i) => i.costPriceFils === undefined && (i.kind === 'part' ? !c.partsPaid && i.qty > (i.fromStock?.qty ?? 0) : !!i.outsource && !bills.has(i.id) && !rest.some(isOutside))).length,
+    stock: c.stock + (input.stockPaid ? c.shelf : 0),
+    noCost: c.counted.filter((i) => i.costPriceFils === undefined && !shelfCost(i, input.shelfCosts) && (i.kind === 'part' ? !c.partsPaid && i.qty > (i.fromStock?.qty ?? 0) : !!i.outsource && !bills.has(i.id) && !rest.some(isOutside))).length,
   };
 }
 

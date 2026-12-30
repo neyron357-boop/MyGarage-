@@ -1,11 +1,15 @@
 import { Button, Group, Stack, Text } from '@mantine/core';
+import { useEffect, useState } from 'react';
+import { orderLocked } from '../../domain/orderLock';
 import { useTranslation } from 'react-i18next';
 import { isToSend, isUnconfirmed, jobLines, liveLines } from '../../domain/flow';
 import { dubaiDate } from '../../domain/dates';
-import { amendingInvoice, chooseInvoiceType } from '../../domain/invoice';
+import { roundChoices } from '../../domain/discount';
+import { amendingInvoice, chooseInvoiceType, paidNet } from '../../domain/invoice';
 import { isAwaitingClient, itemAmounts, itemTitle } from '../../domain/items';
 import { jobDay } from '../../domain/jobDay';
 import { isApart } from '../../domain/lineGroups';
+import { lineLoss } from '../../domain/lineFigures';
 import { extraTwins, lineTwins } from '../../domain/lineTwins';
 import { LineCheckList, useLineCheck } from './LineCheck';
 import { formatAed } from '../../domain/money';
@@ -37,11 +41,29 @@ export function invoiceToBe(b: Pick<OrderBundle, 'items'>) {
   };
 }
 
-export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
+/**
+ * v1.138 (the audit of 30/12, №5: an invoice rounded by hand after it was out — opened again, a discount, saved): the sum picked in the
+ * window, for these very lines — another sum of theirs (a line in or out, a price), and it is no more picked. Written only by «Выписать»
+ * (`quickInvoice` `total`): the window closed leaves nothing on the job.
+ */
+export function useRoundTotal(b: Pick<OrderBundle, 'items' | 'order'> | null | undefined, opened: boolean) {
+  const key = b && opened ? `${b.order.id}:${invoiceToBe(b).sum.gross}` : '';
+  const [picked, setPicked] = useState<{ key: string; to: number }>();
+  useEffect(() => {
+    if (!opened) setPicked(undefined);
+  }, [opened]);
+  const total = key && picked?.key === key ? picked.to : undefined;
+  return { total, onTotal: (to?: number) => setPicked(to === undefined ? undefined : { key, to }) };
+}
+
+export function InvoiceConfirmBody({ b, day, onDay, total, onTotal, agreeing, onAddTrn }: {
   b: OrderBundle;
   /** The invoice's day (empty — not offered). */
   day: string;
   onDay: (day: string) => void;
+  /** «Округлить» (`useRoundTotal`). */
+  total?: number;
+  onTotal: (to?: number) => void;
   /** On «Цена»: the lines not sent yet are agreed in person on the way — said. */
   agreeing?: boolean;
   /** «Добавить TRN» for a company without one (where the customer's card can be opened). */
@@ -76,6 +98,12 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
   // v1.106 (the owner's note №105): the rest of what the rules and the garage's AI found in the lines (the same line twice — above).
   const check = useLineCheck(b);
   const issues = check.issues.filter((x) => x.kind !== 'twice');
+  // v1.137 (the audit of 30/12, №22): sold under their cost — the last look before the invoice.
+  // v1.138: down to a round sum by a tap — not while a line waits for the customer (the discount does not count it yet).
+  // (nor on a locked job: its discount is not changed)
+  const rounds = orderLocked(b.order) || live.some(isAwaitingClient) ? [] : roundChoices(sum.gross, Math.max(0, paidNet(b.payments)));
+  const off = total === undefined ? 0 : sum.gross - total;
+  const losses = invoiceLinesShown.filter((i) => lineLoss(i) > 0);
   return (
     <>
       {issues.length > 0 && (
@@ -113,6 +141,11 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
           {t('job.freeLines', { names: freeLines.map((i) => itemTitle(i, lang)).join(', ') })}
         </Text>
       )}
+      {losses.length > 0 && (
+        <Text size="sm" c="red.7" fw={600} mb="xs" data-invoice-loss>
+          {t('job.belowCost', { names: losses.map((i) => itemTitle(i, docLang)).join(', '), sum: formatAed(losses.reduce((n, i) => n + lineLoss(i), 0), lang) })}
+        </Text>
+      )}
       {agreeing && toAgree > 0 && (
         <Text size="sm" c="dimmed" mb="xs" data-agree-on-done>
           {t('job.agreeOnDone', { count: toAgree })}
@@ -134,13 +167,13 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
         </Group>
       )}
       {/* What goes on it (v1.18.5, stress audit В6: the window said only the sum): up to six lines, «ещё N». */}
-      <Stack gap={2} mt="sm" data-invoice-lines>
+      <Stack gap={2} mt="sm" ta="left" data-invoice-lines>
         {invoiceLinesShown.slice(0, 6).map((i) => (
           <Group key={i.id} justify="space-between" wrap="nowrap" gap="sm">
             <Text size="sm" lineClamp={1}>
               {itemTitle(i, docLang)}
             </Text>
-            <Text size="sm" className="tnum" style={{ flexShrink: 0 }}>
+            <Text size="sm" className="tnum" c={lineLoss(i) ? 'red.7' : undefined} style={{ flexShrink: 0 }}>
               {formatAed(itemAmounts(i).gross, lang)}
             </Text>
           </Group>
@@ -153,8 +186,13 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
       </Stack>
       <Group mt="sm" justify="space-between" wrap="nowrap" gap="sm">
         <Text fw={700} fz={20} ta="left" component="div">
-          <Money fils={sum.gross} display />
-          {was && was.totalFils !== sum.gross && (
+          <Money fils={total ?? sum.gross} display />
+          {off > 0 && (
+            <Text size="sm" fw={400} c="dimmed" data-invoice-off>
+              {t('job.roundOff', { sum: formatAed(off, lang) })}
+            </Text>
+          )}
+          {was && was.totalFils !== (total ?? sum.gross) && (
             <Text size="sm" fw={400} c="dimmed" data-invoice-was>
               {t('job.invoiceWas', { amount: formatAed(was.totalFils, lang) })}
             </Text>
@@ -163,6 +201,15 @@ export function InvoiceConfirmBody({ b, day, onDay, agreeing, onAddTrn }: {
         {/* Its day (v0.53): today, or an earlier one — not before the job's own. */}
         {day && <DayPill value={day} min={was && dubaiDate(was.issuedAt) < jobDay(b.order) ? dubaiDate(was.issuedAt) : jobDay(b.order)} onChange={onDay} label={t('invoice.day')} />}
       </Group>
+      {rounds.length > 0 && (
+        <div className="chip-row" role="group" aria-label={t('price.round')} style={{ marginTop: 10 }} data-invoice-round>
+          {rounds.map((to) => (
+            <button key={to} type="button" className="chip tnum" data-active={total === to} aria-pressed={total === to} onClick={() => (haptic('light'), onTotal(total === to ? undefined : to))}>
+              {formatAed(to, lang)}
+            </button>
+          ))}
+        </div>
+      )}
       {/* v1.79: what the invoice takes off the standing stock — the oil and the filters, how much is left after; a tap — another */}
       <ShelfOutBlock orderId={b.order.id} items={b.items} lineIds={new Set(invoiceLinesShown.map((i) => i.id))} />
     </>

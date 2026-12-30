@@ -1,12 +1,11 @@
 import { canonicalMake } from './carCatalog';
 import { lineName } from './items';
-import { withMarkup } from './money';
+import { salePrice, type SaleSettings } from './markup';
 import { carOfLine, partWithoutCar } from './papers';
 import { carWordsOf, partName, partSimilarity } from './partMatch';
 import { pnKeys, samePn } from './partNumbers';
 import { catalogueCar } from './stockCars';
 import type { OrderItem, StockPart } from './types';
-import { enteredPrice, priceFromEntered, vatModeOf } from './vat';
 
 /*
  * The garage's own stock (v1.24, the owner: «у нас в наличии есть несколько готовых автозапчастей и их нужно продавать. Мне нужно
@@ -198,7 +197,7 @@ export function stockPatch(
   part: Pick<StockPart, 'id' | 'costFils' | 'supplierId' | 'partNumber' | 'brand'>,
   take: number,
   at: string,
-  s: { defaultMarkupBp: number; vatRateBp: number; pricesIncludeVat: boolean },
+  s: SaleSettings,
 ): Partial<OrderItem> {
   const patch: Partial<OrderItem> = { fromStock: { id: part.id, qty: take, at }, costAi: undefined, costBy: undefined, costFrom: undefined };
   if (part.costFils !== undefined) {
@@ -207,9 +206,7 @@ export function stockPatch(
     patch.supplierId = part.supplierId;
     const byApp = (item.costFrom?.price !== undefined && item.unitPriceFils === item.costFrom.price) || (item.costBy?.price !== undefined && item.unitPriceFils === item.costBy.price);
     if (item.approvalState === 'draft' && (!item.unitPriceFils || byApp)) {
-      const rate = item.vatRateBp || s.vatRateBp;
-      const mode = vatModeOf(item, s.pricesIncludeVat);
-      Object.assign(patch, priceFromEntered(enteredPrice({ unitPriceFils: withMarkup(part.costFils, s.defaultMarkupBp) }, rate, mode), rate, mode));
+      Object.assign(patch, salePrice(part.costFils, item, s));
     }
   }
   if (!item.partNumber?.trim() && part.partNumber) patch.partNumber = part.partNumber;

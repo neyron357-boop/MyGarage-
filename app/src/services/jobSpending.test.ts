@@ -13,6 +13,8 @@ import { checkIn, deleteJob, loadOrderBundle } from './orders';
 import { closeReturn, createReturn, payOutsource } from './parts';
 import { loadReportRecords, reportFor } from './report';
 import { ensureSeed } from './seed';
+import { amendInvoice } from './flow';
+import { addShelfProduct, countShelf, restockShelf, setLineShelf, shelfForJob, shelfLefts, shelfProducts } from './shelf';
 
 /*
  * v1.116: a car's profit is one figure — «Прибыль» on the job, its row on «Инвойсы», the owner's check — whatever its costs were written as.
@@ -134,5 +136,82 @@ describe('one profit of one car', () => {
     const s = await loadJobSpending(o.id);
     const check = ownerCheckOf({ items: b.items, ...s, categoryName: () => 'x', profit: job.profit, partsBeyond: job.partsBeyond, bills: job.bills, covered: job.covered, docLang: 'en', beyondName: 'parts', vatRateBp: 500 });
     expect(check.sale.gross - check.buy.gross).toBe(job.profit);
+  });
+});
+
+describe('v1.140 (№27): oil off the garage’s own shelf', () => {
+  it('on the job — a cost, at the price it went at; in the report — said beside, not taken off a second time', async () => {
+    at('2027-02-03');
+    const oil = await addShelfProduct({ name: 'SAMPLELUBE ULTRA 5W-30 4L', role: 'engineOil', costFils: 2000 });
+    await countShelf(oil.id, 20);
+    const o = await car('33333');
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'ENGINE OIL CHANGE', unitPriceFils: 20_000 });
+    expect((await onJob(o.id)).known).toBe(false);
+    const inv = await quickInvoice(o.id, { shelf: true });
+    await addPayment(o.id, { kind: 'payment', method: 'cash', amountFils: inv.totalFils });
+    await db.stock.update(oil.id, { costFils: 9000 });
+    const [job, row] = [await onJob(o.id), await inReport(o.id)];
+    expect([job.shelf, job.spent, job.profit, job.known]).toEqual([8400, 8400, 21_000 - 8400, true]);
+    expect([row.parts, row.other, row.profit, row.stock]).toEqual([0, 0, 21_000, 8400]);
+    const b = (await loadOrderBundle(o.id))!;
+    const check = ownerCheckOf({ items: b.items, expenses: [], categoryName: () => '', profit: job.profit, partsBeyond: 0, shelf: { fils: job.shelf, name: 'Shelf' }, docLang: 'en', beyondName: '', vatRateBp: 500 });
+    expect(check.extra).toEqual([{ name: 'Shelf', buy: { net: 8000, vat: 400, gross: 8400 } }]);
+  });
+  it('a receipt of the job put onto the shelf: the job pays for what it took, the can is the shelf’s', async () => {
+    at('2027-02-03');
+    const oil = await addShelfProduct({ name: 'SAMPLELUBE ULTRA 5W-30 4L', role: 'engineOil' });
+    const o = await car('44444');
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'ENGINE OIL CHANGE', unitPriceFils: 20_000 });
+    const e = await spend('2027-02-03', 'parts', 210, { orderId: o.id, vatFils: 1000 });
+    expect((await onJob(o.id)).parts).toBe(21_000);
+    // eight litres at 20.00 of it — 168.00 with VAT — onto the shelf
+    await restockShelf(oil.id, 8, { expenseId: e.id, costFils: 2000 });
+    expect((await onJob(o.id)).parts).toBe(4_200);
+    expect((await shelfForJob(o.id))?.plan).toHaveLength(1);
+    await quickInvoice(o.id, { shelf: true });
+    const job = await onJob(o.id);
+    expect([job.parts, job.shelf]).toEqual([4_200, 8_400]);
+  });
+  const oilJob = async (plate: string, more: { costFils?: number } = { costFils: 2000 }) => {
+    at('2027-02-03');
+    const oil = await addShelfProduct({ name: 'SAMPLELUBE ULTRA 5W-30 4L', role: 'engineOil', ...more });
+    await countShelf(oil.id, 20);
+    const o = await car(plate);
+    const line = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'ENGINE OIL CHANGE', unitPriceFils: 20_000 });
+    return { oil, o, line };
+  };
+  const can = { lines: [{ name: 'SAMPLELUBE ENGINE OIL 5W-30 4L', qty: 1 }], vatFils: 400 };
+  it('the invoice opened for changes and issued again, the litres put right — the price it went at stays', async () => {
+    const { oil, o, line } = await oilJob('55555');
+    await quickInvoice(o.id, { shelf: true });
+    await db.stock.update(oil.id, { costFils: 9000 });
+    await amendInvoice(o.id);
+    at('2027-02-05');
+    await quickInvoice(o.id, { shelf: true });
+    expect((await onJob(o.id)).shelf).toBe(8_400);
+    await setLineShelf(line.id, 'engineOil', { id: oil.id, qty: 5 });
+    expect((await onJob(o.id)).shelf).toBe(10_500);
+  });
+  it('the oil on a receipt of the car alone — not off the shelf as well', async () => {
+    const a = await oilJob('55551');
+    await spend('2027-02-03', 'parts', 84, { vehicleId: a.o.vehicleId, ...can });
+    expect((await shelfForJob(a.o.id))?.plan ?? []).toEqual([]);
+  });
+  it('the oil on a receipt recorded after «Готово» — one can is one cost', async () => {
+    const b = await oilJob('55552');
+    await quickInvoice(b.o.id, { shelf: true });
+    expect((await onJob(b.o.id)).spent).toBe(8_400);
+    await spend('2027-02-03', 'parts', 84, { orderId: b.o.id, ...can });
+    expect([(await onJob(b.o.id)).parts, (await onJob(b.o.id)).shelf]).toEqual([8_400, 0]);
+  });
+  it('a copy of the job has not taken the oil; a can wholly on the shelf leaves nothing on the job', async () => {
+    const { o, oil } = await oilJob('55553');
+    await quickInvoice(o.id, { shelf: true });
+    const copy = await duplicateJob(o.id);
+    expect((await onJob(copy.id)).shelf).toBe(0);
+    expect((await shelfLefts(await shelfProducts())).get(oil.id)).toBe(16);
+    const e = await spend('2027-02-03', 'parts', 89.51, { orderId: copy.id, vatFils: 426 });
+    await restockShelf(oil.id, 4, { expenseId: e.id, costFils: 2131 });
+    expect((await onJob(copy.id)).parts).toBe(0);
   });
 });

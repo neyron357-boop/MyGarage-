@@ -283,8 +283,8 @@ export function WaAutoPage() {
   const { s } = data;
   const can = (o: SelfOp) => canBeSelf(s, o, data.groups.map((c) => c.waGroup!.chat));
   const save = <K extends Section>(section: K, patch: Partial<WaAuto[K]>) => void run(() => saveWaAuto(section, patch));
-  const langRow = (section: 'work' | 'client' | 'boss', value: Lang) => (
-    <FormRow label={t('wa.auto.lang')}>
+  const langRow = (section: 'work' | 'client' | 'boss' | 'todo', value: Lang, label = t('wa.auto.lang')) => (
+    <FormRow label={label}>
       {/* Русский first, as the language switch of «Оформление» (Р11). */}
       <Chips value={value} options={[{ v: 'ru', label: 'Русский' }, { v: 'en', label: 'English' }]} onChange={(v) => save(section, { lang: v })} mark={`${section}-lang`} />
     </FormRow>
@@ -472,6 +472,8 @@ export function WaAutoPage() {
 
         {tab === 'read' && (
           <>
+            {/* v1.140 (the audit of 30/12, №35): one language of what the AI writes, whichever device reads */}
+            <RowGroup>{langRow('todo', s.todo.lang, t('wa.auto.aiLang'))}</RowGroup>
             {/* v1.12, v1.80: the work group's talk into the jobs' notes; the mechanics' photos of the new oil — the oil change on the car's job */}
             <RowGroup title={t('wa.auto.work')}>
               <On label={t('wa.auto.workNotes')} value={s.work.notes} onChange={(v) => save('work', { notes: v })} mark="work-notes" />

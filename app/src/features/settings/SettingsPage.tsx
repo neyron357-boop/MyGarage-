@@ -55,6 +55,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db, uid } from '../../db/db';
 import { dubaiDate, formatDateTime } from '../../domain/dates';
+import { MARKUP_STEPS } from '../../domain/markup';
 import { formatAed } from '../../domain/money';
 import { incomeCategoryName, KEPT_INCOME } from '../../domain/incomeCategories';
 import type { Employee, ExpenseCategory, IncomeCategory, JobTemplate, Settings, TemplateItem } from '../../domain/types';
@@ -82,6 +83,7 @@ import { ListsTab } from './ListsTab';
 import { ServicesTab } from './ServicesTab';
 import { LabourTab } from './LabourTab';
 import { EaglecartImportCard, EaglecartUndoRow } from './EaglecartImport';
+import { expenseCatName } from '../../domain/expenseCats';
 
 function Card({ title, description, children }: { title: ReactNode; description?: ReactNode; children: ReactNode }) {
   return (
@@ -263,7 +265,22 @@ function RulesTab({ s }: { s: Settings }) {
       <Card title={t('settings.pricing')} description={t('settings.pricingHint')}>
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <NumberInput label={t('settings.vatRate')} suffix=" %" decimalScale={2} value={v.vatRateBp / 100} onChange={(x) => set({ vatRateBp: Math.round(Number(x) * 100) })} />
-          <NumberInput label={t('settings.markup')} suffix=" %" value={v.defaultMarkupBp / 100} onChange={(x) => set({ defaultMarkupBp: Math.round(Number(x) * 100) })} />
+          {/* v1.137: a part's markup by its cost, three steps (domain/markup.ts); work outside — the one it was. */}
+          {([0, 1, 2] as const).map((k) => (
+            <NumberInput
+              key={k}
+              label={t('settings.markupStep', { of: t(`settings.markupOf.${k}`) })}
+              suffix=" %"
+              min={0}
+              value={(v.partMarkup ?? MARKUP_STEPS)[k] / 100}
+              onChange={(x) => {
+                const next = [...(v.partMarkup ?? MARKUP_STEPS)] as [number, number, number];
+                next[k] = Math.max(0, Math.round(Number(x) * 100)) || 0;
+                set({ partMarkup: next });
+              }}
+            />
+          ))}
+          <NumberInput label={t('settings.markup')} suffix=" %" min={0} value={v.defaultMarkupBp / 100} onChange={(x) => set({ defaultMarkupBp: Math.round(Number(x) * 100) })} />
           {/* No «Нормо-час» (v1.69, PC audit Р1): nothing counted with it — labour is priced by «Оплата труда». The switch at
               the right, as everywhere in the app (Р5: it stood left of its words). */}
           <Switch labelPosition="left" className="switch-row switch-low" label={t('settings.pricesIncludeVat')} checked={v.pricesIncludeVat} onChange={(e) => set({ pricesIncludeVat: e.currentTarget.checked })} />
@@ -477,7 +494,7 @@ function CategoriesTab() {
                 })()}
               </ThemeIcon>
             }
-            title={lang === 'ru' ? c.nameRu : c.nameEn}
+            title={expenseCatName(c, lang)}
             // v1.107: made by the garage's AI off the expenses' words — renamed or switched off here like any other.
             right={c.ai ? <AiMark size={20} label={t('ai.byAi')} /> : undefined}
             subtitle={c.monthlyLimitFils ? `${t('settings.monthlyLimit')}: ${formatAed(c.monthlyLimitFils)}` : t('settings.noLimit')}

@@ -1,3 +1,5 @@
+import { moveWords, shiftWords } from './closingWords';
+import type { ClosingShift } from '../../domain/closingMoves';
 import { ActionIcon, Box, Button, Group, Modal, Stack, Text, TextInput, ThemeIcon, UnstyledButton } from '@mantine/core';
 import { BossSend } from './BossSend';
 import { DayReportButton } from './DayReport';
@@ -17,7 +19,7 @@ import type { ExpenseCategory, ExpenseMethod } from '../../domain/types';
 import { companyDebtOf, debtPaymentHistory, debtPaymentParts } from '../../services/debts';
 import { debtReceiptPdf, receiptPdf, viewPdf } from '../../services/documents';
 import { canSplitExpense, removeEntry, restoreEntry, updateEntry, type EntryPatch } from '../../services/entries';
-import { loadLedger, setOpeningBalances, updateExpense, updateIncome, type Links } from '../../services/ledger';
+import { linkSplit, loadLedger, setOpeningBalances, updateExpense, updateIncome, type Links } from '../../services/ledger';
 import { proofIndex } from '../../services/proofs';
 import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PlateLine, PlateText, SearchField, undoToast } from '../../ui/components';
 import { DayPill, MonthField } from '../../ui/DateFields';
@@ -36,6 +38,7 @@ import { LinkPicker } from './LinkPicker';
 import { ExpenseOwedTo, OwedName } from './OwedTo';
 import { PaidSignLine } from './PaidSign';
 import { ExpenseSeller } from './ExpenseSeller';
+import { MoneyTrailBlock } from './MoneyTrail';
 import { Proofs } from './Proofs';
 import { VoucherOffer, VoucherUses } from './Vouchers';
 import { EntryWritten } from './WrittenAt';
@@ -43,6 +46,7 @@ import { SalaryEntryBlock, salaryLabel } from './Salaries';
 import { SheetFor } from '../../ui/lazy';
 import { ShelfIntake } from '../parts/ShelfIntake';
 import { receiptSeen } from '../../domain/shelfRead';
+import { expenseCatName } from '../../domain/expenseCats';
 
 type KindFilter = 'all' | 'in' | 'out';
 
@@ -62,7 +66,7 @@ export function useCategoryLabel(cats: ExpenseCategory[] | undefined) {
       if (e.source === 'closing') return t('ledger.cat.closing');
       if (e.source === 'movement') return t(`cashReason.${e.category}`);
       const c = cats?.find((x) => x.id === e.category);
-      return c ? (lang === 'ru' ? c.nameRu : c.nameEn) : t('ledger.out');
+      return c ? expenseCatName(c, lang) : t('ledger.out');
     },
     [t, lang, income, cats],
   );
@@ -293,21 +297,25 @@ export function EntryDetails({
   const signedFils = entry.kind === 'in' ? entry.amountFils : -entry.amountFils;
   // Every change says what it did, with «Отменить» back to what it was (v0.99, audit Ф19): a dirty finger on «Карта»
   // while scrolling moved the money out of the cash, and «Сохранено» did not say so.
+  // …and a day counted already: how its difference moved (v1.140, the audit of 30/12, №28).
+  const withShift = (words: string, shifts: ClosingShift[] | undefined) => [words, ...shiftWords(t, shifts)].join(' · ');
   const undoable = (words: string, back: () => Promise<unknown>) => undoToast(words, t('common.undo'), () => void run(back));
   const change = (patch: EntryPatch) =>
     run(async () => {
-      await updateEntry(ref, patch);
-      if (patch.method) undoable(t('ledger.changedWay', { way: wayLabel(t, patch.method, entry.source === 'payment' ? 'in' : entry.kind) }), () => updateEntry(ref, { method: entry.method ?? 'cash' }));
-      else if (patch.date) undoable(t('ledger.changedDay', { day: formatDate(patch.date) }), () => updateEntry(ref, { date: entry.date }));
+      const moved = await updateEntry(ref, patch);
+      if (patch.method) undoable(withShift(t('ledger.changedWay', { way: wayLabel(t, patch.method, entry.source === 'payment' ? 'in' : entry.kind) }), moved), () => updateEntry(ref, { method: entry.method ?? 'cash', ...(entry.wayAsk ? { wayAsk: true as const } : {}) }));
+      else if (patch.date) undoable(withShift(t('ledger.changedDay', { day: formatDate(patch.date) }), moved), () => updateEntry(ref, { date: entry.date }));
     });
   const linkTo = (l: Links) =>
     entry.source === 'income' ? updateIncome(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId }) : updateExpense(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId });
   // Moved to another job or let go of it — with «Отменить» (v1.18.3, audit Д13: one tap moved an expense, nothing said).
   // (A likely job picked from the chips under it — a choice in sight, «Отвязать» beside it: no toast over the receipt's card.)
+  // (v1.138: paid in parts — the likely job is of the whole purchase, every part of it)
   const relink = (l: Links, quiet = false) =>
     run(async () => {
       const was: Links = { orderId: entry.orderId, vehicleId: entry.vehicleId, customerId: entry.customerId };
-      await linkTo(l);
+      if (quiet && entry.source === 'expense' && entry.splitId) await linkSplit(entry.id, l);
+      else await linkTo(l);
       if (!quiet) undoable(t(l.orderId || l.vehicleId || l.customerId ? 'ledger.changedLink' : 'ledger.unlinked'), () => linkTo(was));
     });
   const remove = () =>
@@ -315,8 +323,33 @@ export function EntryDetails({
       const removed = await removeEntry(ref);
       onClose();
       haptic('light');
-      undoToast(t('ledger.removed'), t('common.undo'), () => void restoreEntry(removed));
+      undoToast(withShift(t('ledger.removed'), removed.shifts), t('common.undo'), () => void restoreEntry(removed));
     });
+  /** Its sheet right after the photo (the likely jobs are given): the way and the jobs go first. */
+  const receipt = !!suggest;
+  const wayNode = wayable && (
+          // A job's refund leaves the card account (no "it does not reduce the card" note under it): passed as money in.
+          <PursePicker value={entry.wayAsk ? undefined : (entry.method ?? 'cash')} onChange={(method) => !splitting && (method !== entry.method || entry.wayAsk) && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} cheque={chequeOk} parts={splitting} onParts={splittable ? setWays : undefined} />
+        );
+  const splitNode = splitting && <SplitExpense id={entry.id} amountFils={entry.amountFils} method={entry.method ?? 'cash'} ways={splitting} onDone={() => setWays(undefined)} />;
+  const jobsNode = relinkable && !!suggest?.length && (
+    <div className="chip-row" aria-label={t('ledger.otherJobs')} data-suggest-jobs>
+      {suggest.map((s) => (
+        <button
+          key={s.orderId}
+          type="button"
+          className="chip"
+          aria-pressed={entry.orderId === s.orderId}
+          data-active={entry.orderId === s.orderId}
+          // (a second tap — off it again)
+          onClick={() => relink(entry.orderId === s.orderId ? {} : { orderId: s.orderId, vehicleId: s.vehicleId, customerId: s.customerId }, true)}
+        >
+          №{s.number}
+          {s.car && <span className="chip-note">{s.car}</span>}
+        </button>
+      ))}
+    </div>
+  );
   return (
     // Whom it was paid to is said once (Л18: «Al Futtaim Parts» in the title and again in the sheet's own row). v1.111 (№127): the shop
     // when another one paid for it.
@@ -329,11 +362,11 @@ export function EntryDetails({
               onCancel={() => setPricing(false)}
               onSave={(amountFils) =>
                 run(async () => {
-                  await updateEntry(ref, { amountFils });
+                  const moved = await updateEntry(ref, { amountFils });
                   haptic('light');
                   setPricing(false);
                   // v1.18.3, audit Д9: a new sum — with «Отменить», as the day and the way.
-                  undoable(t('ledger.changedAmount', { sum: formatAed(amountFils) }), () => updateEntry(ref, { amountFils: entry.amountFils }));
+                  undoable(withShift(t('ledger.changedAmount', { sum: formatAed(amountFils) }), moved), () => updateEntry(ref, { amountFils: entry.amountFils }));
                 })
               }
             />
@@ -362,6 +395,21 @@ export function EntryDetails({
         <EntryWritten entry={entry} />
         {/* Whose it is (v0.99, audit Ф20): a job's car, number and customer; a credit's payment — to whom. */}
         <EntryWho entry={entry} />
+        {/* v1.141: money in — what went out of it since, what is left; its PDF for the owner. */}
+        <MoneyTrailBlock entry={entry} />
+        {/* v1.138 (the audit of 30/12, №3): a receipt just photographed — first how it was paid and which job, then its photo and the rest. */}
+        {receipt && (
+          <div className="receipt-ask" data-receipt-ask>
+            {entry.wayAsk && (
+              <Text size="sm" fw={600} c="orange.7" data-way-ask>
+                {t('ledger.howPaid')}
+              </Text>
+            )}
+            {wayNode}
+            {splitNode}
+            {jobsNode}
+          </div>
+        )}
         {salary && <SalaryEntryBlock expenseId={entry.id} />}
         {/* The receipt and the proofs on top (v0.77, the owner: «фотографии чеков — сверху»), what the paper lists under them. */}
         <Proofs entry={entry} />
@@ -370,11 +418,8 @@ export function EntryDetails({
         {live && entry.source === 'expense' && entry.lines && <ShelfIntake seen={receiptSeen(entry.lines)} keyOf={(n) => `expense:${entry.splitId ?? entry.id}:${n}`} expenseId={entry.splitId ?? entry.id} />}
         {/* The receiver's signature (v1.61): a debt paid — taken with the money, or here later. */}
         {live && (entry.source === 'credit' || debtGiven) && <PaidSignLine owner={entry.source === 'credit' ? 'credit' : 'expense'} id={entry.id} name={entry.owedTo} />}
-        {wayable && (
-          // A job's refund leaves the card account (no "it does not reduce the card" note under it): passed as money in.
-          <PursePicker value={entry.method ?? 'cash'} onChange={(method) => !splitting && method !== entry.method && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} cheque={chequeOk} parts={splitting} onParts={splittable ? setWays : undefined} />
-        )}
-        {splitting && <SplitExpense id={entry.id} amountFils={entry.amountFils} method={entry.method ?? 'cash'} ways={splitting} onDone={() => setWays(undefined)} />}
+        {!receipt && wayNode}
+        {!receipt && splitNode}
         {entry.source === 'expense' && entry.splitId && <SplitParts splitId={entry.splitId} current={entry.id} />}
         {/* v1.111 (№127): where it was bought, then whom the garage owes — the one who brought it is not always the one who paid. */}
         {entry.source === 'expense' && entry.method === 'credit' && live && (
@@ -392,6 +437,11 @@ export function EntryDetails({
         {entry.closing && (
           <Text size="sm">
             {t('ledger.closingText', { actual: formatAed(entry.closing.actualFils), diff: formatAed(entry.closing.diffFils) })}
+            {moveWords(t, entry.closing.moved).map((w, i) => (
+              <Text key={i} span display="block" size="sm" c="dimmed" data-closing-moved>
+                {w}
+              </Text>
+            ))}
           </Text>
         )}
         {relinkable && entry.source === 'income' && (
@@ -425,7 +475,7 @@ export function EntryDetails({
                   })
                 }
               >
-                {lang === 'ru' ? c.nameRu : c.nameEn}
+                {expenseCatName(c, lang)}
               </button>
             ))}
           </div>
@@ -433,16 +483,6 @@ export function EntryDetails({
         {/* Who sold it — put right by hand (v1.26.1, ZIP 02/12 #32: the AI may name the seller wrong). */}
         {relinkable && entry.source === 'expense' && <ExpenseSeller expenseId={entry.id} />}
         {relinkable && <LinkPicker value={{ orderId: entry.orderId, vehicleId: entry.vehicleId, customerId: entry.customerId }} onChange={relink} />}
-        {relinkable && !!suggest?.length && (
-          <div className="chip-row" aria-label={t('ledger.otherJobs')} data-suggest-jobs>
-            {suggest.map((s) => (
-              <button key={s.orderId} type="button" className="chip" onClick={() => relink({ orderId: s.orderId, vehicleId: s.vehicleId, customerId: s.customerId }, true)}>
-                №{s.number}
-                {s.car && <span className="chip-note">{s.car}</span>}
-              </button>
-            ))}
-          </div>
-        )}
         {noteable ? (
           // A receipt's positions go with its note (an old one kept them in it): from then on they are kept by themselves.
           <TextInput label={t('ledger.note')} value={note} onChange={(e) => setNote(e.currentTarget.value)} onBlur={() => note !== typed && noteSave.run(() => updateEntry(ref, entry.lines ? { note, lines: entry.lines } : { note }))} />
@@ -511,14 +551,15 @@ export function EntryDetails({
  */
 /**
  * The month under the balance (v1.108, the owner's note №125: «почти никогда на них не обращаю внимание. Убрать или сделать
- * компактнее» — a tile for each way until then, v0.32): one line — what came in and what went out, whichever way; a tap says it by the way.
+ * компактнее» — a tile for each way until then, v0.32): one line — what came in and what went out; a tap says it by the way. v1.140 (the audit of 30/12,
+ * №17): the line is the till's own — it stands under the till's balance; the card and the money past the till — behind the tap.
  */
 function MonthMoves({ totals, purses }: { totals: ReturnType<typeof periodTotals>; purses: readonly ('cash' | 'card' | 'outside')[] }) {
   const { t } = useTranslation();
   const lang = useLang();
   const [open, setOpen] = useState(false);
-  const came = purses.reduce((s, p) => s + totals[p].inFils, 0);
-  const went = purses.reduce((s, p) => s + totals[p].outFils, 0);
+  const came = totals.cash.inFils;
+  const went = totals.cash.outFils;
   const name = (p: 'cash' | 'card' | 'outside') => (p === 'outside' ? t('ledger.outside') : t(`payment.method.${p}`));
   const figure = (kind: 'in' | 'out', fils: number) => (
     <span className={`money-card-${kind}`} data-zero={fils === 0 || undefined}>
@@ -586,7 +627,7 @@ const BookLine = memo(function BookLine({ e, book, label, onOpen }: LineProps) {
   const { t } = useTranslation();
   const v = e.vehicleId ? book.vehicles.get(e.vehicleId) : undefined;
   const o = e.orderId ? book.orders.get(e.orderId) : undefined;
-  const sub = [e.method ? (fullyFromVoucher(e) ? t('voucher.from') : wayLabel(t, e.method, e.kind)) : '', o ? `№${o.number}` : '', whoOf(e, book)]
+  const sub = [e.method ? (fullyFromVoucher(e) ? t('voucher.from') : wayLabel(t, e.method, e.kind) + (e.wayAsk ? '?' : '')) : '', o ? `№${o.number}` : '', whoOf(e, book)]
     .filter(Boolean)
     // («·» goes with what follows it: a cut line ended «Наличные ·…»; «AED» stands once a row, at the sum — v1.123)
     .join(` ·${NBSP}`);
@@ -835,7 +876,7 @@ export function LedgerTab() {
       cell: (e) => (
         <>
         <span className="dt-clip">
-          {fullyFromVoucher(e) ? t('voucher.from') : e.method ? wayLabel(t, e.method, e.kind) : e.purse === 'outside' ? wayLabel(t, 'outside', e.kind) : t(`payment.method.${e.purse === 'credit' ? 'credit' : e.purse === 'cash' ? 'cash' : 'card'}`)}
+          {fullyFromVoucher(e) ? t('voucher.from') : e.method ? wayLabel(t, e.method, e.kind) + (e.wayAsk ? '?' : '') : e.purse === 'outside' ? wayLabel(t, 'outside', e.kind) : t(`payment.method.${e.purse === 'credit' ? 'credit' : e.purse === 'cash' ? 'cash' : 'card'}`)}
         </span>
         {e.purse === 'credit' && (
           <span className="dt-sub dt-clip" style={{ color: e.leftFils ? 'var(--mantine-color-orange-7)' : undefined }}>

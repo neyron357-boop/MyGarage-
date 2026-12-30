@@ -320,6 +320,30 @@ describe('closed days', () => {
   });
 });
 
+describe('v1.140 (№28): a counted day that moves says by what', () => {
+  it('an old cash expense put right: how the day moved is returned and kept; put back — gone', async () => {
+    await setOpeningBalances(10_000, 0);
+    const inc = await addIncome({ category: 'sales', amountFils: 5_000, method: 'cash', note: 'Old tyres' });
+    const c = await closeCashDay(15_000);
+    expect(await updateEntry({ source: 'income', id: inc.id }, { amountFils: 4_000 })).toEqual([{ id: c.id, date: c.date, was: 0, now: 1_000 }]);
+    expect((await db.cashClosings.get(c.id))!.moved).toMatchObject([{ key: `income:${inc.id}`, what: 'Old tyres', byFils: 1_000 }]);
+    await updateEntry({ source: 'income', id: inc.id }, { amountFils: 5_000 });
+    expect((await db.cashClosings.get(c.id))!.moved).toBeUndefined();
+    expect(await updateEntry({ source: 'income', id: inc.id }, { note: 'Tyres' })).toEqual([]);
+  });
+  it('deleted and brought back; a day counted before, typed into after; a count deleted has no cause of its own', async () => {
+    await setOpeningBalances(10_000, 0);
+    const inc = await addIncome({ category: 'sales', amountFils: 5_000, method: 'cash' });
+    const c = await closeCashDay(15_000);
+    const gone = await removeEntry({ source: 'income', id: inc.id });
+    expect(gone.shifts).toEqual([{ id: c.id, date: c.date, was: 0, now: 5_000 }]);
+    await restoreEntry(gone);
+    expect((await db.cashClosings.get(c.id))!).toMatchObject({ diffFils: 0 });
+    expect((await db.cashClosings.get(c.id))!.moved).toBeUndefined();
+    expect((await removeEntry({ source: 'closing', id: c.id })).cause).toBeUndefined();
+  });
+});
+
 describe('after the review: «Отменить» over a newer change, the day an operation belongs to, jobs that follow', () => {
   const yesterday = () => shiftDay(dubaiDate(), -1);
 

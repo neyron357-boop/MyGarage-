@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { dubaiTime, formatDate, hoursBetween, monthWord, shortDuration, whenParts } from '../domain/dates';
+import { dubaiTime, formatDate, hoursBetween, monthSpan, monthWord, shortDuration, whenParts } from '../domain/dates';
 import { itemTitle } from '../domain/items';
 import { formatKm } from '../domain/odometer';
 import type { Task } from '../domain/today';
@@ -56,7 +56,7 @@ export function taskText(task: Task, day: Day, t: TFunction, lang: Lang): string
     case 'reply':
       return t('today.reply', { who: task.who || t('today.someone'), time: shortDuration(hoursBetween(task.at), lang) });
     case 'statement':
-      return t('today.statement', { month: monthWord(task.month ?? '', lang), n: task.count ?? 0 });
+      return t('today.statement', { month: monthSpan(task.from, task.month ?? '', lang), n: task.count ?? 0 });
     case 'todo':
       return task.text ?? '';
   }

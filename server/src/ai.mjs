@@ -507,6 +507,15 @@ Rules: say only what the lines say — no guesses, no sums or times that are not
 
 Now: ${when}. The stories:
 ${stories.map((x, k) => `\ns${k + 1}: ${x}`).join('\n')}`,
+  // The owner's video (the manager 30/12: «чтобы брал суть… если в описании каждого расхода длинный текст, всё это не прочитав, суть»):
+  // the gist of each money of the day, to be read and to be said; the figures are checked by the app (video/story.ts, fitWords).
+  dayVideo: (steps) =>
+    `A car repair garage in Dubai makes a short video for its owner: a calm voice tells him, step by step, where the money of the day came from and went. He is busy and knows nothing of parts and papers. Below is each movement of money as the books have it. For every step write in simple spoken English: ${DATA}
+title — what the money was for, 2 to 5 words, at most 34 characters, a capital first letter, no sum, no full stop. Take the gist of a long list or note: "Front brakes", "Fuel for the pickup", "Salary advance", "Engine head repair". Money from a customer: what was done if the note says it, else "Payment for the repair". The car, the customer and the shop stand under the title already — not in it.
+say — ONE short sentence as a person would say it aloud, 7 to 14 words, at most 95 characters: how much, for what, for which car (when the step has a car, name it: "the Nissan Patrol"). The sum exactly once, exactly as written ("1,800 dirhams"). Everyday words: "front brakes", not "front brake pads and rotors"; "repairing the engine head", not "skimming and pressure testing". One thing, the main one — never a list, no part, invoice or plate numbers, no small reasons; the cause only when it is two or three words ("worn out"). What was taken earlier on credit and is paid now — a debt: "We paid the debt for the Camry gasket, 90 dirhams". Automatic (transmission) oil, ATF — "gearbox oil". Name the shop only when nothing else says what it was. A person's gender is not known: "the Nissan Patrol", never "his". Say "by card" or "by bank transfer" when it was so, "in advance" when it says so; never say "cash". Not what is left — that is said after it. Vary how the sentences begin; no greetings, no opinions, nothing the step does not say.
+
+The steps:
+${steps.map((x, k) => `\ns${k + 1}:\n${x}`).join('\n')}`,
   // v1.10.2 (the owner: «один поставщик сказал not have, но приложение не пошло дальше… должно понимать контекст… искусственный
   // интеллект должен всё это анализировать и по очерёдности идти дальше по поставщикам»): where a supplier's words since a
   // request leave each of its parts — the queue of suppliers asked in turn goes on by it.
@@ -1384,6 +1393,56 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
       if (e?.gone && !asker.getStore()?.signal?.aborted) return again();
       throw e;
     });
+
+  /** Words said by Gemini's own voice in one request: its samples; a voice that does not answer — the next. */
+  async function sayAloud(piece, timeout, gone) {
+    let last;
+    for (const model of TTS_MODELS) {
+      if ((cooling.get(model) ?? 0) > now()) continue;
+      if (gone?.aborted) throw goneError(gone);
+      const started = performance.now();
+      try {
+        const res = await timed(`${API}/${model}:generateContent`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-goog-api-key': key() },
+          body: JSON.stringify({
+            // the words alone: any word of how to say them is said aloud too (14/12, heard back), and this model takes no system instruction
+            contents: [{ parts: [{ text: piece }] }],
+            generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICE } } } },
+          }),
+        }, timeout, gone);
+        if (!res.ok) {
+          last = httpError(res.status === 429 ? 429 : 502, `gemini ${model}: ${res.status}`);
+          if (res.status === 400 || res.status === 401 || res.status === 403) {
+            counted(model, 'refused');
+            throw last;
+          }
+          counted(model, res.status === 429 ? 'quota' : res.status === 404 ? 'gone' : 'busy');
+          cool(model, res.status === 404 || res.status === 429 ? COOL : COOL_SHORT);
+          continue;
+        }
+        const j = await res.json();
+        const part = (j.candidates?.[0]?.content?.parts ?? []).find((p) => p.inlineData?.data);
+        const got = part && pcmOf(Buffer.from(part.inlineData.data, 'base64'), part.inlineData.mimeType);
+        spent('speech', j.usageMetadata, model);
+        counted(model, got?.pcm?.length ? 'ok' : 'empty', performance.now() - started);
+        if (got?.pcm?.length) return got;
+        last = httpError(502, `gemini ${model}: no audio`);
+      } catch (e) {
+        if (e.status === 400 || e.status === 401 || e.status === 403) throw e;
+        if (gone?.aborted) {
+          counted(model, 'lost');
+          throw goneError(gone);
+        }
+        if (!e.status) {
+          counted(model, e.name === 'AbortError' ? 'timeout' : 'net');
+          cool(model, COOL_SHORT);
+        }
+        last = e.status ? e : httpError(504, `gemini ${model}: ${e.name === 'AbortError' ? 'timeout' : e.message}`);
+      }
+    }
+    throw last ?? httpError(502, 'no voice answered');
+  }
 
   /**
    * An answer kept: in memory while the server runs, in the store's SQLite for good (a restart, another device — the
@@ -2595,6 +2654,35 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
     },
 
     /**
+     * The whole story of the owner's video said in one breath: a paragraph a line — the app finds where each ends (video/sound.ts). One
+     * request, not a dozen: Google lets ten a minute, and past them the other voice would answer in the middle of the film.
+     */
+    async storyVoice({ lines = [] } = {}) {
+      const said = (Array.isArray(lines) ? lines : []).slice(0, 45).map((l) => String(l ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)).filter(Boolean);
+      if (!said.length) throw httpError(400, 'nothing to say');
+      if (!key()) throw httpError(503, 'ai off');
+      const k = `story:1:${hashOf(JSON.stringify([said, TTS_VOICE]))}`;
+      return briefly(k, 'speech', async () => {
+        const data = joinWav([await sayAloud(said.join('\n\n'), 180_000)]).toString('base64');
+        // (megabytes each: kept only for a line that dropped and asks again, not for six hours)
+        setTimeout(() => brief.delete(k), 30 * 60_000).unref();
+        return { type: 'audio/wav', data };
+      });
+    },
+
+    /** The gist of each money of the day for the owner's video: `[{ title, say }]`, in the steps' order; the app checks the figures. */
+    async dayVideo({ steps = [] } = {}) {
+      const list = (Array.isArray(steps) ? steps : []).slice(0, 40).map((x) => String(x ?? '').slice(0, 1500));
+      if (!list.length) return { steps: [] };
+      const one = { type: 'object', properties: { key: { type: 'string' }, title: { type: 'string' }, say: { type: 'string' } }, required: ['key', 'title', 'say'] };
+      return briefly(`dayvideo:1:${hashOf(JSON.stringify(list))}`, 'dayVideo', async () => {
+        const { value } = await json(P.dayVideo(list), { type: 'object', properties: { steps: { type: 'array', items: one } }, required: ['steps'] }, { kind: 'dayVideo', thinking: 'low', timeout: 40_000, maxOut: 4096, models: ZAM_MODELS });
+        const by = new Map((Array.isArray(value.steps) ? value.steps : []).map((x) => [String(x?.key ?? '').trim(), x]));
+        return { steps: list.map((_, k) => ({ title: String(by.get(`s${k + 1}`)?.title ?? ''), say: String(by.get(`s${k + 1}`)?.say ?? '') })) };
+      });
+    },
+
+    /**
      * v1.78.1: words said by Gemini's own voice — a WAV. Cut into pieces by sentences, each piece said at once beside the others
      * (the wait — the longest piece, not all of them), joined with a short pause. Kept in memory only, like the words it says.
      */
@@ -2607,55 +2695,7 @@ export function createAi({ dataDir, env = process.env, log = () => {}, fetchImpl
         // v1.86 (audit Т8): the phone spoke with its own voice meanwhile and went on (it stopped waiting) — the rest of the sound,
         // the dearest of the AI's answers, not made
         const gone = asker.getStore()?.signal;
-        async function say(piece) {
-          let last;
-          for (const model of TTS_MODELS) {
-            if ((cooling.get(model) ?? 0) > now()) continue;
-            if (gone?.aborted) throw goneError(gone);
-            const started = performance.now();
-            try {
-              const res = await timed(`${API}/${model}:generateContent`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'X-goog-api-key': key() },
-                body: JSON.stringify({
-                  // the words alone: any word of how to say them is said aloud too (14/12, heard back), and this model takes no system instruction
-                  contents: [{ parts: [{ text: piece }] }],
-                  generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: TTS_VOICE } } } },
-                }),
-              }, 45_000, gone);
-              if (!res.ok) {
-                last = httpError(res.status === 429 ? 429 : 502, `gemini ${model}: ${res.status}`);
-                if (res.status === 400 || res.status === 401 || res.status === 403) {
-                  counted(model, 'refused');
-                  throw last;
-                }
-                counted(model, res.status === 429 ? 'quota' : res.status === 404 ? 'gone' : 'busy');
-                cool(model, res.status === 404 || res.status === 429 ? COOL : COOL_SHORT);
-                continue;
-              }
-              const j = await res.json();
-              const part = (j.candidates?.[0]?.content?.parts ?? []).find((p) => p.inlineData?.data);
-              const got = part && pcmOf(Buffer.from(part.inlineData.data, 'base64'), part.inlineData.mimeType);
-              spent('speech', j.usageMetadata, model);
-              counted(model, got?.pcm?.length ? 'ok' : 'empty', performance.now() - started);
-              if (got?.pcm?.length) return got;
-              last = httpError(502, `gemini ${model}: no audio`);
-            } catch (e) {
-              if (e.status === 400 || e.status === 401 || e.status === 403) throw e;
-              if (gone?.aborted) {
-                counted(model, 'lost');
-                throw goneError(gone);
-              }
-              if (!e.status) {
-                counted(model, e.name === 'AbortError' ? 'timeout' : 'net');
-                cool(model, COOL_SHORT);
-              }
-              last = e.status ? e : httpError(504, `gemini ${model}: ${e.name === 'AbortError' ? 'timeout' : e.message}`);
-            }
-          }
-          throw last ?? httpError(502, 'no voice answered');
-        }
-        const pieces = await Promise.all(speechPieces(words).map(say));
+        const pieces = await Promise.all(speechPieces(words).map((p) => sayAloud(p, 45_000, gone)));
         const one = pieces[0];
         const same = pieces.filter((p) => p.rate === one.rate && p.channels === one.channels && p.bits === one.bits);
         return { type: 'audio/wav', data: joinWav(same).toString('base64') };

@@ -11,7 +11,7 @@ import { formatPlate } from '../domain/plates';
 import type { Customer, ExpenseCategory, IncomeCategory, Order, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { addIncome, loadLedger, setOpeningBalances } from './ledger';
-import { addExpense, categoryMonthSpent } from './money';
+import { addExpense } from './money';
 
 /*
  * The money book in and out of the garage's money sheet ("Money Tracker"). Out (domain/moneyBook.ts): every entry of
@@ -291,8 +291,7 @@ async function putMoneyPlan(plan: MoneyImportPlan): Promise<number> {
       const seller = owed.shop ? await shopNamed(owed.shop) : to?.kind === 'supplier' ? { supplierId: to.id, vendor: to.name } : undefined;
       const note = cat === other && r.category && !/^other$/i.test(r.category) ? [r.category, owed.rest].filter(Boolean).join(': ') : owed.rest;
       // History from the sheet: a month already over the category's limit is not asked about again.
-      const over = cat.monthlyLimitFils > 0 && (await categoryMonthSpent(cat.id, r.date.slice(0, 7))) + r.amountFils > cat.monthlyLimitFils;
-      await addExpense({ date: r.date, categoryId: cat.id, amountFils: r.amountFils, vatFils: 0, method, note, overLimitComment: over ? 'Money Tracker' : undefined, vendor: seller?.vendor, supplierId: seller?.supplierId, owedTo: to });
+      await addExpense({ date: r.date, categoryId: cat.id, amountFils: r.amountFils, vatFils: 0, method, note, noLimit: true, vendor: seller?.vendor, supplierId: seller?.supplierId, owedTo: to });
     }
     n++;
   }

@@ -1,4 +1,4 @@
-import type { Order, OrderItem, Stage } from './types';
+import type { Order, OrderItem, Stage, Payment } from './types';
 import { nothingToBill } from './flow';
 import { isAwaitingClient } from './items';
 
@@ -139,6 +139,18 @@ export function checkTransition(from: Stage, to: Stage, ctx: StageContext): Tran
     default:
       return { ok: false, reason: 'stageErr.notAllowed' };
   }
+}
+
+/** Where a car can leave from with an invoice: the workshop's stages (the invoice makes "ready" reachable from each). */
+export const LEAVES_FROM: readonly Stage[] = ['intake', 'diagnostics', 'awaiting_approval', 'awaiting_parts', 'in_progress', 'quality_check', 'ready'];
+
+/**
+ * v1.138 (the owner's «Принять и выдать»; the audit of 30/12, №8: 45 of 59 cars left within two minutes of the payment, by a second
+ * tap): this payment settles the invoice of a car still here — it can be handed over with it. A part of the sum, an advance, a refund,
+ * a booking, a car gone on credit already (its payment closes it by itself), an invoice open for changes — not.
+ */
+export function leavesPaid(x: { kind: Payment['kind']; stage: Stage; invoiced: boolean; reissue: boolean; dueFils: number; recordedFils: number }): boolean {
+  return x.kind === 'payment' && x.invoiced && !x.reissue && LEAVES_FROM.includes(x.stage) && x.dueFils > 0 && x.recordedFils >= x.dueFils;
 }
 
 /**

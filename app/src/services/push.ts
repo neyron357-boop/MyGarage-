@@ -12,6 +12,18 @@ import { openRoute } from '../ui/openRoute';
  * /api/push), an iPhone's app opened in Safari and not from the Home Screen, permission refused in the phone's settings.
  */
 
+/** v1.136: turned off here by hand («Выключить здесь») — the board does not ask to turn them on. */
+const OFF_KEY = 'mygarage.pushOff';
+const offByHand = (v?: boolean): boolean => {
+  try {
+    if (v === true) localStorage.setItem(OFF_KEY, '1');
+    if (v === false) localStorage.removeItem(OFF_KEY);
+    return localStorage.getItem(OFF_KEY) === '1';
+  } catch {
+    return false;
+  }
+};
+
 export interface PushState {
   /** The browser can take notifications at all (a service worker, Push, Notification). */
   can: boolean;
@@ -26,6 +38,11 @@ export interface PushState {
   serverReady?: boolean;
   /** This device is subscribed, and the server has its subscription. */
   subscribed: boolean;
+  /**
+   * v1.136 (the audit №29): the server answered just now that nothing comes here — the board offers «Включить». Never without its answer
+   * (no network is not «off»), and only a server that rings a to-do once (`v` 2, server/src/push.mjs).
+   */
+  offHere: boolean;
   busy: boolean;
 }
 
@@ -33,7 +50,7 @@ const ios = () => typeof navigator !== 'undefined' && (/iPad|iPhone|iPod/.test(n
 const standalone = () => typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true);
 const capable = () => typeof window !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
-let state: PushState = { can: false, needsInstall: false, worker: false, permission: 'default', server: false, subscribed: false, busy: false };
+let state: PushState = { can: false, needsInstall: false, worker: false, permission: 'default', server: false, subscribed: false, offHere: false, busy: false };
 const subs = new Set<() => void>();
 function set(patch: Partial<PushState>) {
   state = { ...state, ...patch };
@@ -59,14 +76,15 @@ export async function refreshPush(renew = false): Promise<PushState> {
   const cfg = syncConfig();
   const can = capable();
   const base: Partial<PushState> = { can, needsInstall: ios() && !standalone(), server: !!cfg, permission: can ? Notification.permission : 'default' };
-  if (!can) return set({ ...base, worker: false, subscribed: false }), state;
+  if (!can) return set({ ...base, worker: false, subscribed: false, offHere: false }), state;
   const reg = await registration().catch(() => undefined);
   let sub = reg ? await reg.pushManager.getSubscription().catch(() => null) : null;
   let serverReady = state.serverReady;
   let known = false;
+  let offHere = false;
   if (cfg) {
     try {
-      const r = await callJson<{ key: string; subscribed: boolean }>(cfg, '/api/push/key', { timeout: 15_000 });
+      const r = await callJson<{ key: string; subscribed: boolean; v?: number }>(cfg, '/api/push/key', { timeout: 15_000 });
       serverReady = true;
       known = r.subscribed;
       // The server's key is another (its database new): the old subscription is of no use to it.
@@ -78,12 +96,13 @@ export async function refreshPush(renew = false): Promise<PushState> {
         await callJson(cfg, '/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() }, timeout: 15_000 });
         known = true;
       }
+      offHere = (r.v ?? 1) >= 2 && !(sub && known && Notification.permission === 'granted');
     } catch (e) {
       // 404: a server from before v0.74. Anything else (no network): not known now.
       if (e instanceof SyncError && e.status === 404) serverReady = false;
     }
   }
-  set({ ...base, worker: !!reg, serverReady, subscribed: !!sub && known && Notification.permission === 'granted' });
+  set({ ...base, worker: !!reg, serverReady, subscribed: !!sub && known && Notification.permission === 'granted', offHere: offHere && !offByHand() && !!reg && !base.needsInstall });
   return state;
 }
 
@@ -110,7 +129,8 @@ export async function enablePush(): Promise<PushState> {
     }
     sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: appKey });
     await callJson(cfg, '/api/push/subscribe', { method: 'POST', body: { subscription: sub.toJSON() }, timeout: 15_000 });
-    set({ permission, worker: true, serverReady: true, subscribed: true });
+    offByHand(false);
+    set({ permission, worker: true, serverReady: true, subscribed: true, offHere: false });
   } catch (e) {
     if (e instanceof SyncError && e.status === 404) set({ serverReady: false });
     else throw e;
@@ -128,7 +148,8 @@ export async function disablePush(): Promise<void> {
     const sub = await (await registration())?.pushManager.getSubscription();
     await sub?.unsubscribe().catch(() => false);
     if (cfg) await callJson(cfg, '/api/push/unsubscribe', { method: 'POST', body: {}, timeout: 15_000 }).catch(() => undefined);
-    set({ subscribed: false });
+    offByHand(true);
+    set({ subscribed: false, offHere: false });
   } finally {
     set({ busy: false });
   }

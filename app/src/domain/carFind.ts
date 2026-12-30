@@ -1,4 +1,5 @@
 import { paintOf } from './carColor';
+import { leftWithOriginal } from './jobCopy';
 import { EMIRATES, hasPlate, normalizePlate, PLATE_NAME } from './plates';
 import { normalizeText, type Term } from './search';
 import type { Customer, Order, Stage, Vehicle } from './types';
@@ -209,18 +210,19 @@ function wordFound(tk: string, x: Words): Term | undefined {
 
 /* ---------------- the index ---------------- */
 
-const jobOf = (o: Order): FindJob => {
+const jobOf = (o: Order, byId: ReadonlyMap<string, Order>): FindJob => {
   const open = OPEN_STAGES.has(o.stage);
   const day = o.arrivedAt ?? o.createdAt;
   const changed = [o.updatedAt, o.stageChangedAt].reduce<string>((a, b) => (b && b > a ? b : a), o.createdAt);
-  // (as the board has it, domain/jobStatus.ts: a booking and a request have no car here; one taken off the board by hand is done with)
-  const here = open && o.stage !== 'booked' && o.boardTab !== 'request' && !o.archivedAt;
+  // (as the board has it, domain/jobStatus.ts: a booking and a request have no car here; one taken off the board by hand is done with; a copy's car left with its original — v1.139)
+  const here = open && o.stage !== 'booked' && o.boardTab !== 'request' && !o.archivedAt && !(o.copyOf && o.boardTab !== 'here' && leftWithOriginal(o, byId));
   return { id: o.id, number: o.number, stage: o.stage, vehicleId: o.vehicleId, customerId: o.customerId, arrivedAt: o.arrivedAt, createdAt: o.createdAt, day, changed, open, here, driver: o.driver?.name };
 };
 
 /** Everything the finder looks through, prepared once: a word typed is then only compared. */
 export function buildCarIndex(customers: Customer[], vehicles: Vehicle[], orders: Order[]): CarIndex {
   const byCar = new Map<string, Order[]>();
+  const byId = new Map(orders.map((o) => [o.id, o]));
   const lastOf = new Map<string, string>();
   for (const o of orders) {
     const list = byCar.get(o.vehicleId);
@@ -238,7 +240,7 @@ export function buildCarIndex(customers: Customer[], vehicles: Vehicle[], orders
     if (v.archivedAt) continue;
     const person = personBy.get(v.customerId);
     const own = byCar.get(v.id) ?? [];
-    const jobs = own.map(jobOf).sort((a, b) => later(a.day, b.day) || b.number - a.number);
+    const jobs = own.map((o) => jobOf(o, byId)).sort((a, b) => later(a.day, b.day) || b.number - a.number);
     const open = jobs.filter((j) => j.open).sort((a, b) => later(a.changed, b.changed));
     const here = open.find((j) => j.here);
     const plate = normalizePlate(v.plate ?? { emirate: 'DXB', code: '', number: '' });

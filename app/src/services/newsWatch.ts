@@ -14,6 +14,7 @@ import { tellNews } from './news';
 import { bundleAmountDue, loadOrderBundle } from './orders';
 import { paymentShotOf } from './paymentShot';
 import { knownPeople, onWaEvent } from './whatsapp';
+import { cutWords } from '../domain/cutWords';
 
 /*
  * What happened, told as news (v0.97, services/news.ts) — looked for by any device of the garage that is open (the PC at
@@ -73,7 +74,7 @@ export async function lookAt(phone: string, msg: Pick<WaMessage, 'type'>): Promi
   if (answers.length) {
     const p = answers[0].p;
     const url = `#/orders/${p.orderId}`;
-    const words = `«${p.text.slice(0, 120)}»`;
+    const words = `«${cutWords(p.text, 120)}»`;
     if (p.which) {
       const cars = p.which.map((w) => [w.job.car, w.job.plate].filter(Boolean).join(' · ')).join(' / ');
       // (his words are in the body only: the title is kept until it is seen — services/news.ts)
@@ -112,8 +113,15 @@ export async function lookAt(phone: string, msg: Pick<WaMessage, 'type'>): Promi
 /** A supplier's answer read into prices (services/waAsk.ts): «💲 Noor Parts: цены на 2 · Patrol», the lines with their prices. */
 export async function pricesNews(x: { order: Order; ask: PartAsk }, msgId: string): Promise<boolean> {
   const items = (await db.items.bulkGet(x.ask.items)).filter((i): i is OrderItem => !!i);
-  const priced = items.flatMap((i) => (i.offers ?? []).filter((o) => o.msg === msgId).map((o) => ({ i, o })));
-  if (!priced.length) return false;
+  const now = items.flatMap((i) => (i.offers ?? []).filter((o) => o.msg === msgId).map((o) => ({ i, o })));
+  if (!now.length) return false;
+  // v1.136 (the audit №31): one notification a job — the one before it is replaced. So what this shop said in its messages before (an
+  // answer in three messages) is in it too, after the new, and who else gave prices is named: of the last day, the night's included.
+  const fresh = (r: { at: string }) => Date.parse(r.at) > Date.now() - 86_400_000;
+  const own = (x.order.asks ?? []).filter((a) => a.supplierId === x.ask.supplierId);
+  const told = new Set(own.flatMap((a) => (a.replies ?? []).filter(fresh).map((r) => r.id)));
+  const all = (await db.items.bulkGet([...new Set(own.flatMap((a) => a.items))])).filter((i): i is OrderItem => !!i);
+  const priced = [...now, ...all.flatMap((i) => (i.offers ?? []).filter((o) => !!o.msg && o.msg !== msgId && told.has(o.msg)).map((o) => ({ i, o })))];
   const l = lang();
   const t = tFor(l);
   const [supplier, v] = await Promise.all([db.suppliers.get(x.ask.supplierId), db.vehicles.get(x.order.vehicleId)]);
@@ -122,6 +130,8 @@ export async function pricesNews(x: { order: Order; ask: PartAsk }, msgId: strin
     .map(({ i, o }) => `${itemTitle(i, l)} ${o.na ? '—' : o.costFils ? formatAed(o.costFils, l, false) : '?'}`)
     .join(' · ');
   const n = new Set(priced.map((p) => p.i.id)).size;
+  const before = (x.order.asks ?? []).filter((a) => a.supplierId !== x.ask.supplierId && a.replies?.some((r) => r.lines > 0 && fresh(r)));
+  const others = [...new Set((await db.suppliers.bulkGet([...new Set(before.map((a) => a.supplierId))])).map((s) => short(s?.name)).filter(Boolean))];
   // v1.72.1: the job open on this screen shows the prices on its lines — no toast over it (told to the other devices still).
   const onScreen = typeof location !== 'undefined' && location.hash.startsWith(`#/orders/${x.order.id}`);
   return tellNews(
@@ -129,7 +139,9 @@ export async function pricesNews(x: { order: Order; ask: PartAsk }, msgId: strin
     {
       key: `prices:${msgId}`,
       title: t('notify.news.prices', { who: short(supplier?.name) || t('notify.news.kind.prices'), n, car: carLine(v) }),
-      body: lines + (priced.length > 4 ? ` +${priced.length - 4}` : ''),
+      body: lines + (priced.length > 4 ? ` +${priced.length - 4}` : '') + (others.length ? `\n${t('notify.news.pricesToo', { list: others.slice(0, 3).join(', ') + (others.length > 3 ? ` +${others.length - 3}` : '') })}` : ''),
+      kept: lines + (priced.length > 4 ? ` +${priced.length - 4}` : ''),
+      tag: `prices:${x.order.id}`,
       url: `#/orders/${x.order.id}`,
     },
     { here: !onScreen },
@@ -152,7 +164,7 @@ export async function quoteNews(orderId: string): Promise<boolean> {
   // Once for each priced state of the job (more lines later, priced again — said again).
   // (not the manager's draft: a part put or priced there says nothing new of the quote)
   const lines = notDraft(order, await db.items.where('orderId').equals(orderId).toArray()).length.toString();
-  return tellNews('prices', { key: `quote:${orderId}:${lines}`, title: t('autopilot.newsQuote', { car, sum: formatAed(v.totalFils, l) }), body: [t(v.byAnswers ? 'autopilot.newsQuoteBody' : 'autopilot.newsQuoteLook'), v.noLabour ? t('autopilot.noLabour') : ''].filter(Boolean).join(' · '), about: 'quote', url: `#/orders/${orderId}` });
+  return tellNews('prices', { key: `quote:${orderId}:${lines}`, title: t('autopilot.newsQuote', { car, sum: formatAed(v.totalFils, l) }), body: [t(v.byAnswers ? 'autopilot.newsQuoteBody' : 'autopilot.newsQuoteLook'), v.noLabour ? t('autopilot.noLabour') : ''].filter(Boolean).join(' · '), about: 'quote', tag: `quote:${orderId}`, url: `#/orders/${orderId}` });
 }
 
 /** A request in WhatsApp made a job of «Заявки» (services/waRequest.ts). */

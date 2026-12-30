@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  boughtRoles,
   cansOf,
   gradeOf,
   intervalOf,
@@ -7,6 +8,7 @@ import {
   packOf,
   planJob,
   roleOf,
+  shelfCost,
   shelfLeft,
   shelfName,
   shelfPace,
@@ -185,5 +187,49 @@ describe('v1.79: what is left and how fast it goes', () => {
     expect(shelfPace(ultra, 0, [], now).low).toBe(true);
     // filters: a week of use in whole pieces
     expect(shelfPace(filterA, 10, [{ qty: 1, at: '2026-12-10T10:00:00Z' }, { qty: 1, at: '2026-12-12T10:00:00Z' }], now).least).toBe(1);
+  });
+});
+
+describe('v1.140 (№27): bought for the job — not off the shelf as well', () => {
+  const change = line('ENGINE OIL CHANGE + FILTER');
+  const roles = (i: OrderItem, lines: OrderItem[] = [i], bought?: Set<'engineOil' | 'oilFilter'>) => needsOf(i, lines, bought).map((n) => n.role);
+  it('a line with a purchase price of its own, or handed out, takes nothing; picked by hand — still does', () => {
+    expect(roles(change)).toEqual(['engineOil', 'oilFilter']);
+    expect(roles({ ...change, costPriceFils: 9000 })).toEqual([]);
+    expect(roles({ ...change, outsource: { state: 'out' } } as OrderItem)).toEqual([]);
+    expect(roles(line('OIL FILTER', { kind: 'part', costPriceFils: 1200 }))).toEqual([]);
+    const off = { ...change, costPriceFils: 9000, shelf: [{ role: 'engineOil' as const, qty: 0, by: 'hand' as const }] };
+    expect(planJob([off], { make: 'Toyota', model: 'Corolla' }, [ultra, filterA], []).map((u) => [u.role, u.off])).toEqual([['engineOil', true]]);
+    const picked = { ...change, costPriceFils: 9000, shelf: [{ role: 'engineOil' as const, id: 'ULTRA', qty: 4, by: 'hand' as const }] };
+    expect(planJob([picked], {}, [ultra], []).map((u) => [u.role, u.id, u.qty])).toEqual([['engineOil', 'ULTRA', 4]]);
+  });
+  it('the customer’s own oil beside the change, or one off «Взять» — the change takes only the rest', () => {
+    const own = line('ENGINE OIL 5W-30', { kind: 'part', customerSupplied: true });
+    expect(roles(change, [change, own])).toEqual(['oilFilter']);
+    const taken = line('OIL FILTER', { kind: 'part', fromStock: { id: 's', qty: 1, at: '2026-12-01T10:00:00Z' } });
+    expect(roles(change, [change, taken])).toEqual(['engineOil']);
+  });
+  it('a receipt on the job with the oil — not taken; one that went onto the shelf, or cancelled — as before', () => {
+    const e = { id: 'e1', note: '', lines: [{ name: 'SAMPLELUBE ENGINE OIL 5W-30 4L', qty: 1 }], receiptMediaId: 'm' };
+    expect([...boughtRoles([e], new Map())]).toEqual(['engineOil']);
+    // its other line on the shelf — the oil is still the job's
+    expect([...boughtRoles([e], new Map([['e1', new Set(['oilFilter' as const])]]))]).toEqual(['engineOil']);
+    for (const name of ['ENGINE OIL COOLER GASKET', 'ENGINE OIL SEAL', 'COOLANT HOSE', 'GEAR OIL SEAL', 'OIL FILTER HOUSING', 'BRAKE FLUID RESERVOIR', 'ATF FILTER', 'CVT BELT', 'ATF SOLENOID', 'COOLANT THERMOSTAT', 'AIR FILTER HOSE', 'TRANSMISSION OIL FILTER']) expect([name, boughtRoles([{ ...e, lines: [{ name, qty: 1 }] }], new Map()).size]).toEqual([name, 0]);
+    for (const [name, role] of [['ENGINE OIL 5W-30 4L BOTTLE', 'engineOil'], ['BRAKE FLUID 500ML BOTTLE', 'brakeFluid'], ['ATF D-III 1L', 'gearOil'], ['AIR FILTER ELEMENT', 'airFilter'], ['OIL FILTER SF-7741', 'oilFilter']]) expect([name, ...boughtRoles([{ ...e, lines: [{ name: name!, qty: 1 }] }], new Map())]).toEqual([name, role]);
+    expect(boughtRoles([e], new Map([['e1', new Set(['engineOil' as const])]])).size).toBe(0);
+    expect(boughtRoles([{ ...e, voidedAt: 'x' }], new Map()).size).toBe(0);
+    expect(roles(change, [change], new Set(['engineOil']))).toEqual(['oilFilter']);
+  });
+  it('what it cost, with VAT: the price when it went, else today’s; not gone yet, given back, or in the line’s own price — nothing', () => {
+    const used = (over: Partial<OrderItem> = {}, u: object = {}) => ({ ...change, shelf: [{ role: 'engineOil' as const, id: 'ULTRA', qty: 4, by: 'app' as const, out: '2026-12-01T10:00:00Z', costFils: 2000, ...u }], ...over });
+    expect(shelfCost(used(), new Map([['ULTRA', 9999]]))).toBe(8400);
+    expect(shelfCost(used({}, { costFils: undefined }), new Map([['ULTRA', 2500]]))).toBe(10500);
+    expect(shelfCost(used({}, { costFils: undefined }))).toBe(0);
+    expect(shelfCost(used({}, { out: undefined }))).toBe(0);
+    expect(shelfCost(used({ approvalState: 'declined' }))).toBe(0);
+    expect(shelfCost(used({ costPriceFils: 5000 }))).toBe(0);
+    // a receipt of the job bought it after all — in that receipt; picked by hand — its own
+    expect(shelfCost(used(), undefined, new Set(['engineOil']))).toBe(0);
+    expect(shelfCost(used({}, { by: 'hand' }), undefined, new Set(['engineOil']))).toBe(8400);
   });
 });

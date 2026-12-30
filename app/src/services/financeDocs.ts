@@ -7,6 +7,7 @@ import { formatPlate } from '../domain/plates';
 import type { Lang, MoneyLogRow } from '../domain/types';
 import { tFor } from '../i18n';
 import { changesFor, type FinanceData } from './finance';
+import { expenseCatName } from '../domain/expenseCats';
 
 /*
  * The Money Tracker's words (v1.96): what each operation is called in the owner's report, the summary in sentences made only
@@ -59,7 +60,7 @@ export function opView(o: FinOp, n: number, data: FinanceData, r: FinanceReport,
   const car = o.vehicleId ? data.lookups.vehicles.get(o.vehicleId) : order ? data.lookups.vehicles.get(order.vehicleId) : undefined;
   const cat = o.categoryId ? data.lookups.expenseCats.get(o.categoryId) : undefined;
   const incomeCat = o.source === 'income' && e ? data.lookups.incomeCats.get(e.category) : undefined;
-  const catName = cat ? (lang === 'ru' ? cat.nameRu : cat.nameEn) || cat.nameEn : incomeCat ? (lang === 'ru' ? incomeCat.nameRu : incomeCat.nameEn) || incomeCat.nameEn : '';
+  const catName = cat ? expenseCatName(cat, lang) : incomeCat ? (lang === 'ru' ? incomeCat.nameRu : incomeCat.nameEn) || incomeCat.nameEn : '';
   const lines = e?.lines ?? [];
   const tag = data.tags.get(o.key);
   let what = '';
@@ -230,11 +231,11 @@ function changeMaker(data: FinanceData, lang: DocLang, ops: Map<string, OpView>)
         return x === 'outside' ? t('fin.chg.outside') : x === 'credit' ? t('fin.chg.credit') : ['cash', 'card', 'transfer', 'cheque'].includes(String(x)) ? t(`fin.method.${x}`) : String(x);
       case 'categoryId': {
         const c = L.expenseCats.get(String(x));
-        return c ? (lang === 'ru' ? c.nameRu : c.nameEn) || c.nameEn : '—';
+        return c ? expenseCatName(c, lang) : '—';
       }
       case 'category': {
         const c = L.incomeCats.get(String(x));
-        return c ? (lang === 'ru' ? c.nameRu : c.nameEn) || c.nameEn : String(x);
+        return c ? expenseCatName(c, lang) : String(x);
       }
       case 'orderId': {
         const o = L.orders.get(String(x));

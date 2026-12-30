@@ -3,6 +3,8 @@ import type { Phase } from '../../domain/flow';
 import { liveLines } from '../../domain/flow';
 import { activeInvoice } from '../../domain/invoice';
 import { itemAmounts, summarize } from '../../domain/items';
+import { quoteOut } from '../../domain/autopilot';
+import { quoteReady, type JobStatus } from '../../domain/jobStatus';
 import { jobSummary } from '../../domain/jobSummary';
 import type { Lang } from '../../domain/types';
 import { statusOf } from '../../services/flow';
@@ -17,6 +19,9 @@ import { orderFlags } from '../orders/flags';
  */
 export const BOARD_STEPS: Phase[] = ['look', 'price', 'wait', 'work', 'pay', 'out', 'booked'];
 export const isBoardStep = (k: string): k is Phase => (BOARD_STEPS as string[]).includes(k);
+
+/** A quote ready to go to the customer (v1.139, №6) — not one whose options or groups are with them already. */
+export const isReady = (j: { b: OrderBundle; st: JobStatus }): boolean => quoteReady(j.st) && !quoteOut(j.b.order, j.b.items);
 
 /** What the job is worth now: the amount due on its invoice, or the total of its lines. */
 export function jobAmount(b: OrderBundle): number {
@@ -53,7 +58,7 @@ export function jobFacts(b: OrderBundle, phase: Phase, lang: Lang, t: TFunction)
   const outside = working && b.items.some((i) => i.outsource?.state === 'out' && i.approvalState !== 'declined' && i.approvalState !== 'cancelled');
   // A booked car with lines already (v1.126, №146): its status says the lines — when it comes stands where the promised time does.
   const comes = phase === 'booked' && !booked && !!b.order.bookedFor;
-  const due = comes ? b.order.bookedFor : working ? b.order.promisedReadyAt : undefined;
+  const due = comes ? b.order.bookedFor : working && !st.left ? b.order.promisedReadyAt : undefined;
   const dueWord = t(comes ? 'job.state.booked' : 'job.due');
   const dueLate = !!due && due < nowIso();
   const dueText = due ? dueShort(due, lang) : '';

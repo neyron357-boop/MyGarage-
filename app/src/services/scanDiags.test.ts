@@ -76,6 +76,24 @@ describe('v1.102: scanner diagnostics', () => {
     expect(rows.find((r) => r.d.id === fresh.id)?.job?.id).toBe(order.id);
   });
 
+  it('v1.140 (№36): «Новая машина» of before finds its car when it is in the base; no job made; a link by hand stands', async () => {
+    const d = diag();
+    const mine = diag({ startedAt: new Date(Date.now() - 60_000).toISOString() });
+    await db.scanDiags.bulkPut([d, mine]);
+    expect(await settleScanDiags()).toBe(2);
+    expect(await db.scanLinks.get(d.id)).toMatchObject({ newCar: true });
+    await db.scanLinks.update(mine.id, { by: 'hand' });
+    const order = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '32345' }, make: 'Nissan', model: 'Altima', name: 'Scan Test', phone: '050 111 2255', docLanguage: 'en', complaint: '', arrivedNow: true, vin: VIN });
+    const jobs = await db.orders.count();
+    expect(await settleScanDiags()).toBe(1);
+    const link = await db.scanLinks.get(d.id);
+    expect(link).toMatchObject({ vehicleId: order.vehicleId, by: 'auto' });
+    expect(link?.newCar).toBeUndefined();
+    expect(await db.scanLinks.get(mine.id)).toMatchObject({ newCar: true, by: 'hand' });
+    expect(await db.orders.count()).toBe(jobs);
+    expect(await settleScanDiags()).toBe(0);
+  });
+
   it('a link by hand, undone; the mileage in a known unit', async () => {
     const order = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '22345' }, make: 'Nissan', model: 'Altima', name: 'Scan Test', phone: '050 111 2244', docLanguage: 'en', complaint: '', arrivedNow: true, vin: VIN });
     await saveScannerPrefs({ autoMileage: true, unit: 'km' });

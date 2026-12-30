@@ -87,6 +87,7 @@ import { jobDiags } from '../../services/scanDiags';
 import type { TFunction } from 'i18next';
 import { mechanicsOf } from '../../domain/crew';
 import { jobCrew } from '../../services/payroll';
+import { billingOf, debtDueOf, debtSince, overdue } from '../../domain/debts';
 import { addDays, dayShort, dubaiDate, dubaiTime, dueShort, formatDate, hoursBetween, monthLong, nowIso, shortDuration } from '../../domain/dates';
 import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
@@ -112,12 +113,14 @@ import { debtPdf, invoicePdf, openPdf, quotationPdf, versionPdf } from '../../se
 import { addItem, ensureLabourLine, quoteAgain, updateItem } from '../../services/estimate';
 import { onLabourGone } from '../../services/labourLine';
 import { untouched as untouchedFollow } from '../../domain/followUps';
-import { onAnswerMoved } from '../../services/waAsk';
+import { askSuppliers, onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
 import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack, undoRefuse } from '../../services/flow';
 import { chatGreeting, invoiceSend, optionsMessage, partNamesText, quoteReminder, reportText, whatsappUrl } from '../../services/messages';
-import { waReady } from '../../services/whatsapp';
+import { waCan, waReady } from '../../services/whatsapp';
+import { forgetAsks, waAsks } from '../../services/waConfirm';
+import { openWaAsks } from '../whatsapp/WaConfirm';
 import { useWaSel } from '../../ui/waSel';
 import { useOpenChat } from '../whatsapp/openChat';
 import { waAutoOf } from '../../domain/waAuto';
@@ -139,9 +142,13 @@ import { useLabourTime } from './useLabourTime';
 import { timeText } from '../../domain/labourTime';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { comingOf } from '../../domain/shopTalk';
+import { askedOtherwise } from '../../domain/askedName';
+import { lineLoss } from '../../domain/lineFigures';
+import { shopAsksNow } from '../../domain/shopNow';
 import { shortSupplier } from '../../domain/suppliers';
-import { historyOffersFor, priceFromHistory, roughPricesFor, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
+import { historyOffersFor, priceFromHistory, roughPricesFor, takeReadyPrice, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
 import { hasAutopilot } from '../../services/autopilot';
+import { readyPrice } from '../../domain/readyPrice';
 import { wantsRough, type RoughSale } from '../../domain/roughPrice';
 import { putOnStock, removeStockPart, retakeStock, returnToStock, stockForJob, stockNo, takeFromStock, undoStockNo, undoTakeFromStock } from '../../services/stock';
 import { stockCar, type StockFit } from '../../domain/stock';
@@ -181,6 +188,7 @@ import { addLineGroup, chooseLineGroup, draftBack, draftToJob, markGroupsSent, r
 import { quotationGroupsPdf } from '../../services/documents';
 import { PartThumb } from './PartThumb';
 import { PartsBatchSheet } from './PartsBatch';
+import { afterStep } from '../../ui/historyLayer';
 import { scrollToTop, useScreen, useStackBack } from '../../ui/stack';
 import { useStuck } from '../../ui/sticky';
 import { useTabSwipe } from '../../ui/tabSwipe';
@@ -222,7 +230,7 @@ import { nameWithoutCount, qtyShort } from '../../domain/sides';
 import { labourWords, plainLabour } from '../../domain/labourName';
 import { QtyCheckSheet } from './QtyCheck';
 import { LineCheckList, LinesCheckSheet, useLineCheck } from './LineCheck';
-import { InvoiceConfirmBody } from './InvoiceConfirm';
+import { InvoiceConfirmBody, useRoundTotal } from './InvoiceConfirm';
 import { ShelfLineNote, ShelfUseSheetFor, useJobShelf } from './ShelfUse';
 import type { PlannedUse } from '../../domain/shelf';
 import type { JobShelf } from '../../services/shelf';
@@ -859,6 +867,8 @@ interface LineApi {
   open: (i: OrderItem) => void;
   /** `sure` — «Изменить цену» of its menu: the prices even of a line filled in (v1.126). */
   price: (i: OrderItem, sure?: boolean) => void;
+  /** v1.138: its ready price put in one tap, with «Отменить». */
+  take: (i: OrderItem) => void;
   qty: (i: OrderItem) => void;
   /** Picked or not, while lines are picked. */
   pick: (id: string) => void;
@@ -877,6 +887,8 @@ interface LineApi {
   card: (i: OrderItem) => void;
   /** v1.133: the part's confirmations — its card. */
   part: (id: string) => void;
+  /** v1.137: the shop whose price stands on a renamed line, asked about it as it is now. */
+  askAgain: (i: OrderItem) => void;
   grip: ReturnType<typeof useSortable>;
   /** Drafts into their group's archive (with «Отменить») or back out of it (v1.72, note #53). */
   archive: (ids: string[], on: boolean) => void;
@@ -904,10 +916,13 @@ const JobLine = memo(function JobLine({
   time,
   stock,
   rough,
+  ready,
+  costShown,
   shelf,
   shelfJs,
   card,
   pc,
+  askedAs,
   make,
   docLang,
   lang,
@@ -935,6 +950,10 @@ const JobLine = memo(function JobLine({
   stock?: StockFit[];
   /** v1.134: about what it will cost the customer (its sum with VAT), while it has no price. */
   rough?: number;
+  /** v1.138: its price by its known cost and the garage's steps, not put yet — a tap puts it. */
+  ready?: number;
+  /** v1.138: the eye of the job's profit is open — what the part cost us is said too. */
+  costShown?: boolean;
   /** What it uses off the standing stock (v1.79), and the plan they are of. */
   shelf?: PlannedUse[];
   shelfJs?: JobShelf;
@@ -942,6 +961,8 @@ const JobLine = memo(function JobLine({
   card?: BatteryWarranty | null;
   /** v1.133: what the mechanic said of the part, while there is something to say. */
   pc?: PartStatus | 'issue';
+  /** v1.137: the part its shop was asked about, while the line has become another one at that price. */
+  askedAs?: string;
   make?: string;
   docLang: Lang;
   lang: Lang;
@@ -954,6 +975,8 @@ const JobLine = memo(function JobLine({
   // A line with no price yet: «+ Цена» on it; one that goes with the quote stops it (an unconfirmed one does not).
   const noPrice = i.approvalState === 'draft' && !freeLine(i) && itemAmounts(i).gross === 0;
   const unpriced = isToSend(i) && noPrice;
+  // v1.137 (№22): sold under its cost — its sum in red.
+  const loss = lineLoss(i);
   const kind = lineKindOf(i);
   const title = lineTitleOf(i, docLang);
   const run = (f: () => Promise<unknown>) => void api.current.run(f);
@@ -1062,9 +1085,15 @@ const JobLine = memo(function JobLine({
     i.costBy?.who && i.costPriceFils === i.costBy.fils && (
       <AppSet key="by-reply" from="reply" title={i.costAi ? t('ai.costByAi') : t('appSet.reply')} ai={!!i.costAi}>
         <span className="line-by-reply" data-by-reply>
-          {t('job.byReply', { who: shortSupplier(i.costBy.who), time: i.costBy.at ? dubaiTime(i.costBy.at) : '' })}
+          {t('job.byReply', { who: shortSupplier(i.costBy.who) + (costShown && i.costPriceFils ? ` ${formatAed(i.costPriceFils, lang, false)}` : ''), time: i.costBy.at ? dubaiTime(i.costBy.at) : '' }).replace(/ · $/, '')}
         </span>
       </AppSet>
+    ),
+    // v1.138: what it cost us — only while the job's profit is shown (its eye: the customer may stand by the screen).
+    costShown && !!i.costPriceFils && !(i.costBy?.who && i.costPriceFils === i.costBy.fils) && (
+      <span key="cost" className="tnum" data-line-cost>
+        {t('job.costIs', { sum: formatAed(i.costPriceFils, lang, false) })}
+      </span>
     ),
     // How long the work takes (v1.130, note №152) — the garage's AI's range for these parts and this car.
     time && (
@@ -1128,7 +1157,9 @@ const JobLine = memo(function JobLine({
   const sub = (() => {
     const desc = tidyDetail(i.detail);
     const meta = facts.filter(Boolean);
-    if (!title.detail && !desc && !meta.length) return undefined;
+    const asks = shopAsksNow(i);
+    const was = picking ? undefined : askedAs;
+    if (!title.detail && !desc && !meta.length && !asks && !was) return undefined;
     return (
       <>
         {/* A labour charge's words after «:» (v1.06.2): under its name, quieter — not four lines of capitals. */}
@@ -1147,6 +1178,29 @@ const JobLine = memo(function JobLine({
           </span>
         )}
         <LineMeta parts={meta} />
+        {/* v1.137 (№21): what the shop asks now of a line the customer has the price of — its cost stays. */}
+        {asks && (
+          <span className="line-shop" data-shop-now={asks.fils} title={asks.who}>
+            {t('job.shopNow', { sum: formatAed(asks.fils, lang, false) })}
+          </span>
+        )}
+        {/* …(№23): renamed into another part after its shop priced it — asked again in one tap (through «Проверить и отправить»). */}
+        {was && (
+          <span className="line-shop">
+            <span>{t('job.askedAs', { name: was })}</span>
+            <button
+              type="button"
+              className="qty-short"
+              data-ask-again={i.id}
+              onClick={(e) => {
+                e.stopPropagation();
+                api.current.askAgain(i);
+              }}
+            >
+              {t('job.askAgain')}
+            </button>
+          </span>
+        )}
       </>
     );
   })();
@@ -1231,17 +1285,26 @@ const JobLine = memo(function JobLine({
           // a tap to change it (the row's name opens its card).
           <button
             type="button"
-            className={!noPrice ? 'price-tap-row tnum' : rough ? 'price-add price-rough tnum' : 'price-add'}
+            className={!noPrice ? 'price-tap-row tnum' : ready ? 'price-add price-ready tnum' : rough ? 'price-add price-rough tnum' : 'price-add'}
             // In the archive (v0.88, v1.72): its sum is out of the total — grey.
             data-off={isUnconfirmed(i) || undefined}
-            aria-label={!noPrice ? t('job.changePrice') : rough ? t('price.roughAdd', { sum: roughText(rough) }) : t('price.add')}
-            data-rough={noPrice && rough ? rough : undefined}
+            data-loss={loss || undefined}
+            title={loss ? t('job.lossBy', { sum: formatAed(loss, lang, false) }) : undefined}
+            aria-label={!noPrice ? t('job.changePrice') : ready ? t('job.readyTake', { sum: formatAed(ready, lang) }) : rough ? t('price.roughAdd', { sum: roughText(rough) }) : t('price.add')}
+            data-rough={noPrice && !ready && rough ? rough : undefined}
+            data-ready-take={(noPrice && ready) || undefined}
             onClick={(e) => {
               e.stopPropagation();
-              api.current.price(i);
+              if (noPrice && ready) api.current.take(i);
+              else api.current.price(i);
             }}
           >
-            {noPrice && rough ? (
+            {noPrice && ready ? (
+              <>
+                <IconCheck size={15} stroke={2.6} aria-hidden />
+                {formatAed(ready, lang, false)}
+              </>
+            ) : noPrice && rough ? (
               roughText(rough)
             ) : noPrice ? (
               <>
@@ -1258,7 +1321,7 @@ const JobLine = memo(function JobLine({
             ?
           </Text>
         ) : (
-          <Money fils={itemAmounts(i).gross} bare={phone} c={i.kind === 'discount' ? 'green.7' : i.approvalState === 'declined' ? 'dimmed' : undefined} />
+          <Money fils={itemAmounts(i).gross} bare={phone} c={loss ? 'red.7' : i.kind === 'discount' ? 'green.7' : i.approvalState === 'declined' ? 'dimmed' : undefined} />
         )
       }
       // The grip is always there (the user's call, v0.17.2): a line is moved up or down without edit mode.
@@ -1360,6 +1423,7 @@ export function JobPage() {
       { replace: true },
     );
   const here = useRef(true);
+  const doing = useRef(new Set<string>());
   useEffect(() => ((here.current = true), () => void (here.current = false)), []);
   // (an «Отменить» tapped when this job is not on the screen any more changes nothing on the screen that is)
   const inUrl = useCallback(() => here.current && !(window.history.state as { mgSheet?: boolean } | null)?.mgSheet && screen?.front() !== false, [screen]);
@@ -1499,6 +1563,7 @@ export function JobPage() {
   const [dayOpen, setDayOpen] = useState(false);
   // The invoice's day at «Готово» (v0.53): today — the job's own day for a job typed in later.
   const [invDay, setInvDay] = useState('');
+  const invRound = useRoundTotal(b, finish);
   // Who brought the car (v0.43): a company's driver, picked in one tap.
   const [driverOpen, setDriverOpen] = useState(false);
   // The profit is the manager's: hidden (blurred) until tapped, in case the customer sees the screen.
@@ -1536,7 +1601,7 @@ export function JobPage() {
     .filter(wantsRough)
     .map((i) => `${i.id}:${i.titleEn ?? i.titleRu ?? ''}:${i.partNumber ?? ''}:${i.qty}:${i.vatRateBp}`)
     .join('|');
-  const roughs = useCalmQuery(['priceBook'], () => (id && roughKey ? roughPricesFor(id) : Promise.resolve(new Map<string, RoughSale>())), [id, roughKey, b?.vehicle.make, b?.vehicle.model, b?.settings.defaultMarkupBp]);
+  const roughs = useCalmQuery(['priceBook'], () => (id && roughKey ? roughPricesFor(id) : Promise.resolve(new Map<string, RoughSale>())), [id, roughKey, b?.vehicle.make, b?.vehicle.model, JSON.stringify(b?.settings.partMarkup)]);
   // «Цены из истории · N»: the parts without a cost that have a price bought for this very car.
   const fromHistory = [...(history?.entries() ?? [])].filter(([itemId, o]) => !!o.best && b?.items.find((i) => i.id === itemId)?.costPriceFils === undefined).length;
 
@@ -1947,11 +2012,35 @@ export function JobPage() {
     setBuyOpen(null);
     setPartsOpen({});
   };
+  /** One at a time for its key: a second quick tap on a line's button, before the line is read again, does nothing. */
+  const once = (key: string, fn: () => Promise<unknown>) => {
+    if (doing.current.has(key)) return;
+    doing.current.add(key);
+    void run(async () => {
+      try {
+        await fn();
+      } finally {
+        doing.current.delete(key);
+      }
+    });
+  };
   lineApi.current = {
     run,
     oid,
     open: (i) => (!editable ? undefined : i.approvalState === 'draft' ? setSheet({ kind: sheetKind(i), item: i }) : setAct(i)),
     // v1.126 (№144): the sum of a line with all its money in — its card, to read; the menu's «Изменить цену» goes to the prices.
+    take: (i) =>
+      once(`take:${i.id}`, async () => {
+        const was = await takeReadyPrice(i.id);
+        if (!was) {
+          // (a second quick tap: the price is on the line already)
+          const now = await db.items.get(i.id);
+          return now && !now.unitPriceFils ? openPrice(now) : undefined;
+        }
+        await syncStage(oid);
+        haptic('success');
+        undoToast(t('job.readyTaken', { name: itemTitle(i, lang) }), t('common.undo'), () => void run(async () => (await updateItem(i.id, was), await syncStage(oid))));
+      }),
     price: (i, sure) => (!sure && lineFilled(i, sheetKind(i) === 'service') ? lineApi.current.open(i) : openPrice(i)),
     qty: setQtyLine,
     pick: togglePick,
@@ -1964,6 +2053,19 @@ export function JobPage() {
     shelf: (u) => setShelfUse(u),
     card: (i) => setCardOf({ itemId: i.id }),
     part: (pid) => setPartsOpen({ part: pid }),
+    askAgain: (i) =>
+      once(`ask:${i.id}`, async () => {
+        // (this device sends nothing itself: the sheet, with its other ways out)
+        if (!waCan()) return setAskOpen('job');
+        // One request a part at a time: prepared before and not sent yet — this one takes its place; among other parts there — that one is shown.
+        const waits = waAsks().filter((a) => a.item.ask?.orderId === oid && a.item.ask.ask.supplierId === i.supplierId && a.item.ask.ask.items.includes(i.id));
+        if (waits.some((a) => a.item.ask!.ask.items.length > 1)) return openWaAsks();
+        forgetAsks(waits.map((a) => a.id));
+        const r = await askSuppliers(oid, [{ supplierId: i.supplierId!, again: true }], { items: [i], sheets: [], usedFiles: [] });
+        haptic('light');
+        const off = [...r.noNumber, ...r.noWa];
+        if (off.length) notifications.show({ color: 'orange', message: t('ask.noWaFor', { names: off.map(shortSupplier).join(', ') }) });
+      }),
     grip: sortGrip,
     // v1.72 (note #53): into the archive — out of sight, so said with «Отменить»; out of it — it is back among the lines, seen.
     archive: (ids, on) =>
@@ -1994,11 +2096,14 @@ export function JobPage() {
       twin={aside ? undefined : twinNote(i)}
       time={aside || !times.has(i.id) ? undefined : timeText(times.get(i.id)!, lang)}
       stock={aside ? undefined : stockOf(i)}
+      ready={aside || !editable ? undefined : readyPrice(i, b.settings, waAutoOf(b.settings.waAuto).ask.prefer)?.grossFils}
+      costShown={!aside && profitShown && i.kind === 'part' && !i.customerSupplied}
       rough={!aside && wantsRough(i) ? roughs?.get(i.id)?.grossFils : undefined}
       shelf={aside || picking ? undefined : shelfByLine.get(i.id)}
       shelfJs={shelfJs}
       card={aside || !wantsCard(i) ? undefined : (cards?.get(i.id) ?? null)}
       pc={aside ? undefined : lineWord(jp?.by.get(i.id))}
+      askedAs={aside || !editable ? undefined : askedOtherwise(i, b.order.asks)?.was}
       make={b.vehicle.make}
       docLang={docLang}
       lang={lang}
@@ -2069,10 +2174,13 @@ export function JobPage() {
   ) : null;
   // A signed debt, under the total: the date it is due, and its paper (the customer's signature) a tap away.
   const openDebt = b.debts.find((d) => d.status === 'open');
+  // v1.136 (the audit 30/12, №12): of a customer on account — its month's term, as «Долги» says it, not the day signed on the paper.
+  const debtDay = openDebt && (debtDueOf({ since: debtSince(b.order, activeInvoice(b.invoices)), dueDate: openDebt.dueDate }, b.customer) ?? openDebt.dueDate);
+  const debtCalm = billingOf(b.customer) === 'month' && !overdue(debtDay, dubaiDate());
   const debtRow = openDebt ? (
     <ListRow
-      left={<IconSignature size={20} stroke={1.8} color="var(--mantine-color-red-6)" aria-hidden />}
-      title={<Text span c="var(--cash-danger)" inherit>{t('debt.open', { date: formatDate(openDebt.dueDate) })}</Text>}
+      left={<IconSignature size={20} stroke={1.8} color={debtCalm ? 'var(--mantine-color-gray-6)' : 'var(--mantine-color-red-6)'} aria-hidden />}
+      title={<Text span c={debtCalm ? undefined : 'var(--cash-danger)'} inherit data-debt-till={debtDay}>{t('debt.open', { date: formatDate(debtDay) })}</Text>}
       onClick={() => void run(async () => openPdf(await debtPdf(openDebt.id)))}
       right={
         <Group gap={8} wrap="nowrap">
@@ -2339,8 +2447,8 @@ export function JobPage() {
   if (phase === 'booked')
     bar = (
       <Group gap={10} wrap="nowrap">
-        {/* v1.126 (№146): its quote goes before the car comes — round, beside. (A request's autopilot has its own «Отправить».) */}
-        {canSendBooked && !hasAutopilot(b.order) && (
+        {/* v1.126 (№146): its quote goes before the car comes — round, beside (v1.139: a request's too — its row has no button of its own). */}
+        {canSendBooked && (
           <ActionIcon variant="default" size={48} radius="xl" loading={busy} onClick={toClient} aria-label={t('job.toClient')} title={t('job.toClient')} className="bar-round" data-to-client>
             <IconSend size={20} />
           </ActionIcon>
@@ -2981,7 +3089,7 @@ export function JobPage() {
             {/* v1.133: what the mechanic has not confirmed yet, or what is out of step — a tap: the parts. */}
             {onChosen && phase !== 'out' && <PartsRow b={b} jp={jp} onOpen={() => setPartsOpen({})} />}
             {/* v0.98: a request's autopilot — its one next step (ask the suppliers, the quote ready). */}
-            {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && hasAutopilot(b.order) && <AutopilotRow b={b} rough={roughSum} onSend={toClient} />}
+            {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && hasAutopilot(b.order) && <AutopilotRow b={b} rough={roughSum} />}
             {/* v1.10: suppliers asked in turn — whom it waits for, the next one and when, «Следующему сейчас» / «Стоп». */}
             {(onChosen || onDraft) && !!b.order.askTurns?.length && <AskTurnsRow b={b} draft={onDraft} />}
             {/* v1.06 (the owner's dream): every part priced from what the garage paid for it for this car — the quote without waiting. */}
@@ -3592,7 +3700,7 @@ export function JobPage() {
         confirmLabel={t(amending ? 'invoice.save' : 'invoice.issue')}
         onConfirm={() =>
           run(async () => {
-            await quickInvoice(oid, { day: invDay || undefined, shelf: true });
+            await quickInvoice(oid, { day: invDay || undefined, shelf: true, total: invRound.total });
             // Saved: «… открыт для правок · Отменить» has nothing to take back any more.
             if (amending) notifications.clean();
             haptic('success');
@@ -3603,7 +3711,7 @@ export function JobPage() {
           })
         }
       >
-        <InvoiceConfirmBody b={b} day={invDay} onDay={setInvDay} agreeing={phase === 'price'} onAddTrn={() => (setFinish(false), setCustomerOpen(true))} />
+        <InvoiceConfirmBody b={b} day={invDay} onDay={setInvDay} {...invRound} agreeing={phase === 'price'} onAddTrn={() => (setFinish(false), setCustomerOpen(true))} />
       </ConfirmModal>
       <ConfirmModal
         opened={!!amend}
@@ -3687,7 +3795,20 @@ export function JobPage() {
           />
         )}
       </LazySheet>
-      <SheetFor value={pay}>{(kind, o) => <PaymentModal b={b} opened={o} onClose={() => setPay(null)} kind={kind} />}</SheetFor>
+      <SheetFor value={pay}>{(kind, o) => <PaymentModal
+            b={b}
+            opened={o}
+            onClose={() => setPay(null)}
+            // (the sheet's own step of the history goes first, then the job's: Back is not taken twice)
+            // (a PC's sheets make no step; beside the board's list the board puts the next car there itself)
+            onGone={() => {
+              const go = () => (stackBack ? stackBack('/') : navigate('/'));
+              if (phone) return afterStep(() => setPay(null), go);
+              setPay(null);
+              if (!inPanel) go();
+            }}
+            kind={kind}
+          />}</SheetFor>
       <LazySheet opened={discountOpen}>{(o) => <DiscountSheet b={b} profit={profit} opened={o} onClose={() => setDiscountOpen(false)} />}</LazySheet>
       <LazySheet opened={customerOpen} keyboard>{(o) => <CustomerModal opened={o} onClose={() => setCustomerOpen(false)} customer={c} orderId={oid} />}</LazySheet>
       <SendDialog customer={c} request={sv.send} onClose={() => sv.setSend(null)} onSent={() => void syncStage(oid)} />

@@ -141,6 +141,8 @@ const stageOf = (page, id) => page.evaluate(async (id) => (await (await import('
       // Г7
       await openJob(s.full.id);
       await openPay();
+      // (v1.138: the car does not go with the payment — the step after it)
+      await tap(sheet().locator('[data-pay-leave]'));
       await tap(sheet().locator('[data-pay-save]'));
       await page.waitForTimeout(250);
       const hand = page.locator('[data-hand-over]').last();

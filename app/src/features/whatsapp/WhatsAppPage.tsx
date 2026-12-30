@@ -684,7 +684,7 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
       {above}
       {!archive && (
         <>
-          <div className="wa-search">
+          <div className="wa-search" data-zam-under>
             <SearchField value={query} onChange={setQuery} placeholder={t('wa.search')} />
           </div>
           {/* The AI going through the chats (v0.91): how far — once at the start, then a chat at a time, unseen. */}
@@ -696,7 +696,7 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
           )}
           {/* A search goes through every chat, so the folders step aside for it. */}
           {!searching && (
-            <div className="wa-tabs" data-wa-tabs={folder}>
+            <div className="wa-tabs" data-wa-tabs={folder} data-zam-under>
               <ScrollTabs segmented mb="0" value={folder} onChange={(v) => pickFolder(v as DeskFolder)} onReorder={setWaFolders} items={folders.map((k) => ({ value: k, label: t(`wa.tab.${k}`), count: counts[k] || undefined }))} />
             </div>
           )}

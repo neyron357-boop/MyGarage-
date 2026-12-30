@@ -1,11 +1,14 @@
 import { muteLocalWrites } from '../db/syncHooks';
 import { db } from '../db/db';
 import { nowIso } from '../domain/dates';
+import { IMPORT_YEAR, importedYearDoubt } from '../domain/importYear';
 import { normalizePhone } from '../domain/phone';
 import { normalizePlate, plateSearchKey } from '../domain/plates';
 import type { Customer, Emirate, ImportedFrom, Order, OrderItem, Ownership, Plate, Vehicle } from '../domain/types';
 import { netFromGross } from '../domain/vat';
+import { vinYear } from '../domain/vin';
 import { AppError } from './errors';
+import { mulkiyaOf } from './cover';
 
 /*
  * Carrying the history over from Eaglecart (the garage's previous system).
@@ -271,7 +274,7 @@ export function planEaglecartImport(data: EaglecartExport, existing: Existing, o
           vin: ev.vin?.toUpperCase().replace(/\s/g, '') || undefined,
           make: (ev.make ?? '').trim(),
           model: (ev.model ?? '').trim(),
-          year: Number(ev.year) > 1900 ? Number(ev.year) : undefined,
+          year: yearOf(ev),
           color: ev.color?.trim() || undefined,
           customerId: cust,
           createdAt: at,
@@ -286,7 +289,7 @@ export function planEaglecartImport(data: EaglecartExport, existing: Existing, o
     if (v && ev) {
       v.vin ??= ev.vin?.toUpperCase().replace(/\s/g, '') || undefined;
       v.color ??= ev.color?.trim() || undefined;
-      v.year ??= Number(ev.year) > 1900 ? Number(ev.year) : undefined;
+      v.year ??= yearOf(ev);
       v.customerId = cust; // the latest job's customer owns the car now
     }
     const list = owners.get(vid) ?? [];
@@ -431,6 +434,42 @@ async function importEaglecartNow(data: EaglecartExport, opts: ImportOptions = {
     const counter = await db.counters.get('order');
     if (last && (!counter || counter.value < last)) await db.counters.put({ name: 'order', value: last });
     return plan.stats;
+  });
+}
+
+/** The year the previous program had — not its «2026» unless the VIN says so (v1.140: it stood for «not known»). */
+function yearOf(ev: { year?: unknown; vin?: string }): number | undefined {
+  const year = Number(ev.year);
+  if (!(year > 1900)) return undefined;
+  return year === IMPORT_YEAR && vinYear(ev.vin?.toUpperCase().replace(/\s/g, '') ?? '') !== IMPORT_YEAR ? undefined : year;
+}
+
+/** The imported cars whose «2026» nothing confirms (v1.140, №16) — not those with a photo of the registration card: it may say it. */
+export async function doubtfulYears(): Promise<string[]> {
+  const ids = (await db.vehicles.filter(importedYearDoubt).toArray()).map((v) => v.id);
+  // (either side, on the car or in an act of its visits)
+  const card = await Promise.all(ids.map(async (id) => Object.keys(await mulkiyaOf(id)).length > 0));
+  return ids.filter((_, k) => !card[k]);
+}
+
+/** Their year taken off, kept on the car for «Отменить». Returns the cars changed. */
+export function clearImportedYears(ids: string[]): Promise<string[]> {
+  return db.transaction('rw', db.vehicles, async () => {
+    const done: string[] = [];
+    const at = nowIso();
+    for (const v of await db.vehicles.bulkGet(ids)) {
+      if (!v || !importedYearDoubt(v)) continue;
+      await db.vehicles.update(v.id, { year: undefined, yearWas: { year: v.year!, at } });
+      done.push(v.id);
+    }
+    return done;
+  });
+}
+
+/** «Отменить»: back — a year read since then stays. */
+export function restoreImportedYears(ids: string[]): Promise<void> {
+  return db.transaction('rw', db.vehicles, async () => {
+    for (const v of await db.vehicles.bulkGet(ids)) if (v?.yearWas) await db.vehicles.update(v.id, { ...(v.year ? {} : { year: v.yearWas.year }), yearWas: undefined });
   });
 }
 

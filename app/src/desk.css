@@ -1553,6 +1553,10 @@ html.desk .desk-twin [data-pane-page='new'] .sticky-bar > .mantine-Button-root {
   html.desk .job-desk-aside {
     margin-bottom: 18px;
   }
+  /* v1.140 (the audit of 30/12, №41): one column — the tiles are behind «…» of the head, as in a half of the window; the lines come up. */
+  html.desk .job-desk-actions {
+    display: none;
+  }
 }
 
 /* ---------- Tables (ui/DataTable.tsx): the lists of a PC, a row a line, sorted by a click on a head ---------- */
@@ -4918,4 +4922,27 @@ html.desk .scan-cell-sub:not(.dt-clip) {
 }
 html.desk .scan-cell-sub > .dt-clip {
   min-width: 0;
+}
+
+/* v1.138: the two groups of «Все дела» side by side — their heads as tall, with «Отметить все» or without. */
+html.desk .day-group-head {
+  min-height: 32px;
+}
+html.desk .day-all-done {
+  min-height: 32px;
+  margin: 0;
+  font-size: 13px;
+}
+
+/* v1.136: «Уведомления выключены · Включить» — as wide as its words, its buttons the PC's size. */
+html.desk .board-push {
+  width: fit-content;
+  min-height: 44px;
+  margin-top: 0;
+}
+html.desk .board-push .mantine-Button-root {
+  min-height: 34px;
+}
+html.desk .board-push .mantine-ActionIcon-root {
+  --ai-size: 34px !important;
 }

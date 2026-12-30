@@ -68,7 +68,17 @@ describe('Д8: the same paper twice', () => {
   it('another number — another paper', () => expect(sameReceipt(a, { ...a, note: '#1235' })).toBe(false));
   it('another sum or day — another paper', () => {
     expect(sameReceipt(a, { ...a, amountFils: 52_400 })).toBe(false);
-    expect(sameReceipt(a, { ...a, date: '2026-11-29' })).toBe(false);
+    expect(sameReceipt({ ...a, note: '' }, { ...a, note: '', date: '2026-11-29' })).toBe(false);
+  });
+  it('v1.136: the number, the sum and the shop the same — the same paper, its day read differently', () => {
+    expect(sameReceipt(a, { ...a, date: '2026-11-29' })).toBe(true);
+    expect(sameReceipt(a, { ...a, date: '2026-12-20', vendor: 'AL NOOR AUTO SPARE PARTS LLC' })).toBe(true);
+    // another day needs all three: another shop, a shop not read, a short number, half a year — not enough
+    expect(sameReceipt(a, { ...a, date: '2026-11-29', vendor: 'Gulf Tyres' })).toBe(false);
+    expect(sameReceipt(a, { ...a, date: '2026-11-29', vendor: undefined })).toBe(false);
+    expect(sameReceipt({ ...a, note: '#12' }, { ...a, note: '#12', date: '2026-11-29' })).toBe(false);
+    expect(sameReceipt(a, { ...a, date: '2026-05-01' })).toBe(false);
+    expect(sameReceipt(a, { ...a, note: '#1235', date: '2026-11-29' })).toBe(false);
   });
   it('no numbers: the seller decides', () => {
     expect(sameReceipt({ ...a, note: '' }, { ...a, note: '' })).toBe(true);

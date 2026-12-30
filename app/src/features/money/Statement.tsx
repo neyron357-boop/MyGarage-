@@ -23,7 +23,7 @@ import { useAction, useLang, useOrderBundle, useScreenLiveQuery } from '../../ui
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 import { shareOrDownload } from '../../ui/share';
 import { SimpleGrid } from '../../ui/SimpleGrid';
-import { InvoiceConfirmBody, invoiceToBe } from '../job/InvoiceConfirm';
+import { InvoiceConfirmBody, invoiceToBe, useRoundTotal } from '../job/InvoiceConfirm';
 
 /*
  * «Выписка» (v1.36, the owner: «у одного клиента было 2 отдельных заказа и инвойса, мне нужно было ему отправить один файл —
@@ -59,7 +59,8 @@ export interface StatementSheetProps {
   orderId?: string;
   day?: string;
   /** These days at first (a month of «По месяцам», a period of «Платежи»). */
-  period?: { from: string; to: string };
+  /** `whole` (v1.136, Monday's statement): the invoices from this day are all picked; of those before it — the ones still owed. */
+  period?: { from: string; to: string; whole?: string };
   /** Opened from a chat's «＋»: it goes into that chat. */
   chat?: string;
   /** v1.58: sent (Monday's statement in «Сегодня» — it leaves the list). */
@@ -96,7 +97,7 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
     if (!data || ready) return;
     if (preset) {
       setKind('custom');
-      setCustom(preset);
+      setCustom({ from: preset.from, to: preset.to });
     } else {
       setKind(data.period.owed ? 'due' : 'month');
       setMonth(data.period.from.slice(0, 7));
@@ -110,7 +111,8 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
   const { from, to } = k === 'due' ? (data?.period ?? { from: today, to: today }) : periodRange(k, { month, ...custom }, today);
   // The invoices of the period, the latest first; the owed ones only, when what is owed is asked.
   const lines = useMemo(() => (data?.lines ?? []).filter((l) => l.date >= from && l.date <= to), [data, from, to]);
-  const firstPick = useMemo(() => new Set(lines.filter((l) => k !== 'due' || l.balanceFils > 0).map((l) => l.key)), [lines, k]);
+  const whole = k === 'custom' ? preset?.whole : undefined;
+  const firstPick = useMemo(() => new Set(lines.filter((l) => (k !== 'due' && !(whole && l.date < whole)) || l.balanceFils > 0).map((l) => l.key)), [lines, k, whole]);
   const on = picked ?? firstPick;
   const chosen = lines.filter((l) => on.has(l.key));
   const pick = (next: Kind) => {
@@ -329,6 +331,7 @@ function IssueSheet({ orderId, onClose }: { orderId: string | null; onClose: () 
   const b = bundle && bundle.order.id === id ? bundle : undefined;
   const [typed, setTyped] = useState<{ id: string; day: string } | null>(null);
   const day = typed && typed.id === id ? typed.day : b ? invoiceDayOf(b.order, b.invoices) : '';
+  const round = useRoundTotal(b, !!orderId);
   // Open for changes (v1.107): saved into itself, not a new one.
   const open = b && amendingInvoice(b.invoices);
   const unpriced = b ? jobLines(b.items).some((i) => i.kind !== 'discount' && isToSend(i) && !i.customerSupplied && !i.zeroByHand && itemAmounts(i).gross === 0) : false;
@@ -342,13 +345,13 @@ function IssueSheet({ orderId, onClose }: { orderId: string | null; onClose: () 
       onConfirm={() =>
         run(async () => {
           if (!id) return false;
-          await quickInvoice(id, { day: day || undefined, shelf: true });
+          await quickInvoice(id, { day: day || undefined, shelf: true, total: round.total });
           haptic('success');
           return true;
         })
       }
     >
-      {b ? <InvoiceConfirmBody b={b} day={day} onDay={(d) => setTyped({ id: b.order.id, day: d })} /> : ' '}
+      {b ? <InvoiceConfirmBody b={b} day={day} onDay={(d) => setTyped({ id: b.order.id, day: d })} {...round} /> : ' '}
     </ConfirmModal>
   );
 }

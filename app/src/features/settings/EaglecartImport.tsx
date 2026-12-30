@@ -7,16 +7,19 @@ import { addDays, formatDate } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
 import type { ImportedFrom } from '../../domain/types';
 import {
+  clearImportedYears,
+  doubtfulYears,
   eaglecartImported,
   importEaglecart,
   parseEaglecartFile,
   previewEaglecartImport,
   removeEaglecartImport,
+  restoreImportedYears,
   type EaglecartExport,
   type ImportPlan,
 } from '../../services/eaglecart';
 import { haptic } from '../../ui/haptics';
-import { ConfirmModal, List, ListRow } from '../../ui/components';
+import { ConfirmModal, List, ListRow, undoToast } from '../../ui/components';
 import { useAction, useErrorText, useLang, useScreenLiveQuery } from '../../ui/hooks';
 
 /** Jobs started in the last two days before the export that were not delivered may still be in the garage. */
@@ -36,6 +39,14 @@ export function EaglecartImportCard() {
   const [continueRecent, setContinueRecent] = useState(true);
   const [preview, setPreview] = useState<ImportPlan['stats'] | null>(null);
   const inApp = useLiveQuery(eaglecartImported, []);
+  const years = useLiveQuery(doubtfulYears, []);
+
+  const clearYears = () =>
+    run(async () => {
+      const done = await clearImportedYears(await doubtfulYears());
+      haptic('success');
+      undoToast(t('ec.yearCleared', { n: done.length }), t('common.undo'), () => void restoreImportedYears(done));
+    });
 
   useEffect(() => {
     setPreview(null);
@@ -75,6 +86,16 @@ export function EaglecartImportCard() {
         <Text size="sm" mt="md">
           {t('ec.inApp', { orders: inApp.orders, customers: inApp.customers, vehicles: inApp.vehicles })}
         </Text>
+      )}
+
+      {/* v1.140 (№16): the year of the import, put into cars whose year was not known. */}
+      {!!years?.length && (
+        <Group justify="space-between" wrap="nowrap" gap="sm" mt="md" data-doubtful-years={years.length}>
+          <Text size="sm">{t('ec.yearRow', { n: years.length })}</Text>
+          <Button variant="light" size="compact-md" mih={44} style={{ flexShrink: 0 }} loading={busy} onClick={clearYears} data-clear-years>
+            {t('ec.yearClear')}
+          </Button>
+        </Group>
       )}
 
       {file && (

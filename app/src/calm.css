@@ -936,6 +936,19 @@ html.desk .dstep-time::before {
   background: linear-gradient(to top, var(--sheet-bg, var(--app-canvas)) calc(100% - 12px), transparent);
 }
 
+/* v1.135.1: over the keyboard the phone's home bar is not under the button — its room goes to the field typed into (the sheet's own
+   margin there is the same: styles.css, «html.kb .mg-sheet .mantine-Modal-body»). */
+@media (max-width: 48em) {
+  html.kb .mg-sheet .sheet-footer:last-child {
+    --sheet-foot: var(--mantine-spacing-md);
+  }
+  /* «Поставщики»: its foot (the request's text, the photos, the queue) took all the place there was — while the search is typed, its
+     buttons alone. */
+  html.kb .ask-sheet .sheet-footer > :not(:last-child) {
+    display: none;
+  }
+}
+
 /* v1.108: as wide as the sheet — a row of chips runs to the sheet's edges and showed past the footer, beside its button. */
 @media (max-width: 48em) {
   .mg-sheet .sheet-footer {
@@ -1812,6 +1825,16 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
   gap: 6px;
   min-width: 0;
   max-width: 100%;
+}
+button.cl-car {
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
 }
 .cl-car-name {
   overflow: hidden;
@@ -3643,6 +3666,9 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   background: inherit;
   transform: rotate(45deg);
 }
+.zam-says[data-low] {
+  transform-origin: 50% 0;
+}
 .zam-says[data-out] {
   transform: translateY(-10px) scale(0.96);
   opacity: 0;
@@ -4446,6 +4472,33 @@ html.desk [data-job-money] .list-row[data-below] > .row-below {
 .line-twin {
   font-weight: 600;
   color: var(--mantine-color-orange-light-color);
+}
+/* v1.138: a receipt just photographed — how it was paid, which job. */
+.receipt-ask {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+/* v1.137: what the shop asks now, what it was asked about — a line of its own under the name (the facts are one run, cut at its end). */
+.line-shop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 2px;
+  font-weight: 600;
+  color: var(--mantine-color-orange-light-color);
+}
+.line-shop .qty-short {
+  position: relative;
+  min-height: 28px;
+  padding: 2px 12px;
+}
+/* (a touch of 44 pt around it) */
+.line-shop .qty-short::after {
+  content: '';
+  position: absolute;
+  inset: -8px -5px;
 }
 .invoice-twins {
   display: flex;
@@ -7357,4 +7410,98 @@ button.hf-round-title::after {
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* ---------- v1.138 — fewer taps (package 4 of the audit of 30/12) ---------- */
+/* A part's ready price: the sum and a tick — a tap puts it. */
+.price-ready {
+  background: var(--mantine-color-green-light);
+  color: var(--mantine-color-green-7);
+}
+html[data-mantine-color-scheme='dark'] .price-ready {
+  color: var(--mantine-color-green-4);
+}
+/* «Выдать машину» in the payment sheet: a row with its tick. */
+.pay-leave {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--mantine-color-default-hover);
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.pay-leave > span:nth-child(2) {
+  flex: 1;
+}
+.pay-leave[aria-checked='false'] {
+  color: var(--app-label-2);
+}
+.pay-leave-tick {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--app-label-2);
+}
+.pay-leave[aria-checked='true'] .pay-leave-tick {
+  background: var(--mantine-color-green-6);
+  box-shadow: none;
+  color: #fff;
+}
+/* «Все дела»: a group's things done together. */
+.day-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+html:not(.desk) .day-group-head > .group-title.group-title.group-title {
+  margin-inline: 16px;
+}
+/* The payment's button: its words in two lines when one does not hold them («… · день закрыт · и выдать»). */
+.pay-save.pay-save {
+  height: auto;
+  min-height: var(--button-height);
+  padding-block: 8px;
+}
+.pay-save.pay-save .mantine-Button-label {
+  flex-shrink: 1;
+  height: auto;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+}
+.day-all-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: -10px 0 -2px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* v1.139 — a job to the archive with money still open: the sum, then what to do with it. */
+.archive-sum {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 17px;
 }

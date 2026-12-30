@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { summarize } from '../domain/items';
 import { createCustomer, createVehicle } from './customers';
-import { classifyEcItem, importEaglecart, parseEaglecartFile, parseEcPhone, parseEcPlate, previewEaglecartImport, removeEaglecartImport, type EaglecartExport } from './eaglecart';
+import { classifyEcItem, clearImportedYears, doubtfulYears, importEaglecart, parseEaglecartFile, parseEcPhone, parseEcPlate, previewEaglecartImport, removeEaglecartImport, restoreImportedYears, type EaglecartExport } from './eaglecart';
 import { bundleAmountDue, loadOrderBundle } from './orders';
 import { ensureSeed } from './seed';
 
@@ -180,5 +180,51 @@ describe('Eaglecart import', () => {
     expect(await db.vehicles.filter((x) => x.id.startsWith('ec-')).count()).toBe(0);
     expect(await db.items.filter((x) => x.id.startsWith('ec-')).count()).toBe(0);
     expect(await db.customers.get(c.id)).toBeDefined();
+  });
+});
+
+describe('v1.140 (№16): the import’s «2026» is no year', () => {
+  // (made-up VINs: the tenth character says 2026 — «T» — or 2010 — «A»)
+  const VIN26 = 'JTNB11HK0T3456789';
+  const VIN10 = 'JTNB11HK0A3456789';
+  it('not taken in any more, unless the VIN says so; other years are', async () => {
+    const s = sample();
+    s.vehicles[2] = { ...s.vehicles[2], year: '2026' };
+    s.vehicles[4] = { ...s.vehicles[4], year: '2026', vin: VIN26 };
+    await importEaglecart(s, opts);
+    expect((await db.vehicles.get('ec-v-12'))?.year).toBeUndefined();
+    expect((await db.vehicles.get('ec-v-14'))?.year).toBe(2026);
+    expect((await db.vehicles.filter((v) => v.year === 2009).count())).toBe(1);
+  });
+  it('those there already: only where nothing confirms it; «Отменить» brings back, a year read since stays', async () => {
+    await importEaglecart(sample(), opts);
+    await db.vehicles.update('ec-v-12', { year: 2026 });
+    await db.vehicles.update('ec-v-13', { year: 2026, vin: VIN10 });
+    await db.vehicles.update('ec-v-14', { year: 2026, vin: VIN26 });
+    const own = await createCustomer({ name: 'Own', phone: '', preferredChannel: 'whatsapp', docLanguage: 'ru', type: 'individual' });
+    const mine = await createVehicle(own.id, { plate: { emirate: 'DXB', code: 'A', number: '54321' }, make: 'Kia', model: 'Rio', year: 2026 });
+    expect((await doubtfulYears()).sort()).toEqual(['ec-v-12', 'ec-v-13']);
+    const done = await clearImportedYears(await doubtfulYears());
+    expect(done.sort()).toEqual(['ec-v-12', 'ec-v-13']);
+    expect((await db.vehicles.get('ec-v-12'))?.year).toBeUndefined();
+    expect((await db.vehicles.get('ec-v-14'))?.year).toBe(2026);
+    expect((await db.vehicles.get(mine.id))?.year).toBe(2026);
+    expect(await doubtfulYears()).toEqual([]);
+    // typed again by a person — theirs
+    await db.vehicles.update('ec-v-12', { year: 2026 });
+    expect(await doubtfulYears()).toEqual([]);
+    await db.vehicles.update('ec-v-12', { year: undefined });
+    await db.vehicles.update('ec-v-13', { year: 2010 });
+    await restoreImportedYears(done);
+    expect((await db.vehicles.get('ec-v-12'))?.year).toBe(2026);
+    expect((await db.vehicles.get('ec-v-13'))?.year).toBe(2010);
+    // a photo of the card — its back too, or in an act of the car's visit — may say the year
+    expect(await doubtfulYears()).toEqual(['ec-v-12']);
+    await db.media.add({ id: 'm1', ownerType: 'vehicle', ownerId: 'ec-v-12', slot: 'mulkiya_back', kind: 'photo', createdAt: '2026-12-01T10:00:00Z' } as never);
+    expect(await doubtfulYears()).toEqual([]);
+    await db.media.delete('m1');
+    await db.inspections.add({ id: 'act', orderId: 'ec-o-102', kind: 'intake', createdAt: '2026-12-01T10:00:00Z' } as never);
+    await db.media.add({ id: 'm2', ownerType: 'inspection', ownerId: 'act', slot: 'mulkiya', kind: 'photo', createdAt: '2026-12-01T10:00:00Z' } as never);
+    expect(await doubtfulYears()).toEqual([]);
   });
 });

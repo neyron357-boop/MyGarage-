@@ -1,5 +1,4 @@
 import { db } from '../db/db';
-import i18n from '../i18n';
 import { dubaiTime } from '../domain/dates';
 import { voiceWords } from '../domain/foreignText';
 import { formatPlate } from '../domain/plates';
@@ -8,7 +7,7 @@ import { liveLines } from '../domain/flow';
 import { byPosition, itemTitle } from '../domain/items';
 import { waAutoOf } from '../domain/waAuto';
 import { kindOf, type WaMessage } from '../domain/whatsapp';
-import { groupWorthNoting } from '../domain/workTalk';
+import { groupWorthNoting, appMessage } from '../domain/workTalk';
 import { aiGroupNotes, aiOn, hearVoices } from './ai';
 import { keepNotesThrough, notesThroughOf } from './chatStudy';
 import { claimWork, LEASE_MS, releaseClaim } from './claim';
@@ -16,6 +15,7 @@ import { oilPhotosOf } from './groupPhotos';
 import { addNote, GARAGE_NOTES } from './notes';
 import { getSettings } from './settings';
 import { fetchChatMessages, onWaEvent, waFileBlob, waReady } from './whatsapp';
+import { cleanNote, idleNote } from '../domain/noteWorth';
 
 /*
  * The work group's talk in the jobs' notes (v1.12, the owner: «в WhatsApp есть рабочая группа, там всякое обсуждается… ИИ
@@ -47,7 +47,7 @@ const NOTE_TRIES = 3;
 async function workGroup(): Promise<{ chat: string; lang: 'ru' | 'en' } | undefined> {
   const s = waAutoOf((await getSettings()).waAuto);
   if (!s.work.notes || !s.work.to?.chat) return undefined;
-  return { chat: s.work.to.chat, lang: i18n.language === 'en' ? 'en' : 'ru' };
+  return { chat: s.work.to.chat, lang: s.todo.lang };
 }
 
 /** A car still at the garage: not handed over, closed or cancelled. */
@@ -127,7 +127,9 @@ async function readNow(opts: { now?: boolean }): Promise<number> {
   const last = fresh.at(-1)!;
   if (!opts.now && Date.now() - last.t < QUIET_MS && fresh.length < MANY) return 0;
   // v1.19.9: nothing said but «ok», a sticker or the app's own reports — read up to here, no question to the AI
-  if (!groupWorthNoting(fresh)) {
+  // (v1.140: the app's own messages do not make it ask, and their photos are not looked at; they stay in the talk — the answer is to them)
+  const said = fresh.filter((m) => !appMessage(m));
+  if (!groupWorthNoting(said)) {
     await keepNotesThrough(g.chat, last.t);
     return 0;
   }
@@ -139,7 +141,7 @@ async function readNow(opts: { now?: boolean }): Promise<number> {
   if (took !== 'mine') return 0;
   // voice messages written down (three minutes at most; v1.86 — three at a time, their words only)
   const voice = new Map<string, string>();
-  const heard = await hearVoices(fresh.filter((m) => kindOf(m.type) === 'voice' && (m.file?.sec ?? 0) <= 180).map((m) => m.id));
+  const heard = await hearVoices(said.filter((m) => kindOf(m.type) === 'voice' && (m.file?.sec ?? 0) <= 180).map((m) => m.id));
   // v1.59.2: a mechanic's Tajik — as the AI put it into Russian (voiceWords)
   for (const [id, v] of heard) if (v.text) voice.set(id, voiceWords(v).replace(/\s+/g, ' ').trim());
   const short = new Map(fresh.map((m, k) => [m.id, `m${k + 1}`]));
@@ -148,8 +150,8 @@ async function readNow(opts: { now?: boolean }): Promise<number> {
   const earlier = all.filter((m) => m.t <= through).slice(-6).map((m) => lineOf(m, undefined, voice));
   // v1.86 (the AI audit Т7): a photo read as an oil change already (services/groupPhotos.ts) — in the talk as «[photo]», its picture
   // not paid for a second time
-  const oil = await oilPhotosOf(fresh.filter((m) => kindOf(m.type) === 'photo').map((m) => m.id));
-  const photos = fresh
+  const oil = await oilPhotosOf(said.filter((m) => kindOf(m.type) === 'photo').map((m) => m.id));
+  const photos = said
     .filter((m) => kindOf(m.type) === 'photo' && !oil.has(m.id))
     .slice(-8)
     .map((m) => ({ id: m.id, label: short.get(m.id)! }));
@@ -171,14 +173,16 @@ async function readNow(opts: { now?: boolean }): Promise<number> {
     const found = job ? (t.found ?? []).filter((f) => f.name?.trim()).slice(0, 6) : [];
     const done = job ? [...new Set((t.done ?? []).map((n) => job.ids[n - 1]).filter((id): id is string => !!id))] : [];
     const ai: NonNullable<JobNote['ai']> = { from: 'work', span, msgs: covered.map((m) => m.id).slice(0, 60), ...(found.length ? { found } : {}), ...(done.length ? { done } : {}) };
-    const note = await addNote(orderId, { text: t.note, ai });
-    written++;
+    // (nothing said by it — «sent 3 photos» — its photos alone)
+    const text = cleanNote(t.note) || t.note.trim();
+    const note = idleNote(text) && !found.length && !done.length ? undefined : await addNote(orderId, { text, ai });
+    if (note) written++;
     for (const id of t.photos) {
       const m = byShort.get(id);
       if (!m || kindOf(m.type) !== 'photo') continue;
       const file = await waFileBlob(m).catch(() => undefined);
       if (!file) continue;
-      await addNote(orderId, { photo: file, text: m.text?.trim() || undefined, replyTo: note.id, ai: { from: 'work', span, msgs: [m.id] } });
+      await addNote(orderId, { photo: file, text: m.text?.trim() || undefined, replyTo: note?.id, ai: { from: 'work', span, msgs: [m.id] } });
       written++;
     }
   }

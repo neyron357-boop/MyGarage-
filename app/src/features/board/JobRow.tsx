@@ -166,7 +166,8 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
   const day = dated ? dayShort(leftBoardAt(b.order)) : undefined;
   const dayText = day ? (day.word ? t(`common.${day.word}`) : day.text) : '';
   const rowAmount = dated && ended ? jobTotal(b) : amount;
-  // On the small photo: the step of a job still open (taken off by hand), a cancelled one's cross; a closed one — nothing.
+  // The step of a job still open (taken off by hand), a cancelled one's — in words beside the day (v1.140: a coloured dot on the photo said it
+  // to nobody); a closed one — nothing.
   const badge = dated && phase !== 'closed' ? metaOf(st) : undefined;
   const face = row ? (
     <>
@@ -182,11 +183,6 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
           )}
         </span>
         {queue ? <QueueBadge n={queue} className="job-mini-queue" /> : null}
-        {badge && (
-          <span className="job-mini-badge" style={{ background: `var(--mantine-color-${badge.color}-filled)` }} title={stepName}>
-            <badge.icon size={12} stroke={2.6} aria-label={stepName} />
-          </span>
-        )}
       </span>
       {dated ? (
         // The archive's row: the board's three lines (design/calm — one row everywhere), the day it left the board last.
@@ -205,6 +201,12 @@ function JobRowView({ b, phase, cover, swipe, variant = 'card', dated, pinned, p
           </span>
           <span className="job-mini-line">
             <span className="job-mini-date tnum">{dayText}</span>
+            {badge && (
+              <span className="job-mini-step" style={{ '--c-soft': `var(--mantine-color-${badge.color}-light)`, '--c-ink': `var(--mantine-color-${badge.color}-light-color)` } as CSSProperties} data-archive-step>
+                <badge.icon size={13} stroke={2.4} aria-hidden />
+                {stepName}
+              </span>
+            )}
           </span>
         </span>
       ) : (

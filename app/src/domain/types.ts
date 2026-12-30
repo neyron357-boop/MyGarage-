@@ -50,6 +50,8 @@ export interface Settings {
   vatRateBp: number;
   pricesIncludeVat: boolean;
   defaultMarkupBp: number;
+  /** v1.137: a part's markup by its cost — up to 50 AED · to 200 · dearer (basis points; none — domain/markup.ts). */
+  partMarkup?: [number, number, number];
   /** «Нормо-час» — kept in old data, read by nothing (its field gone in v1.69, PC audit Р1). */
   laborRateFils: number;
   /**
@@ -174,6 +176,8 @@ export interface Vehicle {
    * The garage's AI read this VIN (v0.48, domain/ai.ts): asked once a VIN — what it filled (only empty fields), and what
    * they were, for «Отменить».
    */
+  /** v1.140: the year the import put and nothing confirmed — taken off (domain/importYear.ts), kept for «Отменить». */
+  yearWas?: { year: number; at: string };
   vinAi?: {
     vin: string;
     at: string;
@@ -545,7 +549,7 @@ export interface Order {
    * ожидании, в работе… вкладка заявки»): in work, waiting, a request (no car here — only asked about). None — by its
    * step (domain/boardStatus.ts).
    */
-  boardTab?: 'work' | 'wait' | 'request';
+  boardTab?: 'work' | 'wait' | 'request' | /** v1.139: the car is here, though its original was handed over (a copy only). */ 'here';
   /**
    * «Стоит» with its reason (v1.52, the status audit 05/12: «факты + причина руками»): said by hand; holds while the job's
    * facts give the status they gave then (`on`) — once they move on, it is over by itself (domain/jobStatus.ts). Since v1.52
@@ -820,7 +824,7 @@ export interface MoneyLogRow {
 export interface NewsRow {
   /** What it is about, once (`answer:<msg>`, `prices:<msg>`…) — two devices that saw it write the same record. */
   id: string;
-  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'quote' | 'booking' | 'parts';
+  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'quote' | 'booking' | 'parts' | 'server';
   title: string;
   body?: string;
   orderId?: string;
@@ -1255,7 +1259,7 @@ export interface OrderItem {
    * The cost (and the customer's price, by the markup) as a supplier's answer put them (v1.04, «ALL PRICES NOT SAME» —
    * the supplier's corrected prices stayed behind the first ones): while the line still has them, a newer answer moves them.
    */
-  costBy?: { offer: string; fils: number; price?: number; /** v1.18.4 (Б6): whose answer and when — said on the line. */ who?: string; at?: string };
+  costBy?: { offer: string; fils: number; price?: number; /** v1.137: of which kind his price was. */ kind?: PartOffer['kind']; /** v1.18.4 (Б6): whose answer and when — said on the line. */ who?: string; at?: string };
   /**
    * v1.06: its cost taken from the garage's history (a part bought before for this car — a paper invoice, or a supplier's word on
    * another job): the record (`PricePoint`), its cost, and the customer's price it put by the markup. Typed by hand — gone.
@@ -1266,6 +1270,8 @@ export interface OrderItem {
    * this car, the customer's same model (`fleet`), the same model, the customer's same kind of car, the same kind — that car's
    * model («Camry»), the day and job. Said on the line while its price is this one; typed by hand — gone.
    */
+  /** v1.139: when the line got its customer's price, had it none at first (none — with the line). */
+  pricedAt?: string;
   histPrice?: { fils: number; from: 'car' | 'fleet' | 'model' | 'customer' | 'kind'; at: string; car?: string; orderId?: string };
   /**
    * v1.76: a service the app added by itself for the job's parts (domain/followUps.ts — the owner: «приложение из позиции сразу
@@ -1367,6 +1373,11 @@ export interface OrderItem {
     /** «The price is the same» — to a price that is on the line itself, not among his offers. */
     price?: { at: string; fils: number };
   };
+  /**
+   * v1.137: the shop named another price after the customer had the line's — its cost stays (`was`), the new price is said on the line
+   * while that cost stands (domain/shopNow.ts).
+   */
+  shopNow?: { fils: number; was: number; offer: string; supplierId: string; who?: string; at: string };
   /** Work done outside (paint shop, machining, alignment, a mobile electrician): who, when it comes back, paid or not. */
   outsource?: Outsource;
   /** Who does this line (one of the mechanics); otherwise the job's mechanic. */
@@ -1436,6 +1447,8 @@ export interface ShelfUse {
   by: 'app' | 'hand';
   /** Off the shelf since (the invoice's moment at «Готово»). */
   out?: string;
+  /** v1.140: what one litre or piece cost when it went, without VAT (none — the product's cost of today). */
+  costFils?: number;
 }
 
 /**
@@ -1756,6 +1769,8 @@ export interface PartAsk {
   items: string[];
   /** The words sent (its car line and VIN tell which request an answer quotes). */
   text: string;
+  /** v1.137: the parts' names as they were asked about, by line — a line renamed since is another part (domain/askedName.ts). */
+  names?: Record<string, string>;
   /** `chat` (v1.04): asked by hand in the supplier's chat (the car and the lines named), found when its answer came. */
   via: 'server' | 'link' | 'chat';
   /** The server's outbox key (sent by the server). */
@@ -2183,6 +2198,16 @@ export interface CashClosing {
   cardTotalFils: number;
   transferTotalFils: number;
   closedAt: string;
+  /** v1.140: what changed of the day after it was counted, and by how much its difference moved (domain/closingMoves.ts). */
+  moved?: ClosingMove[];
+}
+
+export interface ClosingMove {
+  /** `expense:<id>`, `payment:<id>`… — one line an operation. */
+  key: string;
+  what?: string;
+  at: string;
+  byFils: number;
 }
 
 export interface ExpenseCategory {
@@ -2253,6 +2278,8 @@ export interface Expense {
    * share of the VAT); the parts share this id (domain/expenseParts.ts). Each is changed and deleted as any expense.
    */
   splitId?: string;
+  /** v1.138: the paper did not say how it was paid — counted as cash, said with «?», until a person picks a way. */
+  wayAsk?: true;
   /**
    * Recorded off a scanned receipt (v0.81, the user's brief: «отключить автоматическую привязку расхода к заказу… отправка
    * только после сохранения ручной привязки»): it is put on a job by hand, and goes to the boss only by «Отправить

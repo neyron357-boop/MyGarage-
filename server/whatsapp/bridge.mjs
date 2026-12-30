@@ -1503,6 +1503,9 @@ async function toVoice(c, bytes) {
   return oggOpus(r.packets.map((p) => Buffer.from(p, 'base64')), { samples: r.samples });
 }
 
+/** How long WhatsApp may take a file (v1.141.1): 50 MB up a narrow line is more than five minutes — given up on, it was sent a second time. */
+const sendLimit = (size) => Math.max(300_000, size / 40);
+
 const sendFile = (url, bytes, type) => once(url.searchParams.get('key'), () => sendFileNow(url, bytes, type));
 async function sendFileNow(url, bytes, type) {
   const c = need();
@@ -1546,7 +1549,7 @@ async function sendFileNow(url, bytes, type) {
   let m = tried ? await sendRound(c, chat, media, url.searchParams.get('quote')) : null;
   if (!m) {
     if (tried) allow();
-    m = await within(c.sendMessage(chat, media, { ...(caption ? { caption } : {}), sendMediaAsDocument: doc && !asVoice, ...(asVoice ? { sendAudioAsVoice: true } : {}), ...quoteOpt(url.searchParams.get('quote')), ...unseenOpt(url.searchParams.get('unseen') === '1') }), 300_000, 'send');
+    m = await within(c.sendMessage(chat, media, { ...(caption ? { caption } : {}), sendMediaAsDocument: doc && !asVoice, ...(asVoice ? { sendAudioAsVoice: true } : {}), ...quoteOpt(url.searchParams.get('quote')), ...unseenOpt(url.searchParams.get('unseen') === '1') }), sendLimit(bytes.length), 'send');
   }
   const row = messageRow(m?._data, { me: meId });
   if (!row) throw httpError(502, 'not sent');

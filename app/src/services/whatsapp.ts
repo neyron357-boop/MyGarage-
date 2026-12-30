@@ -34,6 +34,7 @@ import { waAutoOf } from '../domain/waAuto';
 import { AppError } from './errors';
 import { getSettings, saveSettings } from './settings';
 import { callJson, SyncError } from './sync/api';
+import { lineFault, partLost, partSize, sendParts } from './sync/parts';
 import { syncConfig } from './sync/config';
 import { addressed, serverBase, serverFetch } from './sync/route';
 import { filesBase, onServerSaid, onStreamBack } from './sync/engine';
@@ -742,6 +743,13 @@ interface Outgoing {
   unsure?: boolean;
   queued?: boolean;
   running?: boolean;
+  /** A file in parts (v1.141.1): how much of it the server has. */
+  up?: number;
+  /** The server was asked to send it (a file whose parts are still going up was not: it cannot have gone). */
+  asked?: boolean;
+  /** The server does not know whether WhatsApp took it: sent again only by a person — this is that try's name. */
+  lostIn?: boolean;
+  again?: string;
   /** It cannot go by itself (said why): not kept for the next start. */
   failed?: boolean;
   tries: number;
@@ -753,9 +761,9 @@ const uploads = new Map<string, () => void>();
 const QUEUE_KEY = 'mygarage.wa.queue';
 
 /** No answer, or an answer that says «not now»: tried again by itself. */
-const transient = (e: unknown): boolean => e instanceof SyncError && (e.status === 0 || e.status === 409 || e.status === 429 || e.status === 503 || e.status === 502 || e.status === 504);
-/** No answer at all: whether it went is not known. */
-const unknownEnd = (e: unknown): boolean => e instanceof SyncError && (e.status === 0 || e.status === 502 || e.status === 504);
+const transient = (e: unknown): boolean => e instanceof SyncError && (lineFault(e) || e.status === 409 || e.status === 429);
+/** No answer at all: whether it went is not known (a file still going up in parts — it did not). */
+const unknownEnd = (o: Outgoing, e: unknown): boolean => o.asked !== false && lineFault(e) && (e as SyncError).status !== 503;
 
 /** The texts waiting for the network, kept on this device (only the words one typed, nothing of WhatsApp's). */
 function keepQueue() {
@@ -789,43 +797,195 @@ function pendingOf(o: Outgoing, quote?: WaMessage): WaMessage {
   };
 }
 
-/** A file up to the server — with how much of it went (the bubble's ring), stoppable. */
-function upload(o: Outgoing, query: Record<string, string>): Promise<{ msg: WaMessage }> {
-  const blob = o.blob!;
-  if (transport) return transport('file', { method: 'POST', file: blob, query, timeout: 300_000 }) as Promise<{ msg: WaMessage }>;
+/** Nothing of a file moved for so long — the line is dead: given up, and gone on with from where it stopped. */
+const STALL_MS = 40_000;
+/** All of it went up, WhatsApp is sending it: how long an answer is waited for in one request. */
+const ANSWER_MS = 300_000;
+
+/**
+ * Bytes up to the server, told how many went. No limit on the whole (v1.141.1): a slow line is let go on while it moves, one that
+ * stands still is given up (`STALL_MS`).
+ */
+function post<T>(o: Outgoing, path: string, body: Blob, answerMs: number, progress: (loaded: number) => void): Promise<T> {
   const cfg = syncConfig();
   if (!cfg) return Promise.reject(new SyncError(0, 'no server'));
-  return new Promise<{ msg: WaMessage }>((resolve, reject) => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return new Promise<T>((resolve, reject) => {
     const x = new XMLHttpRequest();
+    const watch = (ms: number) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        reject(lostEnd('timeout'));
+        x.abort();
+      }, ms);
+    };
     // at this computer's server straight, or the one address through the tunnel (v1.89, sync/route.ts)
-    const to = addressed(serverBase(cfg), `/api/wa/file?${new URLSearchParams(query).toString()}`, { Authorization: `Bearer ${cfg.token}`, 'Content-Type': blob.type || 'application/octet-stream' });
+    const to = addressed(serverBase(cfg), path, { Authorization: `Bearer ${cfg.token}`, 'Content-Type': body.type || 'application/octet-stream' });
     x.open('POST', to.url);
     for (const [k, v] of Object.entries(to.headers)) x.setRequestHeader(k, v);
-    x.timeout = 300_000;
-    let shown = 0;
+    let loaded = 0;
+    let allUp = false;
+    // All of it went up and no answer came: a sheet's file (nothing asks again for it) — it may have gone, said so.
+    const lostEnd = (why: string) => (allUp && !o.queue && o.asked ? new AppError('wa.err.unsure') : new SyncError(0, why));
     x.upload.onprogress = (e) => {
-      if (!e.lengthComputable || !e.total) return;
-      const p = e.loaded / e.total;
-      // A step at a time (not every packet): the chat draws one bubble again, not on every few kilobytes.
-      if (p - shown >= 0.04 || (p >= 1 && shown < 1)) {
-        shown = p;
-        patchMsg(o.chat, o.id, { progress: Math.min(1, p) });
-      }
+      if (e.loaded <= loaded) return;
+      loaded = e.loaded;
+      watch(STALL_MS);
+      progress(loaded);
+    };
+    x.upload.onload = () => {
+      allUp = true;
+      watch(answerMs);
     };
     x.onload = () => {
       if (x.status >= 200 && x.status < 300) {
         try {
-          resolve(JSON.parse(x.responseText) as { msg: WaMessage });
+          resolve(JSON.parse(x.responseText) as T);
         } catch {
           reject(new SyncError(502, 'bad answer'));
         }
       } else reject(new SyncError(x.status, x.statusText));
     };
-    x.onerror = () => reject(new SyncError(0, 'offline'));
-    x.ontimeout = () => reject(new SyncError(0, 'timeout'));
+    x.onerror = () => reject(lostEnd('offline'));
     x.onabort = () => reject(new AppError('wa.err.stopped'));
     uploads.set(o.id, () => x.abort());
-    x.send(blob);
+    watch(STALL_MS);
+    x.send(body);
+  }).finally(() => {
+    clearTimeout(timer);
+    uploads.delete(o.id);
+  });
+}
+
+/** Till when this server is known not to take parts (one before v1.141.1): files go to it whole. */
+let wholeTill = 0;
+
+/** A file up to the server — with how much of it went (the bubble's ring), stoppable; then sent. */
+async function upload(o: Outgoing, query: Record<string, string>): Promise<{ msg: WaMessage }> {
+  const blob = o.blob!;
+  if (transport) return transport('file', { method: 'POST', file: blob, query, timeout: 300_000 }) as Promise<{ msg: WaMessage }>;
+  let shown = 0;
+  const progress = (bytes: number) => {
+    const p = Math.min(1, bytes / (blob.size || 1));
+    // A step at a time (not every packet): the chat draws one bubble again, not on every few kilobytes.
+    if (Math.abs(p - shown) >= 0.04 || (p >= 1 && shown < 1)) {
+      shown = p;
+      patchMsg(o.chat, o.id, { progress: p });
+    }
+  };
+  const whole = () => {
+    o.asked = true;
+    return post<{ msg: WaMessage }>(o, `/api/wa/file?${new URLSearchParams(query).toString()}`, blob, ANSWER_MS, progress);
+  };
+  if ((Date.now() < wholeTill && o.up === undefined) || (o.up === undefined && blob.size <= Math.min(partSize(), PART_WHOLE))) {
+    try {
+      return await whole();
+    } catch (e) {
+      if (e instanceof SyncError && e.message === 'timeout') partLost(blob.size);
+      throw e;
+    }
+  }
+  return inParts(o, query, progress, whole);
+}
+/** A file up to this goes in one request with its sending. */
+const PART_WHOLE = 1024 * 1024;
+
+/**
+ * v1.141.1, the owner: «почему большие файлы не получается отправить по ватсапу, очень долгая загрузка и не идет». The file went
+ * in one request of five minutes at most, and a line that broke — or an iPhone that put the app to sleep — began it from nothing.
+ * Now: its parts first, each on from where the server's copy ends; then the server is asked to send it and says how it went,
+ * asked again while WhatsApp takes it (a tunnel does not wait longer than 100 s). One key — one message, however often asked.
+ */
+async function inParts(o: Outgoing, query: Record<string, string>, progress: (bytes: number) => void, whole: () => Promise<{ msg: WaMessage }>): Promise<{ msg: WaMessage }> {
+  const blob = o.blob!;
+  const cfg = syncConfig();
+  if (!cfg) throw new SyncError(0, 'no server');
+  const wholeNow = () => {
+    wholeTill = Date.now() + 10 * 60_000;
+    o.up = undefined;
+    return whole();
+  };
+  for (let turn = 0; turn < 3; turn++) {
+    if ((o.up ?? 0) < blob.size) {
+      o.asked = false;
+      progress(o.up ?? 0);
+      try {
+        await sendParts(
+          blob,
+          async (part, at) => {
+            if (outgoing.get(o.id) !== o) throw new AppError('wa.err.stopped');
+            const r = await post<{ have?: number }>(o, `/api/wa/part?${new URLSearchParams({ key: o.id, at: String(at), total: String(blob.size) }).toString()}`, part, STALL_MS, (n) => progress(at + n));
+            const have = Number(r.have);
+            return { have, moved: have !== at + part.size };
+          },
+          {
+            from: o.up,
+            tries: 3,
+            have: (at) => {
+              o.up = at;
+              progress(at);
+            },
+            wait: (ms) => stoppable(o, ms),
+          },
+        );
+      } catch (e) {
+        if (!(e instanceof SyncError && e.status === 404)) throw e;
+        return wholeNow();
+      }
+    }
+    // All of it is there: no ring any more, «Отправляется» — WhatsApp has it now, nothing here can stop it.
+    o.asked = true;
+    patchMsg(o.chat, o.id, { progress: undefined });
+    const q = new URLSearchParams({ ...query, total: String(blob.size), mime: blob.type || 'application/octet-stream', ...(o.again ? { again: o.again } : {}) }).toString();
+    const till = Date.now() + 40 * 60_000;
+    let lost = 0;
+    for (;;) {
+      let r: { msg?: WaMessage; going?: boolean; have?: number; unsure?: boolean };
+      try {
+        r = await callJson(cfg, `/api/wa/file?${q}`, { method: 'POST', timeout: 75_000 });
+        lost = 0;
+      } catch (e) {
+        // A server from before it (put back meanwhile) knows nothing of the parts: whole.
+        // Asked before with no answer — it may have gone with the other one: only a person sends it again.
+        if (e instanceof SyncError && ((e.status === 400 && e.message === 'empty file') || (e.status === 404 && e.message === 'not found'))) {
+          if (!o.unsure && !lost) return wholeNow();
+          o.up = undefined;
+          throw new AppError('wa.err.unsure');
+        }
+        if (!lineFault(e)) throw e;
+        // The answer did not come: asked again under the same key — it is one message. A sheet's file is not asked about for ever:
+        // it is said that it may have gone (sent anew from the sheet, it would be a second one).
+        if (++lost > 4) throw o.queue ? e : new AppError('wa.err.unsure');
+        await stoppable(o, 1500 * lost);
+        continue;
+      }
+      if (r.msg) return { msg: r.msg };
+      if (r.unsure) {
+        o.lostIn = true;
+        throw new AppError('wa.err.unsure');
+      }
+      if (r.going) {
+        if (Date.now() > till) throw new SyncError(504, 'no answer');
+        // (the server holds its answer; one that does not is not asked without a pause)
+        await new Promise((r) => setTimeout(r, 300));
+        continue;
+      }
+      // The server has not all of it (its copy was lost): on from what it has.
+      o.up = Number(r.have) || 0;
+      break;
+    }
+  }
+  throw new SyncError(504, 'no answer');
+}
+
+/** A pause between tries that «×» ends too. */
+function stoppable(o: Outgoing, ms: number): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(resolve, ms);
+    uploads.set(o.id, () => {
+      clearTimeout(timer);
+      reject(new AppError('wa.err.stopped'));
+    });
   }).finally(() => uploads.delete(o.id));
 }
 
@@ -853,7 +1013,7 @@ async function run(id: string): Promise<void> {
   o.queued = false;
   o.failed = false;
   o.tries++;
-  patchMsg(o.chat, id, { pending: true, failed: false, queued: false, checking: !!o.unsure, err: undefined, progress: o.kind === 'text' ? undefined : 0 });
+  patchMsg(o.chat, id, { pending: true, failed: false, queued: false, checking: !!o.unsure, err: undefined, progress: o.kind === 'text' || (o.blob && o.up === o.blob.size) ? undefined : (o.up ?? 0) / (o.blob?.size || 1) });
   keepQueue();
   try {
     if (!waReady()) throw new SyncError(409, 'not ready');
@@ -870,7 +1030,7 @@ async function run(id: string): Promise<void> {
     if (outgoing.get(id) !== o) return;
     if (o.queue && transient(e)) {
       o.queued = true;
-      o.unsure = o.unsure || unknownEnd(e);
+      o.unsure = o.unsure || unknownEnd(o, e);
       patchMsg(o.chat, id, { pending: true, queued: true, checking: false, progress: undefined });
       keepQueue();
       later(o.tries < 3 ? 3000 : 10_000);
@@ -879,7 +1039,7 @@ async function run(id: string): Promise<void> {
     const err = failure(e);
     o.failed = true;
     shownInChat.add(err);
-    o.unsure = o.unsure || unknownEnd(e);
+    o.unsure = o.unsure || unknownEnd(o, e);
     patchMsg(o.chat, id, { pending: true, failed: true, queued: false, checking: false, progress: undefined, err: err instanceof AppError ? err.code : 'wa.err.failed' });
     keepQueue();
     o.settle?.reject(err);
@@ -907,29 +1067,36 @@ function later(ms: number) {
     void flushWa();
   }, ms);
 }
-let flushing = false;
+/** The chats whose waiting messages are going now. */
+const flushing = new Set<string>();
 /**
  * What waits for the network, sent — in the order it was written, each chat's own after one another (v0.84). Asked when
- * the network or the app comes back, when WhatsApp is ready again, and every few seconds while something waits.
+ * the network or the app comes back, when WhatsApp is ready again, and every few seconds while something waits. One chat does not
+ * wait for another (v1.141.1): a big file on a slow line goes for minutes, and the words to other people go meanwhile.
  */
 export async function flushWa(): Promise<void> {
-  if (flushing) return;
-  const waiting = [...outgoing.values()].filter((o) => o.queued && !o.running).sort((a, b) => a.t - b.t);
-  if (!waiting.length) return;
-  flushing = true;
-  try {
-    if (!waReady()) await refreshWa();
-    if (!waReady()) return later(10_000);
-    for (const o of waiting) {
-      if (!outgoing.has(o.id)) continue;
-      await run(o.id);
-      // Still no network: the rest wait with it (a later one does not overtake).
-      if (outgoing.get(o.id)?.queued) break;
-    }
-  } finally {
-    flushing = false;
-  }
-  if ([...outgoing.values()].some((o) => o.queued)) later(10_000);
+  const free = () => [...outgoing.values()].filter((o) => o.queued && !o.running && !flushing.has(o.chat)).sort((a, b) => a.t - b.t);
+  if (!free().length) return;
+  if (!waReady()) await refreshWa();
+  if (!waReady()) return later(10_000);
+  const chats = new Map<string, Outgoing[]>();
+  for (const o of free()) chats.set(o.chat, [...(chats.get(o.chat) ?? []), o]);
+  await Promise.all(
+    [...chats].map(async ([chat, waiting]) => {
+      flushing.add(chat);
+      try {
+        for (const o of waiting) {
+          if (outgoing.get(o.id) !== o || !o.queued) continue;
+          await run(o.id);
+          // Still no network: the rest wait with it (a later one does not overtake).
+          if (outgoing.get(o.id)?.queued) break;
+        }
+      } finally {
+        flushing.delete(chat);
+      }
+      if ([...outgoing.values()].some((o) => o.queued)) later(10_000);
+    }),
+  );
 }
 
 /** A send begun: in the chat at once, then as WhatsApp has it. */
@@ -1091,6 +1258,10 @@ export function retryWa(chat: string, id: string): Promise<WaMessage> | undefine
   const o = outgoing.get(id);
   if (!o || o.chat !== chat || o.running) return undefined;
   o.queued = false;
+  if (o.lostIn) {
+    o.lostIn = false;
+    o.again = uid();
+  }
   const done = new Promise<WaMessage>((resolve, reject) => (o.settle = { resolve, reject }));
   void run(id);
   return done;

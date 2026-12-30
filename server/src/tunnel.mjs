@@ -153,6 +153,8 @@ export function createTunnel({
   /** v1.15.2: when the address was last asked, and how many times in a row it did not answer. */
   let lastReach = 0;
   let missed = 0;
+  /** v1.136: does it reach this server, as last asked (undefined — not asked yet): outage.mjs says when it did not. */
+  let reached;
 
   const readState = () => {
     try {
@@ -171,6 +173,8 @@ export function createTunnel({
   const setUrl = (u) => {
     if (u === url) return;
     url = u;
+    // (a new address is not asked yet: known at the next look)
+    reached = undefined;
     missed = 0;
     lastReach = now();
     if (u) log(`tunnel: ${u}`);
@@ -236,9 +240,12 @@ export function createTunnel({
         // v1.15.2: running is not reaching — the address asked now and then, as a phone comes to it
         if (url && now() - lastReach >= reachEvery) {
           lastReach = now();
-          if (await reach(url, 2)) missed = 0;
-          else {
+          if (await reach(url, 2)) {
+            missed = 0;
+            reached = true;
+          } else {
             missed++;
+            reached = false;
             const gone = notFound();
             if (wanted && pid && (gone || missed >= 4)) {
               log(`tunnel ${url} does not answer${gone ? ' (Cloudflare: tunnel not found)' : ` (${missed} times)`}: a new one`);
@@ -379,5 +386,5 @@ export function createTunnel({
     again = null;
   }
 
-  return { start: () => void start(), stop, detach, url: () => url, on: () => wanted, available: () => !!exe && fs.existsSync(exe) };
+  return { start: () => void start(), stop, detach, url: () => url, on: () => wanted, reachable: () => (wanted ? (url ? reached : false) : null), available: () => !!exe && fs.existsSync(exe) };
 }

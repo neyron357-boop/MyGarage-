@@ -28,6 +28,7 @@ import { askedPeriod, periodFor, PeriodPicker, type AskedPeriod } from './Period
 import { ProfitCard } from './ProfitCard';
 import { amountWords, ExportSheet, FinChip, OpSheet, OwnerSheet, plain, ReceiveSheet, signedPlain, toneOf } from './sheets';
 import './tracker.css';
+import { expenseCatName } from '../../../domain/expenseCats';
 
 /*
  * The Money Tracker (v1.96, the owner: «полноценная, прозрачная система финансовой отчётности… чтобы владелец без объяснений
@@ -260,7 +261,7 @@ function Overview({
   const bars = useMemo(() => (records && from !== to ? stepsFor(records, from, to) : undefined), [records, from, to]);
   const catName = (id: string) => {
     const c = data.lookups.expenseCats.get(id);
-    return c ? (v.lang === 'ru' ? c.nameRu : c.nameEn) || c.nameEn : t('fin.line.workshop');
+    return c ? expenseCatName(c, v.lang) : t('fin.line.workshop');
   };
   const general = (profit?.generalByCategory ?? []).filter((c) => c.gross > 0);
   return (
@@ -796,7 +797,7 @@ function ExpensesTab({
   const methods = (['all', 'cash', 'card', 'transfer', 'cheque', 'owner', 'credit'] as MethodFilter[]).filter((m) => m === 'all' || outs.some((o) => methodOf(o) === m));
   const catOptions = [...new Set(outs.map((o) => o.categoryId).filter(Boolean) as string[])].map((id) => {
     const c = data.lookups.expenseCats.get(id);
-    return { value: id, label: c ? (v.lang === 'ru' ? c.nameRu : c.nameEn) || c.nameEn : id };
+    return { value: id, label: c ? expenseCatName(c, v.lang) : id };
   });
   const missing = outs.filter((o) => needsReceipt(o) && !o.receipt).length;
   // Credit counted once: a repayment of a purchase on credit shown here too is not added again.

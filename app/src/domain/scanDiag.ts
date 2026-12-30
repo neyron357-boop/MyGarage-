@@ -276,6 +276,14 @@ export function planLink(
   return { kind: 'car', vehicleId: car.id };
 }
 
+/**
+ * A session of a car that was not in the base when it came (v1.140, the audit of 30/12, №36: the car added later never found it): the same
+ * decision once more, with the jobs of that visit only — an old scan is not put on today's job.
+ */
+export function planAgain(d: ScanDiag, cars: { id: string; vin?: string }[], openJobs: { id: string; vehicleId: string; arrivedAt?: string; createdAt: string; closedAt?: string }[], prefs: Required<ScannerPrefs>): LinkPlan {
+  return planLink(d, cars, openJobs.filter((o) => ofVisit(d, o)), prefs);
+}
+
 /** The codes as text (copy, WhatsApp): the car, the VIN, then each code with its unit. */
 export function dtcText(d: ScanDiag, titleOf?: (x: ScanDtc) => string | undefined): string {
   const units = new Map(d.systems.map((s) => [s.id, s]));

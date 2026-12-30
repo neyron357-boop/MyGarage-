@@ -1,5 +1,4 @@
 import { db } from '../db/db';
-import i18n from '../i18n';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { voiceWords } from '../domain/foreignText';
 import { isOpen, NOISY_EVERY_MS, noisyChats, notTalk, takeTodos, TODO_ALONG_MS, TODO_PASS_MS, TODO_QUIET_MS, todoLine, worthTodo, type TodoChatKind } from '../domain/todos';
@@ -284,7 +283,7 @@ async function readNow(ids: string[], now: boolean, along: string[] = []): Promi
     ready.push(r);
   }
   const today = dubaiDate();
-  const lang = i18n.language === 'en' ? 'en' : 'ru';
+  const { lang } = wa.todo;
   let written = 0;
   for (const batch of inAsks(ready)) {
     const every = await allTodos();

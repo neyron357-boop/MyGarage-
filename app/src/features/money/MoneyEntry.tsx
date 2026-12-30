@@ -30,7 +30,7 @@ import { dubaiDate, formatDate, monthLong } from '../../domain/dates';
 import { DEBTS_CODE } from '../../domain/debtPay';
 import { byMonths, debtQueue, historyKey, monthKeys, spread, type DebtJob, type DebtMonth, type HistoryDue } from '../../domain/debts';
 import { PART_WAYS, partRows, partsOf, partsRest, VAT_IN_CATEGORIES, vatInside } from '../../domain/expenseParts';
-import { catByStats, OTHER_CODE, saysSomething } from '../../domain/expenseCats';
+import { catByStats, OTHER_CODE, saysSomething, expenseCatName } from '../../domain/expenseCats';
 import { incomeCategoryName, KEPT_INCOME, renamedIn } from '../../domain/incomeCategories';
 import { isPerson, pickKey, type OwedPick } from '../../domain/lenders';
 import { formatAed } from '../../domain/money';
@@ -44,7 +44,7 @@ import { loadCatStats, sortSoon } from '../../services/expenseCats';
 import { addIncomeCategory, loadIncomeCategories, removeIncomeCategory, restoreIncomeCategory, saveIncomeCategory } from '../../services/incomeCategories';
 import { addIncome, type Links } from '../../services/ledger';
 import { addExpense, addPayment, categoryMonthSpent } from '../../services/money';
-import { removeEntry, removeSplit, splitExpense, undoSplitExpense } from '../../services/entries';
+import { removeEntry, removeSplit, splitExpense, undoSplitExpense, openDebtsOf, undoPaid } from '../../services/entries';
 import { CaptureButton } from '../../ui/CaptureButton';
 import { FormRow, Money, MoneyInput, PersonAvatar, PlateText, SelectCard, undoToast } from '../../ui/components';
 import { useKeepTyped } from '../../ui/keepTyped';
@@ -60,6 +60,8 @@ import { AiMark } from '../ai/Ai';
 import { CarFinder, FindField, LinkPicker } from './LinkPicker';
 import { SignField, type SignFieldHandle } from './PaidSign';
 import { PaperLines } from './PaperLines';
+import { shiftWords } from './closingWords';
+import { expenseKeys, shiftsOf } from '../../services/cashDays';
 
 /** The garage's income categories, in their order — taken out ones too (their entries show their names). */
 export function useIncomeCategories(): IncomeCategory[] | undefined {
@@ -202,7 +204,8 @@ export function PursePicker({
   parts,
   onParts,
 }: {
-  value: ExpenseMethod;
+  /** Undefined (v1.138) — nobody picked it yet: no chip is lit. */
+  value?: ExpenseMethod;
   onChange: (m: ExpenseMethod) => void;
   kind: 'in' | 'out';
   /** "On credit" offered too (a new expense). */
@@ -231,7 +234,7 @@ export function PursePicker({
       onParts(undefined);
       onChange(parts[0]);
       // The usual case first (the user: «часть наличными, а часть в кредит остаётся»): the way picked and on credit.
-    } else onParts(value === 'credit' ? ['cash', 'credit'] : [value, 'credit']);
+    } else onParts(!value || value === 'credit' ? ['cash', 'credit'] : [value, 'credit']);
   };
   return (
     <Stack gap={4}>
@@ -320,7 +323,7 @@ export function SplitExpense({ id, amountFils, method, ways, onDone }: { id: str
             const back = await splitExpense(id, parts!, credit ? owed : undefined);
             haptic('success');
             onDone();
-            undoToast(`${t('expense.split')} · ${parts!.map((p) => formatAed(p.amountFils)).join(' + ')}`, t('common.undo'), () => void run(() => undoSplitExpense(back)));
+            undoToast([`${t('expense.split')} · ${parts!.map((p) => formatAed(p.amountFils)).join(' + ')}`, ...shiftWords(t, back.shifts)].join(' · '), t('common.undo'), () => void run(() => undoSplitExpense(back)));
           })
         }
       >
@@ -602,9 +605,9 @@ function DebtorField({ value, onChange, amountFils, onAmount }: { value: DebtPic
 
 /** The expense categories in one fixed order (v0.99, audit Ф11): the usual ones first, the garage's own after them. */
 const CAT_ORDER = ['parts', 'consumables', 'tools', 'salaries', 'rent', 'utilities', 'marketing', 'incidents', 'debts', 'other'];
-export function expenseCatOrder(a: { code: string; nameRu: string }, b: { code: string; nameRu: string }): number {
+export function expenseCatOrder(a: { code: string; nameRu: string; nameEn: string }, b: { code: string; nameRu: string; nameEn: string }): number {
   const rank = (code: string) => (CAT_ORDER.indexOf(code) < 0 ? 50 : CAT_ORDER.indexOf(code));
-  return rank(a.code) - rank(b.code) || a.nameRu.localeCompare(b.nameRu);
+  return rank(a.code) - rank(b.code) || expenseCatName(a, 'ru').localeCompare(expenseCatName(b, 'ru'));
 }
 
 export interface EntryPreset {
@@ -617,7 +620,7 @@ export interface EntryPreset {
   /** A receipt photographed before the sheet (v0.50): attached, and what was read off it filled in. */
   receipt?: File;
   /** What was read off the receipt; its positions (v0.77) — a list of their own, saved with the expense. */
-  expense?: { amountFils?: number; vatFils?: number; vendor?: string; note?: string; lines?: PaperLine[]; date?: string };
+  expense?: { amountFils?: number; vatFils?: number; vendor?: string; note?: string; lines?: PaperLine[]; date?: string; method?: ExpenseMethod; /** Its way is not on the paper (v1.138): no way lit, «Наличные?» in the book till picked. */ wayAsk?: boolean };
 }
 
 /**
@@ -638,6 +641,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const [kind, setKindState] = useState<'in' | 'out'>('out');
   const [amount, setAmount] = useState<number>();
   const [method, setMethod] = useState<ExpenseMethod>('cash');
+  const [wayAsk, setWayAsk] = useState(false);
   // Paid in parts (v0.58): the ways, and the sums typed for them (the last way takes the rest).
   const [parts, setParts] = useState<ExpenseMethod[]>();
   const [typed, setTyped] = useState<Partial<Record<ExpenseMethod, number>>>({});
@@ -696,7 +700,9 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     // cash expense «Картой» silently, and the day's cash did not add up; «Оплата долга» stayed for the next income.
     setIncomeCat(preset?.debt ? 'debt' : 'service');
     setExpenseCat(undefined);
-    setMethod('cash');
+    // (what the paper of this very purchase printed — its way; nothing printed — asked)
+    setMethod(preset?.expense?.method ?? 'cash');
+    setWayAsk(!!preset?.expense?.wayAsk);
     setParts(undefined);
     setTyped({});
     setAmount(preset?.amountFils ?? preset?.expense?.amountFils);
@@ -839,19 +845,22 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     }
     return run(async () => {
       let undo: (() => Promise<unknown>) | undefined;
+      let keys: string[] = [];
       if (kind === 'in') {
         const way = method === 'credit' ? 'cash' : method;
         if (job) {
+          const signed = await openDebtsOf(job.orderId);
           const p = await addPayment(job.orderId, { kind: job.payKind, method: way as PayMethod, amountFils: amount ?? 0, date, reference: note });
           haptic('success');
           onClose();
-          undoToast(t('ledger.savedJob', { n: job.number }) + ' · ' + formatAed(p.amountFils), t('common.undo'), () => void removeEntry({ source: 'payment', id: p.id }));
+          undoToast([t('ledger.savedJob', { n: job.number }), formatAed(p.amountFils), ...shiftWords(t, await shiftsOf(`payment:${p.id}`))].join(' · '), t('common.undo'), () => void undoPaid(p, signed));
           return;
         }
         const inc = debtIn
           ? await addIncome({ date, category: 'debt', amountFils: amount ?? 0, method: way, note, customerId: debt.customerId, orderId: debt.orderId, months: debt.months, keys: debt.keys })
           : await addIncome({ date, category: incomeCat, amountFils: amount ?? 0, method: way, note, ...link });
         undo = () => removeEntry({ source: 'income', id: inc.id });
+        keys = [`income:${inc.id}`];
       } else if (debtOut) {
         // A debt given back (v1.61): what the app keeps owed to him is paid first, what is over it — an expense of «Долги».
         const to = paidTo!;
@@ -867,7 +876,8 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
         });
         haptic('success');
         onClose();
-        undoToast(`${t('debtPay.done', { sum: formatAed(amount ?? 0) })} · ${to.name}`, t('common.undo'), () => void undoDebtPaid(paid));
+        const moved = await shiftsOf(...paid.payments.map((p) => `credit:${p.id}`), ...(paid.expense ? [`expense:${paid.expense.id}`] : []));
+        undoToast([t('debtPay.done', { sum: formatAed(amount ?? 0) }), to.name, ...shiftWords(t, moved)].join(' · '), t('common.undo'), () => void undoDebtPaid(paid));
         return;
       } else {
         const input = {
@@ -887,15 +897,16 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           ...link,
         };
         // v1.127: from the shop's voucher — the rest, if any, by the way picked.
-        const ex = fromVoucher ? await buyFromVoucher(input, fromVoucher, toPay ? (split ?? [{ method, amountFils: toPay }]) : []) : await addExpense({ ...input, method, parts: split });
+        const ex = fromVoucher ? await buyFromVoucher({ ...input, wayAsk: wayAsk && !split && method === 'cash' }, fromVoucher, toPay ? (split ?? [{ method, amountFils: toPay }]) : []) : await addExpense({ ...input, method, parts: split, wayAsk: wayAsk && !split && method === 'cash' });
         if (!cat) sortSoon();
         // Paid in parts — «Отменить» takes every part (v1.18.3, audit Д10).
+        keys = await expenseKeys(ex);
         undo = ex.splitId ? () => removeSplit(ex.splitId!) : () => removeEntry({ source: 'expense', id: ex.id });
       }
       haptic('success');
       onClose();
       // «Отменить» right after (v0.99, audit Ф18): a slip was a search through «Учёт» and «Удалить».
-      const words = t(kind === 'in' ? 'ledger.savedIn' : 'ledger.savedOut') + (amount ? ' · ' + formatAed(amount) : '');
+      const words = [t(kind === 'in' ? 'ledger.savedIn' : 'ledger.savedOut'), ...(amount ? [formatAed(amount)] : []), ...shiftWords(t, await shiftsOf(...keys))].join(' · ');
       if (undo) undoToast(words, t('common.undo'), () => void undo!());
       else notifications.show({ color: 'green', message: words });
     });
@@ -995,13 +1006,13 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           </div>
         )}
         {!covered && <PursePicker
-          value={method}
-          onChange={setMethod}
+          value={wayAsk && kind === 'out' && method === 'cash' ? undefined : method}
+          onChange={(m) => (setWayAsk(false), setMethod(m))}
           kind={kind}
           credit={kind === 'out' && !debtOut}
           cheque={kind === 'in' && chequeOk}
           parts={kind === 'out' && !debtOut ? parts : undefined}
-          onParts={kind === 'out' && !debtOut ? setParts : undefined}
+          onParts={kind === 'out' && !debtOut ? (p) => (setWayAsk(false), setParts(p)) : undefined}
         />}
         {kind === 'out' && !debtOut && !covered && parts && <SplitRows amountFils={toPay} ways={parts} typed={typed} onTyped={setTyped} />}
         {/* v1.111 (№127): on credit — where it was bought and whom the garage owes, one under the other: two different ones at times. */}
@@ -1064,7 +1075,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
                     }
                   }}
                 >
-                  {lang === 'ru' ? c.nameRu : c.nameEn}
+                  {expenseCatName(c, lang)}
                 </button>
               ))}
             </div>

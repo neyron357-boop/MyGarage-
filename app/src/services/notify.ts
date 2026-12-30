@@ -1,5 +1,6 @@
 import { db } from '../db/db';
 import { dubaiDate, dubaiTime, formatDate, monthLong, nowIso, shiftDay } from '../domain/dates';
+import { loudDebts } from '../domain/debts';
 import { formatAed } from '../domain/money';
 import { buildPlan, notifyOf, type NotifySettings, type PlanWords, type PushPlan } from '../domain/notify';
 import { CUSTOMER_KINDS, type Task, type TaskKind } from '../domain/today';
@@ -40,14 +41,16 @@ export async function makePlan(at?: string, lang: Lang = i18n.language === 'en' 
   const { bundles, byOrder, past, reminders, todos } = day;
   // A job told to keep quiet («…» → «Не напоминать»): none of its own things are said; a reminder set on it still is.
   const loud = bundles.filter((b) => !b.order.notifyOff);
+  // (v1.136: the debts are counted apart from the jobs on the board — those of the quiet ones out of the plan as well)
+  const heard = { ...past, owing: loudDebts(past.owing) };
   const plan = buildPlan({ settings: s, now, tasksAt: (when) => {
-      const all = tasksFor(loud, past, when, reminders, 0, undefined, todos);
+      const all = tasksFor(loud, heard, when, reminders, 0, undefined, todos);
       // (v1.124: what the app writes to a customer itself is not a line of the manager's day)
       const own = leftToApp(day, all, when);
       return own.size ? all.filter((x) => !own.has(x.key)) : all;
-    }, words: wordsFor(lang, byOrder, past.vehicles) });
+    }, words: wordsFor(lang, byOrder, past.vehicles, past.customers) });
   if (plan.digest) {
-    const says = await digestSays({ ...day, bundles: loud }, s, now, lang);
+    const says = await digestSays({ ...day, bundles: loud, past: heard }, s, now, lang);
     if (Object.keys(says).length) plan.digest.says = says;
   }
   return plan;
@@ -68,9 +71,11 @@ async function digestSays(day: Day, s: NotifySettings, now: string, lang: Lang):
   return out;
 }
 
-function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<string, Vehicle>): PlanWords {
+function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<string, Vehicle>, customers: Map<string, Customer> = new Map()): PlanWords {
   const t = tFor(lang);
   const vehicleOf = (task: Task) => byOrder.get(task.orderId ?? '')?.vehicle ?? vehicles.get(task.vehicleId);
+  // (of a debt — its customer, though the job is off the board: v1.136)
+  const customerOf = (task: Task) => byOrder.get(task.orderId ?? '')?.customer ?? (task.kind === 'debt' ? customers.get(task.customerId) : undefined);
   return {
     // v0.82: bright — the kind's sign first, then what to do («📞 Клиент не ответил»).
     title: (kind: TaskKind) => t(`notify.push.${kind}`),
@@ -78,7 +83,7 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
     // v1.74: an important one — «❗»
     soloTitle: (task) => (task.text?.trim() ? `${task.kind === 'todo' ? (task.important ? '❗' : '⏰') : '🔔'} ${task.text.trim()}` : ''),
     label: (task) => {
-      const name = [car(vehicleOf(task)), who(byOrder.get(task.orderId ?? '')?.customer)].filter(Boolean).join(' · ');
+      const name = [car(vehicleOf(task)), who(customerOf(task))].filter(Boolean).join(' · ');
       switch (task.kind) {
         case 'reminder':
           // (Its words are the title.)
@@ -91,7 +96,7 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
           return [name, dubaiTime(task.at)].filter(Boolean).join(' · ');
         case 'debt':
           // v1.53: a month on account — whose and which month, not the car of its first job
-          if (task.month) return [who(byOrder.get(task.orderId ?? '')?.customer), monthLong(task.month, lang), task.amountFils ? formatAed(task.amountFils, lang) : ''].filter(Boolean).join(' · ');
+          if (task.month) return [who(customerOf(task)), monthLong(task.month, lang), task.amountFils ? formatAed(task.amountFils, lang) : ''].filter(Boolean).join(' · ');
           return [name, task.amountFils ? formatAed(task.amountFils, lang) : ''].filter(Boolean).join(' · ');
         case 'returnBy':
           return [name, formatDate(task.at.slice(0, 10)).slice(0, 5)].filter(Boolean).join(' · ');
@@ -110,6 +115,7 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
     digest: t('zam.pushDay'),
     again: t('zam.pushAgain'),
     away: t('notify.pushAway'),
+    server: { back: t('notify.server.back'), waBack: t('notify.server.waBack'), waOff: t('notify.server.waOff'), gone: t('notify.server.gone'), since: t('notify.server.since') },
     units: { m: t('notify.unit.m'), h: t('notify.unit.h'), d: t('notify.unit.d') },
   };
 }

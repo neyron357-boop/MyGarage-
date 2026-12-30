@@ -26,6 +26,8 @@ export interface OwnerLine {
   buy?: Amounts;
   supplierId?: string;
   own?: boolean;
+  /** v1.140: off the garage's own shelf — its cost is in that row, not «no cost». */
+  shelf?: true;
   /** Work handed outside (what we pay them is its «buy»). */
   outside?: boolean;
   /**
@@ -89,6 +91,8 @@ export function ownerCheckOf(input: {
   profit: number;
   /** What was paid for parts beyond their lines' costs (as `jobProfit` counts it), with VAT. */
   partsBeyond: number;
+  /** v1.140: off the garage's own shelf, with VAT, and what the row is called. */
+  shelf?: { fils: number; name: string; lines?: ReadonlySet<string> };
   /** v1.116: the bills met with their lines of work outside, the expenses counted so (`jobProfit`): a line's cost is its bill, no row of its own. */
   bills?: Map<string, Bill>;
   covered?: Set<string>;
@@ -119,6 +123,7 @@ export function ownerCheckOf(input: {
       supplierId: (i.kind === 'part' ? i.supplierId : i.outsource?.supplierId) || undefined,
       ...(i.customerSupplied ? { own: true } : {}),
       ...(outside ? { outside: true } : {}),
+      ...(input.shelf?.lines?.has(i.id) ? { shelf: true as const } : {}),
     };
   };
   const parts = lines.filter((i) => i.kind === 'part').map(line);
@@ -126,10 +131,12 @@ export function ownerCheckOf(input: {
   const extra: OwnerExtra[] = input.expenses
     .filter((e) => !e.voidedAt && !input.covered?.has(e.id) && !(input.partsCategoryId && e.categoryId === input.partsCategoryId))
     .map((e) => ({ name: [input.categoryName(e.categoryId), e.vendor || e.note].filter(Boolean).join(' · ') || '—', buy: { net: e.amountFils - e.vatFils, vat: e.vatFils, gross: e.amountFils } }));
-  if (input.partsBeyond > 0) {
-    const net = roundFils((input.partsBeyond * 10000) / (10000 + input.vatRateBp));
-    extra.unshift({ name: input.beyondName, buy: { net, vat: input.partsBeyond - net, gross: input.partsBeyond } });
-  }
+  const own = (name: string, gross: number) => {
+    const net = roundFils((gross * 10000) / (10000 + input.vatRateBp));
+    extra.unshift({ name, buy: { net, vat: gross - net, gross } });
+  };
+  if (input.shelf && input.shelf.fils > 0) own(input.shelf.name, input.shelf.fils);
+  if (input.partsBeyond > 0) own(input.beyondName, input.partsBeyond);
   const discount = live.filter((i) => i.kind === 'discount').map(itemAmounts).reduce(add, ZERO);
   const sale = add([...parts, ...work].map((l) => l.sale).reduce(add, ZERO), discount);
   const buy = [...[...parts, ...work].flatMap((l) => (l.buy ? [l.buy] : [])), ...extra.map((x) => x.buy)].reduce(add, ZERO);
@@ -152,7 +159,7 @@ export function ownerCheckOf(input: {
     vat: { out: sale.vat, in: buy.vat, due: sale.vat - buy.vat },
     profit: { gross: input.profit, net: sale.net - buy.net },
     unpriced: [...parts, ...work].filter((l) => !l.own && l.sale.gross === 0).length,
-    noCost: parts.filter((l) => !l.own && !l.buy).length,
+    noCost: parts.filter((l) => !l.own && !l.buy && !l.shelf).length,
     sellers: [...sellers.values()].sort((a, b) => b.total - a.total),
     askLabour: !labour.length || labour.some((l) => l.sale.gross === 0),
   };

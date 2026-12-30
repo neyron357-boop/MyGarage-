@@ -3395,6 +3395,47 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   justify-content: flex-start;
 }
 
+/* v1.136: «Уведомления выключены · Включить» — one line on the board of a device they do not come to. */
+.board-push {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 4px 4px 4px 16px;
+  margin: 4px 0 12px;
+  border-radius: var(--radius-group);
+  background: var(--app-fill);
+}
+.board-push > svg {
+  flex-shrink: 0;
+  color: var(--app-label-2);
+}
+.board-push-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.board-push .mantine-Button-root {
+  flex-shrink: 0;
+  min-height: 44px;
+}
+/* A small phone (or its display enlarged): the word is wider than what the button leaves it. */
+@media (max-width: 359px) {
+  .board-push {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding-top: 10px;
+  }
+  .board-push > svg {
+    display: none;
+  }
+  .board-push-text {
+    flex: 1 1 100%;
+  }
+}
+
 /* ---------- KPI ---------- */
 /* Summary tiles: a caption and a big rounded figure, like the tiles of Health or Wallet. */
 .kpi {
@@ -7430,6 +7471,10 @@ html.desk .wa-pending {
   color: var(--app-label-2);
 }
 /* Not confirmed (v0.88): its sum is out of the job's total — grey. */
+/* v1.137: sold under its cost — in red. */
+.price-tap-row[data-loss] {
+  color: var(--mantine-color-red-7);
+}
 .price-tap-row[data-off] {
   color: var(--app-label-3);
 }
@@ -9896,6 +9941,89 @@ button.day-check {
 /* v1.119: the invoice's photo, added right under the words that miss it. */
 .day-check-photo {
   padding: 2px 0 4px 26px;
+}
+/* v1.141: in a money in's sheet — what went out since, what is left, its PDF. */
+.money-trail {
+  display: grid;
+  gap: 12px;
+  padding: 12px 14px 14px;
+  border-radius: 16px;
+  background: var(--app-soft);
+}
+.money-trail-figures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+/* One under another where two do not fit (a 320 px phone). */
+.money-trail-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+.money-trail-figures > div {
+  display: grid;
+  gap: 2px;
+}
+.money-trail-figures span {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.money-trail-figures b {
+  font-size: 20px;
+  line-height: 1.2;
+}
+.money-trail-figures b[data-low] {
+  color: var(--mantine-color-red-7);
+}
+.money-trail-buttons > [data-owner-video] {
+  grid-column: 1 / -1;
+}
+/* v1.142: the owner's video — the same place while it is made and once it plays (nothing jumps). */
+.owner-video {
+  position: relative;
+  display: grid;
+  place-items: center;
+  justify-self: center;
+  aspect-ratio: 9 / 16;
+  height: min(58dvh, 620px);
+  max-width: 100%;
+  margin: 0 auto;
+  overflow: hidden;
+  border-radius: 20px;
+  background: #000;
+  color: #fff;
+}
+.owner-video video {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.owner-video-making {
+  display: grid;
+  gap: 14px;
+  width: 72%;
+  text-align: center;
+  font-size: 15px;
+}
+.owner-video-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 18%);
+}
+.owner-video-bar > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 3px;
+  background: #fff;
+  transform: translateX(calc(-100% + var(--p, 0) * 100%));
+  transition: transform 0.4s linear;
+}
+/* The voice is waited for up to a minute, and says nothing of itself: the bar goes slowly. */
+.owner-video-bar[data-slow] > i {
+  transition: transform 45s cubic-bezier(0.2, 0.6, 0.3, 1);
 }
 /* The owner's check: its four figures. */
 .owner-figures {
