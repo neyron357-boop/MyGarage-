@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
  * v1.135.1 — two words of the owner of 30/12. «В расходах в заметках пишу текст — не вижу, что пишу: нижний блок перекрывает»: the field
  * typed into stands over the sheet's own buttons, which stick to the sheet's foot, whatever the keyboard leaves of the sheet.
  * «После того как принял через камеру автомобиль, наверху слева красный значок горит»: which camera streams of the app live on after the
- * photo, and that none outlives its time (`CAMERA=1`: prints what it sees).
+ * photo, and that none outlives its time (`CAMERA=1`).
  * Chromium has no keyboard: the page's visual viewport is played here (as in v1611.cjs). Everything is made up.
  *
  * Usage: BASE_URL=http://localhost:5181/ node e2e/v11351.cjs   SCHEME=light|dark  LANG_UI=ru|en  OUT=<folder>
@@ -101,17 +101,47 @@ const PART = process.env.PART || '';
       const cams = () => page.evaluate(() => ({ kept: window.__cams.length, live: window.__cams.flatMap((s) => s.getTracks()).filter((t) => t.readyState === 'live').length }));
       await page.evaluate(() => (window.__fast = true));
       await wait(500);
-      await page.locator('.tab-plus').first().tap();
-      await page.locator('.cam[data-phase="live"]').waitFor({ timeout: 20000 });
-      console.log('camera open', JSON.stringify(await cams()));
+      // v1.135.2, the owner: «Машина — гаснет сразу, чеки — 3 минуты».
+      const board = async () => {
+        await page.goto(BASE + '#/');
+        await wait(1300);
+      };
+      const car = async () => {
+        await page.locator('.tab-plus').first().tap();
+        await page.locator('.cam[data-phase="live"]').waitFor({ timeout: 20000 });
+      };
+      await car();
+      check((await cams()).live > 0, 'the car’s camera is on while it is open');
       await page.locator('.cam-shutter').tap();
       await page.locator('.cam').waitFor({ state: 'detached' });
-      await wait(300);
-      console.log('photo taken, the camera closed', JSON.stringify(await cams()));
-      await wait(3000);
-      const end = await cams();
-      console.log('«three minutes» later', JSON.stringify(end));
-      check(end.live === 0, 'no camera lives on after its time', end);
+      await wait(150);
+      check((await cams()).live === 0, 'the car’s photo taken — the camera is off at once', await cams());
+      await board();
+      await car();
+      await page.locator('.cam .cam-top button').first().tap();
+      await page.locator('.cam').waitFor({ state: 'detached' });
+      await wait(150);
+      check((await cams()).live === 0, 'the car’s camera closed by × — off at once', await cams());
+      await wait(700);
+      const p = await page.locator('.tab-plus').first().boundingBox();
+      const [x, y] = [p.x + p.width / 2, p.y + p.height / 2];
+      const paper = async () => {
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y - 30, { steps: 3 });
+        await page.locator('.quick-menu').waitFor();
+        const o = await page.locator('[data-quick="out"]').boundingBox();
+        await page.mouse.move(o.x + o.width / 2, o.y + o.height / 2, { steps: 5 });
+        await page.mouse.up();
+        await page.locator('.cam[data-phase="live"]').waitFor({ timeout: 8000 });
+        await page.locator('.cam .cam-top button').first().tap();
+        await page.locator('.cam').waitFor({ state: 'detached' });
+        await wait(150);
+      };
+      await paper();
+      check((await cams()).live === 1, 'the receipt’s camera is kept for the next receipt', await cams());
+      await wait(2600);
+      check((await cams()).live === 0, 'and goes off after its three minutes', await cams());
       await page.evaluate(() => (window.__fast = false));
     }
 

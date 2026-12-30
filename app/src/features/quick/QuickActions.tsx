@@ -147,6 +147,7 @@ export function useQuickActions(live = false) {
       {cam === 'plate' && (
         <LiveCamera
           label={t('quick.photo')}
+          letGo
           onShot={shot}
           onClose={() => ((seen.current = undefined), setCam(false))}
           overlay={(video, live, shoot) => <PlateScan video={video} live={live} onTally={(x) => (seen.current = x)} onTap={shoot} />}

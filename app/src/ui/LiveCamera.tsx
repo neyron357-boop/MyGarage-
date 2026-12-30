@@ -26,6 +26,7 @@ export function LiveCamera({
   burst,
   video: withVideo,
   accept,
+  letGo = false,
 }: {
   label: string;
   /** The photo (taken here, or picked from the phone): the camera has gone and its step in the history with it. */
@@ -46,7 +47,14 @@ export function LiveCamera({
   video?: boolean;
   /** What the phone's photos may give (by default photos; the papers' camera — PDF too). */
   accept?: string;
+  /**
+   * The camera goes off as this one closes (v1.135.2, the owner, 30/12: «Машина — гаснет сразу, чеки — 3 минуты»), not kept for the next
+   * one (ui/camera.ts): the iPhone's clock is red as long as it is held. The phone may ask for the camera again sooner.
+   */
+  letGo?: boolean;
 }) {
+  const atOnce = useRef(letGo);
+  atOnce.current = letGo;
   const { t } = useTranslation();
   const lang = useLang();
   const finder = useRef<HTMLDivElement>(null);
@@ -85,7 +93,7 @@ export function LiveCamera({
 
   /** Each opening counts: a camera that comes after it was let go (stopped, closed, opened again) is let go at once. */
   const opening = useRef(0);
-  // Let go (v0.50.2): kept a few minutes, its picture and torch off, for the next camera (ui/camera.ts) — the app away: at once.
+  // Let go (v0.50.2): kept a few minutes, its picture and torch off, for the next camera (ui/camera.ts) — the app away, a car's: at once.
   const stop = useCallback(() => {
     opening.current++;
     // A video being recorded is kept as it is (the app put away, the camera closed): its file goes on when the recorder ends.
@@ -96,7 +104,7 @@ export function LiveCamera({
     attach();
     const track = s?.getVideoTracks()[0];
     if (track && torchSupported(track)) void setTorch(track, false).catch(() => undefined);
-    releaseCamera(s);
+    releaseCamera(s, atOnce.current);
     setTorchOn(false);
   }, [attach]);
 
@@ -107,7 +115,7 @@ export function LiveCamera({
     try {
       const s = await openBackCamera();
       if (stale()) {
-        releaseCamera(s);
+        releaseCamera(s, atOnce.current);
         return;
       }
       stream.current = s;
@@ -145,7 +153,7 @@ export function LiveCamera({
     try {
       s = await openCamera(deviceId, old);
       if (stale()) {
-        releaseCamera(s);
+        releaseCamera(s, atOnce.current);
         return false;
       }
       stream.current = s;
