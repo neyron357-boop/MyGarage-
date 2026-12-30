@@ -43,8 +43,8 @@ export interface NotifyRule {
  * happened in it (services/news.ts): the customer answered the quote, a supplier gave prices, a payment came, a request
  * came in WhatsApp; v1.24 — a job needs a part the garage's own stock has (domain/stock.ts `stockNewsOf`).
  */
-export type NewsKind = 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'parts';
-export const NEWS_KINDS: NewsKind[] = ['answer', 'prices', 'payment', 'request', 'stock', 'scan', 'parts'];
+export type NewsKind = 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'parts' | 'server';
+export const NEWS_KINDS: NewsKind[] = ['answer', 'prices', 'payment', 'request', 'stock', 'scan', 'parts', 'server'];
 
 export interface NotifySettings {
   /** All of it: off — the phone is told nothing. */
@@ -137,7 +137,7 @@ export const DEFAULT_RULES: Record<TaskKind, NotifyRule> = {
   // v1.64: a thing to do with a time — told alone, at its time (as a reminder); the rest — lines of the plan of the day
   todo: { on: true, after: 0, every: 0, when: 'plan' },
 };
-export const DEFAULT_NEWS: Record<NewsKind, boolean> = { answer: true, prices: true, payment: true, request: true, stock: true, scan: true, parts: true };
+export const DEFAULT_NEWS: Record<NewsKind, boolean> = { answer: true, prices: true, payment: true, request: true, stock: true, scan: true, parts: true, server: true };
 
 export const DEFAULT_NOTIFY: NotifySettings = { on: true, from: 8 * 60, to: 21 * 60, days: [0, 1, 2, 3, 4, 5, 6], digest: { on: true, at: 9 * 60, again: 15 * 60 }, rules: DEFAULT_RULES, news: DEFAULT_NEWS };
 
@@ -219,7 +219,18 @@ export interface PushPlan {
   digest?: { at: number; title: string; again?: number; againTitle?: string; /** v1.82: what is said at those times, in «Зам»'s words (`2026-12-16 540`), made by services/notify.ts. */ says?: Record<string, { body: string; n: number }> };
   /** v0.97: the title of the news that came in the night, said together when the hours begin. */
   away?: string;
+  /** v1.136: what the server itself says of a failure that is over (server/src/outage.mjs). */
+  words?: ServerWords;
   groups: PlanGroup[];
+}
+
+/** v1.136: `{from}`, `{to}` — the server's own (it knows when). */
+export interface ServerWords {
+  back: string;
+  waBack: string;
+  waOff: string;
+  gone: string;
+  since: string;
 }
 
 export interface PlanWords {
@@ -237,6 +248,7 @@ export interface PlanWords {
   /** v0.97: the plan's second look after noon; the news of the night together. */
   again?: string;
   away?: string;
+  server?: ServerWords;
   units: { m: string; h: string; d: string };
 }
 
@@ -275,7 +287,7 @@ export function planInstants(now: string, from: number): string[] {
  */
 export function buildPlan(input: { settings: NotifySettings; now: string; tasksAt: (at: string) => Task[]; words: PlanWords }): PushPlan {
   const { settings: s, now, words } = input;
-  const plan: PushPlan = { tz: 'Asia/Dubai', from: s.from, to: s.to, days: s.days, units: words.units, groups: [], ...(words.away ? { away: words.away } : {}) };
+  const plan: PushPlan = { tz: 'Asia/Dubai', from: s.from, to: s.to, days: s.days, units: words.units, groups: [], ...(words.away ? { away: words.away } : {}), ...(words.server ? { words: words.server } : {}) };
   if (!s.on) return plan;
   if (s.digest.on) plan.digest = { at: s.digest.at, title: words.digest, ...(s.digest.again !== null && s.digest.again > s.digest.at ? { again: s.digest.again, againTitle: words.again ?? words.digest } : {}) };
   type Found = { task: Task; start: string; notBefore?: string };

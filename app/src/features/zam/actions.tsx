@@ -328,7 +328,7 @@ export function useDayActions(day: Day | undefined): DayActions {
             customerId={v.task.customerId}
             opened={o}
             onClose={() => setStating(null)}
-            period={{ from: `${v.task.month ?? dubaiDate().slice(0, 7)}-01`, to: dubaiDate() }}
+            period={{ from: `${v.task.from ?? v.task.month ?? dubaiDate().slice(0, 7)}-01`, to: dubaiDate(), ...(v.task.from ? { whole: `${dubaiDate().slice(0, 7)}-01` } : {}) }}
             {...(v.chat ? { chat: v.chat } : {})}
             onSent={() => void markCustomerDone(v.task)}
           />

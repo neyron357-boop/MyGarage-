@@ -36,7 +36,7 @@ import { checkForUpdate } from '../../ui/pwa';
 import { usePullRefresh } from '../../ui/pullRefresh';
 import { HOLD_META, PHASE_META, StatusTag, TURN_META, useMetaGlow } from '../job/phase';
 import { DebtorList } from '../money/Debts';
-import { InsecureWarning } from './BoardNotices';
+import { InsecureWarning, PushOffLine } from './BoardNotices';
 import { BoardViewSheet } from './BoardViewSheet';
 import { changedAt, OFF_BOARD, readWhole, WHOLE_TABLES } from './boardFresh';
 import { DeskBoard } from './DeskBoard';
@@ -515,6 +515,7 @@ export function BoardPage() {
       <>
         {header}
         <InsecureWarning />
+        <PushOffLine />
         {findBar}
         <Box mt="xl">
           <EmptyState
@@ -576,6 +577,7 @@ export function BoardPage() {
       <span ref={glowRef} hidden />
       {header}
       <InsecureWarning />
+      <PushOffLine />
       {mobile ? (
         <>
           {findBar}

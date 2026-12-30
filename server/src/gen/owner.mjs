@@ -225,15 +225,18 @@ var overdue = (due, today) => !!due && due < today;
 function debtDueOf(j, c) {
   return billingOf(c) === "month" ? accountDue(dubaiDate(j.since).slice(0, 7), payDayOf(c)) : j.dueDate;
 }
-function debtorLateDays(d, today) {
-  let most = 0;
-  const see = (due) => {
-    if (due && overdue(due, today)) most = Math.max(most, daysBetween(due, today));
-  };
-  if (billingOf(d.customer) === "month") for (const m of d.months) see(accountDue(m.month, payDayOf(d.customer)));
-  else for (const c of d.cars) for (const j of c.jobs) see(debtDueOf(j, d.customer));
-  return most;
+function debtTerms(d) {
+  const customerId = d.customer.id;
+  if (billingOf(d.customer) === "month")
+    return d.months.map((m) => ({ customerId, due: accountDue(m.month, payDayOf(d.customer)), dueFils: m.dueFils, count: m.jobs.length + m.history.length, month: m.month, ...m.jobs[0] ? { orderId: m.jobs[0].order.id } : {} }));
+  return d.cars.flatMap(
+    (c) => c.jobs.flatMap((j) => {
+      const due = debtDueOf(j, d.customer);
+      return due ? [{ customerId, due, dueFils: j.dueFils, count: 1, orderId: j.order.id, vehicleId: c.vehicle.id, ...j.debtId ? { debtId: j.debtId } : {} }] : [];
+    })
+  );
 }
+var debtorLateDays = (d, today) => debtTerms(d).reduce((most, x) => overdue(x.due, today) ? Math.max(most, daysBetween(x.due, today)) : most, 0);
 function orderDue(order, items, invoices, payments) {
   if (order.imported?.history) return 0;
   const due = amountDue(summarize(items).approvedGross, invoices, payments);
@@ -241,6 +244,7 @@ function orderDue(order, items, invoices, payments) {
 }
 var isCustomerDebt = (order, dueFils) => (order.stage === "delivered" || order.stage === "closed") && dueFils > 0;
 var mayOwe = (o) => (o.stage === "delivered" || o.stage === "closed") && !o.imported?.history && !o.waived;
+var debtSince = (order, active) => active?.issuedAt ?? order.deliveredAt ?? order.closedAt ?? order.createdAt;
 function jobsOwing(s) {
   return s.orders.filter(mayOwe).flatMap((order) => {
     const inv = s.invoices.get(order.id) ?? [];
@@ -250,7 +254,7 @@ function jobsOwing(s) {
     const signed = (s.debts.get(order.id) ?? []).filter((d) => d.status === "open").sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
     const active = activeInvoice(inv);
     const totalFils = active ? active.totalFils : summarize(items).approvedGross;
-    return [{ order, dueFils, totalFils, since: active?.issuedAt ?? order.deliveredAt ?? order.closedAt ?? order.createdAt, workedAt: order.arrivedAt ?? order.createdAt, ...active ? { invoicedAt: active.issuedAt } : {}, dueDate: signed?.dueDate }];
+    return [{ order, dueFils, totalFils, since: debtSince(order, active), workedAt: order.arrivedAt ?? order.createdAt, ...active ? { invoicedAt: active.issuedAt } : {}, dueDate: signed?.dueDate, ...signed?.id ? { debtId: signed.id } : {} }];
   });
 }
 var withPeople = (found, customers, vehicles) => found.flatMap((f) => {

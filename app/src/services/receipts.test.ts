@@ -289,4 +289,18 @@ describe('the same paper twice (v1.18.3, stress audit 30/11, Д8)', () => {
     expect([second.expense, second.failed, second.twinId]).toEqual([undefined, 'twin', first.expense!.id]);
     expect(await db.expenses.count()).toBe(1);
   });
+
+  it('v1.136: the same paper with its day read differently — its expense, though the base names the seller otherwise', async () => {
+    await saveSupplier({ name: 'Star Parts', notes: 'TRN 100234567800003', phone: '+971507770011' } as never);
+    const day = (n: number) => dubaiDate(new Date(Date.now() - n * 86_400_000).toISOString());
+    answer = { ...base(), invoiceNo: 'INV/1041', date: day(3) };
+    const first = await scanReceipt(PHOTO());
+    expect(first.expense?.vendor).toBe('Star Parts');
+    answer = { ...base(), invoiceNo: 'INV/1041', date: day(33) };
+    const again = await scanReceipt(PHOTO());
+    expect([again.failed, again.twinId]).toEqual(['twin', first.expense!.id]);
+    answer = { ...base(), invoiceNo: 'INV/1377', date: day(33) };
+    expect((await scanReceipt(PHOTO())).expense).toBeTruthy();
+    expect(await db.expenses.count()).toBe(2);
+  });
 });

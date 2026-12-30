@@ -162,7 +162,7 @@ function factStatus(f: StatusFacts): Omit<JobStatus, 'late' | 'hold' | 'tab' | '
     const allAsked = noPrice.every((i) => asks.some((a) => a.items.includes(i.id)));
     const offered = noPrice.some((i) => i.offers?.some((x) => !x.na && (x.costFils ?? 0) > 0));
     if (allAsked && !offered)
-      return { kind: 'waitPrice', where, count: asks.filter((a) => a.replies?.length).length, of: new Set(asks.map((a) => a.supplierId)).size, since: earliest(asks.map((a) => a.at)) ?? arrived };
+      return { kind: 'waitPrice', where, count: new Set(asks.filter((a) => a.replies?.length).map((a) => a.supplierId)).size, of: new Set(asks.map((a) => a.supplierId)).size, since: earliest(asks.map((a) => a.at)) ?? arrived };
     return { kind: 'needPrice', where, count: noPrice.length, since: earliest(noPrice.map((i) => i.createdAt)) ?? arrived };
   }
   const toTell = live.filter(isToSend);

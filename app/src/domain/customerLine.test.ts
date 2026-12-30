@@ -16,7 +16,7 @@ const debtor = (customer: Customer, months: { month: string; dueFils: number }[]
     customer,
     totalFils: months.reduce((a, m) => a + m.dueFils, 0),
     months: months.map((m) => ({ ...m, jobs: [], history: [] })),
-    cars: dueDate ? [{ vehicle: { id: 'v' }, totalFils: 0, jobs: [{ since: '2026-11-20T10:00:00Z', dueDate }] }] : [],
+    cars: dueDate ? [{ vehicle: { id: 'v' }, totalFils: 0, jobs: [{ order: { id: 'o' }, since: '2026-11-20T10:00:00Z', dueDate }] }] : [],
     history: [],
   }) as unknown as Debtor;
 const st = (s: Partial<JobStatus>): JobStatus => ({ kind: 'waitAnswer', turn: 'client', where: 'here', since: '2026-12-05T06:00:00Z', late: false, tab: 'client', ...s });

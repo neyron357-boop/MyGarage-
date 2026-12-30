@@ -22,7 +22,7 @@ describe('«Сегодня» — audit 27/11', () => {
   });
 
   it('a booking tomorrow: the customer reminded the day before, from 17:00 Dubai', () => {
-    const job = (bookedFor: string, extra: Partial<OpenJob> = {}): OpenJob => ({ order: { id: 'b1', vehicleId: 'v2', customerId: 'c2', stageChangedAt: NOW, bookedFor }, phase: 'booked', items: [], debts: [], hasPhone: true, ...extra });
+    const job = (bookedFor: string, extra: Partial<OpenJob> = {}): OpenJob => ({ order: { id: 'b1', vehicleId: 'v2', customerId: 'c2', stageChangedAt: NOW, bookedFor }, phase: 'booked', items: [], hasPhone: true, ...extra });
     const t = todayTasks({ ...base, past: [], open: [job('2026-11-28T06:00:00.000Z')] });
     expect(t.find((x) => x.kind === 'bookedTomorrow')).toMatchObject({ orderId: 'b1', at: '2026-11-27T13:00:00.000Z' });
     expect(todayTasks({ ...base, past: [], open: [job('2026-11-29T06:00:00.000Z')] }).some((x) => x.kind === 'bookedTomorrow')).toBe(false);

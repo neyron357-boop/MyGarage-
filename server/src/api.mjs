@@ -647,7 +647,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
 
       // Notifications (v0.74, push.mjs): the device's subscription, the plan the app made, a test.
       if (parts[0] === 'api' && parts[1] === 'push' && parts.length === 3 && push) {
-        if (req.method === 'GET' && parts[2] === 'key') return send(res, 200, { ok: true, key: push.publicKey(), subscribed: push.subscribed(device.id) });
+        if (req.method === 'GET' && parts[2] === 'key') return send(res, 200, { ok: true, key: push.publicKey(), subscribed: push.subscribed(device.id), v: push.version });
         if (req.method === 'POST') {
           const body = await readJson(req, 2 * 1024 * 1024);
           if (parts[2] === 'subscribe') {

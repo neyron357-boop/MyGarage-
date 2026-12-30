@@ -129,11 +129,10 @@ async function seed(page) {
         const tasks = await page.evaluate(async () => {
           const { db } = await import('/src/db/db.ts');
           const { loadOrderBundle } = await import('/src/services/orders.ts');
-          const { openJobOf } = await import('/src/services/today.ts');
-          const { todayTasks } = await import('/src/domain/today.ts');
+          const { loadPast, tasksFor } = await import('/src/services/today.ts');
           const open = (await db.orders.where('stage').noneOf(['closed', 'cancelled']).toArray()).map((o) => o.id);
           const bundles = (await Promise.all(open.map(loadOrderBundle))).filter(Boolean);
-          return todayTasks({ open: bundles.map(openJobOf), past: [], vehicles: new Map(), warnHours: 2, alertHours: 24 }).filter((t) => t.kind === 'debt');
+          return tasksFor(bundles, await loadPast(), undefined, [], undefined, [], []).filter((t) => t.kind === 'debt');
         });
         check(tasks.filter((t) => t.month === '2026-10').length === 1 && tasks.every((t) => t.month) && tasks[0].month === '2026-10' && tasks[0].count === 2 && tasks[0].late, `phone: «Сегодня» — one task for October, not one a car (${JSON.stringify(tasks.map((t) => [t.month, t.count, t.late]))})`);
       }

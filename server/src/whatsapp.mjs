@@ -299,6 +299,8 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
       installed: installed(),
       browser: !!browser,
       on: turnedOn(),
+      /** v1.136: the phase is the bridge's own word («off» with no bridge running is not «unlinked»: it starts again by itself). */
+      told: !!last,
       ...(last ?? off),
       // What waits to go by itself, what did not go (v0.79).
       outbox: outbox.counts(),

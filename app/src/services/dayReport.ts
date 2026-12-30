@@ -105,6 +105,7 @@ export async function loadDay(day = dubaiDate()): Promise<DayData> {
     payments,
     incomes,
     debts,
+    customers: new Map(customers.map((c) => [c.id, c])),
     typedAt,
     signed,
     owed: { customersFils: debtors.reduce((s, d) => s + d.totalFils, 0), customers: debtors.length, weFils: credits.reduce((s, c) => s + c.leftFils, 0), we: credits.length },

@@ -226,6 +226,10 @@ export function monthWord(month: string, lang: Lang, now: string = nowIso()): st
   return month.slice(0, 4) === dubaiDate(now).slice(0, 4) ? name : `${name} ${month.slice(0, 4)}`;
 }
 
+/** «ноябрь – декабрь», "November – December" (v1.136): months from … to; the same month or no first one — that month alone. */
+export const monthSpan = (from: string | undefined, to: string, lang: Lang, now: string = nowIso()): string =>
+  from && from < to ? `${monthWord(from, lang, now)}\u00a0– ${monthWord(to, lang, now)}` : monthWord(to, lang, now);
+
 /** "Май 2026", "May 2026" — a month "YYYY-MM" in words. */
 export function monthLong(month: string, lang: Lang): string {
   const name = fmt(lang, 'mon', { month: 'long' }).format(new Date(`${month}-15T12:00:00.000Z`));

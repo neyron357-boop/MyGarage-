@@ -49,22 +49,25 @@ export function CustomerPage() {
     // (each visit's status by the same reading — v1.108: a row read its job whole for it)
     const statuses = new Map(bundles.flatMap((b) => (b ? [[b.order.id, statusOf(b)] as const] : [])));
     let debt = 0;
-    let spent = 0;
+    let invoiced = 0;
     for (const b of bundles) {
       if (!b) continue;
       if (['delivered', 'closed'].includes(b.order.stage)) debt += Math.max(0, bundleAmountDue(b));
-      spent += activeInvoice(b.invoices)?.totalFils ?? 0;
+      invoiced += activeInvoice(b.invoices)?.totalFils ?? 0;
     }
     // v0.47: and what its invoices from before the app still owe (the same sum as on its card in «Долги»).
-    debt += ((await loadHistoryDebts(c.id))[0]?.dues ?? []).reduce((a, d) => a + d.dueFils, 0);
-    return { c, cars, orders, statuses, debt, spent, vehicles: new Map(cars.map((v) => [v.id, v])) };
+    const [before, dues] = await Promise.all([db.historyInvoices.where('customerId').equals(c.id).toArray(), loadHistoryDebts(c.id)]);
+    debt += (dues[0]?.dues ?? []).reduce((a, d) => a + d.dueFils, 0);
+    // v1.136 (the audit 30/12, №15): …and what they came to — the sum said is of every invoice the customer was given.
+    invoiced += before.reduce((a, h) => a + h.totalFils, 0);
+    return { c, cars, orders, statuses, debt, invoiced, vehicles: new Map(cars.map((v) => [v.id, v])) };
   }, [id]);
   // A company's page (v1.108: hundreds of visits, dozens of cars) is drawn as it is scrolled.
   const visitRows = useMoreRows(data?.orders.length ?? 0, id ?? '', 20);
   const carRows = useMoreRows(data?.cars.length ?? 0, id ?? '', 12);
   if (data === undefined) return <PageSkeleton variant="detail" />;
   if (data === null) return <NotFound />;
-  const { c, cars, orders, statuses, debt, spent, vehicles } = data;
+  const { c, cars, orders, statuses, debt, invoiced, vehicles } = data;
   const displayName = c.type === 'company' && c.companyName ? c.companyName : c.name;
   return (
     <>
@@ -133,7 +136,7 @@ export function CustomerPage() {
             )}
             <SimpleGrid cols={3} spacing="sm" mt="md" className="kpi-three">
               <Kpi label={t('customer.visitsTitle')} value={orders.length} />
-              <Kpi label={t('customer.spent')} value={<Money fils={spent} display bare />} />
+              <Kpi label={t('customer.invoiced')} value={<Money fils={invoiced} display bare />} />
               {/* No debt is no figure: a quiet dash, the red amount only when there is one. */}
               <Kpi label={t('flags.debt')} value={debt ? <Money fils={debt} display bare /> : <span style={{ color: 'var(--app-label-3)' }}>—</span>} color={debt ? 'red' : undefined} />
             </SimpleGrid>

@@ -3,6 +3,7 @@ import { IconBuildingBank, IconCash, IconCashBanknoteEdit, IconCashOff, IconCred
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addDays, dubaiDate, formatDate, nowIso } from '../../domain/dates';
+import { billingOf, debtDueOf } from '../../domain/debts';
 import { liveLines } from '../../domain/flow';
 import { activeInvoice } from '../../domain/invoice';
 import { paymentDayFor } from '../../domain/jobDay';
@@ -116,7 +117,12 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
       gone = true;
     };
   }, [date]);
-  const [dueDate, setDueDate] = useState(dubaiDate(addDays(nowIso(), 7)));
+  // v1.136 (the audit 30/12, №12): a customer on account pays by its month's term — that is the day on the paper; another, or a term
+  // already past (an old invoice, the car collected late) — in a week.
+  const [dueDate, setDueDate] = useState(() => {
+    const term = billingOf(b.customer) === 'month' ? debtDueOf({ since: activeInvoice(b.invoices)?.issuedAt ?? nowIso() }, b.customer) : undefined;
+    return term && term >= dubaiDate() ? term : dubaiDate(addDays(nowIso(), 7));
+  });
   // On credit: what is paid now (the rest is the debt) and how.
   const [now, setNow] = useState<number | undefined>(undefined);
   const [nowWay, setNowWay] = useState<PayMethod>('cash');

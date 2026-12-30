@@ -9,6 +9,7 @@ import { createApi, createPairing } from './api.mjs';
 import { createCards } from './cards.mjs';
 import { createEvents } from './events.mjs';
 import { createMirror } from './mirror.mjs';
+import { createOutage } from './outage.mjs';
 import { createOwner } from './owner.mjs';
 import { createParts } from './parts.mjs';
 import { createPush } from './push.mjs';
@@ -135,11 +136,16 @@ api.listen(config.port, config.host, () => {
   if (store.metaGet('tunnel') === 'on' && config.tunnelExe) tunnel.start();
   // A permanent address (Docker and Tailscale, or given): the devices have it from the start.
   if (config.publicUrl) relay?.publish(config.publicUrl);
+  // (after the tunnel is asked to start: one not started yet looks like one turned off by hand, and its failure would be forgotten)
+  outage.start();
 });
 // v1.06: the base every hour, and a second copy of everything on a disk or the OneDrive (mirror.mjs).
 const mirror = createMirror({ store, dataDir: config.dataDir, log });
 const admin = createServer(createAdmin({ store, config, pairing, publicUrl, tunnel, events, relay, ai, push, wa, mirror, mechanics }));
 admin.listen(config.adminPort, config.adminHost, () => log(`this computer's page: http://localhost:${config.adminPort}`));
+
+// v1.136: a failure said once, when it is over (outage.mjs).
+const outage = createOutage({ store, push, events, log, reachable: () => tunnel.reachable(), whatsapp: () => wa.status() });
 
 askTailscale();
 setInterval(askTailscale, 5 * 60_000).unref();
@@ -157,6 +163,7 @@ function stop() {
   // The tunnel goes on: the server started next keeps it, and its address.
   tunnel.detach();
   push.stop();
+  outage.stop();
   owner.stop();
   mechanics.stop();
   wa.stop();

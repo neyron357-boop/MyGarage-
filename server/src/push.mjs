@@ -108,6 +108,12 @@ export function inHours(plan, ms) {
 }
 
 const text = (v, max) => (typeof v === 'string' ? v.slice(0, max) : '');
+/**
+ * A name things are told apart by, within bounds — never cut (v1.136): two to-dos of one long WhatsApp message had the same first 80
+ * characters, each took the other's «said» for its own, and both rang every half a minute (20/12: 81 times in 41 minutes). A long one
+ * keeps its beginning and a print of the whole.
+ */
+const nameOf = (v, max) => (typeof v !== 'string' ? '' : v.length <= max ? v : `${v.slice(0, max - 23)}#${crypto.createHash('sha256').update(v).digest('base64url').slice(0, 22)}`);
 const whole = (v, lo, hi, def) => (Number.isFinite(Number(v)) ? Math.min(hi, Math.max(lo, Math.round(Number(v)))) : def);
 
 /**
@@ -119,14 +125,18 @@ export function cleanPlan(raw) {
   const days = [...new Set((Array.isArray(r.days) ? r.days : []).map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))];
   const units = r.units && typeof r.units === 'object' ? r.units : {};
   const groups = [];
+  const keys = new Set();
   for (const g of Array.isArray(r.groups) ? r.groups.slice(0, 300) : []) {
-    const key = text(g?.key, 80);
-    if (!key) continue;
+    const key = nameOf(g?.key, 80);
+    // (one name — one group, and one member in it: a second of the same name would never count as said)
+    if (!key || keys.has(key)) continue;
     const members = [];
+    const ids = new Set();
     for (const m of Array.isArray(g.members) ? g.members.slice(0, 400) : []) {
-      const id = text(m?.id, 120);
+      const id = nameOf(m?.id, 120);
       const start = Date.parse(m?.start);
-      if (!id || !Number.isFinite(start)) continue;
+      if (!id || ids.has(id) || !Number.isFinite(start)) continue;
+      ids.add(id);
       const since = Date.parse(m?.since);
       const notBefore = Date.parse(m?.notBefore);
       members.push({
@@ -139,6 +149,7 @@ export function cleanPlan(raw) {
       });
     }
     if (!members.length) continue;
+    keys.add(key);
     groups.push({ key, title: text(g.title, 80), many: text(g.many, 80) || text(g.title, 80), every: whole(g.every, 0, 7 * 1440, 0), url: text(g.url, 200), members, ...(g.solo ? { solo: true } : {}), ...(g.plan ? { plan: true } : {}) });
   }
   const digestAt = r.digest && Number.isFinite(Number(r.digest.at)) ? whole(r.digest.at, 0, 1439, 540) : undefined;
@@ -154,6 +165,8 @@ export function cleanPlan(raw) {
       ? { digest: { ...(saysOf(r.digest.says) ? { says: saysOf(r.digest.says) } : {}), at: digestAt, title: text(r.digest.title, 80) || 'MyGarage', ...(againAt !== undefined && againAt > digestAt ? { again: againAt, againTitle: text(r.digest.againTitle, 80) || text(r.digest.title, 80) || 'MyGarage' } : {}) } }
       : {}),
     away: text(r.away, 80) || 'MyGarage',
+    // v1.136: what the server itself says (outage.mjs), in the app's words
+    ...(wordsOf(r.words) ? { words: wordsOf(r.words) } : {}),
     groups,
     madeAt: new Date().toISOString(),
   };
@@ -169,6 +182,13 @@ function saysOf(raw) {
     const body = text(v?.body, 400).trim();
     if (/^\d{4}-\d{2}-\d{2} \d{1,4}$/.test(k) && body) out[k] = { body, n: whole(v.n, 0, 99, 0) };
   }
+  return Object.keys(out).length ? out : undefined;
+}
+
+/** The server's own few sentences (v1.136), only those it knows. */
+function wordsOf(raw) {
+  const out = {};
+  for (const k of ['back', 'waBack', 'waOff', 'gone', 'since']) if (text(raw?.[k], 90).trim()) out[k] = text(raw[k], 90);
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -217,7 +237,7 @@ export function dueNow(plan, state, nowMs) {
     const h = was.held;
     sends.push(
       h.length === 1
-        ? { key: h[0].key, tag: h[0].key, title: h[0].title, body: h[0].body, url: h[0].url, badge, mark: { held: [] } }
+        ? { key: h[0].tag ?? h[0].key, tag: h[0].tag ?? h[0].key, title: h[0].title, body: h[0].body, url: h[0].url, badge, mark: { held: [] } }
         : { key: 'held', tag: 'held', title: `${plan.away} · ${h.length}`, body: h.slice(0, LINES).map((x) => x.title).join('\n'), url: '#/', badge, mark: { held: [] } },
     );
   }
@@ -271,6 +291,8 @@ export function dueNow(plan, state, nowMs) {
 
 const KEYS = 'push.vapid';
 const NEWS = 'push.news';
+/** An update of the same matter this soon makes no sound of its own. */
+const QUIET = 10 * 60_000;
 const SUBS = 'push.subs';
 const PLAN = 'push.plan';
 const STATE = 'push.state';
@@ -375,6 +397,13 @@ export function createPush({ store, log = () => {}, contact = 'https://neyron357
     return { groups: plan.groups.length, members: plan.groups.reduce((n, g) => n + g.members.length, 0) };
   }
 
+  // A plan the server before v1.136 kept may hold two groups of one cut name: they would ring on till some app sends its plan anew.
+  const old = read(PLAN, null);
+  if (old) write(PLAN, { ...cleanPlan(old), madeAt: old.madeAt ?? '' });
+
+  /** When a matter's notification last made a sound (news with a `tag`). */
+  const rang = new Map();
+
   let busy = false;
   /** The clock's tick: what is due is sent; said only once it was taken (not taken — tried again at the next tick). */
   async function tick() {
@@ -418,36 +447,51 @@ export function createPush({ store, log = () => {}, contact = 'https://neyron357
    * now — a customer agreed, a supplier gave prices, a payment came — said at once by the device that saw it, to the others
    * (`except` — the one that saw it, when it is on its screen). The same key twice is said once (two devices see the same
    * message); outside the hours it waits and is said when they begin («Пока вас не было»).
+   *
+   * v1.136 (the audit №31: five shops' prices for one job were five notifications): news with a `tag` — one notification of its
+   * matter, brought up to date by the next; the update within ten minutes of the one before makes no sound of its own. `again` — not
+   * taken by any device, it is not counted as said (outage.mjs tells it again).
    */
-  async function news(deviceId, raw = {}, { except = false } = {}) {
-    const key = text(raw.key, 120);
+  async function news(deviceId, raw = {}, { except = false, again = false } = {}) {
+    const key = nameOf(raw.key, 120);
     const title = text(raw.title, 90);
+    const tag = nameOf(raw.tag, 80);
     if (!key || !title) throw Object.assign(new Error('no news'), { status: 400 });
-    const item = { key, title, body: text(raw.body, 240), url: text(raw.url, 200).startsWith('#/') ? text(raw.url, 200) : '#/' };
+    const item = { key, title, body: text(raw.body, 240), url: text(raw.url, 200).startsWith('#/') ? text(raw.url, 200) : '#/', ...(tag ? { tag } : {}) };
     const seen = read(NEWS, {});
     if (seen[key]) return { ok: true, dup: true };
     const t = now();
     for (const [k, at] of Object.entries(seen)) if (t - at > 7 * 86_400_000) delete seen[k];
     const keys = Object.keys(seen);
     if (keys.length > 600) for (const k of keys.slice(0, keys.length - 600)) delete seen[k];
-    seen[key] = t;
-    write(NEWS, seen);
+    // (the server's own is counted as said once a device took it: stopped in the middle of the sending, it is told by the next start)
+    const said = () => write(NEWS, { ...read(NEWS, {}), [key]: t });
+    if (again) write(NEWS, seen);
+    else write(NEWS, { ...seen, [key]: t });
     const plan = read(PLAN, null);
     if (plan && !inHours(plan, t)) {
       const st = read(STATE, {});
-      write(STATE, { ...st, held: [...(Array.isArray(st.held) ? st.held : []), item].slice(-20) });
+      const held = (Array.isArray(st.held) ? st.held : []).filter((x) => !tag || x.tag !== tag);
+      write(STATE, { ...st, held: [...held, item].slice(-20) });
+      if (again) said();
       return { ok: true, held: true };
     }
-    const ok = await sendAll({ ...item, tag: key }, { topic: key, ...(except ? { except: deviceId } : {}) });
+    const quiet = !!tag && t - (rang.get(tag) ?? 0) < QUIET;
+    const ok = await sendAll({ ...item, tag: tag || key, ...(quiet ? { quiet } : {}) }, { topic: tag || key, ...(except ? { except: deviceId } : {}) });
     if (ok) {
+      if (tag && !quiet) rang.set(tag, t);
+      for (const [k, at] of rang) if (t - at > QUIET) rang.delete(k);
       last = { at: now(), ok: last.ok + 1, error: '' };
       log(`push: news (${key.split(':')[0]})`);
+      if (again) said();
     }
     return { ok: true, sent: ok };
   }
 
   let timer = null;
   return {
+    /** v1.136: what the app asks before it offers «Включить» — 2: a long to-do no longer rings without end. */
+    version: 2,
     news,
     deliver,
     publicKey: () => vapid().publicKey,

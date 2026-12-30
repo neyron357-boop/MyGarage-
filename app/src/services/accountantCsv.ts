@@ -44,7 +44,12 @@ export async function accountantSheets(from: string, to: string, lang: Lang): Pr
       filename: `invoices-${from}-${to}.csv`,
       rows: [
         ['number', 'type', 'date', 'buyer', 'buyer_trn', 'net_aed', 'vat_aed', 'total_aed', 'status'],
-        ...inv.map((i) => [i.number, i.type, formatDate(i.issuedAt), buyer(i).name, i.buyer.trn, aed(i.subtotalFils), aed(i.vatFils), aed(i.totalFils), i.status]),
+        // v1.136 (the audit 30/12, №18): a credit note takes off — with a minus: the invoice it cancels stands above with its plus, and the
+        // columns add up to what was really sold.
+        ...inv.map((i) => {
+          const sum = (fils: number) => aed(i.type === 'credit_note' && fils ? -fils : fils);
+          return [i.number, i.type, formatDate(i.issuedAt), buyer(i).name, i.buyer.trn, sum(i.subtotalFils), sum(i.vatFils), sum(i.totalFils), i.status];
+        }),
       ],
     },
     {

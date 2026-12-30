@@ -25,6 +25,8 @@ import { SyncError } from './sync/api';
 import { loadChats, refreshWa, setWaTransport, waStore, type WaCallInit } from './whatsapp';
 import type { WaMessage } from '../domain/whatsapp';
 import { setNewsTransport, type NewsItem } from './news';
+import { tFor } from '../i18n';
+import { pricesNews } from './newsWatch';
 import { askForPrices, autopilotOf, quoteOut } from './autopilot';
 import { waAutoOf } from '../domain/waAuto';
 import { getSettings, saveSettings } from './settings';
@@ -795,14 +797,37 @@ describe('suppliers', () => {
     expect(told[0].title).toContain('Noor Parts');
     expect(told[0].title).toContain('Toyota');
     expect(told[0].body).toContain('BRAKE PADS 180');
+    // v1.136: the job's one notification: another shop's prices take its place and say who gave theirs before; kept — the prices alone
+    expect(told[0].tag).toBe(`prices:${o.id}`);
+    expect(told[0].body).not.toContain('\n');
+    const b = { o: (await db.orders.get(o.id))! };
+    const pads2 = await addItem(b.o.id, { kind: 'part', block: 'A', titleEn: 'Air filter', unitPriceFils: 0 });
+    const [s1, s2] = [uid(), uid()];
+    await db.suppliers.bulkAdd([{ id: s1, name: 'Noor Parts LLC', phone: '+971507770001' }, { id: s2, name: 'Delta Spares', phone: '+971507770002' }] as never);
+    await db.items.update(pads2.id, { offers: [{ id: 'f', kind: 'aftermarket', costFils: 17_000, supplierId: s2, msg: 'N9' }] });
+    const at = new Date().toISOString();
+    const ask = (id: string, supplierId: string, lines: number) => ({ id, supplierId, phone: '', at, items: [pads2.id], text: '', via: 'server', replies: [{ id: `r${id}`, at, text: 'x', lines }] }) as never;
+    await pricesNews({ order: { ...b.o, asks: [ask('1', s1, 1), ask('2', s2, 1)] }, ask: ask('2', s2, 1) }, 'N9');
+    const next = told.find((n) => n.key === 'prices:N9')!;
+    expect([next.tag, next.body]).toEqual([`prices:${b.o.id}`, `AIR FILTER 170.00\n${tFor('ru')('notify.news.pricesToo', { list: 'Noor Parts' })}`]);
+    expect((await db.news.get('prices:N9'))?.body).toBe('AIR FILTER 170.00');
+    // … and the same shop's next message has its prices of the one before; yesterday evening's shop is still named
+    const lamp = await addItem(b.o.id, { kind: 'part', block: 'A', titleEn: 'Headlight', unitPriceFils: 0 });
+    await db.items.update(lamp.id, { offers: [{ id: 'g', kind: 'aftermarket', costFils: 30_000, supplierId: s2, msg: 'N10' }] });
+    const night = new Date(Date.now() - 10 * 3_600_000).toISOString();
+    const both = { ...(ask('2', s2, 1) as object), items: [pads2.id, lamp.id], replies: [{ id: 'N9', at, text: 'x', lines: 1 }, { id: 'N10', at, text: 'x', lines: 1 }] } as never;
+    await pricesNews({ order: { ...b.o, asks: [{ ...(ask('1', s1, 1) as object), replies: [{ id: 'r1', at: night, text: 'x', lines: 1 }] } as never, both] }, ask: both }, 'N10');
+    const more = told.find((n) => n.key === 'prices:N10')!;
+    expect(more.body).toBe(`HEADLIGHT 300.00 · AIR FILTER 170.00\n${tFor('ru')('notify.news.pricesToo', { list: 'Noor Parts' })}`);
+    expect(more.title).toContain('2');
     // The manager does not want prices told: none.
-    await saveSettings({ notify: { ...notifyOf(undefined), news: { answer: true, prices: false, payment: true, request: true, stock: true, scan: true, parts: true } } });
+    await saveSettings({ notify: { ...notifyOf(undefined), news: { answer: true, prices: false, payment: true, request: true, stock: true, scan: true, parts: true, server: true } } });
     const disc = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Brake disc', unitPriceFils: 0 });
     await recordLinkAsk(o.id, supId, [disc], 'BRAKE DISC');
     chatMsgs['55512345678901@lid'] = [{ id: 'false_x_N2', chat: '55512345678901@lid', t: Date.now() + 9000, me: false, type: 'chat', text: '95', ack: 0 }];
     await loadChats(true);
     expect(await readReplies()).toBe(1);
-    expect(told).toHaveLength(1);
+    expect(told.filter((n) => n.key.startsWith('prices:')).map((n) => n.key)).toEqual(['prices:false_x_N1', 'prices:N9', 'prices:N10']);
     setNewsTransport(undefined);
   });
 

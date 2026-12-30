@@ -4919,3 +4919,16 @@ html.desk .scan-cell-sub:not(.dt-clip) {
 html.desk .scan-cell-sub > .dt-clip {
   min-width: 0;
 }
+
+/* v1.136: «Уведомления выключены · Включить» — as wide as its words, its buttons the PC's size. */
+html.desk .board-push {
+  width: fit-content;
+  min-height: 44px;
+  margin-top: 0;
+}
+html.desk .board-push .mantine-Button-root {
+  min-height: 34px;
+}
+html.desk .board-push .mantine-ActionIcon-root {
+  --ai-size: 34px !important;
+}

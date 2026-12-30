@@ -46,19 +46,56 @@ export function debtDueOf(j: Pick<DebtJob, 'since' | 'dueDate'>, c: Pick<Custome
   return billingOf(c) === 'month' ? accountDue(dubaiDate(j.since).slice(0, 7), payDayOf(c)) : j.dueDate;
 }
 
+/** A part of a customer's debt with a term of its own (v1.136): a month on account, or a job with a day signed — what it owes now. */
+export interface DebtTerm {
+  customerId: string;
+  /** YYYY-MM-DD */
+  due: string;
+  dueFils: number;
+  /** How many jobs and invoices from before the app it is. */
+  count: number;
+  /** On account — its month (YYYY-MM). */
+  month?: string;
+  /** Its job (of a month — the first of it; a month of invoices from before the app has none). */
+  orderId?: string;
+  vehicleId?: string;
+  /** The signed paper its day is of. */
+  debtId?: string;
+}
+
+/**
+ * v1.136 (the audit 30/12, №9): a customer's debt by its terms — every debt «Долги» shows, whatever became of the job since (archived,
+ * from before the app), each at what is owed now, not at what was signed. No term agreed (a person's debt with no paper) — not here:
+ * it is never overdue. «Зам», the day's list, the notifications and the reminder all count by it.
+ */
+export function debtTerms(d: Pick<Debtor, 'customer' | 'months' | 'cars'>): DebtTerm[] {
+  const customerId = d.customer.id;
+  if (billingOf(d.customer) === 'month')
+    return d.months.map((m) => ({ customerId, due: accountDue(m.month, payDayOf(d.customer)), dueFils: m.dueFils, count: m.jobs.length + m.history.length, month: m.month, ...(m.jobs[0] ? { orderId: m.jobs[0].order.id } : {}) }));
+  return d.cars.flatMap((c) =>
+    c.jobs.flatMap((j) => {
+      const due = debtDueOf(j, d.customer);
+      return due ? [{ customerId, due, dueFils: j.dueFils, count: 1, orderId: j.order.id, vehicleId: c.vehicle.id, ...(j.debtId ? { debtId: j.debtId } : {}) }] : [];
+    }),
+  );
+}
+
+/** Of a customer's debt, what is to be paid by `today`: all but what has its day still ahead (with no day agreed — to be paid, though never «overdue»). */
+export const dueByNow = (d: Pick<Debtor, 'customer' | 'months' | 'cars' | 'totalFils'>, today: string): number => debtTerms(d).reduce((a, x) => a - (x.due > today ? x.dueFils : 0), d.totalFils);
+
 /**
  * Days past the furthest term among a customer's debts (0 — none overdue): on account — its months' terms, else the days signed
  * (v1.53). One rule for «Долги» and the customer's line (v1.54).
  */
-export function debtorLateDays(d: Pick<Debtor, 'customer' | 'months' | 'cars'>, today: string): number {
-  let most = 0;
-  const see = (due: string | undefined) => {
-    if (due && overdue(due, today)) most = Math.max(most, daysBetween(due, today));
-  };
-  if (billingOf(d.customer) === 'month') for (const m of d.months) see(accountDue(m.month, payDayOf(d.customer)));
-  else for (const c of d.cars) for (const j of c.jobs) see(debtDueOf(j, d.customer));
-  return most;
-}
+export const debtorLateDays = (d: Pick<Debtor, 'customer' | 'months' | 'cars'>, today: string): number =>
+  debtTerms(d).reduce((most, x) => (overdue(x.due, today) ? Math.max(most, daysBetween(x.due, today)) : most), 0);
+
+/** The debts without the jobs told to keep quiet («Не напоминать»): what the notifications count. */
+export const loudDebts = (list: readonly Debtor[]): Debtor[] =>
+  groupDebts(
+    list.flatMap((d) => d.cars.flatMap((c) => c.jobs.filter((j) => !j.order.notifyOff))),
+    list.flatMap((d) => (d.history.length ? [{ customer: d.customer, dues: d.history.flatMap((m) => m.dues) }] : [])),
+  );
 
 /** What a job still owes: its invoice (or, before one, the agreed lines) less what was paid. */
 export function orderDue(order: Pick<Order, 'imported' | 'waived'>, items: OrderItem[], invoices: Invoice[], payments: Payment[]): number {
@@ -83,8 +120,9 @@ export interface DebtJob {
   workedAt?: string;
   /** When its invoice in force was issued (v1.56.5: said on the job's row, «инвойс 07/12/2026»); none — no invoice. */
   invoicedAt?: string;
-  /** The date a signed debt is due, when one was signed. */
+  /** The date a signed debt is due, when one was signed — and that paper. */
   dueDate?: string;
+  debtId?: string;
   /** What it came to (its invoice, else the agreed lines) — paid or not (v0.62: a month's «из …»). */
   totalFils?: number;
 }
@@ -95,11 +133,14 @@ export interface DebtSources {
   invoices: ReadonlyMap<string, Invoice[]>;
   payments: ReadonlyMap<string, Payment[]>;
   items: ReadonlyMap<string, OrderItem[]>;
-  debts: ReadonlyMap<string, Pick<Debt, 'status' | 'dueDate'>[]>;
+  debts: ReadonlyMap<string, (Pick<Debt, 'status' | 'dueDate'> & Partial<Pick<Debt, 'id'>>)[]>;
 }
 
 /** May owe: the car gone; nothing is owed on history carried over or on a job closed without payment. */
 export const mayOwe = (o: Pick<Order, 'stage' | 'imported' | 'waived'>): boolean => (o.stage === 'delivered' || o.stage === 'closed') && !o.imported?.history && !o.waived;
+
+/** When a job's debt began: its invoice in force, else the day it left. */
+export const debtSince = (order: Pick<Order, 'deliveredAt' | 'closedAt' | 'createdAt'>, active: Pick<Invoice, 'issuedAt'> | null | undefined): string => active?.issuedAt ?? order.deliveredAt ?? order.closedAt ?? order.createdAt;
 
 /** The jobs with money due, each with what it owes and since when — without its car and customer (`withPeople`). */
 export function jobsOwing(s: DebtSources): Omit<DebtJob, 'customer' | 'vehicle'>[] {
@@ -111,7 +152,7 @@ export function jobsOwing(s: DebtSources): Omit<DebtJob, 'customer' | 'vehicle'>
     const signed = (s.debts.get(order.id) ?? []).filter((d) => d.status === 'open').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
     const active = activeInvoice(inv);
     const totalFils = active ? active.totalFils : summarize(items).approvedGross;
-    return [{ order, dueFils, totalFils, since: active?.issuedAt ?? order.deliveredAt ?? order.closedAt ?? order.createdAt, workedAt: order.arrivedAt ?? order.createdAt, ...(active ? { invoicedAt: active.issuedAt } : {}), dueDate: signed?.dueDate }];
+    return [{ order, dueFils, totalFils, since: debtSince(order, active), workedAt: order.arrivedAt ?? order.createdAt, ...(active ? { invoicedAt: active.issuedAt } : {}), dueDate: signed?.dueDate, ...(signed?.id ? { debtId: signed.id } : {}) }];
   });
 }
 

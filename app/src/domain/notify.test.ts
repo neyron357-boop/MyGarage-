@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { dubaiAt } from './dates';
+import type { DebtTerm } from './debts';
 import { buildPlan, clock, DEFAULT_NOTIFY, minutesOf, nextTime, NOTIFY_KINDS, NOTIFY_V, notifyOf, planInstants, quickTimes, type NotifySettings, type PlanWords } from './notify';
 import { todayTasks, type OpenJob, type Task, type TodayInput } from './today';
 import type { OrderItem } from './types';
@@ -12,9 +13,9 @@ const job = (id: string, over: Partial<OpenJob> = {}, order: Partial<OpenJob['or
   order: { id, vehicleId: 'v-' + id, customerId: 'c-' + id, stageChangedAt: at(8), ...order },
   phase: 'look',
   items: [],
-  debts: [],
   ...over,
 });
+const debt = (id: string, due: string): DebtTerm => ({ customerId: 'c-' + id, orderId: id, vehicleId: 'v-' + id, debtId: 'd', due, dueFils: 10000, count: 1 });
 const words: PlanWords = {
   title: (k) => `T:${k}`,
   label: (t) => t.text ?? `car ${t.orderId}`,
@@ -42,7 +43,7 @@ describe('the settings of notifications', () => {
     // v1.49 (AI audit Н11): and a customer's question nobody answered — once a message, as news is
     expect(NOTIFY_KINDS.filter((k) => s.rules[k].when === 'now')).toEqual(['promised', 'booked', 'reminder', 'reply']);
     expect(NOTIFY_KINDS.every((k) => s.rules[k].every === 0)).toBe(true);
-    expect(s.news).toEqual({ answer: true, prices: true, payment: true, request: true, stock: true, scan: true, parts: true });
+    expect(s.news).toEqual({ answer: true, prices: true, payment: true, request: true, stock: true, scan: true, parts: true, server: true });
   });
 
   it('v0.82: settings kept under the old defaults take the new kinds’ rules once — their hours, days and summary stay', () => {
@@ -91,15 +92,16 @@ describe('the plan left on the server', () => {
   it('a time promised for tomorrow comes by itself: half an hour before it; a debt due on Thursday — that morning (v1.52.1: no parts to collect)', () => {
     const open = [
       job('a', { phase: 'work' }, { promisedReadyAt: at(15, 0, '2026-11-25') }),
-      job('b', { phase: 'debt', debts: [{ id: 'd', status: 'open', dueDate: '2026-11-26', amountFils: 10000 }] }),
+      job('b', { phase: 'debt' }),
     ];
-    const p = plan(at(10), { open });
+    const debts = [debt('b', '2026-11-26')];
+    const p = plan(at(10), { open, debts });
     expect(group(p, 'promised')!.members).toEqual([{ id: 'promised:a', label: 'car a', url: '#/orders/a', start: at(14, 30, '2026-11-25') }]);
     expect(group(p, 'debt')!.members[0].start).toBe(at(8, 0, '2026-11-26'));
     // On Thursday itself, made at noon: the same morning — said that morning once, not again at noon.
-    expect(group(plan(at(12, 0, '2026-11-26'), { open }), 'debt')!.members[0].start).toBe(at(8, 0, '2026-11-26'));
+    expect(group(plan(at(12, 0, '2026-11-26'), { open, debts }), 'debt')!.members[0].start).toBe(at(8, 0, '2026-11-26'));
     // Still not paid on Friday: Friday's morning — said again.
-    expect(group(plan(at(7, 0, '2026-11-27'), { open }), 'debt')!.members[0].start).toBe(at(8, 0, '2026-11-27'));
+    expect(group(plan(at(7, 0, '2026-11-27'), { open, debts }), 'debt')!.members[0].start).toBe(at(8, 0, '2026-11-27'));
   });
 
   it('a car ready and not collected «for a day»: its own time, and not said before «Сегодня» lists it', () => {
@@ -131,25 +133,26 @@ describe('the plan left on the server', () => {
   });
 
   it('a kind switched off is not in the plan; all off — nothing; the summary off — none; the manager’s own delay and repeat', () => {
-    const open = [job('a', { phase: 'debt', debts: [{ id: 'd', status: 'open', dueDate: D, amountFils: 10000 }] }), job('b', { phase: 'wait', waitingSince: at(9) })];
-    const both = plan(at(10), { open });
+    const open = [job('a', { phase: 'debt' }), job('b', { phase: 'wait', waitingSince: at(9) })];
+    const debts = [debt('a', D)];
+    const both = plan(at(10), { open, debts });
     expect(both.groups.map((g) => g.key)).toEqual(['answer', 'debt']);
     const mine = notifyOf({ v: NOTIFY_V, digest: { on: false, at: 540, again: null }, rules: { answer: { on: true, after: 15, every: 30, when: 'now' }, debt: { on: false, after: 0, every: 0 } } as never });
-    const p = plan(at(10), { open }, mine);
+    const p = plan(at(10), { open, debts }, mine);
     // With no plan of the day, a kind «in the plan» is said nowhere but «Сегодня».
-    expect(plan(at(10), { open }, notifyOf({ v: NOTIFY_V, digest: { on: false, at: 540, again: null } })).groups).toEqual([]);
+    expect(plan(at(10), { open, debts }, notifyOf({ v: NOTIFY_V, digest: { on: false, at: 540, again: null } })).groups).toEqual([]);
     expect(p.groups.map((g) => g.key)).toEqual(['answer']);
     expect([p.groups[0].every, p.groups[0].members[0].start, p.digest]).toEqual([30, at(9, 15), undefined]);
-    expect(plan(at(10), { open }, notifyOf({ on: false })).groups).toEqual([]);
+    expect(plan(at(10), { open, debts }, notifyOf({ on: false })).groups).toEqual([]);
   });
 
   it('the groups go in one order (as the summary lists them), the members by their time', () => {
     const open = [
       job('b', { phase: 'wait', waitingSince: at(9, 30) }),
       job('a', { phase: 'wait', waitingSince: at(9) }),
-      job('c', { phase: 'debt', debts: [{ id: 'd', status: 'open', dueDate: D, amountFils: 10000 }] }),
+      job('c', { phase: 'debt' }),
     ];
-    const p = plan(at(10), { open, reminders: [{ id: 'r', text: 'x', at: at(12) }] });
+    const p = plan(at(10), { open, debts: [debt('c', D)], reminders: [{ id: 'r', text: 'x', at: at(12) }] });
     // «debt» starts first (its day's morning), yet goes after «answer»: the kinds keep the summary's order.
     expect(p.groups.map((g) => g.key)).toEqual(['answer', 'debt', 'reminder:r']);
     expect(group(p, 'answer')!.members.map((m) => m.id)).toEqual(['answer:a', 'answer:b']);

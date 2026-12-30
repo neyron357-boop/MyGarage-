@@ -1,7 +1,7 @@
 import { db } from '../db/db';
 import { paperOf } from '../domain/paperLines';
 import { wholePurchases } from '../domain/expenseParts';
-import { dubaiDate } from '../domain/dates';
+import { dubaiDate, shiftDay } from '../domain/dates';
 import {
   guessJob,
   rankJobs,
@@ -12,6 +12,7 @@ import {
   type JobGuess,
   type ReceiptExpense,
   type ReceiptRead,
+  TWIN_DAYS,
 } from '../domain/receipt';
 import { alreadyInBase, sellerKey } from '../domain/suppliers';
 import type { Expense, Supplier } from '../domain/types';
@@ -243,12 +244,18 @@ export async function scanReceipt(file: File): Promise<ReceiptScan> {
   if (!fields.ok) return { costed: 0, failed: 'amount', read, fields, others: [] };
   // Read on the phone but not proven (and no AI to read it): not recorded — the sheet opens with it, to be looked at.
   if (!sure) return { costed: 0, failed: 'unsure', read, fields, others: [] };
-  // The same paper recorded before (v1.18.3, audit Д8): its expense, not a second one.
-  const twin = wholePurchases(await db.expenses.where('date').equals(fields.date).toArray()).find((e) => sameReceipt(fields, e));
+  // The same paper recorded before (v1.18.3, audit Д8): its expense, not a second one. (v1.136: the expense has the seller as the base
+  // names it, the paper — as it is printed: the seller found in the base is one, whatever each says.)
+  const found = await knownSeller(fields);
+  const named = found ? { ...fields, vendor: found.name } : fields;
+  const twin = wholePurchases(await db.expenses.where('date').between(shiftDay(fields.date, -TWIN_DAYS), shiftDay(fields.date, TWIN_DAYS), true, true).toArray())
+    .filter((e) => sameReceipt(fields, e) || (!!found && sameReceipt(named, e.supplierId === found.id ? { ...e, vendor: found.name } : e)))
+    // (the one of the same day first)
+    .sort((a, b) => Number(b.date === fields.date) - Number(a.date === fields.date))[0];
   if (twin) return { costed: 0, failed: 'twin', twinId: twin.id, read, fields, others: [] };
   // Fuel, food, anything but parts or a contractor's work: which category is the manager's call — the sheet, filled in.
   if (fields.kind !== 'parts' && fields.kind !== 'service') return { costed: 0, failed: 'kind', read, fields, others: [] };
-  const [jobs, found] = await Promise.all([jobsFor(fields.date), knownSeller(fields)]);
+  const jobs = await jobsFor(fields.date);
   const ranked = rankJobs(fields.items, jobs.list, {
     carText: read.carText,
     paperText: [read.carText, ...fields.items.map((i) => i.name)].filter(Boolean).join(' '),

@@ -87,6 +87,7 @@ import { jobDiags } from '../../services/scanDiags';
 import type { TFunction } from 'i18next';
 import { mechanicsOf } from '../../domain/crew';
 import { jobCrew } from '../../services/payroll';
+import { billingOf, debtDueOf, debtSince, overdue } from '../../domain/debts';
 import { addDays, dayShort, dubaiDate, dubaiTime, dueShort, formatDate, hoursBetween, monthLong, nowIso, shortDuration } from '../../domain/dates';
 import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
@@ -2069,10 +2070,13 @@ export function JobPage() {
   ) : null;
   // A signed debt, under the total: the date it is due, and its paper (the customer's signature) a tap away.
   const openDebt = b.debts.find((d) => d.status === 'open');
+  // v1.136 (the audit 30/12, №12): of a customer on account — its month's term, as «Долги» says it, not the day signed on the paper.
+  const debtDay = openDebt && (debtDueOf({ since: debtSince(b.order, activeInvoice(b.invoices)), dueDate: openDebt.dueDate }, b.customer) ?? openDebt.dueDate);
+  const debtCalm = billingOf(b.customer) === 'month' && !overdue(debtDay, dubaiDate());
   const debtRow = openDebt ? (
     <ListRow
-      left={<IconSignature size={20} stroke={1.8} color="var(--mantine-color-red-6)" aria-hidden />}
-      title={<Text span c="var(--cash-danger)" inherit>{t('debt.open', { date: formatDate(openDebt.dueDate) })}</Text>}
+      left={<IconSignature size={20} stroke={1.8} color={debtCalm ? 'var(--mantine-color-gray-6)' : 'var(--mantine-color-red-6)'} aria-hidden />}
+      title={<Text span c={debtCalm ? undefined : 'var(--cash-danger)'} inherit data-debt-till={debtDay}>{t('debt.open', { date: formatDate(debtDay) })}</Text>}
       onClick={() => void run(async () => openPdf(await debtPdf(openDebt.id)))}
       right={
         <Group gap={8} wrap="nowrap">

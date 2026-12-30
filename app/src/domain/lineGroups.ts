@@ -1,5 +1,6 @@
 import { liveLines } from './flow';
-import { itemAmounts } from './items';
+import { byPosition, itemAmounts } from './items';
+import { apportion, discountPrice } from './discount';
 import { optionable, optionItems } from './quoteOptions';
 import type { Lang, LineGroup, Order, OrderItem } from './types';
 
@@ -131,6 +132,24 @@ export function groupLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[],
 }
 
 /**
+ * v1.136 (the audit 30/12, №13): the job's parts are all paid for — its discount is one, shared among them by what each comes to (an
+ * amount was taken off every group whole: the groups added up to less than the job). To the fils: the groups' sums are the job's.
+ */
+function partOfDiscount(order: Pick<Order, 'lineGroups'>, live: OrderItem[], id: string): OrderItem[] {
+  const groups = groupsOf(order).filter((g) => isWork(g));
+  const at = groups.findIndex((g) => g.id === id);
+  return live
+    .filter((i) => i.kind === 'discount')
+    .flatMap((d) => {
+      const worth = (rateBp?: number) => groups.map((g) => groupLines(order, live, g.id).reduce((s, i) => s + (rateBp === undefined || i.vatRateBp === rateBp ? Math.max(0, itemAmounts(i).gross) : 0), 0));
+      // (each VAT rate's discount on the lines of that rate; none left of it — on whatever there is)
+      const own = worth(d.vatRateBp);
+      const grossFils = apportion(-itemAmounts(d).gross, own.some((x) => x > 0) ? own : worth())[at];
+      return grossFils ? [{ ...d, id: `${id}:off:${d.id}`, qty: 1, ...discountPrice({ rateBp: d.vatRateBp, grossFils }) }] : [];
+    });
+}
+
+/**
  * A group's quote: the job's lines that count when it is the job's; another group — its lines as if it were (not the person's own
  * «?»), the job's discount on them (`optionItems`: a percentage of them; an amount as given, never more than they are).
  */
@@ -138,13 +157,11 @@ export function groupQuote(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groups
   // The recommendations (v1.63) and the draft (v1.108) are no quote: out of every total.
   if (isApart(order, id)) return [];
   if (groupsParts(order)) {
-    // The job's parts (v1.56): the group's lines that count, the job's discount on them.
+    // The job's parts (v1.56): the group's lines that count, its part of the job's discount.
     if (!hasGroups(order)) return liveLines(items);
-    const live = new Set(liveLines(items).map((i) => i.id));
-    const ids = groupLines(order, items, id)
-      .filter((i) => live.has(i.id))
-      .map((i) => i.id);
-    return ids.length ? optionItems(items, { id, itemIds: ids }) : [];
+    const live = liveLines(items);
+    const mine = groupLines(order, live, id);
+    return mine.length ? [...[...mine].sort(byPosition), ...partOfDiscount(order, live, id)] : [];
   }
   if (id === chosenGroup(order)) return liveLines(items);
   const ids = groupLines(order, items, id)

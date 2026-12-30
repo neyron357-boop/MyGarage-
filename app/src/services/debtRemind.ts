@@ -1,4 +1,5 @@
 import { dubaiDate } from '../domain/dates';
+import { dueByNow } from '../domain/debts';
 import { formatAed } from '../domain/money';
 import { tFor } from '../i18n';
 import { whoName } from './day';
@@ -24,7 +25,10 @@ export async function remindDebtors(customerIds: string[], keys: (customerId: st
     if (!to) continue;
     const lang = c.docLanguage ?? 'en';
     const pdf = await statementPdf(c.id);
-    const text = tFor(lang)('msg.debtReminder', { name: c.name || c.companyName || '', amount: formatAed(d.totalFils, lang) }).replace(/^, /, '');
+    // v1.136 (the audit 30/12, №10): what its term has come for — not all it owes (a month not due till the 15th was asked for with the
+    // rest). Nothing due yet — all of it, as before. The statement beside it lists everything.
+    const due = dueByNow(d, dubaiDate());
+    const text = tFor(lang)(due > 0 && due < d.totalFils ? 'msg.debtReminderDue' : 'msg.debtReminder', { name: c.name || c.companyName || '', amount: formatAed(due > 0 ? due : d.totalFils, lang) }).replace(/^, /, '');
     items.push({
       key: `debt:${c.id}:${dubaiDate()}:${Date.now()}`,
       phone: to,

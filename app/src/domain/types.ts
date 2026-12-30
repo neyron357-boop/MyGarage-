@@ -820,7 +820,7 @@ export interface MoneyLogRow {
 export interface NewsRow {
   /** What it is about, once (`answer:<msg>`, `prices:<msg>`…) — two devices that saw it write the same record. */
   id: string;
-  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'quote' | 'booking' | 'parts';
+  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'quote' | 'booking' | 'parts' | 'server';
   title: string;
   body?: string;
   orderId?: string;

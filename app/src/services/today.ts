@@ -3,15 +3,16 @@ import type { WaitingIn } from '../domain/today';
 import { waitingNow } from './customerWaiting';
 import { addDays, dubaiDate, dubaiTime, formatDate, hoursBetween, nowIso } from '../domain/dates';
 import { isAwaitingClient, itemTitle } from '../domain/items';
-import { accountDue, billingOf, payDayOf } from '../domain/debts';
-import { activeInvoice } from '../domain/invoice';
+import { debtTerms, type Debtor } from '../domain/debts';
 import { declinedLines, DECLINED_DAYS, DECLINED_UNTIL, FOLLOW_UP_DAYS, mondayOf, SERVICE_DAYS, SERVICE_UNTIL, todayTasks, type OpenJob, type PastJob, type ServiceCarDue, type StatementDue, type Task } from '../domain/today';
 import { loadServicePlan, noticeTo, serviceChecks, serviceSaid, untold, type CarService } from './regularService';
 import type { Customer, Lang, Order, Reminder, Todo, Vehicle } from '../domain/types';
 import { formatKm } from '../domain/odometer';
 import { serviceForecast, SERVICE_MIN_DAYS, type KmPoint, type ServiceForecast } from '../domain/serviceDue';
 import type { SimpleTemplate } from './messages';
+import { DEBTOR_TABLES, loadDebtors } from './debts';
 import { mileageOfJob } from './mileage';
+import { keptRead } from './tableCache';
 import { phaseOf } from './flow';
 import type { OrderBundle } from './orders';
 
@@ -23,16 +24,12 @@ export function openJobOf(b: OrderBundle): OpenJob {
     const v = b.versions.find((x) => x.id === i.lastVersionId);
     if (v && (!since || v.sentAt < since)) since = v.sentAt;
   }
-  // v1.53: on account — its debt is its month's (the month of its invoice, as «Долги» counts it), due by the customer's pay day.
-  const month = billingOf(b.customer) === 'month' ? dubaiDate(activeInvoice(b.invoices)?.issuedAt ?? b.order.deliveredAt ?? b.order.closedAt ?? b.order.createdAt).slice(0, 7) : undefined;
   return {
     order: b.order,
     phase: phaseOf(b),
     items: b.items,
-    debts: b.debts,
     waitingSince: since,
     hasPhone: !!(b.customer?.phone || b.customer?.whatsapp),
-    ...(month ? { account: { month, due: accountDue(month, payDayOf(b.customer)) } } : {}),
   };
 }
 
@@ -41,7 +38,7 @@ export function openJobOf(b: OrderBundle): OpenJob {
  * the car?") and each car's last job (time for the next service). History from Eaglecart counts for
  * the service, not for "how is the car".
  */
-export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehicles: Map<string, Vehicle>; customers: Map<string, Customer>; service: ServiceCarDue[]; statements: StatementDue[] }> {
+export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehicles: Map<string, Vehicle>; customers: Map<string, Customer>; service: ServiceCarDue[]; statements: StatementDue[]; owing: Debtor[] }> {
   const closed = await db.orders.where('stage').equals('closed').toArray();
   const since = addDays(now, -420);
   const recent = closed.filter((o) => (o.closedAt ?? o.updatedAt) >= since);
@@ -71,25 +68,31 @@ export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehic
     const byKm = kmOf.get(o.id);
     return (days >= SERVICE_DAYS - 1 && days <= SERVICE_UNTIL + 1) || (days >= DECLINED_DAYS - 1 && days <= DECLINED_UNTIL + 1) || (!!byKm && byKm.dueAt <= now && days >= SERVICE_MIN_DAYS - 1);
   });
-  const [items, customers, vehicles, plan, statements] = await Promise.all([
+  // v1.136 (the audit 30/12, №9): what customers owe — as «Долги» has it, the jobs in the archive and the invoices from before the app too.
+  const owes = owingNow();
+  const [items, customers, vehicles, plan, statements, owing] = await Promise.all([
     wanted.length ? db.items.where('orderId').anyOf(wanted.map((o) => o.id)).toArray() : [],
     recordsOf(db.customers, [...new Set(recent.map((o) => o.customerId))]),
     recordsOf(db.vehicles, [...new Set(recent.map((o) => o.vehicleId))]),
     // v1.16: the cars' regular services due within the week, not told — the customer reachable, the car not here
     loadServicePlan({ now }).catch(() => [] as CarService[]),
-    // v1.58: the companies' invoices of this month — Monday's statement
-    loadStatementsDue(now).catch(() => [] as StatementDue[]),
+    // v1.58: the companies' invoices of this month — Monday's statement (v1.136: with the months before still owed)
+    owes.then((list) => loadStatementsDue(now, list)).catch(() => [] as StatementDue[]),
+    owes,
   ]);
   const stated = statements.length ? await db.customers.bulkGet(statements.map((x) => x.customerId)) : [];
   const byOrder = new Map<string, PastJob['items']>();
   for (const i of items) byOrder.set(i.orderId, [...(byOrder.get(i.orderId) ?? []), i]);
   const phone = new Map(customers.filter((c): c is Customer => !!c).map((c) => [c.id, !!(c.phone || c.whatsapp)]));
+  // (a debt's customer and car are said by name though its job is long off the board)
+  const debtCars = owing.flatMap((d) => d.cars.map((c) => c.vehicle));
   return {
     statements,
+    owing,
     past: recent.map((o) => ({ order: o, items: byOrder.get(o.id) ?? [], hasPhone: phone.get(o.customerId) ?? false, ...(kmOf.has(o.id) ? { km: kmOf.get(o.id) } : {}) })),
-    vehicles: new Map(vehicles.filter((v): v is Vehicle => !!v).map((v) => [v.id, v])),
+    vehicles: new Map([...debtCars, ...vehicles.filter((v): v is Vehicle => !!v)].map((v) => [v.id, v])),
     // (and the companies of Monday's statements — their cars may still be here, no job of theirs closed)
-    customers: new Map([...customers, ...stated].filter((c): c is Customer => !!c).map((c) => [c.id, c])),
+    customers: new Map([...owing.map((d) => d.customer), ...customers, ...stated].filter((c): c is Customer => !!c).map((c) => [c.id, c])),
     service: untold(plan)
       .filter((c) => !!noticeTo(c.customer))
       .map((c) => ({
@@ -105,6 +108,9 @@ export async function loadPast(now = nowIso()): Promise<{ past: PastJob[]; vehic
   };
 }
 
+/** The debts as «Долги» reads them, kept until something of them is written (the day is read again after every change of anything). */
+const owingNow = () => keptRead(`${db.name}/dayOwing`, DEBTOR_TABLES, loadDebtors);
+
 /**
  * «Сегодня» of the jobs on the board, the jobs that left, and (v0.74) the manager's own reminders. `warnHours` — given
  * by the notifications' plan (services/notify.ts): 0, a thing is listed as soon as it is so (how long to wait before
@@ -116,6 +122,7 @@ export function tasksFor(bundles: OrderBundle[], past: Awaited<ReturnType<typeof
     open: bundles.filter((b) => !b.order.archivedAt).map(openJobOf),
     past: past?.past ?? [],
     vehicles: past?.vehicles ?? new Map(),
+    debts: past?.owing.flatMap(debtTerms) ?? [],
     warnHours: warnHours ?? s?.boardWarnHours ?? 2,
     alertHours: s?.boardAlertHours ?? 24,
     reminders,
@@ -162,23 +169,41 @@ export function customerMessage(task: Pick<Task, 'kind' | 'at' | 'kmNow' | 'kmAt
  * v1.58: the companies with invoices in force issued this month (Dubai), for Monday's «Выписка за месяц» — how many and their sum,
  * and the Monday its statement was last sent. A company the garage cannot write to (no group, no number) — none. Only the
  * invoices of this month are read (by the index of the day issued), never the whole table.
+ *
+ * v1.136 (the audit 30/12, №11): with it the months before still owed (`owing` — «Долги» as they are): on the first Mondays of a month
+ * the statement listed two new invoices and was silent about the whole month to be paid by the 15th. A company owing only for the
+ * months before is listed too.
  */
-export async function loadStatementsDue(now = nowIso()): Promise<StatementDue[]> {
+export async function loadStatementsDue(now = nowIso(), owing?: readonly Debtor[]): Promise<StatementDue[]> {
   const month = dubaiDate(now).slice(0, 7);
   const start = new Date(Date.parse(`${month}-01T00:00:00+04:00`)).toISOString();
   const invoices = (await db.invoices.where('issuedAt').aboveOrEqual(start).toArray()).filter((i) => i.type !== 'credit_note' && i.status === 'issued');
-  if (!invoices.length) return [];
+  const before = (owing ?? (await loadDebtors())).flatMap((d) => {
+    const months = d.months.filter((m) => m.month < month && m.dueFils > 0);
+    return months.length ? [{ customer: d.customer, months }] : [];
+  });
+  if (!invoices.length && !before.length) return [];
   const orders = await db.orders.bulkGet([...new Set(invoices.map((i) => i.orderId))]);
   const whose = new Map(orders.filter((o): o is Order => !!o).map((o) => [o.id, o.customerId]));
-  const customers = await db.customers.bulkGet([...new Set(whose.values())]);
+  const customers = [...before.map((x) => x.customer), ...(await db.customers.bulkGet([...new Set(whose.values())]))];
   const companies = new Map(customers.filter((c): c is Customer => !!c && c.type === 'company' && !c.archivedAt && !!(c.waGroup?.chat || c.whatsapp || c.phone)).map((c) => [c.id, c]));
   const by = new Map<string, StatementDue>();
+  const dueOf = (c: Customer) => by.get(c.id) ?? by.set(c.id, { customerId: c.id, month, count: 0, totalFils: 0, ...(c.statementSentFor ? { sentFor: c.statementSentFor } : {}) }).get(c.id)!;
   for (const i of invoices) {
     const c = companies.get(whose.get(i.orderId) ?? '');
     if (!c) continue;
-    const s = by.get(c.id) ?? by.set(c.id, { customerId: c.id, month, count: 0, totalFils: 0, ...(c.statementSentFor ? { sentFor: c.statementSentFor } : {}) }).get(c.id)!;
+    const s = dueOf(c);
     s.count++;
     s.totalFils += i.totalFils;
+  }
+  for (const { customer, months } of before) {
+    const c = companies.get(customer.id);
+    if (!c) continue;
+    const s = dueOf(c);
+    if (!s.count) s.to = months[months.length - 1].month;
+    s.from = months[0].month;
+    s.count += months.reduce((a, m) => a + m.jobs.length + m.history.length, 0);
+    s.totalFils += months.reduce((a, m) => a + m.dueFils, 0);
   }
   return [...by.values()];
 }

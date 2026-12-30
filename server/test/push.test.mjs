@@ -385,6 +385,86 @@ describe('the notifications’ service', () => {
     fs.rmSync(dir2, { recursive: true, force: true });
   });
 
+  it('v1.136: two to-dos of one long message, two members of one name — each said once, not every half a minute (20/12: 81 times in 41 minutes)', () => {
+    const id = (n) => `todo:wa~120363000000000000@g.us~false_120363000000000000@g.us_3EB0AAAAAAAAAAAAAAAAAA_971500000001@c.us~${n}`;
+    const todo = (n, hhmm) => ({ key: id(n), title: 'Дело', every: 0, solo: true, members: [{ id: id(n), label: String(n), url: '#/todo', start: new Date(at(hhmm)).toISOString() }] });
+    const twins = { key: 'answer', title: 'x', every: 0, members: [{ id: 'one', label: 'a', start: new Date(at('09:00')).toISOString() }, { id: 'one', label: 'b', start: new Date(at('09:30')).toISOString() }] };
+    const p = cleanPlan(plan({ groups: [todo(1, '10:00'), todo(2, '10:30'), twins, twins] }));
+    assert.equal(p.groups.length, 3);
+    assert.ok(p.groups.every((g) => g.key.length <= 80 && g.members[0].id.length <= 120));
+    let state = {};
+    const said = [];
+    for (let i = 0; i < 20; i++) {
+      const r = dueNow(p, state, at('11:00') + i * 30_000);
+      state = r.state;
+      for (const s of r.sends) {
+        said.push(s.body);
+        state = { ...state, groups: { ...state.groups, ...(s.mark.groups ?? {}) }, digest: s.mark.digest ?? state.digest };
+      }
+    }
+    assert.equal(said.filter((b) => b === '1').length, 1);
+    assert.equal(said.filter((b) => b === '2').length, 1);
+    assert.equal(new Set(said).size, said.length);
+  });
+
+  it('v1.136: a plan the server before kept with two groups of one name — rung once after the update, no app needed', async () => {
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-old-'));
+    const store2 = openStore(dir2, { keepBackups: 1 });
+    const twin = (label) => ({ key: 'todo:same', title: 'x', many: 'x', every: 0, url: '#/', solo: true, members: [{ id: 'todo:same', label, url: '#/', start: new Date(at(label)).toISOString() }] });
+    store2.metaSet('push.plan', JSON.stringify({ ...cleanPlan(plan()), groups: [twin('09:00'), twin('09:30')] }));
+    const phone = store2.addDevice('iPhone', 'install-phone-4');
+    let clock = at('11:00');
+    let n = 0;
+    const push = createPush({ store: store2, now: () => clock, fetchImpl: async () => (n++, new Response(null, { status: 201 })) });
+    push.subscribe(phone.id, sub());
+    for (let i = 0; i < 10; i++, clock += 30_000) await push.tick();
+    assert.equal(n, 1);
+    store2.close();
+    fs.rmSync(dir2, { recursive: true, force: true });
+  });
+
+  it('v1.136: the news of one job is one notification brought up to date — its next word within ten minutes without a sound; in the night only the last is held', async () => {
+    const dir2 = fs.mkdtempSync(path.join(os.tmpdir(), 'mygarage-tag-'));
+    const store2 = openStore(dir2, { keepBackups: 1 });
+    const phone = store2.addDevice('iPhone', 'install-phone-3');
+    const posted = [];
+    let clock = at('11:00');
+    const push = createPush({
+      store: store2,
+      now: () => clock,
+      fetchImpl: async (_url, init) => {
+        posted.push({ topic: init.headers.Topic, ...JSON.parse(decrypt(Buffer.from(init.body), ua, auth)) });
+        return new Response(null, { status: 201 });
+      },
+    });
+    push.subscribe(phone.id, sub());
+    push.setPlan(plan({ away: 'Пока вас не было' }));
+    const say = (n, tag = 'prices:o1') => push.news('', { key: `prices:m${n}`, title: `Цены ${n}`, url: '#/orders/o1', tag });
+    await say(1);
+    clock += 60_000;
+    await say(2);
+    await say(3, 'prices:o2');
+    clock += 10 * 60_000;
+    await say(4);
+    assert.deepEqual(posted.map((p) => [p.title, p.tag, p.quiet]), [['Цены 1', 'prices:o1', undefined], ['Цены 2', 'prices:o1', true], ['Цены 3', 'prices:o2', undefined], ['Цены 4', 'prices:o1', undefined]]);
+    assert.equal(posted[0].topic, posted[1].topic);
+    assert.notEqual(posted[1].topic, posted[2].topic);
+    posted.length = 0;
+    clock = at('22:30');
+    await say(5);
+    await say(6);
+    await say(7, 'prices:o2');
+    clock = at('08:00', '2026-11-25');
+    await push.tick();
+    assert.equal(posted.find((p) => p.title === 'Пока вас не было · 2').body, 'Цены 6\nЦены 7');
+    posted.length = 0;
+    clock += 60_000;
+    await push.tick();
+    assert.ok(!posted.some((p) => /Пока вас/.test(p.title)));
+    store2.close();
+    fs.rmSync(dir2, { recursive: true, force: true });
+  });
+
   it('the plan’s due notifications go to every subscribed device; said once taken; not taken — tried again', async () => {
     push.subscribe(pc.id, sub('fcm.googleapis.com'));
     const made = push.setPlan(plan());

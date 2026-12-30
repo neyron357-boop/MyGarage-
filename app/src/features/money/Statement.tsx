@@ -59,7 +59,8 @@ export interface StatementSheetProps {
   orderId?: string;
   day?: string;
   /** These days at first (a month of «По месяцам», a period of «Платежи»). */
-  period?: { from: string; to: string };
+  /** `whole` (v1.136, Monday's statement): the invoices from this day are all picked; of those before it — the ones still owed. */
+  period?: { from: string; to: string; whole?: string };
   /** Opened from a chat's «＋»: it goes into that chat. */
   chat?: string;
   /** v1.58: sent (Monday's statement in «Сегодня» — it leaves the list). */
@@ -96,7 +97,7 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
     if (!data || ready) return;
     if (preset) {
       setKind('custom');
-      setCustom(preset);
+      setCustom({ from: preset.from, to: preset.to });
     } else {
       setKind(data.period.owed ? 'due' : 'month');
       setMonth(data.period.from.slice(0, 7));
@@ -110,7 +111,8 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
   const { from, to } = k === 'due' ? (data?.period ?? { from: today, to: today }) : periodRange(k, { month, ...custom }, today);
   // The invoices of the period, the latest first; the owed ones only, when what is owed is asked.
   const lines = useMemo(() => (data?.lines ?? []).filter((l) => l.date >= from && l.date <= to), [data, from, to]);
-  const firstPick = useMemo(() => new Set(lines.filter((l) => k !== 'due' || l.balanceFils > 0).map((l) => l.key)), [lines, k]);
+  const whole = k === 'custom' ? preset?.whole : undefined;
+  const firstPick = useMemo(() => new Set(lines.filter((l) => (k !== 'due' && !(whole && l.date < whole)) || l.balanceFils > 0).map((l) => l.key)), [lines, k, whole]);
   const on = picked ?? firstPick;
   const chosen = lines.filter((l) => on.has(l.key));
   const pick = (next: Kind) => {

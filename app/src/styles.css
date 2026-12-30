@@ -3395,6 +3395,47 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   justify-content: flex-start;
 }
 
+/* v1.136: «Уведомления выключены · Включить» — one line on the board of a device they do not come to. */
+.board-push {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 4px 4px 4px 16px;
+  margin: 4px 0 12px;
+  border-radius: var(--radius-group);
+  background: var(--app-fill);
+}
+.board-push > svg {
+  flex-shrink: 0;
+  color: var(--app-label-2);
+}
+.board-push-text {
+  flex: 1;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.board-push .mantine-Button-root {
+  flex-shrink: 0;
+  min-height: 44px;
+}
+/* A small phone (or its display enlarged): the word is wider than what the button leaves it. */
+@media (max-width: 359px) {
+  .board-push {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    padding-top: 10px;
+  }
+  .board-push > svg {
+    display: none;
+  }
+  .board-push-text {
+    flex: 1 1 100%;
+  }
+}
+
 /* ---------- KPI ---------- */
 /* Summary tiles: a caption and a big rounded figure, like the tiles of Health or Wallet. */
 .kpi {

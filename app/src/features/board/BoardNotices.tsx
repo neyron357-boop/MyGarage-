@@ -1,14 +1,17 @@
-import { ActionIcon, Box, Group, Progress, Text, ThemeIcon, UnstyledButton } from '@mantine/core';
-import { IconBuildingStore, IconCheck, IconChevronDown, IconDeviceMobile, IconListCheck, IconLockOpen, IconUsers, IconX, type Icon } from '@tabler/icons-react';
+import { ActionIcon, Box, Button, Group, Progress, Text, ThemeIcon, UnstyledButton } from '@mantine/core';
+import { IconBellOff, IconBuildingStore, IconCheck, IconChevronDown, IconDeviceMobile, IconListCheck, IconLockOpen, IconUsers, IconX, type Icon } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../../db/db';
+import { notifyOf } from '../../domain/notify';
+import { enablePush, usePush } from '../../services/push';
 import { PLACEHOLDER_STAFF } from '../../services/seed';
 import { Tip } from '../../ui/components';
 import { Fold } from '../../ui/Fold';
-import { useSettings } from '../../ui/hooks';
+import { haptic } from '../../ui/haptics';
+import { useAction, useSettings } from '../../ui/hooks';
 import { insecureContext } from '../../ui/device';
 import { useInstall } from '../../ui/pwa';
 import { SimpleGrid } from '../../ui/SimpleGrid';
@@ -109,6 +112,68 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
       </SimpleGrid>
       </Fold>
     </Box>
+  );
+}
+
+const PUSH_LATER_KEY = 'mygarage.pushLater';
+const PUSH_LATER_DAYS = 30;
+const pushLater = () => {
+  try {
+    return Date.now() - Number(localStorage.getItem(PUSH_LATER_KEY) ?? 0) < PUSH_LATER_DAYS * 86_400_000;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * v1.136 (the audit №29: the manager's iPhone and new PC took no notifications for days, and nothing said so): one line on the board
+ * while nothing comes to this device — «Включить» asks the phone at once (`enablePush` straight from the tap). Refused in the phone's
+ * settings — the way to them. × — not for a month.
+ */
+export function PushOffLine() {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { run } = useAction();
+  const p = usePush();
+  const s = useSettings();
+  const [later, setLater] = useState(pushLater);
+  if (!p.offHere || later || !s || !notifyOf(s.notify).on) return null;
+  const denied = p.permission === 'denied';
+  const enable = () =>
+    void run(async () => {
+      const now = await enablePush();
+      if (now.subscribed) haptic('success');
+    });
+  return (
+    <div className="board-push rise-enter" data-board-push>
+      <IconBellOff size={20} stroke={2} aria-hidden />
+      <span className="board-push-text">{t('notify.boardOff')}</span>
+      {denied ? (
+        <Button size="compact-md" variant="light" data-route="/notify" onClick={() => navigate('/notify')}>
+          {t('notify.boardHow')}
+        </Button>
+      ) : (
+        <Button size="compact-md" loading={p.busy} onClick={enable} data-board-push-on>
+          {t('notify.boardOn')}
+        </Button>
+      )}
+      <ActionIcon
+        variant="subtle"
+        color="gray"
+        size={44}
+        aria-label={t('common.close')}
+        onClick={() => {
+          setLater(true);
+          try {
+            localStorage.setItem(PUSH_LATER_KEY, String(Date.now()));
+          } catch {
+            // this run only
+          }
+        }}
+      >
+        <IconX size={18} stroke={2.2} />
+      </ActionIcon>
+    </div>
   );
 }
 

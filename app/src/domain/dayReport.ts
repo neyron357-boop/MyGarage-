@@ -1,8 +1,8 @@
 import { dubaiDate } from './dates';
-import { orderDue } from './debts';
+import { debtDueOf, debtSince, orderDue } from './debts';
 import { activeInvoice, paidNet } from './invoice';
 import { moved, type LedgerEntry } from './ledger';
-import type { CashClosing, Debt, Income, Invoice, Order, OrderItem, Payment } from './types';
+import type { CashClosing, Customer, Debt, Income, Invoice, Order, OrderItem, Payment } from './types';
 
 /*
  * The day's money for the owner (v1.90; v1.90.1, the user after the first one: «слишком много информации… владелец не будет всё
@@ -32,6 +32,8 @@ export interface DayInput {
   payments: Payment[];
   incomes: Income[];
   debts: Debt[];
+  /** Whose each job is: a customer on account owes by its month's term, not by the day signed (v1.136). */
+  customers?: ReadonlyMap<string, Pick<Customer, 'type' | 'billing' | 'payDay'>>;
   /** `${source} ${id}` → when the entry was typed (ISO): its time on the day, and the earlier days' entries typed on it. */
   typedAt: ReadonlyMap<string, string>;
   /** Entries with the receiver's signature (a salary, a debt given back to a person). */
@@ -234,6 +236,7 @@ export function dayReport(input: DayInput): DayReport {
                 ? 'debt'
                 : 'waiting';
     const promise = input.debts.filter((d) => d.orderId === id && d.status === 'open').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+    const debtDue = how === 'debt' ? debtDueOf({ since: debtSince(o, invoice), dueDate: promise?.dueDate }, input.customers?.get(o.customerId)) : undefined;
     // v1.93: left on credit today — said even when it was paid off before the day was out.
     const signedToday = input.debts.filter((d) => d.orderId === id && on(d.signedAt) && d.status !== 'written_off');
     const debtFils = signedToday.reduce((s, d) => s + d.amountFils, 0);
@@ -247,7 +250,7 @@ export function dayReport(input: DayInput): DayReport {
       paidTodayFils: paidNet(payments.filter((p) => on(p.receivedAt))),
       dueFils: Math.max(0, due),
       how,
-      ...(how === 'debt' && promise ? { debtDue: promise.dueDate } : {}),
+      ...(debtDue ? { debtDue } : {}),
       writtenOffFils: how === 'waived' && o.waived ? Math.min(o.waived.fils, invoice?.totalFils ?? o.waived.fils) : 0,
       ...(debtFils > 0 && on(o.deliveredAt) ? { debtToday: { fils: debtFils, leftFils: how === 'debt' ? Math.max(0, due) : 0 } } : {}),
     });

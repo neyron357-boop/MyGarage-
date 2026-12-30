@@ -3,7 +3,7 @@
  * garage's server pushes is shown — its title, its lines, the count on the app's icon — and a tap opens the app at the
  * job (or «Сегодня») it is about.
  *
- * The message is JSON: { title, body, tag, url, badge }. The same `tag` again replaces the notification before it (a
+ * The message is JSON: { title, body, tag, url, badge, quiet }. The same `tag` again replaces the notification before it (a
  * price not told is one notification however many times it was said). An iPhone asks for one thing: every push shows a
  * notification — so one is always shown, whatever came.
  */
@@ -28,8 +28,8 @@ self.addEventListener('push', (event) => {
   };
   if (typeof d.tag === 'string' && d.tag) {
     options.tag = d.tag;
-    // Said again: it sounds again (the same tag silently replaces otherwise).
-    options.renotify = true;
+    // Said again: it sounds again (the same tag silently replaces otherwise) — but for an update a few minutes after (v1.136).
+    options.renotify = d.quiet !== true;
   }
   event.waitUntil(
     (async () => {
