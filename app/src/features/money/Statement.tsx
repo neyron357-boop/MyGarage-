@@ -23,7 +23,7 @@ import { useAction, useLang, useOrderBundle, useScreenLiveQuery } from '../../ui
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 import { shareOrDownload } from '../../ui/share';
 import { SimpleGrid } from '../../ui/SimpleGrid';
-import { InvoiceConfirmBody, invoiceToBe } from '../job/InvoiceConfirm';
+import { InvoiceConfirmBody, invoiceToBe, useRoundTotal } from '../job/InvoiceConfirm';
 
 /*
  * «Выписка» (v1.36, the owner: «у одного клиента было 2 отдельных заказа и инвойса, мне нужно было ему отправить один файл —
@@ -331,6 +331,7 @@ function IssueSheet({ orderId, onClose }: { orderId: string | null; onClose: () 
   const b = bundle && bundle.order.id === id ? bundle : undefined;
   const [typed, setTyped] = useState<{ id: string; day: string } | null>(null);
   const day = typed && typed.id === id ? typed.day : b ? invoiceDayOf(b.order, b.invoices) : '';
+  const round = useRoundTotal(b, !!orderId);
   // Open for changes (v1.107): saved into itself, not a new one.
   const open = b && amendingInvoice(b.invoices);
   const unpriced = b ? jobLines(b.items).some((i) => i.kind !== 'discount' && isToSend(i) && !i.customerSupplied && !i.zeroByHand && itemAmounts(i).gross === 0) : false;
@@ -344,13 +345,13 @@ function IssueSheet({ orderId, onClose }: { orderId: string | null; onClose: () 
       onConfirm={() =>
         run(async () => {
           if (!id) return false;
-          await quickInvoice(id, { day: day || undefined, shelf: true });
+          await quickInvoice(id, { day: day || undefined, shelf: true, total: round.total });
           haptic('success');
           return true;
         })
       }
     >
-      {b ? <InvoiceConfirmBody b={b} day={day} onDay={(d) => setTyped({ id: b.order.id, day: d })} /> : ' '}
+      {b ? <InvoiceConfirmBody b={b} day={day} onDay={(d) => setTyped({ id: b.order.id, day: d })} {...round} /> : ' '}
     </ConfirmModal>
   );
 }

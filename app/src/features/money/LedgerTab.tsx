@@ -17,7 +17,7 @@ import type { ExpenseCategory, ExpenseMethod } from '../../domain/types';
 import { companyDebtOf, debtPaymentHistory, debtPaymentParts } from '../../services/debts';
 import { debtReceiptPdf, receiptPdf, viewPdf } from '../../services/documents';
 import { canSplitExpense, removeEntry, restoreEntry, updateEntry, type EntryPatch } from '../../services/entries';
-import { loadLedger, setOpeningBalances, updateExpense, updateIncome, type Links } from '../../services/ledger';
+import { linkSplit, loadLedger, setOpeningBalances, updateExpense, updateIncome, type Links } from '../../services/ledger';
 import { proofIndex } from '../../services/proofs';
 import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PlateLine, PlateText, SearchField, undoToast } from '../../ui/components';
 import { DayPill, MonthField } from '../../ui/DateFields';
@@ -304,10 +304,12 @@ export function EntryDetails({
     entry.source === 'income' ? updateIncome(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId }) : updateExpense(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId });
   // Moved to another job or let go of it — with «Отменить» (v1.18.3, audit Д13: one tap moved an expense, nothing said).
   // (A likely job picked from the chips under it — a choice in sight, «Отвязать» beside it: no toast over the receipt's card.)
+  // (v1.138: paid in parts — the likely job is of the whole purchase, every part of it)
   const relink = (l: Links, quiet = false) =>
     run(async () => {
       const was: Links = { orderId: entry.orderId, vehicleId: entry.vehicleId, customerId: entry.customerId };
-      await linkTo(l);
+      if (quiet && entry.source === 'expense' && entry.splitId) await linkSplit(entry.id, l);
+      else await linkTo(l);
       if (!quiet) undoable(t(l.orderId || l.vehicleId || l.customerId ? 'ledger.changedLink' : 'ledger.unlinked'), () => linkTo(was));
     });
   const remove = () =>
@@ -323,6 +325,7 @@ export function EntryDetails({
           // A job's refund leaves the card account (no "it does not reduce the card" note under it): passed as money in.
           <PursePicker value={entry.wayAsk ? undefined : (entry.method ?? 'cash')} onChange={(method) => !splitting && (method !== entry.method || entry.wayAsk) && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} cheque={chequeOk} parts={splitting} onParts={splittable ? setWays : undefined} />
         );
+  const splitNode = splitting && <SplitExpense id={entry.id} amountFils={entry.amountFils} method={entry.method ?? 'cash'} ways={splitting} onDone={() => setWays(undefined)} />;
   const jobsNode = relinkable && !!suggest?.length && (
     <div className="chip-row" aria-label={t('ledger.otherJobs')} data-suggest-jobs>
       {suggest.map((s) => (
@@ -395,6 +398,7 @@ export function EntryDetails({
               </Text>
             )}
             {wayNode}
+            {splitNode}
             {jobsNode}
           </div>
         )}
@@ -407,7 +411,7 @@ export function EntryDetails({
         {/* The receiver's signature (v1.61): a debt paid — taken with the money, or here later. */}
         {live && (entry.source === 'credit' || debtGiven) && <PaidSignLine owner={entry.source === 'credit' ? 'credit' : 'expense'} id={entry.id} name={entry.owedTo} />}
         {!receipt && wayNode}
-        {splitting && <SplitExpense id={entry.id} amountFils={entry.amountFils} method={entry.method ?? 'cash'} ways={splitting} onDone={() => setWays(undefined)} />}
+        {!receipt && splitNode}
         {entry.source === 'expense' && entry.splitId && <SplitParts splitId={entry.splitId} current={entry.id} />}
         {/* v1.111 (№127): where it was bought, then whom the garage owes — the one who brought it is not always the one who paid. */}
         {entry.source === 'expense' && entry.method === 'credit' && live && (

@@ -73,6 +73,9 @@ describe('v1.137: what the shop asks now of a line agreed', () => {
   const by = { ...i, costBy: { offer: 'a', fils: 300, kind: 'oem' as const } };
   it('another price — said; the same again — taken off; «not available» in between does not lose it', () => {
     expect(shopNowOf(i, [o('b', 330)], 's')).toMatchObject({ fils: 330, was: 300 });
+    // v1.138: two brands of the kind — the one agreed, not the cheapest
+    const br = (id: string, fils: number, brand: string) => ({ ...o(id, fils), brand });
+    expect(shopNowOf({ ...i, offers: [br('a', 200, 'AA'), br('b', 300, 'BB')] }, [br('c', 200, 'AA'), br('d', 330, 'BB')], 's')).toMatchObject({ fils: 330, was: 300, offer: 'd' });
     expect(shopNowOf({ ...by, offers: [o('n', undefined)] }, [o('b', 340)], 's')).toMatchObject({ fils: 340, was: 300 });
     const said = { ...by, offers: [o('b', 330)], shopNow: { fils: 330, was: 300, offer: 'b', supplierId: 's', at: '' } };
     expect(shopNowOf(said, [o('c', 300)], 's')).toBeUndefined();

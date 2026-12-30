@@ -21,7 +21,7 @@ import { seeNews, unseeNews } from '../../services/news';
 import { askServiceNotice, noticeTo } from '../../services/regularService';
 import { doneReminder, restoreReminder } from '../../services/reminders';
 import { customerWords, markCustomerDone, todayMessageOf, writeAllToday, type TodayMessage } from '../../services/todayBatch';
-import { doneTodo, dropTodo, restoreTodo } from '../../services/todos';
+import { doneTodo, doneTodos, dropTodo, restoreTodo } from '../../services/todos';
 import { waCan } from '../../services/whatsapp';
 import { UNDO_MS, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
@@ -64,6 +64,8 @@ export interface DayActions {
   main: (story: ZamStory) => MainAction;
   /** «Готово» for the whole story — when something in it can be done here. */
   finish: (story: ZamStory) => void;
+  /** v1.138: all the things to do of these rows done at once, with one «Отменить». */
+  finishAll: (tasks: Task[]) => void;
   later: (story: ZamStory) => void;
   busy: boolean;
   /** Let go and still with their «Отменить» (a customer's message not needed): out of a list's sight. */
@@ -240,6 +242,13 @@ export function useDayActions(day: Day | undefined): DayActions {
       haptic('success');
       undoToast(t('zam.doneToast'), t('common.undo'), () => back.forEach((f) => f()));
     });
+  const finishAll = (tasks: Task[]) =>
+    void tick(async () => {
+      const was = await doneTodos(tasks.flatMap((x) => (x.kind === 'todo' && x.todoId ? [x.todoId] : [])));
+      if (!was.length) return;
+      haptic('success');
+      undoToast(t('todo.allDone', { count: was.length }), t('common.undo'), () => was.forEach((x) => void restoreTodo(x)));
+    });
   const keysOf = (s: ZamStory) => [...s.tasks.map((x) => x.key), ...s.news.map((n) => newsKey(n.key))];
   const later = (s: ZamStory) => put(s, laterOf());
 
@@ -353,6 +362,7 @@ export function useDayActions(day: Day | undefined): DayActions {
     debtorsOf,
     main,
     finish,
+    finishAll,
     later,
     busy,
     leaving,

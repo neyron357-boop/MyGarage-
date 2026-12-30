@@ -961,10 +961,10 @@ async function launchBrowser() {
     if (JSON.stringify(own) !== JSON.stringify([['simplified_tax_invoice', 30945, 2]])) throw new Error('v1.107: one invoice, changed twice in place: ' + JSON.stringify(own));
     await shot('32b-job-amended', true);
     await page.getByRole('button', { name: /^Оплата ·/ }).click();
+    // v1.138: paid in full — the car goes with it (the row «Выдать машину» is on); back on the board, «… выдана · Отменить».
+    await dlg.locator('[data-pay-leave][aria-checked="true"]').waitFor();
     await dlg.locator('[data-pay-save]').click();
-    await page.getByRole('button', { name: 'Выдать' }).click();
-    // v0.99: handed over — back on the board, «Выдана · Отменить».
-    await page.locator('.undo-toast').getByText(/Выдана/).waitFor();
+    await page.locator('.undo-toast').getByText(/выдана/).waitFor();
     await shot('33-job-closed', true);
     // The board shows the cars by step; the closed one is gone from it.
     await page.goto(BASE + '#/');
@@ -1844,6 +1844,8 @@ async function launchBrowser() {
     await page.getByRole('button', { name: /^Готово/ }).click();
     await dlg.getByRole('button', { name: 'Выписать инвойс' }).click();
     await page.getByRole('button', { name: /^Оплата ·/ }).click();
+    // (v1.138: the car stays for now — two moments)
+    await dlg.locator('[data-pay-leave]').click();
     await dlg.locator('[data-pay-save]').click();
     await page.locator('.celebration').getByText('Оплачено').waitFor();
     await page.getByRole('button', { name: 'Выдать' }).click();
@@ -2224,6 +2226,7 @@ async function launchBrowser() {
     await front('button').filter({ hasText: /^Оплата/ }).first().click();
     await pickDay(dlg);
     await shot('23d-pay-job');
+    await dlg.locator('[data-pay-leave]').click();
     await dlg.locator('[data-pay-save]').click();
     await dlg.waitFor({ state: 'detached' });
     const at = await page.evaluate(async (id) => {

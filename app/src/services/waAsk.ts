@@ -9,6 +9,7 @@ import { wholeTable } from './tableCache';
 import { nowIso } from '../domain/dates';
 import { itemTitle, lineName } from '../domain/items';
 import { salePrice } from '../domain/markup';
+import { bestPriced } from '../domain/readyPrice';
 import { shopNowOf } from '../domain/shopNow';
 import { kindOnly, netUnit, numbersSaid, ownLines, parseReply, plainAnswer, saysPrice, type AskLine, type ParsedReply } from '../domain/supplierReply';
 import { focusIndexes, namesLine, readThreads, type Thread, type ThreadJob } from '../domain/supplierThread';
@@ -386,18 +387,6 @@ function offerOf(o: ReturnType<typeof parseReply>['lines'][number]['offers'][num
     brand: o.brand,
     note: o.note ?? (o.pending ? 'checking' : undefined),
   };
-}
-
-/** The best offer for the line, as the settings say: the original first, or the cheapest; not one «not available». */
-function bestOffer(offers: PartOffer[], prefer: 'oem' | 'cheap'): PartOffer | undefined {
-  const priced = offers.filter((o) => o.costFils !== undefined && !o.na);
-  if (!priced.length) return undefined;
-  const cheap = (list: PartOffer[]) => [...list].sort((a, b) => (a.costFils ?? 0) - (b.costFils ?? 0))[0];
-  if (prefer === 'oem') {
-    const oem = priced.filter((o) => o.kind === 'oem' && !o.unsure);
-    if (oem.length) return cheap(oem);
-  }
-  return cheap(priced);
 }
 
 /*
@@ -894,7 +883,7 @@ async function applyReply(orderId: string, askId: string, m: Said, parsed: Parse
     const patch: Partial<OrderItem> = { offers };
     // As set: the line's cost (and its supplier) from the best offer — on a line without a cost yet, or whose cost the
     // answers put and nobody changed since (v1.04); not bought yet.
-    const best = bestOffer(offers, s.ask.prefer);
+    const best = bestPriced(offers, s.ask.prefer);
     const byAnswers = !!item.costBy && item.costPriceFils === item.costBy.fils;
     // v1.137 (the audit of 30/12, №21): the customer has the price already — the cost it was made of stays; what the shop asks now is
     // said on the line (`shopNow`), not put silently.

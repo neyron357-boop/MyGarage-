@@ -1,19 +1,19 @@
 import { Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
-import { IconBuildingBank, IconCash, IconCashBanknoteEdit, IconCashOff, IconCreditCard, IconSignature, IconUserDollar, type Icon } from '@tabler/icons-react';
+import { IconBuildingBank, IconCash, IconCashBanknoteEdit, IconCashOff, IconCheck, IconCreditCard, IconKey, IconSignature, IconUserDollar, type Icon } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { addDays, dubaiDate, formatDate, nowIso } from '../../domain/dates';
 import { billingOf, debtDueOf } from '../../domain/debts';
 import { liveLines } from '../../domain/flow';
-import { activeInvoice } from '../../domain/invoice';
+import { activeInvoice, reissueDue } from '../../domain/invoice';
 import { paymentDayFor } from '../../domain/jobDay';
 import { itemAmounts } from '../../domain/items';
 import { formatAed } from '../../domain/money';
-import { canCloseUnpaid } from '../../domain/stages';
+import { canCloseUnpaid, leavesPaid } from '../../domain/stages';
 import type { PayMethod, Payment } from '../../domain/types';
 import { removeEntry } from '../../services/entries';
 import { closingFor } from '../../services/cashDays';
-import { canLeaveOnDebt, closeUnpaid, leaveOnDebt, undoLeave, type LeaveUndo } from '../../services/flow';
+import { canLeaveOnDebt, closeUnpaid, handOver, leaveOnDebt, undoLeave, type LeaveUndo } from '../../services/flow';
 import { addPayment, lastPayMethod } from '../../services/money';
 import { bundleAmountDue, type OrderBundle } from '../../services/orders';
 import { haptic } from '../../ui/haptics';
@@ -67,7 +67,7 @@ const monthEnd = (day: string) => {
  * after every payment; «Главному» is a way of its own beside the money; «Без оплаты» is only «no money», and nothing is
  * picked for it beforehand; on credit, a part can be paid now — the rest is the debt, not typed; the due day by chips.
  */
-export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: OrderBundle; opened: boolean; onClose: () => void; kind?: Payment['kind'] }) {
+export function PaymentModal({ b, opened, onClose, onGone, kind: initialKind }: { b: OrderBundle; opened: boolean; onClose: () => void; /** v1.138: paid and handed over in one — the sheet is closed and the job left. */ onGone: () => void; kind?: Payment['kind'] }) {
   const { t } = useTranslation();
   const { run, busy } = useAction({ exclusive: true });
   const due = bundleAmountDue(b);
@@ -145,6 +145,10 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
   const recorded = change ? due : amount ?? 0;
   // Paid in full: the moment gets its mark (instead of a banner); a part payment — the usual banner.
   const full = kind !== 'refund' && due > 0 && recorded >= due;
+  // v1.138: paid in full, the car goes with it — unless said it stays.
+  const [leave, setLeave] = useState(true);
+  const canLeave = !!method && leavesPaid({ kind, stage: b.order.stage, invoiced: !!activeInvoice(b.invoices), reissue: reissueDue(b.invoices), dueFils: due, recordedFils: recorded });
+  const leaves = canLeave && leave;
   const rest = Math.max(0, due - (now ?? 0));
   const undoPayment = (p: Payment) =>
     undoToast(t('payment.recorded', { sum: formatAed(p.amountFils), way: t(`payment.method.${p.method}`) }), t('common.undo'), () => void removeEntry({ source: 'payment', id: p.id }));
@@ -187,7 +191,26 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
       return;
     }
     return run(async () => {
+      // (a debt he signed before, the car back in the workshop: paid with this — open again with «Отменить»)
+      const signed = b.debts.filter((d) => d.status === 'open').map((d) => d.id);
       const p = await addPayment(b.order.id, { kind, method: method ?? 'cash', amountFils: recorded, reference, date });
+      if (leaves) {
+        let u: LeaveUndo;
+        try {
+          u = { ...(await handOver(b.order.id)), writtenOff: signed };
+        } catch (e) {
+          // The money is taken all the same; why the car did not go is said.
+          onClose();
+          undoPayment(p);
+          throw e;
+        }
+        haptic('success');
+        celebrate(t('job.handedOver'));
+        onGone();
+        const car = [b.vehicle.make, b.vehicle.model].filter(Boolean).join(' ') || t('payment.jobNo', { n: b.order.number });
+        undoGone(t('payment.paidGone', { car, sum: formatAed(p.amountFils), way: t(`payment.method.${p.method}`) }), u, p.id);
+        return;
+      }
       if (full) {
         haptic('success');
         celebrate(t('payment.paidFull'));
@@ -213,7 +236,7 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
         : settle === 'unpaid'
           ? t('payment.closeNoMoney')
           : kind === 'payment' && method
-            ? `${t(`payment.by.${method}`)}${recorded ? ` · ${formatAed(recorded)}` : ''}${closedDay && method === 'cash' ? ` · ${t('payment.closedDay')}` : ''}`
+            ? `${t(`payment.by.${method}`)}${recorded ? ` · ${leaves ? formatAed(recorded, undefined, false) : formatAed(recorded)}` : ''}${closedDay && method === 'cash' ? ` · ${t('payment.closedDay')}` : ''}${leaves ? ` · ${t('payment.andLeave')}` : ''}`
             : kind === 'refund' && method
               ? `${t(`payment.refundBy.${method}`)}${recorded ? ` · ${formatAed(recorded)}` : ''}`
               : `${t(`payment.kind.${kind}`)}${recorded ? ` · ${formatAed(recorded)}` : ''}${closedDay && method === 'cash' ? ` · ${t('payment.closedDay')}` : ''}`;
@@ -327,10 +350,20 @@ export function PaymentModal({ b, opened, onClose, kind: initialKind }: { b: Ord
             </div>
           </>
         )}
+        {canLeave && (
+          <button type="button" className="pay-leave" role="switch" aria-checked={leave} onClick={() => (haptic('light'), setLeave((x) => !x))} data-pay-leave>
+            <IconKey size={20} stroke={1.8} aria-hidden />
+            <span>{t('payment.leave')}</span>
+            <span className="pay-leave-tick" aria-hidden>
+              {leave && <IconCheck size={16} stroke={2.6} />}
+            </span>
+          </button>
+        )}
         {/* Money in is green (as the job's "Pay" that opened the sheet), money back to the customer red; the car on
             credit, paid to the owner or let go unpaid — orange, as its step and its debt. */}
         <Button
           size="lg"
+          className="pay-save"
           onClick={() => void save()}
           loading={busy}
           disabled={settle === 'debt' ? rest <= 0 : method ? !amount : false}

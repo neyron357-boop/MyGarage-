@@ -576,6 +576,7 @@ async function expenseEvent(parts: Expense[], s: WaAuto, x: MoneySince & { full?
     kind: 'expense',
     amount: parts.reduce((n, p) => n + p.amountFils, 0),
     method: ways.length === 1 ? ways[0].method : e.method,
+    ...(parts.length === 1 && e.wayAsk ? { wayAsk: true as const } : {}),
     category: cat ? (s.boss.lang === 'ru' ? cat.nameRu : cat.nameEn) : '',
     vendor: await sellerName(e),
     note: e.note,

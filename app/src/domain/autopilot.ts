@@ -1,3 +1,4 @@
+import { openAfter } from './askTurns';
 import { liveLines } from './flow';
 import { itemAmounts } from './items';
 import type { OrderItem, PartAsk } from './types';
@@ -24,6 +25,37 @@ type Line = Pick<OrderItem, 'id' | 'kind' | 'approvalState' | 'customerSupplied'
 /** The parts a supplier is to price: bought by the garage, still drafts, no price on them yet — a supplier's, or the customer's typed by hand. */
 export function partsToPrice<T extends Line>(items: T[]): T[] {
   return items.filter((i) => i.kind === 'part' && !i.customerSupplied && i.approvalState === 'draft' && !i.unconfirmed && i.costPriceFils === undefined && !i.zeroByHand && !(i.unitPriceFils > 0) && !(i.offers ?? []).some((o) => !o.na && (o.costFils ?? 0) > 0));
+}
+
+/** v1.138: a shop asked this long ago (its open hours) and no price — silent. */
+export const SILENT_MS = 2 * 3600_000;
+
+type AskSaid = Pick<PartAsk, 'items' | 'at' | 'supplierId' | 'heard'>;
+
+/** The part is not to be had where it was asked: every shop asked said so. */
+function refused(i: Line, asks: AskSaid[]): boolean {
+  return asks.every((a) => a.heard?.parts[i.id] === 'no' || (i.offers ?? []).some((o) => o.na && o.supplierId === a.supplierId));
+}
+
+/**
+ * The parts asked about that nobody named a price of (the audit of 30/12, №2: seven requests of ten stay unanswered, and the job stood
+ * on «Ждём цены»): the newest request for it is two open hours old, or every shop asked said it has none. `next` — when the first
+ * of the others becomes so.
+ */
+export function silentParts<T extends Line>(items: T[], asks: AskSaid[], now: number): { parts: T[]; next?: number } {
+  const parts: T[] = [];
+  let next: number | undefined;
+  for (const i of partsToPrice(items)) {
+    const mine = asks.filter((a) => a.items.includes(i.id));
+    if (!mine.length) continue;
+    const last = Math.max(...mine.map((a) => Date.parse(a.at)));
+    if (last <= now && (openAfter(last, SILENT_MS) <= now || refused(i, mine))) parts.push(i);
+    else {
+      const at = openAfter(last, SILENT_MS);
+      next = next === undefined ? at : Math.min(next, at);
+    }
+  }
+  return { parts, ...(next === undefined ? {} : { next }) };
 }
 
 export function autopilotStep(items: Line[], asks: Pick<PartAsk, 'items' | 'at'>[] = []): AutopilotStep {

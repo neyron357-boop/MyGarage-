@@ -7398,3 +7398,88 @@ button.hf-round-title::after {
   text-align: left;
   cursor: pointer;
 }
+
+/* ---------- v1.138 — fewer taps (package 4 of the audit of 30/12) ---------- */
+/* A part's ready price: the sum and a tick — a tap puts it. */
+.price-ready {
+  background: var(--mantine-color-green-light);
+  color: var(--mantine-color-green-7);
+}
+html[data-mantine-color-scheme='dark'] .price-ready {
+  color: var(--mantine-color-green-4);
+}
+/* «Выдать машину» in the payment sheet: a row with its tick. */
+.pay-leave {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--mantine-color-default-hover);
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: start;
+  cursor: pointer;
+}
+.pay-leave > span:nth-child(2) {
+  flex: 1;
+}
+.pay-leave[aria-checked='false'] {
+  color: var(--app-label-2);
+}
+.pay-leave-tick {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--app-label-2);
+}
+.pay-leave[aria-checked='true'] .pay-leave-tick {
+  background: var(--mantine-color-green-6);
+  box-shadow: none;
+  color: #fff;
+}
+/* «Все дела»: a group's things done together. */
+.day-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+html:not(.desk) .day-group-head > .group-title.group-title.group-title {
+  margin-inline: 16px;
+}
+/* The payment's button: its words in two lines when one does not hold them («… · день закрыт · и выдать»). */
+.pay-save.pay-save {
+  height: auto;
+  min-height: var(--button-height);
+  padding-block: 8px;
+}
+.pay-save.pay-save .mantine-Button-label {
+  flex-shrink: 1;
+  height: auto;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+}
+.day-all-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: -10px 0 -2px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}

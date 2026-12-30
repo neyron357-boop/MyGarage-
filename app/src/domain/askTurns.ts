@@ -57,6 +57,17 @@ const dayStart = (ms: number) => Math.floor((ms + DUBAI) / DAY) * DAY - DUBAI;
 /** The shops open now. */
 export const shopOpen = (ms: number) => minuteOf(ms) >= SHOP_HOURS.from && minuteOf(ms) < SHOP_HOURS.to;
 
+/** v1.138: when the shops will have been open for `ms` since then — a request of 20:30 is not two hours old at 08:31. */
+export function openAfter(from: number, ms: number): number {
+  let t = openAt(from);
+  for (let left = ms; ; ) {
+    const closes = dayStart(t) + SHOP_HOURS.to * MIN;
+    if (t + left <= closes) return t + left;
+    left -= closes - t;
+    t = openAt(closes);
+  }
+}
+
 /** Now, if the shops are open; else when they open next. */
 export function openAt(ms: number): number {
   if (shopOpen(ms)) return ms;

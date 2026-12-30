@@ -1,11 +1,14 @@
 import { Button, Text } from '@mantine/core';
 import { IconSparkles } from '@tabler/icons-react';
+import { notifications } from '@mantine/notifications';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatAed } from '../../domain/money';
 import { itemTitle } from '../../domain/items';
-import { autopilotOf, askForPrices, type AutopilotView } from '../../services/autopilot';
+import { shortSupplier } from '../../domain/suppliers';
+import { autopilotOf, askForPrices, askMore, type AutopilotView } from '../../services/autopilot';
 import type { OrderBundle } from '../../services/orders';
+import { useWaAsks } from '../../services/waConfirm';
 import { ListRow } from '../../ui/components';
 import { roughText } from './rough';
 import { haptic } from '../../ui/haptics';
@@ -22,13 +25,24 @@ export function AutopilotRow({ b, rough, onSend }: { b: OrderBundle; /** About w
   const lang = useLang();
   const { run, busy } = useAction({ exclusive: true });
   const [v, setV] = useState<AutopilotView>();
+  // (v1.138: looked at again when a shop asked becomes a silent one)
+  const [tick, setTick] = useState(0);
+  // (and when a request of this job is prepared, sent or let go in «Проверить и отправить»)
+  const waiting = useWaAsks().filter((a) => a.item.ask?.orderId === b.order.id).length;
   useEffect(() => {
     let alive = true;
-    void autopilotOf(b.order.id).then((x) => alive && setV(x));
+    let timer: number | undefined;
+    void autopilotOf(b.order.id).then((x) => {
+      if (!alive) return;
+      setV(x);
+      const wait = x?.silentAt ? x.silentAt - Date.now() : 0;
+      if (wait > 0 && wait < 24 * 3600_000) timer = window.setTimeout(() => setTick((n) => n + 1), wait + 1000);
+    });
     return () => {
       alive = false;
+      window.clearTimeout(timer);
     };
-  }, [b]);
+  }, [b, tick, waiting]);
   if (!v || v.step === 'none') return null;
   const docLang = b.order.docLanguage ?? 'en';
   const names = (list: { titleEn?: string; titleRu?: string }[]) =>
@@ -67,6 +81,31 @@ export function AutopilotRow({ b, rough, onSend }: { b: OrderBundle; /** About w
           }
         >
           {t('autopilot.askGo')}
+        </Button>
+      ) : undefined,
+    );
+  if (v.step === 'wait' && v.silent.length)
+    return row(
+      t('autopilot.silent', { count: v.silent.length }),
+      [v.more.length ? v.more.map((s) => shortSupplier(s.name)).join(', ') : t('autopilot.answered', { n: v.answered, of: v.asked }), about].filter(Boolean).join(' · '),
+      v.more.length ? (
+        <Button
+          size="compact-md"
+          variant="light"
+          disabled={busy}
+          data-autopilot-more
+          onClick={() =>
+            run(async () => {
+              const r = await askMore(b.order.id);
+              haptic('light');
+              const off = [...r.noNumber, ...r.noWa];
+              if (off.length) notifications.show({ color: 'orange', message: t('ask.noWaFor', { names: off.map(shortSupplier).join(', ') }) });
+              // (a number just found not on WhatsApp: the next shops instead)
+              if (!r.asked) setTick((n) => n + 1);
+            })
+          }
+        >
+          {t('autopilot.moreGo', { n: v.more.length })}
         </Button>
       ) : undefined,
     );

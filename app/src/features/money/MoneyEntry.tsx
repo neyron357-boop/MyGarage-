@@ -618,7 +618,7 @@ export interface EntryPreset {
   /** A receipt photographed before the sheet (v0.50): attached, and what was read off it filled in. */
   receipt?: File;
   /** What was read off the receipt; its positions (v0.77) — a list of their own, saved with the expense. */
-  expense?: { amountFils?: number; vatFils?: number; vendor?: string; note?: string; lines?: PaperLine[]; date?: string };
+  expense?: { amountFils?: number; vatFils?: number; vendor?: string; note?: string; lines?: PaperLine[]; date?: string; method?: ExpenseMethod; /** Its way is not on the paper (v1.138): no way lit, «Наличные?» in the book till picked. */ wayAsk?: boolean };
 }
 
 /**
@@ -639,6 +639,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const [kind, setKindState] = useState<'in' | 'out'>('out');
   const [amount, setAmount] = useState<number>();
   const [method, setMethod] = useState<ExpenseMethod>('cash');
+  const [wayAsk, setWayAsk] = useState(false);
   // Paid in parts (v0.58): the ways, and the sums typed for them (the last way takes the rest).
   const [parts, setParts] = useState<ExpenseMethod[]>();
   const [typed, setTyped] = useState<Partial<Record<ExpenseMethod, number>>>({});
@@ -697,7 +698,9 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     // cash expense «Картой» silently, and the day's cash did not add up; «Оплата долга» stayed for the next income.
     setIncomeCat(preset?.debt ? 'debt' : 'service');
     setExpenseCat(undefined);
-    setMethod('cash');
+    // (what the paper of this very purchase printed — its way; nothing printed — asked)
+    setMethod(preset?.expense?.method ?? 'cash');
+    setWayAsk(!!preset?.expense?.wayAsk);
     setParts(undefined);
     setTyped({});
     setAmount(preset?.amountFils ?? preset?.expense?.amountFils);
@@ -888,7 +891,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           ...link,
         };
         // v1.127: from the shop's voucher — the rest, if any, by the way picked.
-        const ex = fromVoucher ? await buyFromVoucher(input, fromVoucher, toPay ? (split ?? [{ method, amountFils: toPay }]) : []) : await addExpense({ ...input, method, parts: split });
+        const ex = fromVoucher ? await buyFromVoucher(input, fromVoucher, toPay ? (split ?? [{ method, amountFils: toPay }]) : []) : await addExpense({ ...input, method, parts: split, wayAsk: wayAsk && !split && method === 'cash' });
         if (!cat) sortSoon();
         // Paid in parts — «Отменить» takes every part (v1.18.3, audit Д10).
         undo = ex.splitId ? () => removeSplit(ex.splitId!) : () => removeEntry({ source: 'expense', id: ex.id });
@@ -996,13 +999,13 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           </div>
         )}
         {!covered && <PursePicker
-          value={method}
-          onChange={setMethod}
+          value={wayAsk && kind === 'out' && method === 'cash' ? undefined : method}
+          onChange={(m) => (setWayAsk(false), setMethod(m))}
           kind={kind}
           credit={kind === 'out' && !debtOut}
           cheque={kind === 'in' && chequeOk}
           parts={kind === 'out' && !debtOut ? parts : undefined}
-          onParts={kind === 'out' && !debtOut ? setParts : undefined}
+          onParts={kind === 'out' && !debtOut ? (p) => (setWayAsk(false), setParts(p)) : undefined}
         />}
         {kind === 'out' && !debtOut && !covered && parts && <SplitRows amountFils={toPay} ways={parts} typed={typed} onTyped={setTyped} />}
         {/* v1.111 (№127): on credit — where it was bought and whom the garage owes, one under the other: two different ones at times. */}

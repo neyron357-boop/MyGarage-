@@ -53,6 +53,8 @@ export function lineCopy(i: OrderItem, to: { orderId: string; id: string; at: st
     fitment: _fit,
     autoKind: _kind,
     autoLabour: _auto,
+    // a new line is in no request: nothing could take «Магазин теперь просит» off it
+    shopNow: _shopNow,
     // v1.45: its group is the job's own (a group within the same job — services/lineGroups.ts puts it)
     group: _group,
     outsource,

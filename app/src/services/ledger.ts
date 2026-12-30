@@ -162,6 +162,17 @@ export async function updateExpense(id: string, patch: Partial<Pick<Expense, 'ca
   await db.expenses.update(id, clean);
 }
 
+/** A purchase paid in parts put on a job (or off it) whole: every part that is where this one is (v1.138: only the part in sight went). */
+export async function linkSplit(id: string, to: Links): Promise<void> {
+  const links: Partial<Expense> = { ...(await resolveLinks(to)) };
+  await db.transaction('rw', db.expenses, async () => {
+    const e = await db.expenses.get(id);
+    if (!e) return;
+    const same = (x: Expense) => x.id === id || (!!e.splitId && x.splitId === e.splitId && !x.voidedAt && x.orderId === e.orderId && x.vehicleId === e.vehicleId && x.customerId === e.customerId);
+    for (const x of await db.expenses.filter(same).toArray()) await db.expenses.update(x.id, links);
+  });
+}
+
 /** Income and expenses of one job, car or customer (cancelled ones left out). */
 export async function moneyOf(link: { orderId?: string; vehicleId?: string; customerId?: string }): Promise<{ incomes: Income[]; expenses: Expense[] }> {
   const key = link.orderId ? 'orderId' : link.vehicleId ? 'vehicleId' : 'customerId';

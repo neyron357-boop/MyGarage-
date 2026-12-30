@@ -18,8 +18,11 @@ export function shopNowOf(i: Line, offers: PartOffer[], supplierId: string): Pic
   const was = stood ?? (i.costBy?.kind && i.costBy.fils === i.costPriceFils ? { kind: i.costBy.kind } : undefined);
   if (!was) return 'same';
   const his = offers.filter((o) => o.supplierId === supplierId && !o.na && o.kind === was.kind && (o.costFils ?? 0) > 0).sort((a, b) => a.costFils! - b.costFils!);
-  if (!his.length || his.some((o) => o.costFils === i.costPriceFils)) return i.shopNow ? undefined : 'same';
-  return { fils: his[0].costFils!, was: i.costPriceFils, offer: his[0].id, supplierId };
+  // (two brands of one kind from him: the price of the brand agreed)
+  const brand = stood?.brand ? his.filter((o) => o.brand === stood.brand) : [];
+  const list = brand.length ? brand : his;
+  if (!list.length || list.some((o) => o.costFils === i.costPriceFils)) return i.shopNow ? undefined : 'same';
+  return { fils: list[0].costFils!, was: i.costPriceFils, offer: list[0].id, supplierId };
 }
 
 /** What the line says of it: while the cost it was said to still stands and the part is not here yet. */

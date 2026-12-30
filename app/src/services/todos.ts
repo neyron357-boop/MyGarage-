@@ -77,6 +77,19 @@ export async function doneTodo(id: string): Promise<Todo> {
   return cur;
 }
 
+/**
+ * v1.138 (the audit of 30/12, №4: five things of six are ticked in a row, three to forty-six at once): these done together. Returns what
+ * they were, for «Отменить». Not his word on each — the AI's trust is not counted.
+ */
+export async function doneTodos(ids: string[]): Promise<Todo[]> {
+  const now = nowIso();
+  return db.transaction('rw', db.todos, async () => {
+    const was = (await db.todos.bulkGet(ids)).filter((x): x is Todo => !!x && isOpen(x));
+    await db.todos.bulkPut(was.map((x) => ({ ...x, doneAt: now, doneBy: 'hand' as const, seenAt: x.seenAt ?? now, updatedAt: now })));
+    return was;
+  });
+}
+
 /** Not done after all (one the AI marked done too — a later message misread). */
 export async function undoneTodo(id: string): Promise<Todo> {
   const cur = await db.todos.get(id);

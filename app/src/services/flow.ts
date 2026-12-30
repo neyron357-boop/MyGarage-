@@ -8,7 +8,7 @@ import { activeInvoice, amendingInvoice, canAmendInvoice, invoiceLines } from '.
 import { isApart, isDraftGroup } from '../domain/lineGroups';
 import { followOfLine } from '../domain/followUps';
 import { byPosition, canReprice, isAwaitingClient, itemAmounts, unitGrossPrice } from '../domain/items';
-import { canBackToWork, canCloseUnpaid, canReopen, checkTransition, partsReady, reopenStage } from '../domain/stages';
+import { canBackToWork, canCloseUnpaid, canReopen, checkTransition, LEAVES_FROM, partsReady, reopenStage } from '../domain/stages';
 import type { DecisionVia, Order, OrderItem, SendVia, Stage } from '../domain/types';
 import { setDiscount, syncDiscount } from './discount';
 import { syncLabourNames } from './labourName';
@@ -105,9 +105,6 @@ export async function syncStage(orderId: string): Promise<void> {
   }
 }
 
-/** Where a car can leave from with an invoice: the workshop's stages (the invoice makes "ready" reachable from each). */
-const LEAVES_FROM: Stage[] = ['intake', 'diagnostics', 'awaiting_approval', 'awaiting_parts', 'in_progress', 'quality_check', 'ready'];
-
 /** The car can leave now with the money owed (the payment sheet's "On credit"): invoiced, money due, still at the garage, no debt signed yet. */
 export function canLeaveOnDebt(b: OrderBundle): boolean {
   return !!activeInvoice(b.invoices) && bundleAmountDue(b) > 0 && LEAVES_FROM.includes(b.order.stage) && !b.debts.some((d) => d.status === 'open');
@@ -164,6 +161,14 @@ export async function undoLeave(u: LeaveUndo): Promise<boolean> {
     await db.mediaBlobs.delete(u.debtMedia).catch(() => undefined);
   }
   return true;
+}
+
+/** v1.138: the car handed over, paid in full — with what it was, for «Отменить» (`undoLeave`). */
+export async function handOver(orderId: string): Promise<LeaveUndo> {
+  const before = await db.orders.get(orderId);
+  if (!before) throw new AppError('err.notFound');
+  await changeStage(orderId, 'closed');
+  return { orderId, before, at: (await db.orders.get(orderId))?.stageChangedAt ?? '', writtenOff: [] };
 }
 
 /** A booked car has come: it is in, and — as at check-in — goes straight on to diagnostics. */

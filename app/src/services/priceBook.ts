@@ -3,6 +3,8 @@ import { nowIso } from '../domain/dates';
 import { lineName } from '../domain/items';
 import { bookMakes, boughtLinePoint, groupPrices, historyBefore, historyBest, historyOffers, historyPatch, pointsOf, priceHints, purchaseHints, samePoint, searchBought, searchByNumber, type BoughtHit, type PriceGroup, type PriceHint, type PurchaseHint } from '../domain/priceBook';
 import type { MarkupSettings } from '../domain/markup';
+import { readyPrice } from '../domain/readyPrice';
+import { waAutoOf } from '../domain/waAuto';
 import { roughPrice, roughSale, soldPoint, wantsRough, type RoughSale } from '../domain/roughPrice';
 import type { Order, OrderItem, PricePoint, Supplier, SupplierPaper, Vehicle } from '../domain/types';
 import { updateItem } from './estimate';
@@ -235,6 +237,27 @@ export async function takeHistoryPrice(itemId: string, pointId: string): Promise
   const before = historyBefore(item);
   await updateItem(itemId, historyPatch(item, point, settings));
   return before;
+}
+
+/**
+ * v1.138: a draft part's ready price taken (a tap on its row, domain/readyPrice.ts) — and, made of a shop's offer, its cost and the shop.
+ * What the line had, for «Отменить».
+ */
+export async function takeReadyPrice(itemId: string): Promise<Partial<OrderItem> | undefined> {
+  const [item, settings] = await Promise.all([db.items.get(itemId), getSettings()]);
+  const ready = item && readyPrice(item, settings, waAutoOf(settings.waAuto).ask.prefer);
+  if (!item || !ready) return undefined;
+  const o = ready.offer;
+  const who = o?.supplierId ? (await db.suppliers.get(o.supplierId))?.name : undefined;
+  const { unitPriceFils } = ready.price;
+  await updateItem(itemId, {
+    ...ready.price,
+    ...(o ? { costPriceFils: ready.costFils, supplierId: o.supplierId, costAi: o.ai ? true : undefined, costBy: { offer: o.id, fils: ready.costFils, price: unitPriceFils, kind: o.kind, ...(who ? { who } : {}) } } : {}),
+    // the cost put by a shop's answer or the history keeps saying whose it is — the price is by it now
+    ...(!o && item.costBy?.fils === ready.costFils ? { costBy: { ...item.costBy, price: unitPriceFils } } : {}),
+    ...(!o && item.costFrom?.fils === ready.costFils ? { costFrom: { ...item.costFrom, price: unitPriceFils } } : {}),
+  });
+  return historyBefore(item);
 }
 
 /**

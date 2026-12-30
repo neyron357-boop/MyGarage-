@@ -4920,6 +4920,16 @@ html.desk .scan-cell-sub > .dt-clip {
   min-width: 0;
 }
 
+/* v1.138: the two groups of «Все дела» side by side — their heads as tall, with «Отметить все» or without. */
+html.desk .day-group-head {
+  min-height: 32px;
+}
+html.desk .day-all-done {
+  min-height: 32px;
+  margin: 0;
+  font-size: 13px;
+}
+
 /* v1.136: «Уведомления выключены · Включить» — as wide as its words, its buttons the PC's size. */
 html.desk .board-push {
   width: fit-content;

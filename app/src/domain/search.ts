@@ -251,10 +251,10 @@ export interface JobMatch<T = unknown> {
  */
 /**
  * v1.138 (the audit of 30/12, №7): the job's number typed alone — «648», «№ 648», «#648», its invoice «INV-2026-00648»: that very job
- * goes first, above the plates and the phones the digits are also in. Longer — a phone; a code before it — a plate.
+ * goes first, above the plates and the phones the digits are also in. Longer — a phone; a code before it — a plate; a receipt («RC-…») has a count of its own.
  */
 export function jobNumberOf(query: string): number | undefined {
-  const m = /^\s*(?:[№#]\s*|[A-Z]{2,4}-\d{4}-)?0*(\d{1,6})\s*$/i.exec(query);
+  const m = /^\s*(?:[№#]\s*|(?:INV|CN)-\d{4}-)?0*(\d{1,6})\s*$/i.exec(query);
   return m && Number(m[1]) > 0 ? Number(m[1]) : undefined;
 }
 

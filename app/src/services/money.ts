@@ -7,7 +7,7 @@ import { dubaiDate, monthKey, nowIso, onDubaiDay } from '../domain/dates';
 import { partsFit, shareVat, type ExpensePart } from '../domain/expenseParts';
 import type { OwedPick } from '../domain/lenders';
 import { atDay, jobDay } from '../domain/jobDay';
-import { discountBase, discountGross, grossOf, type DiscountSpec } from '../domain/discount';
+import { discountBase, discountGross, discountTo, grossOf, type DiscountSpec } from '../domain/discount';
 import { activeInvoice, amendingInvoice, chooseInvoiceType, formatDocNumber, invoiceLines, invoiceSays, invoiceTotals, jobDocNumber, paidNet } from '../domain/invoice';
 import { formatAed } from '../domain/money';
 import { cleanPaperLines } from '../domain/paperLines';
@@ -124,8 +124,8 @@ export async function settleIfPaid(orderId: string) {
  * (a version and decisions are still recorded), marked done — bought parts as received — and the
  * invoice is issued. The job moves to "ready": it waits only for payment and pickup.
  */
-export function quickInvoice(orderId: string, { day, shelf }: { day?: string; shelf?: boolean } = {}): Promise<Invoice> {
-  return oneAtATime(`invoice:${orderId}`, () => issueQuick(orderId, day, shelf));
+export function quickInvoice(orderId: string, { day, shelf, total }: { day?: string; shelf?: boolean; /** v1.138: «Округлить» — the sum to come to, by a discount written here. */ total?: number } = {}): Promise<Invoice> {
+  return oneAtATime(`invoice:${orderId}`, () => issueQuick(orderId, day, shelf, total));
 }
 
 /**
@@ -149,15 +149,21 @@ async function sureJobNumber(orderId: string): Promise<void> {
   jobsSure([orderId]);
 }
 
-async function issueQuick(orderId: string, day: string | undefined, shelf?: boolean): Promise<Invoice> {
+async function issueQuick(orderId: string, day: string | undefined, shelf?: boolean, total?: number): Promise<Invoice> {
   await sureJobNumber(orderId);
   await settleGroups(orderId);
   // Everything that would stop the invoice — said before anything is written (audit 25/11: a day of a closed month
   // refused only after the version and the customer's answers were recorded for good).
-  const b = await loadOrderBundle(orderId);
+  let b = await loadOrderBundle(orderId);
   if (!b) throw new AppError('err.notFound');
   // (Not the unconfirmed lines — v0.88: they stay on the job, out of the invoice.)
   invoiceCheck(b, day, b.items.map((i) => (isToSend(i) ? { ...i, approvalState: 'approved' as const } : i)));
+  // v1.138: rounded in the window — the discount only now, with nothing left to stop the invoice.
+  const round = total === undefined ? undefined : discountTo(b.items, total);
+  if (round) {
+    await setDiscount(orderId, round, { quiet: true });
+    b = (await loadOrderBundle(orderId)) ?? b;
+  }
   const drafts = b.items.filter(isToSend);
   if (drafts.length) {
     // v1.52 (the status audit: 139 of 154 «quotes sent in person» and 291 of 313 «agreed in person» were written here, in the

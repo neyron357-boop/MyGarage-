@@ -22,7 +22,7 @@ const docs = [
 
 it('v1.138: the job’s number typed alone', () => {
   expect(['648', '№ 648', '#0648', 'INV-2026-00648', ' 648 '].map(jobNumberOf)).toEqual([648, 648, 648, 648, 648]);
-  expect(['A 648', '0501234567', 'camry 648', '6-48', '0', ''].map(jobNumberOf)).toEqual(Array(6).fill(undefined));
+  expect(['A 648', '0501234567', 'camry 648', '6-48', '0', '', 'RC-2026-00412'].map(jobNumberOf)).toEqual(Array(7).fill(undefined));
 });
 
 const ids = (q: string) => matchJobs(docs, q).matches.map((m) => m.doc.orderId);
