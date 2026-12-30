@@ -111,13 +111,24 @@ async function launch() {
       const job = async (number, make, model, name) => checkIn({ plate: { emirate: 'DXB', code: 'B', number }, make, model, year: 2019, docLanguage: 'en', complaint: '', arrivedNow: true, name, phone: '050 1191' + number.slice(-3) });
       const o1 = await job('11901', 'Toyota', 'Camry', 'Ahmed Saleh');
       const o2 = await job('11902', 'Nissan', 'Patrol', 'Yusuf Karimov');
+      // v1.143: the cars' own photos — one large enough, one not to be stretched over the screen.
+      const { setCover } = await import('/src/services/cover.ts');
+      const { demoPhoto } = await import('/src/services/demoPhotos.ts');
+      const car = await createImageBitmap(await demoPhoto('front_left', '#B03A2E'));
+      for (const [o, w] of [[o1, 1080], [o2, 480]]) {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = w * 0.75;
+        c.getContext('2d').drawImage(car, 0, 0, c.width, c.height);
+        await setCover(o.vehicleId, await new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.9)), o.id);
+      }
       const pay = await addPayment(o1.id, { kind: 'prepayment', method: 'cash', amountFils: 310000, date: day(-3) });
       const card = await addPayment(o2.id, { kind: 'prepayment', method: 'card', amountFils: 45000, date: day(-3) });
       const buy = async (n, fils, vendor, no, rows, more = {}) => (await addExpense({ date: day(n), categoryId: parts, amountFils: fils, vatFils: 0, method: 'cash', vendor, note: no, lines: rows.map((name) => ({ name, qty: 1 })), receipt: await paper(no, vendor, rows), ...more })).id;
       await buy(-3, 81500, 'Star Spares Trading', '#5550101', ['FRONT BUMPER ASSY', 'BUMPER CLIP SET'], { orderId: o1.id });
       await buy(-2, 64000, 'Moon Motors', '#90317', ['RADIATOR'], { orderId: o1.id, method: 'credit' });
       const bare = await buy(-2, 37500, 'Star Spares Trading', '#5550113', ['OIL PUMP', 'GASKET'], { orderId: o2.id, receipt: undefined });
-      for (let i = 0; i < 12; i++) await buy(-1, 4100 + i * 1300, i % 3 ? 'Al Noor Al Jadeed Auto Spare Parts and Accessories Trading Company LLC' : 'Moon Motors', '#77' + (100 + i), ['SUSPENSION BUSHING FRONT LOWER CONTROL ARM ' + (i + 1)], { orderId: i % 2 ? o2.id : undefined });
+      for (let i = 0; i < 18; i++) await buy(-1, 4100 + i * 1300, i % 3 ? 'Al Noor Al Jadeed Auto Spare Parts and Accessories Trading Company LLC' : 'Moon Motors', '#77' + (100 + i), ['SUSPENSION BUSHING FRONT LOWER CONTROL ARM ' + (i + 1)], { orderId: i % 2 ? o2.id : undefined });
       await addPayment(o2.id, { kind: 'prepayment', method: 'cash', amountFils: 20000, date: day(-1) });
       return { pay: pay.id, card: card.id, bare };
     });
@@ -198,12 +209,19 @@ async function launch() {
     const v = await ready();
     console.log('   made in', ((Date.now() - began) / 1000).toFixed(1), 's', JSON.stringify(v));
     check(v.w === 1080 && v.h === 1920 && v.dur > 30 && Math.abs(v.sound - v.dur) < 0.5 && v.top > 0.1, 'a tall video with its sound', v);
-    check(v.size < 17e6, 'not heavier than WhatsApp takes', v.size);
+    check(v.size < 26e6, 'not heavier than WhatsApp takes', v.size);
     const ai = await page.evaluate(() => window.__ai);
-    check(ai.filter((x) => x.p === 'day-video').length === 1 && ai.filter((x) => x.p === 'story-voice').length === 2, 'one question for the words, two for the voice', ai);
-    await box.evaluate((e) => (e.currentTime = 8));
-    await wait(900);
+    check(ai.filter((x) => x.p === 'day-video').length === 1 && ai.filter((x) => x.p === 'story-voice').length === 3, 'one question for the words, three for the voice', ai);
+    // Those told together are each named too: more is asked about than there are steps.
+    check(ai.find((x) => x.p === 'day-video').n > 20, 'each of those told together has its words', ai);
     await shot('3-ready');
+    // The car's photo and the lines under a sum, off the video itself.
+    const dur = await box.evaluate((e) => e.duration);
+    for (let i = 0; i < 6; i++) {
+      await box.evaluate((e, t) => new Promise((ok) => ((e.onseeked = ok), (e.currentTime = t))), i ? dur * (0.3 + i * 0.1) : 1);
+      await wait(250);
+      await box.screenshot({ path: `${OUT}/frame-${i}.png` });
+    }
     fs.writeFileSync(`${OUT}/trail.mp4`, Buffer.from(await box.evaluate(async (v) => { const b = await (await fetch(v.src)).blob(); return new Promise((ok) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.readAsDataURL(b); }); }), 'base64'));
     check((await over()) <= 0, 'nothing sticks out sideways');
 

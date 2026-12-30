@@ -1,15 +1,15 @@
 import { db } from '../db/db';
 import { dubaiDate, formatDate } from '../domain/dates';
 import type { LedgerSource } from '../domain/ledger';
-import { fitWords, spokenLines, sum2, type Story } from '../video/story';
+import { fitWords, nameParts, spokenLines, sum2, type Story, type StoryStep } from '../video/story';
 import { aiOn, askAi } from './ai';
 import { SyncError } from './sync/error';
 import { sendWaFile } from './whatsapp';
 import { loadDay } from './dayReport';
-import { dayStory } from './dayVideo';
+import { dayStory, type Told } from './dayVideo';
 import { AppError } from './errors';
 import { loadTrailData, trailMark } from './moneyTrail';
-import { trailStory } from './trailVideo';
+import { trailCars, trailStory } from './trailVideo';
 
 /*
  * The owner's video (v1.142, the manager: «ежедневный отчёт и также отчёт по каждому поступлению как видео… шаг за шагом объясняет… каждый раз
@@ -25,7 +25,7 @@ export interface VideoPlan {
   caption: string;
   /** Nothing to tell. */
   empty?: boolean;
-  story(): Promise<{ story: Story; missing: number }>;
+  story(): Promise<Told>;
 }
 
 export interface OwnerVideo {
@@ -59,7 +59,7 @@ export async function trailPlan(ref: { source: LedgerSource; id: string }, till 
   if (!d) return undefined;
   const { entry, outFils, leftFils, purse } = d.trail;
   return {
-    mark: `trail ${till} ${trailMark(d)}`,
+    mark: `trail ${till} ${trailMark(d)}${(await trailCars(d)).ids}`,
     filename: `Where the money went - ${sum2(entry.amountFils)} - ${formatDate(entry.date).replace(/\//g, '-')}.mp4`,
     caption: `🎬 *Received ${sum2(entry.amountFils)} · ${formatDate(entry.date)}*\nPaid out by ${formatDate(till)}: ${sum2(outFils)}\n*${purse === 'cash' ? 'Left in cash' : 'Left of it'}: ${leftFils < 0 ? '−' : ''}${sum2(leftFils)}*`,
     story: () => trailStory(d),
@@ -114,13 +114,23 @@ async function voiceOf(lines: string[], signal: AbortSignal): Promise<AudioBuffe
   }
 }
 
-/** The steps' words said shorter by the AI, each only when its figures are the book's (`fitWords`). */
+/** So many movements in one question to the AI. */
+const ASK = 40;
+
+/** The steps' words said shorter by the AI — of those told together too, a name each —, each only when its figures are the book's (`fitWords`). */
 async function told(story: Story): Promise<Story> {
-  const asked = story.steps.filter((s) => s.facts).slice(0, 40);
+  // (what is told on its own first; a story of hundreds of small ones — as many as five questions hold)
+  const asked = [...story.steps, ...story.steps.flatMap((s) => s.many?.parts ?? [])].filter((s) => s.facts).slice(0, ASK * 5);
   if (!asked.length || !aiOn()) return story;
-  const got = await askAi<{ steps?: { title?: string; say?: string }[] }>('day-video', { steps: asked.map((s) => s.facts) }, 'video', 60_000).catch(() => undefined);
-  if (got?.steps?.length !== asked.length) return story;
-  return { ...story, steps: story.steps.map((s) => (asked.includes(s) ? fitWords(s, got.steps![asked.indexOf(s)]) : s)) };
+  const pieces = Array.from({ length: Math.ceil(asked.length / ASK) }, (_, i) => asked.slice(i * ASK, (i + 1) * ASK));
+  const words = new Map<StoryStep, { title?: string; say?: string }>();
+  await Promise.all(
+    pieces.map(async (piece) => {
+      const got = await askAi<{ steps?: { title?: string; say?: string }[] }>('day-video', { steps: piece.map((s) => s.facts) }, 'video', 60_000).catch(() => undefined);
+      if (got?.steps?.length === piece.length) piece.forEach((s, i) => words.set(s, got.steps![i]));
+    }),
+  );
+  return { ...story, steps: story.steps.map((s) => nameParts(fitWords(s, words.get(s)), (p) => words.get(p))) };
 }
 
 const shown = () => new Promise<void>((ok) => {
@@ -183,7 +193,7 @@ export async function makeOwnerVideo(plan: VideoPlan, onProgress: (stage: VideoS
   const awake = keepAwake();
   try {
     onProgress('read', 0);
-    const { story: raw, missing } = await plan.story();
+    const { story: raw, missing, late } = await plan.story();
     signal.throwIfAborted();
     onProgress('voice', 0);
     const story = await told(raw);
@@ -210,7 +220,7 @@ export async function makeOwnerVideo(plan: VideoPlan, onProgress: (stage: VideoS
       document.removeEventListener('visibilitychange', watch);
     }
     const video: OwnerVideo = { mark: plan.mark, file: new File([blob], plan.filename, { type: 'video/mp4' }), caption: plan.caption, voiced: !!clips, missing };
-    if (video.voiced && !missing) {
+    if (video.voiced && !missing && !late) {
       made.set(plan.mark, video);
       while (made.size > 2) made.delete(made.keys().next().value!);
     }

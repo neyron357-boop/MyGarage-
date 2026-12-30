@@ -1,12 +1,14 @@
 import { db } from '../db/db';
-import { formatPlate } from '../domain/plates';
+import { formatPlate, hasPlate } from '../domain/plates';
 import { DAY_WAYS, wayOf } from '../domain/dayReport';
 import { itemTitle } from '../domain/items';
 import { noteBesides, type LedgerEntry } from '../domain/ledger';
-import type { Customer, Media } from '../domain/types';
-import { few, fold, saidDiff, saidLeft, saidSum, spoken, sum2, type Story, type StoryIcon, type StoryStep } from '../video/story';
-import { DAY_LANG, isPicture, loadDay, pictureOf, pictureOrder, wordsFor, type DayData } from './dayReport';
+import type { Customer, Media, Order } from '../domain/types';
+import { carsIn, fold, saidDiff, saidLeft, saidSum, spoken, sum2, type Story, type StoryCar, type StoryIcon, type StoryStep } from '../video/story';
+import { coverIndex, visitCovers } from './cover';
+import { asPicture, DAY_LANG, isPicture, loadDay, pictureOf, pictureOrder, within, wordsFor, type DayData } from './dayReport';
 import { inLanes } from './lanes';
+import { cardBlob } from './media';
 
 /*
  * The day's report as a story for the owner's video (video/story.ts): the same figures and the same photos as the PDF's
@@ -42,7 +44,27 @@ export interface StepOf {
   e: LedgerEntry;
   leftFils?: number;
   docs: string[];
+  /** Its car's photo, by its id. */
+  photo?: string;
   bought?: { name: string; qty: number }[];
+}
+
+/** A note without the number of its paper, wherever it stands: «radiator (inv #70417)» → «radiator», «#70417» → nothing. */
+const wordsOnly = (note: string) =>
+  note
+    .replace(/^\s*#[^·\n]*(·\s*)?/, '')
+    .replace(/[\s,(]*(?:\b(?:inv(?:oice)?|bill|receipt|ref)\b[\s.:]*(?:no\b[\s.:]*)?(?:#\s*[\w/-]+|\d[\w/-]*)|#\s*[\w/-]+)\)?/gi, '')
+    .replace(/^[\s·.,:]+/, '');
+
+/** What was bought, in the books' own words: «Radiator +2»; else a short note in English (a paper's number is no name). */
+function briefOf(lines: { name: string }[], note: string): string {
+  const said = (s: string) => {
+    const t = s.replace(/\s+/g, ' ').trim();
+    return t === t.toUpperCase() ? calm(t) : t.replace(/^[a-z]/, (c) => c.toUpperCase());
+  };
+  const more = lines.length > 1 ? ` +${lines.length - 1}` : '';
+  const text = said(lines[0]?.name ?? wordsOnly(note));
+  return /[A-Za-z]{3}/.test(text) && /^[\x20-\x7E]+$/.test(text) && text.length <= (lines.length ? 60 : 40) ? text + more : '';
 }
 
 /** The jobs' work, by the job: what a customer's money was for. */
@@ -79,7 +101,8 @@ export function stepOf(x: StepOf, d: Books, k: ReturnType<typeof wordsFor>, done
   const put = box && kind === 'in';
   const label = debt ? (e.source === 'credit' ? 'Debt to a shop' : 'Debt paid') : left ? 'Left at a shop' : box ? (put ? 'Put into the cash box' : 'Taken from the cash box') : calm(k.label(e));
   const dirhams = saidSum(e.amountFils);
-  const base = { key: `${e.source} ${e.id}`, way, fils: e.amountFils, cashFils: x.leftFils, docs: x.docs, what: label.replace(/^for (the )?(\w)/i, (_, __, c: string) => c.toUpperCase()), ...(debt ? { tag: 'Old debt' } : {}) };
+  const ofCar: StoryCar | undefined = v && { name: car, ...(hasPlate(v.plate) ? { plate: v.plate } : {}), ...(x.photo ? { photo: x.photo } : {}) };
+  const base = { key: `${e.source} ${e.id}`, ...(ofCar ? { car: ofCar } : {}), way, fils: e.amountFils, cashFils: x.leftFils, docs: x.docs, what: label.replace(/^for (the )?(\w)/i, (_, __, c: string) => c.toUpperCase()), ...(debt ? { tag: 'Old debt' } : {}) };
   if (e.source === 'closing') {
     const diff = e.closing?.diffFils ?? 0;
     const found = e.closing?.actualFils ?? e.cashAfter;
@@ -93,6 +116,10 @@ export function stepOf(x: StepOf, d: Books, k: ReturnType<typeof wordsFor>, done
   const shop = shopName(e.owedTo ?? e.vendor ?? '');
   const icon: StoryIcon = e.source === 'payment' ? (kind === 'in' ? 'car' : 'back') : put ? 'cash' : e.source === 'movement' ? 'handed' : e.source === 'credit' ? 'receipt' : e.salary ? 'person' : kind === 'in' ? 'cash' : code !== 'parts' && /\b(fuel|petrol|diesel|gasoline)\b/i.test(`${e.vendor ?? ''} ${e.expenseNote ?? ''}`) ? 'fuel' : (ICON[code] ?? 'receipt');
   const lines = e.lines?.length ? e.lines : (x.bought ?? []);
+  const who = kind === 'in' ? person : shop;
+  // (a note names goods; «December», «as agreed» under a rent, money handed over, a debt — says nothing of what it was)
+  const goods = e.source === 'expense' && !e.salary && !debt && !['salaries', 'rent', 'utilities'].includes(code);
+  const brief = briefOf(lines, goods ? (e.expenseNote ?? '') : '');
   const toOwner = kind === 'in' && way === 'outside';
   const what =
     e.source === 'payment' && kind === 'in'
@@ -126,7 +153,37 @@ export function stepOf(x: StepOf, d: Books, k: ReturnType<typeof wordsFor>, done
   else if (debt) say = `${dirhams} went on a debt${shop ? ` to ${shop}` : e.source === 'credit' ? ' to a shop' : ''}${forCar}.`;
   else if (left) say = `${dirhams} ${are} left with ${shop || 'a shop'} for later purchases.`;
   else say = `${dirhams} ${are} paid for ${code === 'other' ? 'other expenses' : code === 'salaries' ? 'the staff' : label.toLowerCase().replace(/^for (the )?/, 'the ')}${/^for /i.test(label) ? '' : forCar}.`;
-  return { ...base, kind, icon, title: e.source === 'payment' && kind === 'in' ? 'Payment for the repair' : label, sub: [car, plate, kind === 'in' ? person : shop].filter(Boolean).join(' · '), say, facts: facts.join('\n') };
+  return { ...base, kind, icon, title: e.source === 'payment' && kind === 'in' ? 'Payment for the repair' : label, sub: [car, plate, who].filter(Boolean).join(' · '), ...(who ? { who } : {}), ...(brief && !paid ? { brief, ...(lines.length ? {} : { loose: true }) } : {}), say, facts: facts.join('\n') };
+}
+
+/** The photo of the car of each money (of a job — as it was at that visit), by its id: `photoOf(e)`. */
+export async function carsOf(list: LedgerEntry[], orders: ReadonlyMap<string, Order>): Promise<(e: LedgerEntry) => string | undefined> {
+  const visits = [...new Set(list.flatMap((e) => (e.orderId ? [e.orderId] : [])))].flatMap((id) => orders.get(id) ?? []);
+  const vehicles = list.flatMap((e) => (!e.orderId && e.vehicleId ? [e.vehicleId] : []));
+  const [byVisit, byCar] = await Promise.all([visitCovers(visits), coverIndex(vehicles)]);
+  return (e) => (e.orderId ? byVisit.get(e.orderId) : byCar.get(e.vehicleId ?? ''));
+}
+
+/** All the cars' photos together wait no longer than this: the video goes without the rest — the plate is there anyway. */
+const CARS_WAIT = 12_000;
+
+/** The cars' photos, known by their ids until now, as pictures (the board's own small copies) — of those that are drawn; how many could not be had now. */
+export async function showCars(steps: StoryStep[], own?: StoryCar): Promise<number> {
+  const drawn = new Set([own, ...carsIn(steps)]);
+  for (const p of steps.flatMap((s) => s.many?.parts ?? [])) if (p.car && !drawn.has(p.car)) delete p.car.photo;
+  const all = [...drawn].filter((c): c is StoryCar => !!c?.photo);
+  let late = 0;
+  const till = Date.now() + CARS_WAIT;
+  const pics = new Map<string, string>();
+  await inLanes([...new Set(all.map((c) => c.photo!))], 4, async (id) => {
+    const left = till - Date.now();
+    const b = left > 0 ? await within(left, cardBlob(id)).catch(() => undefined) : undefined;
+    const src = b && (await asPicture(b).catch(() => undefined));
+    if (src) pics.set(id, src);
+    else if (!b) late++;
+  });
+  for (const c of all) c.photo = pics.get(c.photo!);
+  return late;
 }
 
 /** So many photos at the size they are kept; more — a step smaller: a phone holds them all while it draws. */
@@ -154,8 +211,22 @@ async function dayMedia(d: DayData): Promise<{ of: Map<string, string[]>; media:
   return { of, media: new Map(list.map((m) => [m.id, m])) };
 }
 
+/** A story; its papers that could not be had; the cars' photos that could not be had now (they may be here the next time). */
+export interface Told {
+  story: Story;
+  missing: number;
+  late: number;
+}
+
+/** A customer's debt paid for one job: that job's money, though the book keeps it apart. */
+function ofJob(x: DayData['r']['moves'][number]): LedgerEntry {
+  const jobs = new Set((x.spread ?? []).map((s) => s.orderId));
+  const all = (x.spread ?? []).reduce((n, s) => n + s.fils, 0);
+  return !x.e.orderId && jobs.size === 1 && !x.historyFils && all === x.e.amountFils ? { ...x.e, orderId: [...jobs][0] } : x.e;
+}
+
 /** `photos: false` — the words and the figures alone (what the video is told by), its photos by their ids. */
-export async function dayStory(day: string, data?: DayData, { photos = true } = {}): Promise<{ story: Story; missing: number }> {
+export async function dayStory(day: string, data?: DayData, { photos = true } = {}): Promise<Told> {
   const d = data ?? (await loadDay(day));
   const { of, media } = await dayMedia(d);
   const k = wordsFor(d, DAY_LANG);
@@ -163,16 +234,18 @@ export async function dayStory(day: string, data?: DayData, { photos = true } = 
   const at = new Date(`${day}T12:00:00+04:00`);
   const say = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-GB', { ...o, timeZone: 'Asia/Dubai' }).format(at);
   // What was done on the jobs that were paid: the gist of a customer's money.
-  const done = await workDone(r.moves.flatMap((x) => (x.e.kind === 'in' && x.e.orderId ? [x.e.orderId] : [])));
-  const steps = fold(r.moves.map((x) => stepOf({ e: x.e, leftFils: x.e.purse === 'cash' ? x.e.cashAfter : undefined, docs: of.get(x.e.id) ?? [] }, d, k, done)));
-  const missing = photos ? await showPapers(steps, media) : 0;
+  const list = r.moves.map(ofJob);
+  const done = await workDone(list.flatMap((e) => (e.kind === 'in' && e.orderId ? [e.orderId] : [])));
+  const photoOf = await carsOf(list, d.orders);
+  const steps = fold(list.map((e) => stepOf({ e, photo: photoOf(e), leftFils: e.purse === 'cash' ? e.cashAfter : undefined, docs: of.get(e.id) ?? [] }, d, k, done)));
+  const [missing, late] = photos ? await Promise.all([showPapers(steps, media), showCars(steps)]) : [0, 0];
   const by = new Map<string, number>();
   for (const x of r.moves) {
     if (x.e.kind !== 'out' || x.e.source === 'closing') continue;
     const label = x.e.salary ? 'Staff' : x.e.source === 'credit' ? (x.e.voucher ? 'Left at shops' : 'Debts to shops') : calm(k.label(x.e));
     by.set(label, (by.get(label) ?? 0) + x.e.amountFils);
   }
-  const went = few([...by].map(([label, fils]) => ({ label, fils })).sort((a, b) => b.fils - a.fils), 5);
+  const went = [...by].map(([label, fils]) => ({ label, fils })).sort((a, b) => b.fils - a.fils);
   const c = r.cash;
   const others = DAY_WAYS.filter((w) => w !== 'cash' && (r.money.in[w] || r.money.out[w])).map((w) => `${k.way(w)}: ${[r.money.in[w] ? `+${sum2(r.money.in[w])}` : '', r.money.out[w] ? `−${sum2(r.money.out[w])}` : ''].filter(Boolean).join('  ')}`);
   // What came and went past the cash box: said in the end too, or the day would sound smaller than it was.
@@ -197,9 +270,9 @@ export async function dayStory(day: string, data?: DayData, { photos = true } = 
       ...(c.diffFils ? [{ label: c.diffFils < 0 ? 'Short at the count' : 'Over at the count', fils: Math.abs(c.diffFils), tone: c.diffFils < 0 ? ('out' as const) : ('in' as const) }] : []),
     ],
     leftLabel: 'Left in cash',
-    notes: others.length ? [others.join('   ')] : [],
+    notes: [others.slice(0, 2), others.slice(2)].filter((l) => l.length).map((l) => l.join('   ')),
     went,
     outro: `So, the whole day. It started with ${saidLeft(c.start)} in cash. ${spoken(c.inFils)} came in, ${spoken(c.outFils)} went out.${besides ? ` Besides the cash, ${besides}.` : ''} ${saidLeft(c.end)} dirhams are left in cash.`,
   };
-  return { story, missing };
+  return { story, missing, late };
 }

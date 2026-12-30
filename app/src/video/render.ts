@@ -1,10 +1,11 @@
-import { AudioBufferSource, BufferTarget, canEncodeAudio, canEncodeVideo, CanvasSource, Mp4OutputFormat, Output } from 'mediabunny';
+import { AudioBufferSource, BufferTarget, canEncodeAudio, canEncodeVideo, CanvasSource, Mp4OutputFormat, Output, Quality } from 'mediabunny';
 import i500 from '@fontsource/inter/files/inter-latin-500-normal.woff2?url';
 import i600 from '@fontsource/inter/files/inter-latin-600-normal.woff2?url';
 import i700 from '@fontsource/inter/files/inter-latin-700-normal.woff2?url';
-import { drawFrame, FPS, H, PAPER, W, type Pictures } from './draw';
+import oswald from '@fontsource/oswald/files/oswald-latin-600-normal.woff2?url';
+import { CAR, drawFrame, FPS, H, heroKey, PAPER, TILE, tileKey, W, type Pictures } from './draw';
 import { mix, RATE, turnOf } from './sound';
-import { leftWords, spokenLines, timeline, type Scene, type Story } from './story';
+import { carsIn, leftWords, spokenLines, timeline, type Scene, type Story } from './story';
 
 /*
  * The video made on the device: every frame drawn (draw.ts), the voice laid under it, packed as MP4 (H.264 + AAC — what WhatsApp and an
@@ -15,8 +16,8 @@ let fonts: Promise<unknown> | undefined;
 export const loadFonts = () =>
   // (not had just now — asked again the next time)
   (fonts ??= Promise.all(
-    ([[i500, '500'], [i600, '600'], [i700, '700']] as const).map(async ([src, weight]) => {
-      const f = new FontFace('Inter Video', `url(${src})`, { weight });
+    ([[i500, '500', 'Inter Video'], [i600, '600', 'Inter Video'], [i700, '700', 'Inter Video'], [oswald, '600', 'Oswald Video']] as const).map(async ([src, weight, name]) => {
+      const f = new FontFace(name, `url(${src})`, { weight });
       (document.fonts as unknown as { add(f: FontFace): void }).add(await f.load());
     }),
   ).catch((e: unknown) => {
@@ -24,8 +25,33 @@ export const loadFonts = () =>
     throw e;
   }));
 
+/** A photo cut to a shape, its middle kept (a car stands a little under the middle of its photo). */
+function cover(img: HTMLImageElement, w: number, h: number): HTMLCanvasElement {
+  const k = Math.max(w / img.naturalWidth, h / img.naturalHeight);
+  const [sw, sh] = [w / k, h / k];
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const x = c.getContext('2d')!;
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) * 0.54, sw, sh, 0, 0, w, h);
+  return c;
+}
+
+/** Smaller than this across, a photo is not stretched over the screen: only beside a line. */
+const CAR_LEAST = 640;
+
 export async function loadPictures(story: Story): Promise<Pictures> {
   const out = new Map<string, HTMLCanvasElement>();
+  const wide = new Set([story.car, ...story.steps.filter((s) => !s.docs.length && !s.many).map((s) => s.car)].flatMap((c) => c?.photo ?? []));
+  for (const src of new Set([...wide, ...carsIn(story.steps).flatMap((c) => c?.photo ?? [])])) {
+    const img = new Image();
+    img.src = src;
+    if (!(await img.decode().then(() => true, () => false))) continue;
+    if (wide.has(src) && img.naturalWidth >= CAR_LEAST && img.naturalHeight >= CAR_LEAST * 0.6) out.set(heroKey(src), cover(img, CAR.w, CAR.h));
+    out.set(tileKey(src), cover(img, TILE, TILE));
+    img.src = '';
+  }
   for (const src of new Set(story.steps.flatMap((s) => s.docs))) {
     const img = new Image();
     img.src = src;
@@ -80,8 +106,13 @@ export async function reelOf(story: Story, clips: AudioBuffer[]): Promise<Reel> 
 /** Can this device make it at all? */
 export const canMakeVideo = async (): Promise<boolean> => typeof VideoEncoder !== 'undefined' && (await canEncodeVideo('avc', { width: W, height: H, bitrate: 1_500_000 }).catch(() => false));
 
-/** No heavier than this: what WhatsApp takes for a video everywhere, what a phone's connection sends in a moment. */
-const HEAVY = 18_000_000;
+/**
+ * No heavier than this: a phone's connection sends it in parts, WhatsApp takes up to 64 MB. (v1.143: 18 MB were enough for figures; the
+ * cars' photos and the small print of the receipts lost their sharpness.)
+ */
+const HEAVY = 25_000_000;
+/** Over its share by this much — the picture a little coarser, until it is back (twenty steps of densely printed papers came to 100 MB). */
+const SLACK = 2_000_000;
 
 /** A turn for the page itself (a tap, the bar): not `setTimeout` — in a tab behind it comes once a second. */
 const breathe = () =>
@@ -102,9 +133,13 @@ export async function renderVideo(r: Reel, onProgress: (p: number) => void = () 
   canvas.width = W;
   canvas.height = H;
   const c = canvas.getContext('2d', { alpha: false })!;
+  // The same sharpness in every frame, from the first (it is the video's picture in the chat): by a bitrate alone it began in blocks, a car's
+  // photo came sharp only seconds later. A browser that cannot (Safari) — by the bitrate.
   const target = new BufferTarget();
   const output = new Output({ format: new Mp4OutputFormat({ fastStart: 'in-memory' }), target });
-  const video = new CanvasSource(canvas, { codec: 'avc', bitrate: Math.round(Math.min(2_200_000, (HEAVY * 8) / r.total - 128_000)), keyFrameInterval: 4 });
+  const fine = r.total > 120 ? 24 : 22;
+  let bytes = 0;
+  const video = new CanvasSource(canvas, { codec: 'avc', onEncodedPacket: (q) => void (bytes += q.byteLength), quality: new Quality({ quantizer: fine, bitrate: Math.round(Math.min(2_400_000, (HEAVY * 8) / r.total - 128_000)) }), keyFrameInterval: 6 });
   const audio = new AudioBufferSource({ codec: 'aac', bitrate: 128_000 });
   output.addVideoTrack(video, { frameRate: FPS });
   output.addAudioTrack(audio);
@@ -116,7 +151,8 @@ export async function renderVideo(r: Reel, onProgress: (p: number) => void = () 
     const frames = Math.ceil(r.total * FPS);
     for (let i = 0; i < frames; i++) {
       drawFrame(c, r.story, r.scenes, r.total, i / FPS, r.pics);
-      await video.add(i / FPS, 1 / FPS);
+      const over = bytes - (HEAVY - r.total * 16_000) * (i / frames) - SLACK;
+      await video.add(i / FPS, 1 / FPS, over > 0 ? { avc: { quantizer: Math.min(40, fine + Math.ceil(over / 250_000)) } } : undefined);
       if (i % 10) continue;
       onProgress(i / frames);
       await breathe();

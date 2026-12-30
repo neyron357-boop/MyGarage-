@@ -2,14 +2,16 @@ import 'fake-indexeddb/auto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { forgetLastNow } from '../domain/dates';
-import { spokenLines, type Story } from '../video/story';
-import { payCredit } from './debts';
+import { fold, nameParts, partLines, spokenLines, type Story } from '../video/story';
+import { addDebtPayment, payCredit } from './debts';
+import { addItem } from './estimate';
+import { approveAll, leaveOnDebt } from './flow';
 import { dayStory, shopName, tidy } from './dayVideo';
-import { addCashMovement, addExpense, addPayment, closeCashDay } from './money';
+import { addCashMovement, addExpense, addPayment, closeCashDay, quickInvoice } from './money';
 import { addIncome } from './ledger';
 import { addVoucher } from './vouchers';
 import { loadTrailData } from './moneyTrail';
-import { checkIn } from './orders';
+import { bundleAmountDue, checkIn, loadOrderBundle } from './orders';
 import { dayPlan, trailPlan } from './ownerVideo';
 import { ensureSeed } from './seed';
 import { daysWord, trailStory } from './trailVideo';
@@ -101,6 +103,94 @@ describe('the day', () => {
     expect(s.steps[1].say).toBe('1,000 dirhams were given back to Ahmed Saleh for the Nissan Patrol.');
     expect(s.steps[2].say).toBe('200 dirhams were put into the cash box, a correction.');
     adds(s);
+  });
+});
+
+describe('the car, and what a sum is made of', () => {
+  it('a money of a car has its name, plate and photo of that visit; without a photo — the plate', async () => {
+    at('2027-03-02T10:00');
+    const a = await job('11111', 'Nissan', 'Patrol', 'Ahmed Saleh');
+    const b = await job('11112', 'Toyota', 'Camry', 'Yusuf Karimov');
+    await db.media.add({ id: 'cover1', ownerType: 'vehicle', ownerId: a.vehicleId, slot: 'cover', kind: 'photo', mime: 'image/jpeg', size: 4, sha256: 'c1', locked: false, createdAt: '2027-03-02T06:00:00Z' } as never);
+    await db.mediaBlobs.add({ id: 'cover1', blob: new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: 'image/jpeg' }) } as never);
+    await addPayment(a.id, { amountFils: 300_000, method: 'cash', kind: 'prepayment' });
+    at('2027-03-02T11:00');
+    await addExpense({ date: '2027-03-02', categoryId: await cat('parts'), amountFils: 9000, vatFils: 0, method: 'cash', vendor: 'STAR SPARES TRADING LLC', orderId: b.id, lines: [{ name: 'OIL PUMP', qty: 1 }, { name: 'GASKET', qty: 2 }] as never });
+    const plan = await dayPlan('2027-03-02');
+    const { story: s, missing } = await dayStory('2027-03-02');
+    expect(missing).toBe(0);
+    expect(s.steps[0].car).toMatchObject({ name: 'Nissan Patrol', plate: { emirate: 'DXB', code: 'A', number: '11111' } });
+    expect(s.steps[0].car!.photo).toMatch(/^data:image\/jpeg/);
+    expect(s.steps[1]).toMatchObject({ who: 'Star Spares', brief: 'Oil pump +1' });
+    expect(s.steps[1].car!.photo).toBeUndefined();
+    // another photo of the car — another video
+    await db.media.update('cover1', { createdAt: '2027-03-02T06:01:00Z' });
+    expect((await dayPlan('2027-03-02')).mark).toBe(plan.mark);
+    await db.media.delete('cover1');
+    expect((await dayPlan('2027-03-02')).mark).not.toBe(plan.mark);
+  });
+  it('a day of many small ones: every one of them is under its sum, with its car', async () => {
+    at('2027-03-02T09:00');
+    const a = await job('11111', 'Nissan', 'Patrol', 'Ahmed Saleh');
+    const parts = await cat('parts');
+    for (let i = 0; i < 26; i++) {
+      at(`2027-03-02T10:${String(i + 10)}`);
+      await addExpense({ date: '2027-03-02', categoryId: parts, amountFils: 1000 + i, vatFils: 0, method: 'cash', orderId: i % 2 ? a.id : undefined, lines: [{ name: `Part ${i}`, qty: 1 }] as never });
+    }
+    const { story: s } = await dayStory('2027-03-02');
+    expect(s.steps).toHaveLength(20);
+    const lines = s.steps.flatMap((x) => (x.many ? partLines(x) : [{ step: x, fils: x.fils, title: x.brief ?? '', kind: 'out' as const }]));
+    expect(lines.map((l) => [l.title, l.fils, l.step!.car?.plate?.number])).toEqual(Array.from({ length: 26 }, (_, i) => [`Part ${i}`, 1000 + i, i % 2 ? '11111' : undefined]));
+    adds(s);
+  });
+});
+
+describe('a line under a sum says what the money was', () => {
+  it('not the manager’s remark, not a paper’s number; a debt is a debt', async () => {
+    at('2027-03-02T09:00');
+    const parts = await cat('parts');
+    await addCashMovement({ direction: 'out', amountFils: 8000, reason: 'collection', note: 'evening' });
+    await addExpense({ date: '2027-03-02', categoryId: await cat('rent'), amountFils: 5000, vatFils: 0, method: 'cash', note: 'December' });
+    await addExpense({ date: '2027-03-02', categoryId: parts, amountFils: 900, vatFils: 0, method: 'cash', note: '#INV-10482' });
+    await addExpense({ date: '2027-03-02', categoryId: parts, amountFils: 700, vatFils: 0, method: 'cash', note: 'radiator' });
+    await addExpense({ date: '2027-03-02', categoryId: await cat('debts'), amountFils: 2600, vatFils: 0, method: 'cash', note: 'last part', lines: [{ name: 'Oil pump', qty: 1 }] as never });
+    const { story: s } = await dayStory('2027-03-02');
+    const [one] = fold(s.steps, 1);
+    const titles = partLines(one).map((l) => l.title);
+    expect(titles).toEqual(['Cash handed to the owner', 'Rent', 'Parts', 'Radiator', 'Debt: oil pump']);
+    for (const [note, title] of [['oil filter, inv #70417', 'Oil filter'], ['radiator (inv #77)', 'Radiator'], ['invoice #10482', 'Parts'], ['#70417', 'Parts'], ['2 hoses', '2 hoses']]) {
+      await addExpense({ date: '2027-03-02', categoryId: parts, amountFils: 100, vatFils: 0, method: 'cash', note });
+      const day = (await dayStory('2027-03-02')).story;
+      expect(partLines(fold(day.steps, 1)[0]).at(-1)!.title).toBe(title);
+    }
+    // the AI's «Parts» is better than a remark, not than what was bought
+    expect(partLines(nameParts(one, (p) => ({ title: p.brief === 'Radiator' ? p.title : 'Oil pump' })))[3].title).toBe(s.steps[3].title);
+  });
+  it('a customer’s debt for one job is that car’s money, in the day and in its own video', async () => {
+    at('2027-03-01T10:00');
+    const a = await job('11111', 'Nissan', 'Patrol', 'Ahmed Saleh');
+    await addItem(a.id, { kind: 'labor', block: 'A', titleEn: 'AC SERVICE', unitPriceFils: 50_000 });
+    await approveAll(a.id);
+    await quickInvoice(a.id);
+    const due = bundleAmountDue((await loadOrderBundle(a.id))!);
+    await leaveOnDebt(a.id, { amountFils: due, dueDate: '2027-03-15', signature: new Blob(['s'], { type: 'image/png' }) });
+    at('2027-03-02T10:00');
+    await addDebtPayment({ customerId: (await db.orders.get(a.id))!.customerId, amountFils: due, method: 'cash', orderId: a.id });
+    const { story: s } = await dayStory('2027-03-02');
+    expect(s.steps[0].car?.plate?.number).toBe('11111');
+    const inc = (await db.incomes.toArray())[0];
+    const t = await trailStory((await loadTrailData({ source: 'income', id: inc.id }, '2027-03-02'))!);
+    expect(t.story.steps[0].car?.plate?.number).toBe('11111');
+  });
+  it('another photo of the car — another video of its money', async () => {
+    at('2027-03-02T10:00');
+    const a = await job('11111', 'Nissan', 'Patrol', 'Ahmed Saleh');
+    const p = await addPayment(a.id, { amountFils: 300_000, method: 'cash', kind: 'prepayment' });
+    const ref = { source: 'payment' as const, id: p.id };
+    const was = (await trailPlan(ref, '2027-03-02'))!.mark;
+    expect((await trailPlan(ref, '2027-03-02'))!.mark).toBe(was);
+    await db.media.add({ id: 'cover2', ownerType: 'vehicle', ownerId: a.vehicleId, slot: 'cover', kind: 'photo', mime: 'image/jpeg', size: 4, sha256: 'c2', locked: false, createdAt: '2027-03-02T06:00:00Z' } as never);
+    expect((await trailPlan(ref, '2027-03-02'))!.mark).not.toBe(was);
   });
 });
 

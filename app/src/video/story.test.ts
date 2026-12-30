@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { few, fitWords, fold, leftWords, saidDiff, saidLeft, saidSum, sayDays, spokenLines, STEPS, timeline, type Story, type StoryStep } from './story';
+import { few, fitWords, fold, leftWords, LINES, nameParts, partLines, saidDiff, saidLeft, saidSum, sayDays, spokenLines, STEPS, timeline, type Story, type StoryStep } from './story';
 
 /* The owner's video: what is told (invented figures). */
 
@@ -83,8 +83,28 @@ describe('a long story is told in few steps', () => {
   it('several told as one say how many, how much, on what', () => {
     const [x] = fold([step({ fils: 10_000, what: 'Parts' }), step({ fils: 5000, what: 'Fuel', cashFils: 85_000 })], 1);
     expect([x.title, x.sub, x.say, x.cashFils]).toEqual(['2 payments', 'Parts, Fuel', '2 payments, 150 dirhams in all: parts and fuel.', 85_000]);
+    // each of them is shown: its own words, car, sum; the AI's name for it only with the book's figures
+    expect(partLines(x).map((l) => [l.title, l.kind, l.fils])).toEqual([['Parts', 'out', 10_000], ['Fuel', 'out', 5000]]);
+    const named = nameParts(x, (p) => ({ title: p.what === 'Parts' ? 'Oil pump' : 'Fuel for 99 cars' }));
+    expect(partLines(named).map((l) => l.title)).toEqual(['Oil pump', 'Fuel']);
+    expect([named.title, named.sub, named.say, named.fils, named.cashFils]).toEqual(['2 payments', 'Parts, Fuel', '2 payments, 150 dirhams in all: oil pump and fuel.', 15_000, 85_000]);
     const [m] = fold([step({ fils: 10_000 }), step({ kind: 'in', fils: 30_000, cashFils: 120_000 })], 1);
     expect([m.kind, m.fils, m.sub]).toEqual(['in', 20_000, 'In 300.00 · Out 100.00']);
+  });
+  it('the lines under a sum add up to it, however many; a count is one of them; no more words than a breath', () => {
+    for (let seed = 1; seed < 60; seed++) {
+      for (const s of fold(book(20 + seed * 4, seed), STEPS, 1)) {
+        if (!s.many) continue;
+        const lines = partLines(s);
+        expect(lines.length).toBeLessThanOrEqual(LINES);
+        expect(lines.reduce((n, l) => n + (l.kind === 'in' ? l.fils : -l.fils), 0)).toBe(s.kind === 'in' ? s.fils : -s.fils);
+        expect(s.many.parts.some((p) => p.many || p.docs.length)).toBe(false);
+      }
+    }
+    const count = step({ kind: 'count', fils: 99_500, diffFils: -500, cashFils: 99_500 });
+    expect(partLines(fold([step({ fils: 10_000 }), count], 1)[0]).map((l) => [l.title, l.kind, l.fils])).toEqual([['Parts', 'out', 10_000], ['Cash counted', 'out', 500]]);
+    const long = fold(['Suspension bushing front lower', 'Compressor clutch and gas', 'Cylinder head skimming', 'Oil'].map((what, i) => step({ what, fils: 9000 - i })), 1)[0];
+    expect(long.say).toBe('4 payments, 360 dirhams in all: suspension bushing front lower, compressor clutch and gas and more.');
   });
   it('a count short or over is not one more payment', () => {
     const count = step({ kind: 'count', fils: 99_500, diffFils: -500, cashFils: 99_500, what: 'Cash count', facts: '' });

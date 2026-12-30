@@ -1,4 +1,6 @@
-import { few, sum2, type Scene, type Story, type StoryIcon, type StoryStep } from './story';
+import { normalizePlate, PLATE_NAME } from '../domain/plates';
+import type { Plate } from '../domain/types';
+import { few, partLines, sum2, type Scene, type Story, type StoryCar, type StoryIcon, type StoryStep } from './story';
 
 /*
  * A frame of the owner's video at a moment — one picture for one time, nothing kept between frames. Upper part: the step told now (what,
@@ -58,6 +60,12 @@ function cut(c: Ctx, s: string, px: number, weight: number, width: number): stri
   let n = s.length;
   while (n > 1 && c.measureText(s.slice(0, n).trimEnd() + '…').width > width) n--;
   return s.slice(0, n).trimEnd() + '…';
+}
+
+/** As large as fits the width, not under `least`. */
+function fit(c: Ctx, s: string, px: number, least: number, weight: number, width: number): number {
+  c.font = font(px, weight);
+  return Math.max(least, Math.min(px, Math.floor((px * width) / Math.max(1, c.measureText(s).width))));
 }
 
 /** Lines of a width, no more than `max`; the last one cut. */
@@ -138,12 +146,132 @@ const colorOf = (s: StoryStep) => (s.kind === 'in' ? C.in : s.kind === 'out' ? C
 const bgOf = (s: StoryStep) => (s.kind === 'in' ? C.inBg : s.kind === 'out' ? C.outBg : C.plainBg);
 export const WAY: Record<StoryStep['way'], string> = { cash: 'Cash', card: 'By card', transfer: 'Bank transfer', cheque: 'By cheque', outside: 'Not from the cash box' };
 
+/* ---------- A car: its plate, its photo ---------- */
+
+const PLATE_FACE = '"Oswald Video", "Arial Narrow", sans-serif';
+const ARABIC = '"Geeza Pro", "Segoe UI", Tahoma, sans-serif';
+
+/** The number plate as the app draws it (ui `PlateText`: the layout of its emirate), `h` high, its left upper corner at x, y. Gives its width. */
+function plate(c: Ctx, of: Plate, x: number, y: number, h: number, draw = true): number {
+  const p = normalizePlate(of);
+  const e = PLATE_NAME[p.emirate] ? p.emirate : 'DXB';
+  const em = h / 1.3;
+  const edge = e === 'SHJ' ? em * 0.13 : Math.max(2, em * 0.06);
+  const pad = em * 0.42;
+  const gap = e === 'DXB' ? em * 0.4 : em * 0.3;
+  const mid = y + h / 2;
+  // Each piece: how wide it is; drawn with its middle on the plate's.
+  const word = (s: string, size: number, face: string, weight: number, color = '#101318') => {
+    c.font = `${weight} ${size}px ${face}`;
+    const w = c.measureText(s).width;
+    return { w, put: (at: number, cy = mid) => {
+      c.font = `${weight} ${size}px ${face}`;
+      const m = c.measureText(s);
+      c.fillStyle = color;
+      c.textAlign = 'left';
+      c.textBaseline = 'alphabetic';
+      c.fillText(s, at, cy + (m.actualBoundingBoxAscent - m.actualBoundingBoxDescent) / 2);
+    } };
+  };
+  const num = word(p.number, em, PLATE_FACE, 600);
+  const code = p.code ? word(p.code, e === 'DXB' ? em * 0.6 : e === 'AUH' ? em * 0.86 : em, PLATE_FACE, 600, e === 'AUH' ? '#FFFFFF' : undefined) : undefined;
+  const lat = word(PLATE_NAME[e].lat, em * (e === 'DXB' ? 0.35 : 0.28), FACE, 700);
+  const ar = word(PLATE_NAME[e].ar, em * 0.42, ARABIC, 700);
+  const nameW = Math.max(lat.w, ar.w);
+  const name = (at: number) => {
+    ar.put(at + (nameW - ar.w) / 2, mid - em * 0.2);
+    lat.put(at + (nameW - lat.w) / 2, mid + em * 0.27);
+  };
+  type Piece = { w: number; put: (at: number) => void };
+  let side: Piece[];
+  if (e === 'DXB') side = [{ w: Math.max(lat.w, code?.w ?? 0), put: (at) => (lat.put(at, code ? mid - em * 0.3 : mid), code?.put(at, mid + em * 0.2)) }];
+  else {
+    const box0 = em * 0.2;
+    const codes: Piece[] = !code ? [] : e === 'AUH' ? [{ w: code.w + box0 * 2 - pad, put: (at) => {
+      c.fillStyle = '#C8102E';
+      c.beginPath();
+      c.roundRect(at - pad + edge, y + edge, code.w + box0 * 2 - edge, h - edge * 2, [h * 0.1, 0, 0, h * 0.1]);
+      c.fill();
+      code.put(at - pad + box0 + edge / 2);
+    } }] : [code];
+    side = e === 'RAK' ? [{ w: nameW, put: name }, ...codes] : [...codes, { w: nameW, put: name }];
+  }
+  const pieces: Piece[] = [...side, num];
+  const w = pad * 2 + pieces.reduce((s, q) => s + q.w, 0) + gap * (pieces.length - 1);
+  if (!draw) return w;
+  box(c, x, y, w, h, h * 0.16, '#101318');
+  box(c, x + edge, y + edge, w - edge * 2, h - edge * 2, h * 0.12, '#FFFFFF');
+  let at = x + pad;
+  for (const q of pieces) {
+    q.put(at);
+    at += q.w + gap;
+  }
+  return w;
+}
+
+/** A line under a title: the plate, then words — the last of them go first when there is no room. */
+function plateLine(c: Ctx, car: StoryCar | undefined, words: (string | undefined)[], x: number, y: number, h: number, px: number, width: number, align: 'left' | 'center' = 'left') {
+  const gap = h * 0.36;
+  const pw = car?.plate ? plate(c, car.plate, 0, 0, h, false) : 0;
+  const room = width - (pw ? pw + gap : 0);
+  const list = words.filter((w): w is string => !!w);
+  c.font = font(px, 500);
+  while (list.length > 1 && c.measureText(list.join(' · ')).width > room) list.pop();
+  // (a sum is never cut in the middle: smaller letters, or not at all)
+  if (list.length === 1 && /^Part of/.test(list[0])) {
+    px = fit(c, list[0], px, Math.round(px * 0.7), 500, room);
+    c.font = font(px, 500);
+    if (c.measureText(list[0]).width > room) list.pop();
+  }
+  const said = list.length && room > px * 3 ? cut(c, list.join(' · '), px, 500, room) : '';
+  c.font = font(px, 500);
+  const full = pw + (pw && said ? gap : 0) + (said ? c.measureText(said).width : 0);
+  let at = align === 'center' ? x - full / 2 : x;
+  if (car?.plate) {
+    plate(c, car.plate, at, y, h);
+    at += pw + gap;
+  }
+  if (said) text(c, said, at, y + h / 2 + px * 0.36, px, C.dim, 500);
+}
+
+/** The photo of a car as a story shows it: a wide one over the step, a small one beside a line. Cut to their shape once (render.ts). */
+export const CAR = { w: W - PAD * 2, h: 580 };
+export const TILE = 240;
+export const heroKey = (src: string) => `car ${src}`;
+export const tileKey = (src: string) => `tile ${src}`;
+
+function photo(c: Ctx, img: Pic, x: number, y: number, w: number, h: number, r: number, near = 0) {
+  c.save();
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+  c.clip();
+  c.imageSmoothingQuality = 'high';
+  // (`near`: settles into its place as it appears — then stands still, sharp)
+  c.drawImage(img, x - w * near, y - h * near, w * (1 + near * 2), h * (1 + near * 2));
+  c.restore();
+  // (a dark car on a dark ground ends somewhere)
+  c.beginPath();
+  c.roundRect(x + 1, y + 1, w - 2, h - 2, r - 1);
+  c.strokeStyle = 'rgba(255,255,255,0.12)';
+  c.lineWidth = 2;
+  c.stroke();
+}
+
+/** What stands before a line: the car itself, else what kind of money it is. */
+function mark(c: Ctx, s: StoryStep, pics: Pictures, x: number, y: number, size: number) {
+  const img = s.car?.photo ? pics.get(tileKey(s.car.photo)) : undefined;
+  if (img) photo(c, img, x, y, size, size, size * 0.24);
+  else icon(c, s.icon, x + size / 2, y + size / 2, size, colorOf(s), bgOf(s));
+}
+
 /* ---------- Upper part ---------- */
 
-const TOP = 210;
+const TOP = 206;
 const PANEL = 1262;
 /** A step without a paper stands in the middle of its room. */
 const STAGE = 270;
+/** Where a car's photo begins. */
+const HERO = 192;
 
 /** Comes in from below, `at` seconds into the scene; goes with its scene. */
 function layer(c: Ctx, p: number, dy: number, draw: () => void) {
@@ -182,7 +310,7 @@ function inkEnd(img: Pic): number {
 }
 
 /** The room a paper is shown in. */
-export const PAPER = { w: W - PAD * 2 - 56, h: 1462 };
+export const PAPER = { w: W - PAD * 2 - 48, h: 1462 };
 
 function paper(c: Ctx, img: Pic, y: number, h: number, t: number, dur: number) {
   const iw = 'naturalWidth' in img ? img.naturalWidth : img.width;
@@ -196,10 +324,10 @@ function paper(c: Ctx, img: Pic, y: number, h: number, t: number, dur: number) {
   c.fillStyle = C.card;
   c.fillRect(x, y, w, h);
   // A wide one — whole; a tall one — as wide as it can be read, looked down from its head to its total.
-  const inner = 28;
+  const inner = 24;
   const whole = Math.min((w - inner * 2) / iw, (h - inner * 2) / ih);
   const wide = Math.min((w - inner * 2) / iw, (h * 2.1) / ih);
-  const k = Math.max(whole, Math.min(wide, (w * 0.82) / iw));
+  const k = Math.max(whole, Math.min(wide, (w * 0.94) / iw));
   const pw = iw * k;
   const ph = ih * k;
   const px = x + (w - pw) / 2;
@@ -222,37 +350,78 @@ function stepScene(c: Ctx, s: StoryStep, t: number, dur: number, pics: Pictures)
   const col = colorOf(s);
   const imgs = s.docs.map((d) => pics.get(d)).filter((x): x is Pic => !!x);
   const chip = [s.tag, s.way === 'outside' && s.kind === 'in' ? 'To the owner' : s.way !== 'cash' && s.kind !== 'count' ? WAY[s.way] : ''].filter(Boolean).join(' · ');
-  const drawChip = (x: number, y: number, align: 'left' | 'center') => {
-    c.font = font(32, 600);
-    const w = c.measureText(chip).width + 48;
+  const chipWidth = (words = chip, size = 32) => {
+    c.font = font(size, 600);
+    return c.measureText(words).width + 48;
+  };
+  const drawChip = (x: number, y: number, align: 'left' | 'center', words = chip, size = 32) => {
+    const w = chipWidth(words, size);
     const x0 = align === 'left' ? x : x - w / 2;
     box(c, x0, y, w, 60, 30, C.plainBg);
-    text(c, chip, x0 + 24, y + 41, 32, C.plain);
+    text(c, words, x0 + 24, y + 30 + size * 0.35, size, C.plain);
   };
+  if (s.many) return manyScene(c, s, t, dur, pics);
+  const hero = !imgs.length && s.car?.photo ? pics.get(heroKey(s.car.photo)) : undefined;
+  if (hero) {
+    // The car itself: what the money was for is seen before it is read.
+    layer(c, p(0), 40, () => {
+      photo(c, hero, PAD, HERO, CAR.w, CAR.h, 44, 0.025 * (1 - out3(span(t, 0, 0.9))));
+      const [cx, cy, size] = [W - PAD - 92, HERO + CAR.h - 6, 128];
+      c.beginPath();
+      c.arc(cx, cy, size / 2 + 10, 0, Math.PI * 2);
+      c.fillStyle = C.bg;
+      c.fill();
+      icon(c, s.icon, cx, cy, size, col, bgOf(s));
+    });
+    const y = HERO + CAR.h;
+    const width = W - PAD * 2 - 180;
+    const px = fit(c, s.title, 64, 42, 700, width);
+    layer(c, p(0.06), 40, () => text(c, cut(c, s.title, px, 700, width), PAD, y + 92, px, C.ink, 700));
+    layer(c, p(0.1), 40, () => plateLine(c, s.car, [s.car!.name, s.who], PAD, y + 122, 62, 38, W - PAD * 2));
+    const at = y + 334;
+    layer(c, p(0.16), 40, () => {
+      const w = money(c, s.fils, PAD - 4, at, 148, col, { sign: signOf(s) });
+      // (no room beside the sum — under it)
+      if (chip) PAD + w + 32 + chipWidth() > W - PAD ? drawChip(PAD, at + 34, 'left') : drawChip(PAD + w + 32, at - 80, 'left');
+    });
+    return { x: PAD + money(c, s.fils, 0, 0, 148, col, { sign: signOf(s), draw: false }) / 2, y: at, px: 148 };
+  }
   if (imgs.length) {
-    const left = PAD + 116 + 32;
+    const left = PAD + 136 + 30;
     const width = W - PAD - left;
-    layer(c, p(0), 40, () => icon(c, s.icon, PAD + 58, TOP + 72, 116, col, bgOf(s)));
+    layer(c, p(0), 40, () => mark(c, s, pics, PAD, TOP + 4, 136));
     layer(c, p(0.06), 40, () => {
-      text(c, cut(c, s.title, 54, 700, width), left, TOP + 62, 54, C.ink, 700);
+      const px = fit(c, s.title, 54, 44, 700, width);
+      text(c, cut(c, s.title, px, 700, width), left, TOP + (s.sub || s.car?.plate ? 56 : 90), px, C.ink, 700);
+      if (s.car?.plate) return plateLine(c, s.car, [s.car.name, s.who], left, TOP + 80, 54, 34, width);
       // Too long for its line — the shop goes first (it is on its paper), then the letters are smaller.
       const words = s.sub.split(' · ');
       c.font = font(36, 500);
       while (words.length > 2 && c.measureText(words.join(' · ')).width > width) words.pop();
       const sub = words.join(' · ');
-      const px = Math.max(30, Math.min(36, Math.floor((36 * width) / Math.max(1, c.measureText(sub).width))));
-      if (sub) text(c, cut(c, sub, px, 500, width), left, TOP + 118, px, C.dim, 500);
+      const size = Math.max(30, Math.min(36, Math.floor((36 * width) / Math.max(1, c.measureText(sub).width))));
+      if (sub) text(c, cut(c, sub, size, 500, width), left, TOP + 116, size, C.dim, 500);
     });
     const y = TOP + 268;
+    const wide = (px: number) => money(c, s.fils, 0, 0, px, col, { sign: signOf(s), draw: false });
+    let px = 118;
+    while (chip && px > 84 && wide(px) + 32 + chipWidth() > W - PAD * 2) px -= 2;
     layer(c, p(0.12), 40, () => {
-      const w = money(c, s.fils, PAD, y, 118, col, { sign: signOf(s) });
-      if (chip) drawChip(PAD + w + 32, y - 64, 'left');
+      const w = money(c, s.fils, PAD, y, px, col, { sign: signOf(s) });
+      if (!chip) return;
+      // (no room for all of it: the car is on its line anyway; then smaller letters — a sum is not cut)
+      const room = W - PAD * 2 - w - 32 - 48;
+      const said = chip.split(' · ');
+      while (said.length > 1 && chipWidth(said.join(' · '), 24) - 48 > room) said.splice(said.includes('This car') ? said.indexOf('This car') : said.length - 1, 1);
+      const words = said.join(' · ');
+      const size = fit(c, words, 32, 24, 600, room);
+      drawChip(PAD + w + 32, y - 64, 'left', cut(c, words, size, 600, room), size);
     });
     const top = TOP + 316;
     const each = dur / imgs.length;
     const n = Math.min(imgs.length - 1, Math.floor(t / each));
     layer(c, n ? span(t, n * each, 0.45) : p(0.35), 90, () => paper(c, imgs[n], top, PANEL - 40 - top, t - n * each, each));
-    return { x: PAD + money(c, s.fils, 0, 0, 118, col, { sign: signOf(s), draw: false }) / 2, y, px: 118 };
+    return { x: PAD + wide(px) / 2, y, px };
   }
   const mid = W / 2;
   layer(c, p(0), 50, () => icon(c, s.icon, mid, STAGE + 200, 208, col, bgOf(s)));
@@ -261,9 +430,11 @@ function stepScene(c: Ctx, s: StoryStep, t: number, dur: number, pics: Pictures)
   const y0 = STAGE + 412 + (lines.length - 1) * 82;
   // The car on its line, the person or the shop on theirs.
   const words = s.sub.split(' · ');
-  const subs = (words.length > 2 ? [words.slice(0, -1).join(' · '), words[words.length - 1]] : s.sub ? [s.sub] : []).map((l) => cut(c, l, 42, 500, W - PAD * 2 - 40));
-  if (subs.length) layer(c, p(0.1), 50, () => subs.forEach((l, i) => text(c, l, mid, y0 + 74 + i * 56, 42, C.dim, 500, 'center')));
-  const y = y0 + (subs.length ? 74 + (subs.length - 1) * 56 : 0) + 196;
+  const plated = !!s.car?.plate;
+  const subs = plated ? [''] : (words.length > 2 ? [words.slice(0, -1).join(' · '), words[words.length - 1]] : s.sub ? [s.sub] : []).map((l) => cut(c, l, 42, 500, W - PAD * 2 - 40));
+  if (plated) layer(c, p(0.1), 50, () => plateLine(c, s.car, [s.car!.name, s.who], mid, y0 + 34, 64, 40, W - PAD * 2, 'center'));
+  else if (subs.length) layer(c, p(0.1), 50, () => subs.forEach((l, i) => text(c, l, mid, y0 + 74 + i * 56, 42, C.dim, 500, 'center')));
+  const y = y0 + (plated ? 24 : 0) + (subs.length ? 74 + (subs.length - 1) * 56 : 0) + 196;
   layer(c, p(0.16), 50, () => {
     money(c, s.fils, mid, y, 152, col, { sign: signOf(s), align: 'center' });
     if (chip) drawChip(mid, y + 52, 'center');
@@ -275,27 +446,144 @@ function stepScene(c: Ctx, s: StoryStep, t: number, dur: number, pics: Pictures)
   return { x: mid, y, px: 152 };
 }
 
+/** Several told as one: their sum, and under it what it is made of — a line each, with what was left after it. */
+function manyScene(c: Ctx, s: StoryStep, t: number, dur: number, pics: Pictures): { x: number; y: number; px: number } {
+  const p = (at: number) => span(t, at, 0.5);
+  const col = colorOf(s);
+  const lines = partLines(s);
+  const n = lines.length;
+  const room = PANEL - 40 - (TOP + 236);
+  const rowH = Math.min(n > 7 ? 80 : n > 4 ? 142 : 158, (room - 24) / n);
+  const two = rowH > 84;
+  const listH = rowH * n + 24;
+  const top = TOP + 236 + Math.min(80, Math.max(0, room - listH) * 0.25);
+  // The sum on the left, what it is on the right of it.
+  const y = top - 62;
+  const sign = signOf(s);
+  const { inFils, outFils, parts } = s.many!;
+  const mixed = !!inFils && !!outFils;
+  const flows = (x: number, at: number, size: number, draw = true) => {
+    const a = money(c, inFils, x, at, size, C.in, { sign: '+', draw });
+    return a + size * 0.6 + money(c, outFils, x + a + size * 0.6, at, size, C.out, { sign: '−', draw });
+  };
+  // (paid one way, and no room to say it on each line — here)
+  const way = !two && s.way !== 'cash' && parts.every((q) => q.way === s.way) ? WAY[s.way] : '';
+  c.font = font(34, 700);
+  const titleW = c.measureText(s.title).width;
+  c.font = font(34, 500);
+  const beside = Math.max(titleW, c.measureText(way).width, mixed ? flows(0, 0, 34, false) : 0);
+  const wide = (size: number) => money(c, s.fils, 0, 0, size, col, { sign, draw: false });
+  let px = 128;
+  while (px > 84 && wide(px) + 36 + beside > W - PAD * 2) px -= 2;
+  const w = wide(px);
+  layer(c, p(0), 40, () => money(c, s.fils, PAD - 4, y, px, col, { sign }));
+  layer(c, p(0.06), 40, () => {
+    const x = PAD + w + 36;
+    const width = W - PAD - x;
+    const size = fit(c, s.title, 46, 34, 700, width);
+    text(c, cut(c, s.title, size, 700, width), x, y - (mixed || way ? 50 : 24), size, C.ink, 700);
+    if (mixed) flows(x, y - 2, Math.min(34, Math.floor((34 * width) / flows(0, 0, 34, false))));
+    else if (way) {
+      const q = fit(c, way, 34, 26, 500, width);
+      text(c, cut(c, way, q, 500, width), x, y - 2, q, C.dim, 500);
+    }
+  });
+  layer(c, p(0.12), 50, () => box(c, PAD, top, W - PAD * 2, listH, 40, C.card));
+  // What is left after it: under its sum, or — many of them — a column of its own.
+  const afterOf = (st: StoryStep | undefined) => (st?.cashFils === undefined ? '' : st.earlier ? `${sum2(st.earlier)} from earlier` : `${st.cashFils < 0 ? '−' : ''}${sum2(st.cashFils)} left`);
+  const sumsW = two ? 0 : Math.max(...lines.map((l) => money(c, l.fils, 0, 0, 34, C.ink, { sign: '−', draw: false })));
+  c.font = font(26, 500);
+  const aftersW = two ? 0 : Math.max(...lines.map((l) => c.measureText(afterOf(l.step)).width));
+  const each = Math.min(0.32, Math.max(0.08, (dur * 0.45) / n));
+  lines.forEach((l, i) =>
+    layer(c, p(0.28 + i * each), 26, () => {
+      const y0 = top + 12 + i * rowH;
+      const x = PAD + 26;
+      const right = W - PAD - 30;
+      if (i) {
+        c.fillStyle = C.line;
+        c.fillRect(x, y0 - 1, right - x, 2);
+      }
+      const tone = l.kind === 'in' ? C.in : C.out;
+      const st = l.step;
+      const size = two ? Math.round(Math.min(46, rowH * 0.36)) : 34;
+      const aw = money(c, l.fils, 0, 0, size, tone, { sign: l.kind === 'in' ? '+' : '−', draw: false });
+      const tile = two ? rowH - 34 : 44;
+      if (st) mark(c, st, pics, x, y0 + (rowH - tile) / 2, tile);
+      const left = x + (st ? tile + (two ? 24 : 18) : 0);
+      const width = right - aw - 28 - left;
+      const past = st && st.way !== 'cash' && st.kind !== 'count' ? WAY[st.way] : undefined;
+      if (!two) {
+        const base = y0 + rowH / 2 + 11;
+        money(c, l.fils, right, base, size, tone, { sign: l.kind === 'in' ? '+' : '−', align: 'right' });
+        // (the plate stays whatever the words are; no plate — the car's name)
+        const after = afterOf(st);
+        if (after) text(c, after, right - sumsW - 24, base - 1, 26, C.dim, 500, 'right');
+        const room = right - sumsW - (aftersW ? aftersW + 24 : 0) - 24 - left;
+        const pw = st?.car?.plate ? plate(c, st.car.plate, 0, 0, 40, false) + 16 : 0;
+        const tpx = fit(c, l.title, 32, 27, 600, room - pw);
+        const title = cut(c, l.title, tpx, 600, room - pw);
+        text(c, title, left, base, tpx, C.ink, 600);
+        const used = c.measureText(title).width + 16;
+        if (st?.car?.plate) plate(c, st.car.plate, left + used, y0 + (rowH - 40) / 2, 40);
+        else if (st && (st.car?.name || st.who) && room - used > 120) text(c, cut(c, (st.car?.name || st.who)!, 28, 500, room - used), left + used, base, 28, C.dim, 500);
+        return;
+      }
+      const small = Math.round(Math.max(27, rowH * 0.215));
+      const part = st?.tag?.match(/Part of [\d,.]+/)?.[0];
+      const sub = !!(st?.car || st?.who || past || part);
+      const after = afterOf(st);
+      const base = y0 + rowH * 0.42;
+      const low = y0 + rowH * 0.77;
+      money(c, l.fils, right, after ? base : y0 + rowH / 2 + size * 0.36, size, tone, { sign: l.kind === 'in' ? '+' : '−', align: 'right' });
+      let taken = aw;
+      if (after) {
+        c.font = font(small, 500);
+        taken = Math.max(aw, c.measureText(after).width);
+        text(c, after, right, low, small, C.dim, 500, 'right');
+      }
+      const tpx = fit(c, l.title, Math.round(Math.min(42, rowH * 0.33)), 30, 600, width);
+      text(c, cut(c, l.title, tpx, 600, width), left, sub ? base : y0 + rowH / 2 + tpx * 0.36, tpx, C.ink, 600);
+      const h = Math.round(small * 1.42);
+      if (sub) plateLine(c, st!.car, [part, past, st!.car?.name, st!.who], left, low - small * 0.36 - h / 2, h, small, right - taken - 28 - left);
+    }),
+  );
+  return { x: PAD + w / 2, y, px };
+}
+
 /** Whole from its first frame: that frame is the video's picture in the chat. */
-function introScene(c: Ctx, s: Story) {
+function introScene(c: Ctx, s: Story, pics: Pictures) {
   const mid = W / 2;
+  const hero = s.car?.photo ? pics.get(heroKey(s.car.photo)) : undefined;
+  if (hero) {
+    photo(c, hero, PAD, HERO, CAR.w, CAR.h, 44);
+    const y = HERO + CAR.h;
+    text(c, s.kicker, PAD, y + 82, 42, C.dim, 600);
+    const px = fit(c, s.head, 116, 72, 700, W - PAD * 2);
+    text(c, s.head, PAD - 2, y + 204, px, C.ink, 700);
+    plateLine(c, s.car, [s.car!.name, s.who], PAD, y + 246, 66, 40, W - PAD * 2);
+    text(c, s.date, PAD, y + 382, 42, C.dim, 500);
+    return;
+  }
   text(c, s.kicker, mid, TOP + 330, 44, C.dim, 600, 'center');
   c.font = font(148, 700);
   const px = Math.min(148, Math.floor((148 * (W - PAD * 2)) / Math.max(1, c.measureText(s.head).width)));
   text(c, s.head, mid, TOP + 490, px, C.ink, 700, 'center');
   text(c, s.date, mid, TOP + 580, 52, C.dim, 500, 'center');
-  if (s.sub) text(c, cut(c, s.sub, 42, 500, W - PAD * 2), mid, TOP + 656, 42, C.dim, 500, 'center');
+  if (s.car?.plate) plateLine(c, s.car, [s.car.name, s.who], mid, TOP + 622, 66, 42, W - PAD * 2, 'center');
+  else if (s.sub) text(c, cut(c, s.sub, 42, 500, W - PAD * 2), mid, TOP + 656, 42, C.dim, 500, 'center');
 }
 
 function outroScene(c: Ctx, s: Story, t: number, voice: number) {
   // The sum of the day, a line at a time, as the voice says it.
   const rows = s.sums.map((r) => ({ label: r.label, fils: r.fils, sign: r.tone === 'in' ? ('+' as const) : r.tone === 'out' ? ('−' as const) : undefined, color: r.tone === 'in' ? C.in : r.tone === 'out' ? C.out : C.ink }));
-  const line = rows.length > 4 ? 74 : 92;
+  const line = rows.length > 4 ? 70 : 82;
   const step = Math.min(0.9, (voice * 0.5) / (rows.length + 1));
   let y = TOP + 70;
   rows.forEach((r, i) =>
     layer(c, span(t, 0.2 + i * step, 0.5), 40, () => {
-      text(c, r.label, PAD, y + i * line, line > 80 ? 46 : 42, C.dim, 500);
-      money(c, r.fils, W - PAD, y + i * line, line > 80 ? 62 : 54, r.color, { sign: r.fils ? r.sign : undefined, align: 'right' });
+      text(c, r.label, PAD, y + i * line, line > 80 ? 44 : 40, C.dim, 500);
+      money(c, r.fils, W - PAD, y + i * line, line > 80 ? 60 : 52, r.color, { sign: r.fils ? r.sign : undefined, align: 'right' });
     }),
   );
   y += rows.length * line + (line > 80 ? 0 : 12);
@@ -305,28 +593,48 @@ function outroScene(c: Ctx, s: Story, t: number, voice: number) {
     text(c, s.leftLabel, PAD, y + 42, 52, C.ink, 700);
     money(c, s.endFils, W - PAD, y + 42, 84, C.ink, { align: 'right', dim: C.dim });
   });
-  y += 150;
+  y += 136;
   const from = 0.4 + (rows.length + 1) * step;
   for (const note of s.notes.slice(0, 2)) {
     const at = y;
-    layer(c, span(t, from, 0.5), 30, () => text(c, cut(c, note, 36, 500, W - PAD * 2), PAD, at, 36, C.dim, 500));
+    layer(c, span(t, from, 0.5), 30, () => {
+      const px = fit(c, note, 36, 26, 500, W - PAD * 2);
+      text(c, cut(c, note, px, 500, W - PAD * 2), PAD, at, px, C.dim, 500);
+    });
     y += 50;
   }
   if (s.notes.length) y -= 14;
-  const went = few(s.went, Math.floor((PANEL - 50 - y - 112) / 80));
-  if (went.length < Math.min(2, s.went.length)) return;
+  // (each by its name while they fit: «The rest» says nothing)
+  const space = PANEL - 34 - y - 96;
+  const cols = s.went.length > Math.floor(space / 66) ? 2 : 1;
+  const went = cols > 1 ? few(s.went, Math.max(2, 2 * Math.floor(space / 46))) : s.went;
   if (!went.length) return;
-  layer(c, span(t, from + 0.1, 0.5), 30, () => text(c, 'Where it went', PAD, y + 50, 44, C.ink, 700));
-  y += 112;
+  layer(c, span(t, from + 0.1, 0.5), 30, () => text(c, 'Where it went', PAD, y + 46, 42, C.ink, 700));
+  y += 96;
+  if (cols > 1) {
+    const rows = Math.ceil(went.length / 2);
+    const h = Math.min(62, space / rows);
+    const w = (W - PAD * 2 - 48) / 2;
+    went.forEach((g, i) =>
+      layer(c, span(t, from + 0.25 + i * 0.1, 0.5), 30, () => {
+        const x = PAD + Math.floor(i / rows) * (w + 48);
+        const at = y + (i % rows) * h + 24;
+        const sum = money(c, g.fils, x + w, at, 36, C.ink, { align: 'right', dim: C.dim });
+        text(c, cut(c, g.label, 32, 500, w - sum - 16), x, at, 32, C.plain, 500);
+      }),
+    );
+    return;
+  }
   const most = Math.max(...went.map((g) => g.fils), 1);
-  const room = Math.min(104, (PANEL - 50 - y) / went.length);
+  const room = Math.min(98, (PANEL - 34 - y) / went.length);
+  const tight = room < 80;
   went.forEach((g, i) =>
     layer(c, span(t, from + 0.25 + i * 0.12, 0.5), 30, () => {
       const at = y + i * room;
-      text(c, cut(c, g.label, 38, 500, 640), PAD, at + 28, 38, C.plain, 500);
-      money(c, g.fils, W - PAD, at + 28, 42, C.ink, { align: 'right', dim: C.dim });
-      box(c, PAD, at + 48, W - PAD * 2, 12, 6, C.plainBg);
-      box(c, PAD, at + 48, Math.max(12, (W - PAD * 2) * (g.fils / most) * out3(span(t, from + 0.35 + i * 0.12, 0.8))), 12, 6, C.out);
+      text(c, cut(c, g.label, 38, 500, 640), PAD, at + 24, tight ? 34 : 38, C.plain, 500);
+      money(c, g.fils, W - PAD, at + 24, tight ? 38 : 42, C.ink, { align: 'right', dim: C.dim });
+      box(c, PAD, at + (tight ? 38 : 46), W - PAD * 2, tight ? 8 : 12, 6, C.plainBg);
+      box(c, PAD, at + (tight ? 38 : 46), Math.max(12, (W - PAD * 2) * (g.fils / most) * out3(span(t, from + 0.35 + i * 0.12, 0.8))), tight ? 8 : 12, 6, C.out);
     }),
   );
 }
@@ -429,7 +737,13 @@ export function drawFrame(c: Ctx, s: Story, scenes: Scene[], total: number, t: n
   c.fillStyle = C.bg;
   c.fillRect(0, 0, W, H);
 
-  text(c, cut(c, s.garage, 34, 600, 560), PAD, 112, 34, C.dim, 600);
+  const k = scenes.findIndex((q) => t < q.at + q.dur);
+  const q = scenes[k < 0 ? scenes.length - 1 : k];
+  const date = (q.step !== undefined && s.steps[q.step].day) || s.date;
+  c.font = font(34, 500);
+  const name = Math.min(560, W - PAD * 2 - c.measureText(date).width - 24);
+  text(c, date, W - PAD, 112, 34, C.dim, 500, 'right');
+  text(c, cut(c, s.garage, 34, 600, name), PAD, 112, 34, C.dim, 600);
   // How far the story is: a part a scene.
   const gap = 8;
   const each = (W - PAD * 2 - gap * (scenes.length - 1)) / scenes.length;
@@ -442,9 +756,6 @@ export function drawFrame(c: Ctx, s: Story, scenes: Scene[], total: number, t: n
 
   cashPanel(c, s, scenes, t);
 
-  const k = scenes.findIndex((q) => t < q.at + q.dur);
-  const q = scenes[k < 0 ? scenes.length - 1 : k];
-  text(c, (q.step !== undefined && s.steps[q.step].day) || s.date, W - PAD, 112, 34, C.dim, 500, 'right');
   const local = t - q.at;
   c.save();
   if (q.kind !== 'outro') {
@@ -452,7 +763,7 @@ export function drawFrame(c: Ctx, s: Story, scenes: Scene[], total: number, t: n
     c.globalAlpha = 1 - gone;
     c.translate(0, -30 * gone);
   }
-  if (q.kind === 'intro') introScene(c, s);
+  if (q.kind === 'intro') introScene(c, s, pics);
   else if (q.kind === 'outro') outroScene(c, s, local, total - q.at - 2.6);
   else {
     const st = s.steps[q.step!];

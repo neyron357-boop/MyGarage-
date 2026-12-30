@@ -99,9 +99,12 @@ const fuel = `<html><body style="margin:0;width:620px;height:900px;background:#f
     await page.waitForTimeout(800);
     const info = await page.evaluate(
       async ({ story, words, voice }) => {
-        const { fitWords, spokenLines } = await import('/src/video/story.ts');
+        const { fitWords, nameParts, spokenLines } = await import('/src/video/story.ts');
         const { reelOf } = await import('/src/video/render.ts');
-        const s = { ...story, steps: story.steps.map((x, i) => (!x.facts ? x : fitWords(x, words[story.steps.slice(0, i).filter((y) => y.facts).length]))) };
+        // (asked as services/ownerVideo.ts asks: the steps, then those told together)
+        const asked = [...story.steps, ...story.steps.flatMap((x) => x.many?.parts ?? [])].filter((x) => x.facts);
+        const of = (x) => words[asked.indexOf(x)];
+        const s = { ...story, steps: story.steps.map((x) => nameParts(fitWords(x, of(x)), of)) };
         const lines = spokenLines(s);
         const { clipsOf } = await import('/src/video/sound.ts');
         const { silent } = await import('/src/video/render.ts');
@@ -112,12 +115,13 @@ const fuel = `<html><body style="margin:0;width:620px;height:900px;background:#f
         if (parts.some((p) => !p)) throw new Error('not cut: ' + parts.map((p) => !!p));
         const clips = parts.flat();
         window.__reel = await reelOf(s, clips);
-        return { lines, total: window.__reel.total, scenes: window.__reel.scenes, titles: s.steps.map((x) => x.title), own: s.steps.map((x, i) => x.say === story.steps[i].say) };
+        return { ask: asked.map((x) => x.facts), lines, total: window.__reel.total, scenes: window.__reel.scenes, titles: s.steps.map((x) => x.title), own: s.steps.map((x, i) => x.say === story.steps[i].say) };
       },
       { story, words, voice },
     );
     console.log(info.lines.map((l, i) => `${info.scenes[i].at.toFixed(1)}s  ${l}`).join('\n'));
     fs.writeFileSync(path.join(OUT, 'lines.json'), JSON.stringify({ lines: info.lines }));
+    fs.writeFileSync(path.join(OUT, 'ask.json'), JSON.stringify({ steps: info.ask }));
     console.log('titles:', info.titles.join(' | '), '\ntotal', info.total.toFixed(1), 's; the program’s own words at', info.own.map((o, i) => (o ? i + 1 : '')).filter(Boolean).join(','));
     if (what === 'stills') {
       const at = process.argv[3] ? process.argv[3].split(',').map(Number) : info.scenes.map((s) => s.at + Math.min(s.dur - 0.3, s.landAt - s.at + 1.3));

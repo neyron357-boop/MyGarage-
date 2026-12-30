@@ -134,13 +134,13 @@ export const pictureOrder = (a: Media, b: Media) =>
   a.id.localeCompare(b.id);
 
 /** A file the PDF takes in as it is (JPEG or PNG — the photos and signatures the app keeps), as a picture's address. */
-async function asPicture(b: Blob): Promise<string | undefined> {
+export async function asPicture(b: Blob): Promise<string | undefined> {
   const h = new Uint8Array(await b.slice(0, 4).arrayBuffer());
   const mime = h[0] === 0xff && h[1] === 0xd8 && h[2] === 0xff ? 'image/jpeg' : h[0] === 0x89 && h[1] === 0x50 && h[2] === 0x4e && h[3] === 0x47 ? 'image/png' : undefined;
   return mime ? `data:${mime};base64,${await blobBase64(b)}` : undefined;
 }
 
-const within = <T>(ms: number, p: Promise<T>) => Promise.race([p, new Promise<undefined>((ok) => setTimeout(() => ok(undefined), ms))]);
+export const within = <T>(ms: number, p: Promise<T>) => Promise.race([p, new Promise<undefined>((ok) => setTimeout(() => ok(undefined), ms))]);
 
 /**
  * A photo at the size it is kept — what the owner zooms into: a paper — its scan (straight and white, as the app shows it; «Фото»
