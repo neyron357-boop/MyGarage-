@@ -12,8 +12,10 @@ import { boardShown, firstScreen, start } from './check/start';
 import type { Screens } from './go';
 import { Amount } from './screens/Amount';
 import { Board } from './screens/Board';
+import { Connect } from './screens/Connect';
 import { More } from './screens/More';
 import { Parts } from './screens/Parts';
+import { Server } from './screens/Server';
 import { Soon } from './screens/Soon';
 import { useColors } from './ui/theme';
 
@@ -71,6 +73,8 @@ export function Root() {
           <Stack.Screen name="Tabs" component={Tabs} options={{ headerShown: false }} />
           <Stack.Screen name="More" component={More} options={{ title: t('nav.more') }} />
           <Stack.Screen name="Parts" component={Parts} options={{ title: 'UI' }} />
+          <Stack.Screen name="Server" component={Server} options={{ title: t('sync.title') }} />
+          <Stack.Screen name="Connect" component={Connect} options={sheet} />
           <Stack.Screen name="Amount" component={Amount} options={sheet} />
         </Stack.Navigator>
       </NavigationContainer>

@@ -27,7 +27,11 @@ put('createImageBitmap', openPicture);
 g.URL.createObjectURL = blobUrl;
 g.URL.revokeObjectURL = forgetUrl;
 
-// Without `subtle`: the app has its own SHA-256 for that, and Dexie would look at it for a Promise of the system's.
+// By it the shared logic knows an iPhone: it does not look for the garage's server on this very device (sync/engine.ts `findNearServer`).
+Object.defineProperty(g.navigator, 'userAgent', { value: 'MyGarage (iPhone)', configurable: true });
+
+// Without `subtle`: the app has its own SHA-256 for that, and Dexie would look at it for a Promise of the system's. The server's new address
+// is therefore not looked for on its relay yet (sync/relay.ts, portion 3б).
 put('crypto', { getRandomValues, randomUUID });
 
 if (typeof g.addEventListener !== 'function') Object.assign(g, earsOf());

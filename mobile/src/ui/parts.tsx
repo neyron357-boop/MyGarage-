@@ -1,7 +1,7 @@
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Phase } from '../../../app/src/domain/flow';
 import { formatAed, parseAed } from '../../../app/src/domain/money';
@@ -150,6 +150,17 @@ export function Row({ icon, title, value, last, danger, right, onPress }: { icon
   );
 }
 
+/** A line typed in: its name small over it. */
+export function Field({ label, ...input }: { label: string } & TextInputProps) {
+  const c = useColors();
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={[type.second, { color: c.label2, marginLeft: PAD }]}>{label}</Text>
+      <TextInput accessibilityLabel={label} placeholderTextColor={c.label3} selectionColor={c.ink} {...input} style={[type.body, s.field, { backgroundColor: c.fill, color: c.label }]} />
+    </View>
+  );
+}
+
 /** An amount typed in: whole fils out, `undefined` while it is no amount (the web app's `MoneyInput`, the same rules of `parseAed`). */
 export function MoneyField({ label, value, onChange, big, autoFocus }: { label: string; value: number | undefined; onChange: (fils: number | undefined) => void; big?: boolean; autoFocus?: boolean }) {
   const c = useColors();
@@ -195,6 +206,7 @@ const s = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', paddingLeft: PAD, gap: 12 },
   square: { width: 30, height: 30, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   rowText: { flex: 1, minHeight: 52, flexDirection: 'row', alignItems: 'center', gap: 8, paddingRight: PAD },
+  field: { height: 52, borderRadius: 14, paddingHorizontal: PAD },
   money: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 52, borderRadius: 14, paddingHorizontal: PAD },
   moneyBig: { fontSize: 44, fontWeight: '700', minWidth: 60, textAlign: 'center' },
 });

@@ -1,5 +1,6 @@
 # The iPhone app (mobile/) built for the simulator, started and photographed. Nothing is signed, published or sent anywhere, no secrets:
-# the first start checks the database in real Hermes and expo-sqlite (mobile/src/check), the next ones show the invented demo data.
+# the first start checks the database in real Hermes and expo-sqlite (mobile/src/check), the next ones show the invented demo data, the last
+# ones sync with a server started here from server/ (mobile/ci/server.mjs) — never with the workshop's.
 name: iphone-sim
 
 on:

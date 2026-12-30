@@ -16,7 +16,7 @@ docs="$(xcrun simctl get_app_container "$udid" "$id" data)/Documents"
 
 failed() {
   echo "::error::$1"
-  cat "$docs/error.json" "$docs/check.json" 2>/dev/null || true
+  cat "$docs/error.json" "$docs/check.json" "$docs/server.json" "$docs/server-after.json" 2>/dev/null || true
   xcrun simctl io "$udid" screenshot "$out/failed.png" || true
   xcrun simctl spawn "$udid" log show --last 5m --style compact --predicate 'process == "MyGarage"' 2>/dev/null | grep -iE "error|fault|exception|javascript" | tail -60 || true
   find ~/Library/Logs/DiagnosticReports -name 'MyGarage*' -mmin -15 -exec head -c 6000 {} \; 2>/dev/null || true
@@ -58,6 +58,31 @@ shot parts "Parts"
 shot parts-dark "Parts" dark
 shot sheet "Parts Amount"
 shot more "More"
+shot connect "More Connect"
+shot connect-dark "More Connect" dark
+
+echo; echo "── the garage's server: one started here, with invented data; its codes stay between it and the app"
+port=8797
+node ci/server.mjs "$(mktemp -d)" $port > /dev/null &
+trap "kill $! 2> /dev/null || true" EXIT
+xcrun simctl terminate "$udid" "$id" 2> /dev/null || true
+rm -f "$docs/open.txt"
+echo $port > "$docs/server.txt"
+xcrun simctl launch "$udid" "$id" > /dev/null
+waits server.json '"done": true' 420
+cat "$docs/server.json"; cp "$docs/server.json" "$out/"
+grep -q '"ok": true' "$docs/server.json" || failed "the check with the server did not pass"
+# The app closed, the other device changes a job; started again, the app takes it by itself.
+xcrun simctl terminate "$udid" "$id"
+node -e '
+  const k = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).about.left.one;
+  fetch(`http://127.0.0.1:${process.argv[2]}/edit`, { method: "POST", body: JSON.stringify({ t: "orders", k, set: { mileageKm: 555 } }) }).then((r) => process.exit(r.ok ? 0 : 1));' "$docs/server.json" $((port + 2))
+shot server "More Server"
+waits server-after.json '"ok"' 60
+cat "$docs/server-after.json"; cp "$docs/server-after.json" "$out/"
+grep -q '"ok": true' "$docs/server-after.json" || failed "after the restart"
+shot server-dark "More Server" dark
+shot address "More Server Connect"
 
 # The pictures once more, small, in the log: for whoever reads the run through the API alone, where the store of artifacts is out of reach.
 for f in "$out"/*.png; do
