@@ -62,6 +62,8 @@ export function Root() {
     );
   const base = c.dark ? DarkTheme : DefaultTheme;
   const first = firstScreen();
+  // (its colour under the home bar too: iOS's own is black in the dark)
+  const ownSheet = { ...sheet, contentStyle: { backgroundColor: c.group } };
   return (
     <SafeAreaProvider>
       <StatusBar style="auto" />
@@ -74,8 +76,8 @@ export function Root() {
           <Stack.Screen name="More" component={More} options={{ title: t('nav.more') }} />
           <Stack.Screen name="Parts" component={Parts} options={{ title: 'UI' }} />
           <Stack.Screen name="Server" component={Server} options={{ title: t('sync.title') }} />
-          <Stack.Screen name="Connect" component={Connect} options={sheet} />
-          <Stack.Screen name="Amount" component={Amount} options={sheet} />
+          <Stack.Screen name="Connect" component={Connect} options={ownSheet} />
+          <Stack.Screen name="Amount" component={Amount} options={ownSheet} />
         </Stack.Navigator>
       </NavigationContainer>
     </SafeAreaProvider>

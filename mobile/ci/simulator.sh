@@ -57,6 +57,7 @@ shot board-dark "" dark
 shot parts "Parts"
 shot parts-dark "Parts" dark
 shot sheet "Parts Amount"
+shot sheet-dark "Parts Amount" dark
 shot more "More"
 shot connect "More Connect"
 shot connect-dark "More Connect" dark
