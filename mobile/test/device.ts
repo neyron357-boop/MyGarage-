@@ -87,6 +87,8 @@ const does: Record<string, (a: any) => unknown> = {
     pending: syncState().pending ?? 0,
     lastAt: syncState().lastAt,
     error: syncState().lastError,
+    cursor: syncState().cursor,
+    refill: !!syncState().refill,
     refused,
     asked: [...asked],
     orders: Object.fromEntries((await db.orders.toArray()).map((o) => [o.id, [o.number, o.mileageKm]])),

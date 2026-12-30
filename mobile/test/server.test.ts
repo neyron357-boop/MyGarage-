@@ -262,4 +262,11 @@ it('the check of the simulator (src/check/serverCheck.ts) passes here too', asyn
   const r = await p.do('check', { port: g.port, jobs: 40 });
   expect(r.failed).toEqual([]);
   expect(r.passed).toBe(13);
+  // The battery gone after it: nothing is taken anew from the start, all is there.
+  await p.powerOff();
+  await p.open();
+  const l = await p.look();
+  expect([l.refill, l.cursor >= r.about.left.cursor]).toEqual([false, true]);
+  await p.sees('all of it', (x) => x.lastAt !== l.lastAt && !x.busy);
+  expect((await p.look()).counts).toMatchObject(r.about.left.counts);
 }, 240_000);

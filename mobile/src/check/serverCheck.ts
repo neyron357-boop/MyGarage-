@@ -70,6 +70,8 @@ export async function serverCheck(port: number, jobs: number, save: (r: object) 
   // What the garage has: jobs made here by the app's own services, sent by the other device as its own.
   const { rows, orders } = await makeHistory(jobs + 1);
   await garage('pair');
+  // (every garage has its settings: a paired app without them takes its database for lost and begins anew — services/sync/lost.ts)
+  rows.set('settings', await db.settings.toArray());
   let records = 0;
   for (const [t, list] of rows)
     for (let i = 0; i < list.length; i += 1000) {
