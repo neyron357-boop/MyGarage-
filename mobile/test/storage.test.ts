@@ -67,3 +67,17 @@ it('no room: the first write says so, a later one is kept, read, and written whe
   });
   expect(() => s.setItem('clock', '3')).toThrow('full');
 });
+
+it('a key that may not be in the file yet waits: read from here, written when it may', async () => {
+  const file = kept();
+  let ready = false;
+  const s = calmStorage(file, (k) => k !== 'state' || ready);
+  s.setItem('state', '1');
+  s.setItem('other', 'x');
+  await task();
+  expect([s.getItem('state'), file.m.get('state'), file.m.get('other')]).toEqual(['1', undefined, 'x']);
+  ready = true;
+  s.setItem('other', 'y');
+  await task();
+  expect([file.m.get('state'), file.m.get('other')]).toEqual(['1', 'y']);
+});

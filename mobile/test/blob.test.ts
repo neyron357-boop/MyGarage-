@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
@@ -70,4 +70,72 @@ test('a photo is read from the database when asked for, and outlives its record'
   expect(await (await ask(st().get(1))).b.text()).toBe('second');
   db.close();
   sql.close();
+});
+
+test('a video in the database: read by parts, outlives its record for who holds it, then gives its room back', async () => {
+  dirs.push(mkdtempSync(join(tmpdir(), 'mg-video-')));
+  const file = join(dirs[0], 'video.db');
+  const sql = openNodeSqlite(file);
+  let read = 0;
+  const counted = { ...sql, prepare: (text: string) => {
+    const st = sql.prepare(text);
+    return text.startsWith('SELECT bytes') ? { ...st, all: (p: never[]) => { const rows = st.all(p); read += rows.reduce((n, [b]) => n + (b as Uint8Array).length, 0); return rows; } } : st;
+  } };
+  const ask = (r: any) => new Promise<any>((ok, no) => ((r.onsuccess = () => ok(r.result)), (r.onerror = () => no(r.error))));
+  const open = async (s: typeof sql) => {
+    const idb = new IdbFactory(s, { blobs: appBlobs }) as any;
+    const o = idb.open('x', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('m', { keyPath: 'id' });
+    return { idb, db: await ask(o) };
+  };
+  const { idb, db } = await open(counted);
+  const write = async (fn: (s: any) => void) => {
+    const tx = db.transaction('m', 'readwrite');
+    fn(tx.objectStore('m'));
+    await new Promise((ok) => (tx.oncomplete = ok));
+  };
+  const MB = 1024 * 1024;
+  const bytes = new Uint8Array(9 * MB + 77).map((_, i) => (i * 2654435761) >>> 11);
+  await write((s) => s.put({ id: 1, blob: new AppBlob([bytes], { type: 'video/mp4' }) }));
+  const { blob } = await ask(db.transaction('m').objectStore('m').get(1));
+  expect([blob.size, read]).toEqual([bytes.length, 0]);
+  for (const [a, b] of [[0, 10], [MB - 3, MB + 3], [3 * MB, 5 * MB], [9 * MB, bytes.length], [bytes.length, bytes.length], [2 * MB + 5, 2 * MB + 5]]) {
+    read = 0;
+    expect(Buffer.compare(await blob.slice(a, b).bytes(), bytes.subarray(a, b))).toBe(0);
+    expect(read).toBeLessThanOrEqual(b - a + 2 * MB);
+  }
+  expect(await blob.slice(MB, 4 * MB).slice(MB - 1, MB + 1).bytes()).toEqual(bytes.slice(2 * MB - 1, 2 * MB + 1));
+
+  // Sent, it leaves the record — not through the phone's memory, though its Blob is held still.
+  read = 0;
+  await write((s) => s.put({ id: 1 }));
+  expect(read).toBe(0);
+  expect(Buffer.compare(await blob.bytes(), bytes)).toBe(0);
+  // A rollback brings the record back, bytes and all.
+  await write((s) => s.put({ id: 2, blob: new AppBlob([bytes]) }));
+  const second = (await ask(db.transaction('m').objectStore('m').get(2))).blob;
+  const tx = db.transaction('m', 'readwrite');
+  const gone = tx.objectStore('m').delete(2);
+  await new Promise((ok) => ((tx.onabort = ok), (gone.onsuccess = () => tx.abort())));
+  await write((s) => s.put({ id: 3 }));
+  expect(Buffer.compare(await second.bytes(), bytes)).toBe(0);
+  expect(idb.settle()).toBe(true);
+  expect(statSync(file).size).toBeGreaterThan(18 * MB);
+  db.close();
+  sql.close();
+
+  const again = openNodeSqlite(file);
+  const { idb: idb2, db: db2 } = await open(again);
+  expect(Buffer.compare(await (await ask(db2.transaction('m').objectStore('m').get(2))).blob.bytes(), bytes)).toBe(0);
+  const del = db2.transaction('m', 'readwrite');
+  del.objectStore('m').delete(2);
+  await new Promise((ok) => (del.oncomplete = ok));
+  const last = db2.transaction('m', 'readwrite');
+  last.objectStore('m').put({ id: 4 });
+  await new Promise((ok) => (last.oncomplete = ok));
+  expect(idb2.settle()).toBe(true);
+  // (the second may be held still: the first is gone for sure, its room with it)
+  expect(statSync(file).size).toBeLessThan(11 * MB);
+  db2.close();
+  again.close();
 });

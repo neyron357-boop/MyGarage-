@@ -1,13 +1,17 @@
 import { reloadAppAsync } from 'expo';
+import { Image } from 'react-native';
 import i18n from '../../../app/src/i18n';
 import { db } from '../../../app/src/db/db';
 import { loadDemoData } from '../../../app/src/services/demo';
+import { sha256Hex } from '../../../app/src/services/media';
 import { syncConfig } from '../../../app/src/services/sync/config';
 import type { Screens } from '../go';
+import { demoPhoto } from '../platform/demoPhotos';
+import { encodeJpegs, openPicture } from '../platform/jpegEncode';
 import { openBase, startServer } from '../server';
 import { afterRestart, checkFile, CHECKING, dbCheck, report } from './dbCheck';
 import { onlyLocal, refused } from './onlyLocal';
-import { afterServer, serverCheck } from './serverCheck';
+import { afterServer, serverCheck, type Eyes } from './serverCheck';
 
 const began = performance.now();
 let about: Record<string, unknown> = {};
@@ -43,12 +47,28 @@ export async function start(): Promise<string> {
   return 'ready';
 }
 
+/** A picture as big as a camera's, made by iOS of the drawn one; how a file is looked at. */
+const eyes: Eyes = {
+  photo: async () => {
+    const small = await openPicture(await demoPhoto('front', ''));
+    const [big] = await encodeJpegs(small, [{ w: 2880, h: 2160, q: 0.95 }]);
+    return big;
+  },
+  sha: async (b) => sha256Hex(b),
+  shows: (url) => new Promise((ok, no) => Image.getSize(url, (w, h) => ok([w, h]), no)),
+  size: async (b) => {
+    const p = await openPicture(b);
+    p.close();
+    return [p.width, p.height];
+  },
+};
+
 /** CI has a server of its own beside the simulator (ci/server.mjs) and says its port in `server.txt`: the check; the start after it — what came of it. */
 async function withServer() {
   if (!checkFile('server.txt').exists) return;
-  if (!checkFile('server.json').exists) return serverCheck(Number(checkFile('server.txt').textSync()), 400, (r) => report('server.json', r));
+  if (!checkFile('server.json').exists) return serverCheck(Number(checkFile('server.txt').textSync()), 400, (r) => report('server.json', r), eyes);
   const { left } = JSON.parse(checkFile('server.json').textSync()).about;
-  const e = await afterServer(left).then(() => null, (x) => String(x));
+  const e = await afterServer(left, eyes.sha).then(() => null, (x) => String(x));
   report('server-after.json', { ok: !e && !refused.length, e, refused });
 }
 

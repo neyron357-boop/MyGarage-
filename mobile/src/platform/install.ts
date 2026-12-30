@@ -9,7 +9,7 @@ import { AppBlob, AppFile, AppFileReader, appBlobs } from './blob';
 import { earsOf, PlainEvent } from './events';
 import { blobUrl, emptyBlobFiles, forgetUrl } from './files';
 import { openPicture } from './jpegEncode';
-import { calmStorage } from './storage';
+import { calmStorage, SYNC_STATE } from './storage';
 
 /*
  * What the app's shared logic (app/src) finds on a web page and React Native has not — thin stand-ins, put in place before that logic
@@ -18,7 +18,18 @@ import { calmStorage } from './storage';
 const g = globalThis as Record<string, any>;
 const put = (name: string, value: unknown) => Object.defineProperty(g, name, { value, configurable: true, writable: true, enumerable: true });
 
-put('localStorage', calmStorage(g.localStorage));
+/**
+ * How far the syncing is goes to the file only after what it speaks of is on the disk itself: the two are files apart, and with the power gone
+ * the database could lose its last seconds while the cursor stood past them — the server would never give those records again. Do not weaken.
+ */
+const onDisk = () => {
+  try {
+    return garageIdb.settle();
+  } catch {
+    return false;
+  }
+};
+put('localStorage', calmStorage(g.localStorage, (key) => key !== SYNC_STATE || onDisk()));
 put('Blob', AppBlob);
 put('File', AppFile);
 put('FileReader', AppFileReader);
@@ -30,8 +41,7 @@ g.URL.revokeObjectURL = forgetUrl;
 // By it the shared logic knows an iPhone: it does not look for the garage's server on this very device (sync/engine.ts `findNearServer`).
 Object.defineProperty(g.navigator, 'userAgent', { value: 'MyGarage (iPhone)', configurable: true });
 
-// Without `subtle`: the app has its own SHA-256 for that, and Dexie would look at it for a Promise of the system's. The server's new address
-// is therefore not looked for on its relay yet (sync/relay.ts, portion 3б).
+// Without `subtle`: Dexie, loading, would take a Promise of the system's from it. It comes right after (crypto.ts).
 put('crypto', { getRandomValues, randomUUID });
 
 if (typeof g.addEventListener !== 'function') Object.assign(g, earsOf());
@@ -65,6 +75,6 @@ const line = g.nativeRuntimeScheduler;
 export const nextTask: ((fn: () => void) => void) | undefined = line ? (fn) => void line.unstable_scheduleCallback(line.unstable_NormalPriority ?? NORMAL, fn) : undefined;
 
 const FILE = 'garage.db';
-export const newFactory = (file: string) => new IdbFactory(openExpoSqlite(openDatabaseSync(file)), { blobs: appBlobs, nextTask });
+export const newFactory = (file: string) => new IdbFactory(openExpoSqlite((o) => openDatabaseSync(file, o)), { blobs: appBlobs, nextTask });
 export const garageIdb = newFactory(FILE);
 install(garageIdb);

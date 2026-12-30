@@ -272,7 +272,8 @@ async function pullRecords(cfg: SyncConfig): Promise<number> {
   for (;;) {
     // After a loss (v1.133.1, lost.ts) this device's own records too: they are nowhere else.
     const refill = !!syncState().refill;
-    const res = await callJson<{ changes: Change[]; cursor: number; more: boolean; main?: MainDevice | null; mediaKey?: string; relay?: { url: string } }>(cfg, `/api/sync/pull?since=${cursor}&limit=1000${refill ? '&own=1' : ''}`, { timeout: 90_000 });
+    const own = refill || !!syncState().own;
+    const res = await callJson<{ changes: Change[]; cursor: number; more: boolean; main?: MainDevice | null; mediaKey?: string; relay?: { url: string } }>(cfg, `/api/sync/pull?since=${cursor}&limit=1000${own ? '&own=1' : ''}`, { timeout: 90_000 });
     // Started again from the beginning while this was asked: its answer is of the base before.
     if (syncState().cursor !== cursor) {
       cursor = syncState().cursor;
@@ -297,7 +298,7 @@ async function pullRecords(cfg: SyncConfig): Promise<number> {
     if (photos.length) arrived?.(photos.map((c) => ({ id: c.k, card: isCover(String(c.d!.slot ?? '')) })));
     n += res.changes.length;
     cursor = res.cursor;
-    setSyncState(refill && !res.more ? { cursor, refill: false } : { cursor });
+    setSyncState(own && !res.more ? { cursor, own: undefined, ...(refill ? { refill: false } : {}) } : { cursor });
     if (!res.more) return n;
   }
 }

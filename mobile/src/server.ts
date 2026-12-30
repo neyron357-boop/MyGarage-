@@ -1,7 +1,7 @@
 import type { TFunction } from 'i18next';
 import { ensureSeed } from '../../app/src/services/seed';
 import { SyncError } from '../../app/src/services/sync/api';
-import { refilled, syncConfig, syncState } from '../../app/src/services/sync/config';
+import { refilled, setSyncState, syncConfig, syncState } from '../../app/src/services/sync/config';
 import { finishPairing, pairDevice, startSync, type Pairing } from '../../app/src/services/sync/engine';
 import { keepBaseOpen, watchBaseLost } from '../../app/src/services/sync/lost';
 
@@ -52,6 +52,8 @@ export async function openBase(lang: 'ru' | 'en', reload: () => void): Promise<v
 /** Behind the first screen: syncing by itself from now on, paired already or later. */
 export async function startServer(lang: 'ru' | 'en'): Promise<void> {
   keepBaseOpen();
+  // The power gone, the database may have lost its last records, sent already: the server has them, and gives them once more.
+  if (syncConfig() && syncState().initialDone) setSyncState({ own: true });
   startSync();
   if (!syncState().refill) return;
   await refilled();

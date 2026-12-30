@@ -1,4 +1,4 @@
-import type { SqlDatabase, SqlValue } from './sql';
+import { SETTLE, SETTLE_SETUP, settled, type SqlDatabase, type SqlValue } from './sql';
 
 /** What is used of `expo-sqlite` (58): given by its `openDatabaseSync(name)`. Named here so that nothing else depends on the package. */
 export interface ExpoSqlite {
@@ -13,10 +13,13 @@ interface ExpoStatement {
 }
 
 /**
- * SQLite of the iPhone: `openExpoSqlite(openDatabaseSync('garage.db'))`. Its strings are read as C strings, up to the first U+0000 —
+ * SQLite of the iPhone: `openExpoSqlite((o) => openDatabaseSync('garage.db', o))` — `o` asks for the second connection (`settle`). Its strings are read as C strings, up to the first U+0000 —
  * neither the keys (keys.ts) nor JSON ever hold one. The statements stay prepared: they are to be finalized before the file is closed.
  */
-export function openExpoSqlite(db: ExpoSqlite): SqlDatabase {
+export function openExpoSqlite(open: (o?: { useNewConnection: boolean }) => ExpoSqlite): SqlDatabase {
+  const db = open();
+  let beside: ExpoSqlite | undefined;
+  let ask: ExpoStatement | undefined;
   const made: ExpoStatement[] = [];
   return {
     exec: (sql) => db.execSync(sql),
@@ -28,7 +31,17 @@ export function openExpoSqlite(db: ExpoSqlite): SqlDatabase {
         all: (params) => st.executeForRawResultSync(params).getAllSync() as SqlValue[][],
       };
     },
+    settle() {
+      if (!ask) {
+        beside = open({ useNewConnection: true });
+        beside.execSync(SETTLE_SETUP);
+        ask = beside.prepareSync(SETTLE);
+      }
+      return settled((ask.executeForRawResultSync([]).getAllSync() as SqlValue[][])[0].map(Number));
+    },
     close() {
+      ask?.finalizeSync();
+      beside?.closeSync();
       for (const st of made.splice(0)) st.finalizeSync();
       db.closeSync();
     },

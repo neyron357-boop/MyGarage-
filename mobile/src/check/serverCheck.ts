@@ -1,7 +1,8 @@
 import { db } from '../../../app/src/db/db';
 import { STAMP } from '../../../app/src/db/syncHooks';
-import { addMedia } from '../../../app/src/services/media';
-import { changeServerAddress, finishPairing, forgetSync, listenForTests } from '../../../app/src/services/sync/engine';
+import { addMedia, mediaBlob, mediaSrc } from '../../../app/src/services/media';
+import { base64, type AppBlob } from '../platform/blob';
+import { changeServerAddress, findServer, finishPairing, forgetSync, listenForTests } from '../../../app/src/services/sync/engine';
 import { syncConfig, syncState } from '../../../app/src/services/sync/config';
 import { connect } from '../server';
 import { makeHistory, wholeJob } from './history';
@@ -11,7 +12,14 @@ import { asked, refused } from './onlyLocal';
  * The app and the garage's server: another device, a server that goes away and comes back, a wrong code, the same app connected again. The
  * server and the other device are ci/server.mjs on this computer; `startServer` runs, as in the app: nothing here asks for a sync.
  */
-type Order = 'start' | 'stop' | 'code' | 'pair' | 'send' | 'edit' | 'get' | 'counts' | 'file';
+type Order = 'start' | 'stop' | 'code' | 'pair' | 'send' | 'edit' | 'get' | 'counts' | 'file' | 'photo' | 'road' | 'move' | 'forge' | 'relay';
+/** What a computer has not: a real picture, and eyes for it (`shows` — a picture's address as the screen loads it, its size). */
+export interface Eyes {
+  photo(): Promise<Blob>;
+  sha(b: Blob): Promise<string>;
+  shows?(url: string): Promise<[number, number]>;
+  size?(b: Blob): Promise<[number, number]>;
+}
 export const garageAt = (port: number) => async (what: Order, body: unknown = {}) => {
   const r = await fetch(`http://localhost:${port + 2}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const out = await r.json();
@@ -36,7 +44,7 @@ const LOOK = ['orders', 'customers', 'vehicles', 'items', 'events', 'invoices', 
 const here = async () => Object.fromEntries(await Promise.all(LOOK.map(async (t) => [t, await db.table(t).count()])));
 const mileage = async (id: string) => (await db.orders.get(id))?.mileageKm;
 
-export async function serverCheck(port: number, jobs: number, save: (r: object) => void) {
+export async function serverCheck(port: number, jobs: number, save: (r: object) => void, eyes: Eyes) {
   const garage = garageAt(port);
   const url = `http://localhost:${port}`;
   const there = async () => {
@@ -134,22 +142,93 @@ export async function serverCheck(port: number, jobs: number, save: (r: object) 
     await garage('edit', { t: 'orders', k: two, set: { mileageKm: 444 } });
     ms['с другого устройства, спрашивая'] = await until('its change', async () => (await mileage(two)) === 444, 15_000);
   });
+  const row = async (id: string) => (await db.mediaBlobs.get(id))!;
+  const sent = (id: string, ms = 60_000) => until('its file sent', async () => (await row(id)).up === 1, ms);
+  const theirs = async (id: string, variant: string) => (await garage('file', { id, variant })).sha;
+  let photo = '';
+  const take = async (more: object = {}) => addMedia({ ownerType: 'order', ownerId: one, slot: 'front', file: await eyes.photo(), ...more });
+  await test('фото отсюда — на другом устройстве, байт в байт; здесь место свободно, открывается с сервера', async () => {
+    const t = performance.now();
+    const m = await take();
+    photo = m.id;
+    const was = await row(m.id);
+    if (!was.blob || was.blob.size < 48 * 1024) throw new Error(`too small to leave the phone: ${was.blob?.size}`);
+    await sent(m.id);
+    ms['фото ушло'] = Math.round(performance.now() - t);
+    const now = await row(m.id);
+    same([!!now.blob, !!now.card], [false, true]);
+    same([await theirs(m.id, 'blob'), await theirs(m.id, 'card')], [m.sha256, await eyes.sha(now.card!)]);
+    if (now.thumb) same(await theirs(m.id, 'thumb'), await eyes.sha(now.thumb));
+    await until('its record', async () => (await garage('get', { t: 'media', k: m.id })).row?.sha256 === m.sha256);
+    same(await eyes.sha((await mediaBlob(m.id))!), m.sha256, 'from the server');
+    const src = (await mediaSrc(m.id))!;
+    same([src.startsWith('http://localhost'), src.includes(syncConfig()!.token)], [true, false], 'its address');
+    if (eyes.size) about.photo = { bytes: was.blob.size, photo: await eyes.size(was.blob), card: await eyes.size(now.card!), thumb: await eyes.size(now.thumb!), shown: await eyes.shows!(src) };
+  });
+  await test('без связи фото остаётся здесь, пока не дошло', async () => {
+    await garage('stop');
+    const m = await take();
+    await until('tried', async () => (syncState().pending ?? 0) > 0);
+    await new Promise((r) => setTimeout(r, 5000));
+    const still = await row(m.id);
+    same([still.up, await eyes.sha(still.blob!), await eyes.sha((await mediaBlob(m.id))!)], [0, m.sha256, m.sha256]);
+    await garage('start');
+    await sent(m.id);
+    same([!!(await row(m.id)).blob, await theirs(m.id, 'blob')], [false, m.sha256]);
+  });
+  await test('чужое фото: превью и карточка приходят сами, оригинал — когда открыт', async () => {
+    const [blob, card, thumb] = [await eyes.photo(), await eyes.photo(), await eyes.photo()];
+    const text = async (b: Blob) => base64((b as unknown as AppBlob).bytesNow());
+    const { id } = await garage('photo', { orderId: two, files: { blob: await text(blob), card: await text(card), thumb: await text(thumb) } });
+    ms['чужое фото здесь'] = await until('its preview and card', async () => (await db.mediaBlobs.get(id))?.thumb && (await row(id)).card, 20_000);
+    const got = await row(id);
+    same([await eyes.sha(got.thumb!), await eyes.sha(got.card!), !!got.blob], [await eyes.sha(thumb), await eyes.sha(card), false]);
+    same([(await db.media.get(id))?.sha256, await eyes.sha((await mediaBlob(id))!)], [await eyes.sha(blob), await eyes.sha(blob)]);
+  });
+  await test('большой файл — частями через рвущуюся связь, байт в байт, не с начала', async () => {
+    const size = 24 * 1024 * 1024 + 12345;
+    const bytes = new Uint8Array(size);
+    for (let i = 0; i < size; i += 4) bytes[i] = (i * 31) >> 7;
+    await changeServerAddress(`http://localhost:${port + 4}`);
+    await garage('road', { every: 3 * 1024 * 1024 });
+    const t = performance.now();
+    const m = await take({ kind: 'video', file: new Blob([bytes], { type: 'video/mp4' }), slot: 'note' });
+    await sent(m.id, 240_000);
+    ms['24 МБ через обрывы'] = Math.round(performance.now() - t);
+    const way = await garage('road');
+    await garage('road', { every: 0 });
+    about.road = way;
+    if (way.cuts < 3 || way.up > size * 2) throw new Error(`the road: ${JSON.stringify(way)}`);
+    same([!!(await row(m.id)).blob, (await garage('file', { id: m.id, variant: 'blob' })).size, await theirs(m.id, 'blob')], [false, size, m.sha256]);
+    same(await eyes.sha((await mediaBlob(m.id))!), m.sha256, 'from the server');
+    await changeServerAddress(url);
+  });
+  await test('подделанный адрес не принят, новый найден сам', async () => {
+    await garage('stop');
+    await garage('forge');
+    same([await findServer(true), syncConfig()!.url], [false, url]);
+    const { strangers } = await garage('relay');
+    // The one sealed with this device's own key is asked — and does not know the device; the others are never even asked.
+    if (!strangers) throw new Error('the relay was not read');
+    same(refused, [], 'asked');
+    const { url: next } = await garage('move');
+    ms['новый адрес найден'] = await until('the new address', () => syncConfig()!.url === next, 60_000);
+    await until('«На связи»', () => syncState().live);
+    await garage('edit', { t: 'orders', k: two, set: { mileageKm: 777 } });
+    await until('its change', async () => (await mileage(two)) === 777, 15_000);
+  });
   await test('ни одного обращения к чужому адресу', async () => same(refused, []));
-  about.left = { one, counts: await here() };
-  // Portion 3б, looked at only: does a photo's file go as it is.
-  try {
-    const { demoPhoto } = await import('../platform/demoPhotos');
-    const { id } = await addMedia({ ownerType: 'order', ownerId: one, slot: 'front', file: await demoPhoto('front', '') });
-    await until('its files', async () => (await garage('file', { id, variant: 'blob' })).status === 200, 20_000);
-    about.photo = 'sent';
-  } catch (e: any) {
-    about.photo = `${e?.name} ${e?.message}`.slice(0, 300);
-  }
+  about.left = { one, counts: await here(), photo, cursor: syncState().cursor };
   said(true);
 }
 
 /** The next start: what the other device changed while the app was closed (ci/simulator.sh), and everything still here. */
-export async function afterServer(left: { one: string; counts: object }) {
+export async function afterServer(left: { one: string; counts: object; photo?: string; cursor?: number }, sha: Eyes['sha']) {
+  // (kept, though it waits for the database to be on the disk)
+  same(syncState().cursor >= left.cursor!, true, 'the cursor of the last run');
   await until('changed while closed', async () => (await mileage(left.one)) === 555, 30_000);
-  same(await here(), left.counts);
+  await until('all of it', async () => JSON.stringify(await here()) === JSON.stringify(left.counts), 15_000);
+  // A photo that left the phone before the restart: opened from the server, at its new address.
+  const m = (await db.media.get(left.photo!))!;
+  same([!!(await db.mediaBlobs.get(m.id))?.blob, await sha((await mediaBlob(m.id))!)], [false, m.sha256]);
 }

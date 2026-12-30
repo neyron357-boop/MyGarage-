@@ -1,21 +1,30 @@
 import { spawn } from 'node:child_process';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
+import net from 'node:net';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { channelOf, sealAddress } from '../../server/src/relay.mjs';
+import { DIRS } from '../../server/src/store.mjs';
 
 /*
  * A garage's server for the checks — never the workshop's: the code of server/ as it is, in an empty folder, on this computer only, leaving
- * its address nowhere (RELAY_URL) and without a tunnel. And the garage's other device, invented: it pairs, sends and takes by plain HTTP.
- *   node ci/server.mjs <empty folder> <port>     the API on <port>, the computer's page on +1, the orders of the check (below) on +2
+ * its address nowhere but in the stand-in of its relay here (RELAY_URL) and without a tunnel. And the garage's other device, invented: it
+ * pairs, sends and takes by plain HTTP.
+ *   node ci/server.mjs <empty folder> <port>     the API on <port>, the computer's page on +1, the orders of the check (below) on +2, the
+ *   relay on +3, a bad road to the API on +4, the API's other address on +5, somebody else's server on +6
  */
 const [dir, first] = [process.argv[2], Number(process.argv[3])];
+const local = (n) => `http://localhost:${first + n}`;
 const main = path.join(path.dirname(fileURLToPath(import.meta.url)), '../../server/src/main.mjs');
-const api = `http://127.0.0.1:${first}`;
+let port = first;
+let api = `http://127.0.0.1:${port}`;
 let child;
 
 async function start() {
   // Nothing of this process's own settings goes with it (a key, an address).
-  const env = { PATH: process.env.PATH, DATA_DIR: dir, HOST: '127.0.0.1', PORT: String(first), ADMIN_PORT: String(first + 1), RELAY_URL: '', TUNNEL_EXE: '', PUBLIC_URL: '' };
+  const env = { PATH: process.env.PATH, DATA_DIR: dir, HOST: '127.0.0.1', PORT: String(port), ADMIN_PORT: String(first + 1), RELAY_URL: local(3), TUNNEL_EXE: '', PUBLIC_URL: local(port - first) };
   child = spawn(process.execPath, [main], { env, stdio: 'ignore' });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`${api}/api/health`).then((r) => r.ok, () => false)) return;
@@ -48,6 +57,44 @@ async function take() {
 }
 const send = async (changes) => (await call('/api/sync/push', { changes }), keep(changes));
 
+/** In place of ntfy: what is left under a topic, given back as ntfy does. */
+const left = new Map();
+let relayAsked = 0;
+const leave = (topic, message) => left.set(topic, [...(left.get(topic) ?? []), message]);
+createServer(async (req, res) => {
+  const [, topic, what] = req.url.split('?')[0].split('/');
+  let body = '';
+  for await (const c of req) body += c;
+  if (req.method === 'POST') return leave(topic, body), res.end('{}');
+  if (what !== 'json') return res.writeHead(404).end();
+  relayAsked++;
+  res.end((left.get(topic) ?? []).map((message, i) => `${JSON.stringify({ id: String(i), event: 'message', topic, message })}\n`).join(''));
+}).listen(first + 3, '127.0.0.1');
+
+/** A road to the API that breaks each time `every` more bytes went up it. */
+const road = { up: 0, cuts: 0, every: 0 };
+net.createServer((a) => {
+  let mine = 0;
+  const b = net.connect(port, '127.0.0.1');
+  const end = () => (a.destroy(), b.destroy());
+  a.on('data', (d) => {
+    road.up += d.length;
+    mine += d.length;
+    if (road.every && mine > road.every) {
+      road.cuts++;
+      return end();
+    }
+    if (!b.write(d)) (a.pause(), b.once('drain', () => a.resume()));
+  });
+  b.on('data', (d) => a.write(d));
+  for (const s of [a, b]) s.on('error', end).on('close', end);
+}).listen(first + 4, '127.0.0.1');
+
+/** Not this garage's server: it knows no key. */
+let strangers = 0;
+createServer((req, res) => (strangers++, req.resume(), res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"unknown"}'))).listen(first + 6, '127.0.0.1');
+
+const sha = (b) => createHash('sha256').update(b).digest('hex');
 const orders = {
   start,
   stop,
@@ -59,7 +106,52 @@ const orders = {
   edit: async ({ t, k, set }) => (await take(), send([{ t, k, d: { ...other.has.get(`${t} ${k}`), ...set } }])),
   get: async ({ t, k }) => (await take(), { row: other.has.get(`${t} ${k}`) ?? null }),
   counts: async () => (await call('/api/status')).byTable,
-  file: async ({ id, variant }) => ({ status: (await fetch(`${api}/api/media/${id}/${variant}`, { headers: { Authorization: `Bearer ${other.token}` } })).status }),
+  /** A file as the other device gets it. */
+  file: async ({ id, variant }) => {
+    const r = await fetch(`${api}/api/media/${id}/${variant}`, { headers: { Authorization: `Bearer ${other.token}` } });
+    const b = Buffer.from(await r.arrayBuffer());
+    return { status: r.status, ...(r.ok ? { size: b.length, sha: sha(b), type: r.headers.get('content-type') } : {}) };
+  },
+  /** A photo taken on it: its files first, then its record, as the app does. */
+  photo: async ({ orderId, files }) => {
+    const id = randomUUID();
+    for (const [variant, text] of Object.entries(files)) {
+      const body = Buffer.from(text, 'base64');
+      const r = await fetch(`${api}/api/media/${id}/${variant}`, { method: 'PUT', headers: { Authorization: `Bearer ${other.token}`, 'Content-Type': 'image/jpeg', 'X-Size': String(body.length) }, body });
+      if (!r.ok) throw new Error(`${variant}: ${r.status}`);
+    }
+    const blob = Buffer.from(files.blob, 'base64');
+    await send([{ t: 'media', k: id, d: { id, ownerType: 'order', ownerId: orderId, slot: 'front', kind: 'photo', mime: 'image/jpeg', size: blob.length, sha256: sha(blob), locked: false, createdAt: new Date().toISOString() } }]);
+    return { id };
+  },
+  road: async ({ every }) => (every === undefined ? { ...road } : Object.assign(road, { up: 0, cuts: 0, every })),
+  /** Started again, the server has another address; the one before leads nowhere. */
+  move: async () => {
+    await stop();
+    port = port === first ? first + 5 : first;
+    api = `http://127.0.0.1:${port}`;
+    await start();
+    return { url: local(port - first) };
+  },
+  /** What somebody without the devices' keys could leave on the relay, newer than all; and what only a thief of the keys' prints could: a stranger's address. */
+  forge: async () => {
+    const db = new DatabaseSync(path.join(dir, DIRS.service, 'garage.db'), { readOnly: true });
+    const prints = db.prepare('SELECT token_hash FROM devices WHERE revoked = 0').all().map((d) => d.token_hash);
+    db.close();
+    const later = Date.now() + 60_000;
+    for (const print of prints) {
+      const { topic, key } = channelOf(print);
+      const real = sealAddress(key, topic, 'https://changed.example', later);
+      const at = real.length - 30;
+      leave(topic, 'not sealed at all https://plain.example');
+      leave(topic, sealAddress(randomBytes(32).toString('base64url'), topic, 'https://other-key.example', later));
+      leave(topic, sealAddress(key, 'another-topic', 'https://other-topic.example', later));
+      leave(topic, real.slice(0, at) + (real[at] === 'A' ? 'B' : 'A') + real.slice(at + 1));
+      leave(topic, sealAddress(key, topic, local(6), Date.now()));
+    }
+    return { devices: prints.length };
+  },
+  relay: () => ({ asked: relayAsked, strangers }),
 };
 await start();
 createServer(async (req, res) => {

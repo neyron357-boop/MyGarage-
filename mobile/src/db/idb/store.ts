@@ -8,7 +8,8 @@ import type { SqlDatabase, SqlStatement, SqlValue } from './sql';
  *   · `idb_db`, `idb_store`, `idb_index` — what there is;
  *   · `s<id>` — the records of a store: `k` the key as text (keys.ts), `v` the value as text (clone.ts), `b` the ids of its bytes;
  *   · `x<id>` — an index: `i` the key of the index, `k` the primary key;
- *   · `idb_blob` — bytes. A record owns its own; they never change under an id.
+ *   · `idb_blob` — bytes, in pieces (`n`). A record owns its own; they never change under an id;
+ *   · `idb_left` — bytes whose record is gone while a Blob may still ask for them (`dropBytes`).
  */
 export interface IndexInfo {
   id: number;
@@ -41,7 +42,9 @@ export type Dir = 'next' | 'nextunique' | 'prev' | 'prevunique';
 /** A record read: the key of the index (of a store — the key itself), the primary key, the value and the ids of its bytes. */
 export type Row = [i: string, k: string, v: string, b: string | null];
 
-const LAYOUT = 1;
+const LAYOUT = 2;
+/** Bytes lie in pieces: a part of a video goes to the server without the whole of it read (SQLite reads a value whole). */
+const PIECE = 1024 * 1024;
 /** A number of a made key above which there are no more (as the standard has it). */
 const LAST_KEY = 2 ** 53;
 
@@ -55,6 +58,9 @@ export class Store {
   private known = new WeakMap<object, number>();
   /** Bytes a Blob will ask for later, by their id: thrown away with their record, they are read for it first (`BlobPort.make`). */
   private lent = new Map<number, WeakRef<{ bytes?: Uint8Array }>>();
+  /** Long bytes gone with their record and still asked for by a Blob: they stay in the file until it is let go (`sweep`). */
+  private left = new Map<number, WeakRef<object>>();
+  private freed = false;
   /** Goes up with every change: what a cursor read ahead is good only while this stands. */
   writes = 0;
 
@@ -63,19 +69,24 @@ export class Store {
     readonly blobs: BlobPort = standardBlobs,
   ) {
     // WAL with NORMAL: the app killed loses nothing; the power gone may take the last transactions, never the file.
-    sql.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-16000;');
     const layout = Number(this.all('PRAGMA user_version')[0][0]);
+    // The file gives back the room of what is taken out (`tidy`): this can be said only before anything is in it.
+    if (!layout) sql.exec('PRAGMA auto_vacuum=INCREMENTAL');
+    sql.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA checkpoint_fullfsync=1; PRAGMA temp_store=MEMORY; PRAGMA cache_size=-16000;');
     if (layout > LAYOUT) throw domError('VersionError', `The file of the database is of a newer layout (${layout}).`);
-    if (layout < LAYOUT)
+    if (layout && layout < LAYOUT) throw domError('VersionError', `The file of the database is of an older layout (${layout}): no app was ever given out with it.`);
+    if (!layout)
       sql.exec(`BEGIN;
         CREATE TABLE idb_db(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, version INTEGER NOT NULL);
         CREATE TABLE idb_store(id INTEGER PRIMARY KEY, db INTEGER NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, auto INTEGER NOT NULL, next INTEGER NOT NULL);
         CREATE TABLE idb_index(id INTEGER PRIMARY KEY, store INTEGER NOT NULL, name TEXT NOT NULL, path TEXT NOT NULL, uniq INTEGER NOT NULL, multi INTEGER NOT NULL);
-        CREATE TABLE idb_blob(id INTEGER PRIMARY KEY, bytes BLOB);
+        CREATE TABLE idb_blob(id INTEGER NOT NULL, n INTEGER NOT NULL, bytes BLOB, PRIMARY KEY(id, n));
+        CREATE TABLE idb_left(id INTEGER PRIMARY KEY);
         PRAGMA user_version=${LAYOUT};
         COMMIT;`);
     this.nextId = Number(this.all('SELECT max((SELECT ifnull(max(id),0) FROM idb_db),(SELECT ifnull(max(id),0) FROM idb_store),(SELECT ifnull(max(id),0) FROM idb_index))')[0][0]) + 1;
     this.nextBlob = Number(this.all('SELECT ifnull(max(id),0) FROM idb_blob')[0][0]) + 1;
+    this.sweep(true);
   }
 
   private st(text: string): SqlStatement {
@@ -163,11 +174,20 @@ export class Store {
 
   // ── Values ───────────────────────────────────────────────────────────────
 
-  private bytes(id: number): Uint8Array {
-    const row = this.all('SELECT bytes FROM idb_blob WHERE id=?', [id])[0];
-    if (!row) throw domError('NotReadableError', 'The bytes went with their record.');
+  private bytes(id: number, from = 0, to = Infinity): Uint8Array {
+    const first = Math.floor(from / PIECE);
+    const last = to === Infinity ? LAST_KEY : Math.max(first, Math.ceil(to / PIECE) - 1);
+    const rows = this.all('SELECT bytes FROM idb_blob WHERE id=? AND n BETWEEN ? AND ? ORDER BY n', [id, first, last]);
+    if (!rows.length) throw domError('NotReadableError', 'The bytes went with their record.');
     // No bytes at all may come back as NULL: so expo-sqlite writes an empty buffer.
-    return (row[0] as Uint8Array | null) ?? new Uint8Array(0);
+    const list = rows.map(([b]) => (b as Uint8Array | null) ?? new Uint8Array(0));
+    let whole = list[0];
+    if (list.length > 1) {
+      whole = new Uint8Array(list.reduce((n, b) => n + b.length, 0));
+      let at = 0;
+      for (const b of list) (whole.set(b, at), (at += b.length));
+    }
+    return from || to !== Infinity ? whole.subarray(from - first * PIECE, to - first * PIECE) : whole;
   }
 
   /** The value for its keys alone: a Blob stands without its bytes (its size and type may be keys); a buffer may be a key itself. */
@@ -186,8 +206,9 @@ export class Store {
         if (landing) return landing;
         const id = list[i];
         const hold = this.lent.get(id)?.deref() ?? {};
-        let now: Uint8Array | null = null;
-        const b = this.blobs.make(() => (now = hold.bytes ?? this.bytes(id)), about);
+        let now = false;
+        const load = (from?: number, to?: number) => ((now = true), hold.bytes ? hold.bytes.subarray(from ?? 0, to) : this.bytes(id, from, to));
+        const b = this.blobs.make(load, about);
         if (!now) this.lent.set(id, new WeakRef(hold));
         this.known.set(b, id);
         return b;
@@ -233,7 +254,8 @@ export class Store {
   }
 
   saveBytes(id: number, bytes: Uint8Array) {
-    this.run('INSERT INTO idb_blob(id, bytes) VALUES(?,?)', [id, bytes]);
+    if (bytes.length <= PIECE) return this.run('INSERT INTO idb_blob(id, n, bytes) VALUES(?,0,?)', [id, bytes]);
+    for (let n = 0; n * PIECE < bytes.length; n++) this.run('INSERT INTO idb_blob(id, n, bytes) VALUES(?,?,?)', [id, n, bytes.slice(n * PIECE, (n + 1) * PIECE)]);
   }
 
   /** Bytes thrown away before they came in (`landing`) must not come in after. */
@@ -241,10 +263,40 @@ export class Store {
     for (const id of ids) {
       this.landing.delete(id);
       const hold = this.lent.get(id)?.deref();
-      if (hold && !hold.bytes) hold.bytes = this.bytes(id);
       this.lent.delete(id);
+      const long = this.all('SELECT 1 FROM idb_blob WHERE id=? AND n=1', [id]).length > 0;
+      if (hold && !hold.bytes) {
+        if (long) {
+          // Never a video into memory only because somebody still holds its Blob (sent to the server, it leaves the phone just so).
+          this.run('INSERT OR IGNORE INTO idb_left(id) VALUES(?)', [id]);
+          this.left.set(id, new WeakRef(hold));
+          continue;
+        }
+        hold.bytes = this.bytes(id);
+      }
       this.run('DELETE FROM idb_blob WHERE id=?', [id]);
+      if (long) this.freed = true;
     }
+  }
+
+  /** The bytes left for a Blob nobody holds any more go (`first` — those of the app's last run). The table is asked, not `left`: a rollback brings a record back. */
+  sweep(first = false) {
+    if (!first && !this.left.size) return;
+    for (const [n] of this.all('SELECT id FROM idb_left')) {
+      const id = Number(n);
+      if (this.left.get(id)?.deref()) continue;
+      this.left.delete(id);
+      this.run('DELETE FROM idb_blob WHERE id=?', [id]);
+      this.run('DELETE FROM idb_left WHERE id=?', [id]);
+      this.freed = true;
+    }
+  }
+
+  /** After a commit: the room of long bytes thrown away goes back to the phone. */
+  tidy() {
+    if (!this.freed) return;
+    this.freed = false;
+    this.sql.exec('PRAGMA incremental_vacuum');
   }
 
   remove(s: StoreInfo, indexes: IndexInfo[], range: TextRange) {

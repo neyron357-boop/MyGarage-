@@ -14,5 +14,16 @@ export interface SqlStatement {
 export interface SqlDatabase {
   exec(sql: string): void;
   prepare(sql: string): SqlStatement;
+  /** What is committed is on the disk itself, whatever becomes of the power (true) — or it could not be made so now. */
+  settle(): boolean;
   close(): void;
 }
+
+/*
+ * `settle` for both drivers: WAL's own copy into the file, asked over a second connection — it goes beside an open transaction of the first
+ * and never waits. `checkpoint_fullfsync`: iOS's plain `fsync` leaves the bytes in the disk's own memory.
+ */
+export const SETTLE_SETUP = 'PRAGMA checkpoint_fullfsync=1;';
+export const SETTLE = 'PRAGMA wal_checkpoint(PASSIVE)';
+/** Its answer — busy, pages in the log, pages of them in the file: all of them are (−1: no log here, nothing waits). */
+export const settled = ([busy, log, done]: number[]): boolean => !busy && log === done;

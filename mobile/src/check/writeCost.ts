@@ -35,6 +35,7 @@ function metered(sql: SqlDatabase, o: IdbOptions) {
         const st = sql.prepare(text);
         return { run: (p) => count(text, () => st.run(p)), all: (p) => count(text, () => st.all(p)) };
       },
+      settle: () => sql.settle(),
       close: () => sql.close(),
     },
     { ...o, nextTask: o.nextTask && ((fn) => (spent.tasks++, o.nextTask!(fn))) },

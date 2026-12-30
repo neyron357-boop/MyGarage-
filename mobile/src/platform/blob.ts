@@ -11,7 +11,7 @@ const viewOf = (p: ArrayBuffer | ArrayBufferView) => (ArrayBuffer.isView(p) ? ne
 export class AppBlob {
   readonly size: number;
   readonly type: string;
-  /** @internal */ _read: () => Uint8Array;
+  /** @internal */ _read: (from: number, to: number) => Uint8Array;
 
   constructor(parts: Iterable<Part> = [], o: { type?: string } = {}) {
     const all = [...parts].map((p) => (p instanceof AppBlob ? p.bytesNow() : typeof p === 'string' ? new TextEncoder().encode(p) : viewOf(p)));
@@ -21,32 +21,34 @@ export class AppBlob {
     for (const a of all) (whole.set(a, at), (at += a.length));
     this.size = whole.length;
     this.type = (o.type ?? '').toLowerCase();
-    this._read = () => whole;
+    this._read = (from, to) => whole.subarray(from, to);
   }
 
   /** Bytes read when they are asked for. */
-  static later(read: () => Uint8Array, size: number, type: string): AppBlob {
+  static later(read: (from: number, to: number) => Uint8Array, size: number, type: string): AppBlob {
     const b = new AppBlob([], { type });
     return Object.assign(b, { size, _read: read });
   }
 
   /** @internal — not to be changed: it may be the Blob's own memory. */
   bytesNow(): Uint8Array {
-    return this._read();
+    return this._read(0, this.size);
   }
   async bytes(): Promise<Uint8Array> {
-    return this._read().slice();
+    return this.bytesNow().slice();
   }
   async arrayBuffer(): Promise<ArrayBuffer> {
-    return this._read().slice().buffer as ArrayBuffer;
+    return this.bytesNow().slice().buffer as ArrayBuffer;
   }
   async text(): Promise<string> {
-    return new TextDecoder().decode(this._read());
+    return new TextDecoder().decode(this.bytesNow());
   }
   slice(from = 0, to = this.size, type = ''): AppBlob {
     const at = (n: number) => (n < 0 ? Math.max(0, this.size + n) : Math.min(n, this.size));
-    const [a, b] = [at(from), at(to)];
-    return AppBlob.later(() => this._read().subarray(a, Math.max(a, b)), Math.max(0, b - a), type.toLowerCase());
+    const a = at(from);
+    const size = Math.max(0, at(to) - a);
+    // (only its own part is read: a video goes to the server by parts)
+    return AppBlob.later((x, y) => (y > x ? this._read(a + x, a + y) : new Uint8Array(0)), size, type.toLowerCase());
   }
   get [Symbol.toStringTag]() {
     return 'Blob';

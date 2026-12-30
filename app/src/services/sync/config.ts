@@ -61,6 +61,11 @@ export interface SyncState {
    * the server again, this device's own records too. Until it is done nothing starter is put in and no settings are written.
    */
   refill?: boolean;
+  /**
+   * The next pull brings this device's own records too, once (the iPhone's app, at each start): the power gone, its database may have lost
+   * the last ones it had already sent — the server gives a device only the others' otherwise. Nothing waits for it, unlike `refill`.
+   */
+  own?: boolean;
   /** When the loss was found (ms): another window tells a new loss from this one's progress. */
   lostAt?: number;
   /** Disconnected in the middle of a `refill`: what is here is a part of the garage's data, never the whole of it. */

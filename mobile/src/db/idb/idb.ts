@@ -256,6 +256,7 @@ export class IdbTransaction extends Target implements Lock {
       if (this.write && !this.begun) {
         this._engine.store.sql.exec('BEGIN IMMEDIATE');
         this.begun = true;
+        this._engine.store.sweep();
       }
       result = job.op();
     } catch (e) {
@@ -285,6 +286,11 @@ export class IdbTransaction extends Target implements Lock {
       if (this.begun) this._engine.store.sql.exec('COMMIT');
     } catch (e) {
       return this._fail(sqlError(e));
+    }
+    try {
+      if (this.begun) this._engine.store.tidy();
+    } catch {
+      // The file stays as long as it was: the next one tries.
     }
     this._state = 'done';
     this._engine.give(this);
@@ -847,6 +853,8 @@ export class IdbFactory {
   databases(): Promise<{ name: string; version: number }[]> {
     return Promise.resolve(this.engine.store.names());
   }
+  /** What is written is on the disk itself (sql.ts `settle`). */
+  settle = (): boolean => this.sql.settle();
   /** The file itself is closed (the tests; the app keeps it open for its life). */
   closeFile() {
     this.sql.close();

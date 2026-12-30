@@ -70,11 +70,14 @@ xcrun simctl terminate "$udid" "$id" 2> /dev/null || true
 rm -f "$docs/open.txt"
 echo $port > "$docs/server.txt"
 xcrun simctl launch "$udid" "$id" > /dev/null
-waits server.json '"done": true' 420
+waits server.json '"done": true' 600
 cat "$docs/server.json"; cp "$docs/server.json" "$out/"
 grep -q '"ok": true' "$docs/server.json" || failed "the check with the server did not pass"
-# The app closed, the other device changes a job; started again, the app takes it by itself.
 xcrun simctl terminate "$udid" "$id"
+# As with the battery gone just after the last sync: SQLite's log, not copied into the file yet, is lost. All of it is to be there again.
+ls -l "$docs/SQLite" | awk '{ print $5, $9 }'
+rm -f "$docs/SQLite/garage.db-wal" "$docs/SQLite/garage.db-shm"
+# The app closed, the other device changes a job; started again, the app takes it by itself.
 node -e '
   const k = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).about.left.one;
   fetch(`http://127.0.0.1:${process.argv[2]}/edit`, { method: "POST", body: JSON.stringify({ t: "orders", k, set: { mileageKm: 555 } }) }).then((r) => process.exit(r.ok ? 0 : 1));' "$docs/server.json" $((port + 2))

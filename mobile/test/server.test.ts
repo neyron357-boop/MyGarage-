@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,12 +14,12 @@ const at = (p: string) => new URL(p, import.meta.url).pathname;
 const root = mkdtempSync(join(tmpdir(), 'mg-server-'));
 const children: ChildProcess[] = [];
 
-/** Three ports in a row, free. */
+/** Seven ports in a row, free. */
 async function ports(): Promise<number> {
   const free = (p: number) => new Promise<boolean>((r) => { const s = createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true))); });
   for (;;) {
     const p = 20000 + Math.floor(Math.random() * 30000);
-    if ((await free(p)) && (await free(p + 1)) && (await free(p + 2))) return p;
+    if ((await Promise.all([0, 1, 2, 3, 4, 5, 6].map((n) => free(p + n)))).every(Boolean)) return p;
   }
 }
 async function garage(name: string) {
@@ -63,6 +63,11 @@ class Phone {
     const gone = new Promise((r) => this.child!.once('exit', r));
     process.kill(-this.child!.pid!, 'SIGKILL');
     await gone;
+  }
+  /** The battery gone: of the database only what is on the disk itself — SQLite's log goes there when it is copied into the file. */
+  async powerOff() {
+    await this.kill();
+    for (const end of ['-wal', '-shm']) rmSync(join(this.dir, `garage.db${end}`), { force: true });
   }
   async do(what: string, a: object = {}): Promise<any> {
     const n = this.n++;
@@ -197,11 +202,64 @@ describe('two iPhones and one server', () => {
   });
 }, 180_000);
 
+describe('the battery gone', () => {
+  let g: Awaited<ReturnType<typeof garage>>;
+  let a: Phone;
+  const ids: string[] = [];
+  beforeAll(async () => {
+    g = await garage('power');
+    await g.ask('pair');
+    a = await new Phone('p').open();
+    for (let no = 1; no <= 4; no++) ids.push(await a.do('job', { no }));
+    await a.do('connect', { url: g.url, code: await g.code() });
+    await a.sees('sent', (l) => l.lastAt && !l.busy && l.live && !l.pending);
+  }, 60_000);
+
+  it('what came from the server just before is not lost, whatever the moment', async () => {
+    for (let round = 1; round <= 6; round++) {
+      const km = round * 1000;
+      const edits = (async () => {
+        for (let i = 0; i < 12; i++) await g.ask('edit', { t: 'orders', k: ids[i % 4], set: { mileageKm: km + i } });
+      })();
+      if (round % 2) await a.sees('some of it', (l) => l.orders[ids[0]][1] >= km, 10_000);
+      else await edits;
+      await new Promise((r) => setTimeout(r, round * 17));
+      await a.powerOff();
+      await edits;
+      await a.open();
+      await a.sees(`round ${round}`, (l) => ids.every((id, i) => l.orders[id]?.[1] === km + 8 + i), 15_000);
+    }
+  });
+
+  it('its own, sent already and then lost here: back from the server, a deletion too', async () => {
+    await a.sees('at rest', (l) => !l.busy && !l.pending);
+    const before = join(root, 'before');
+    await a.powerOff();
+    cpSync(a.dir, before, { recursive: true });
+    await a.open();
+    const mine = await a.do('job', { no: 50 });
+    const [item] = await a.do('items', { id: ids[1] });
+    await a.do('drop', { t: 'items', id: item });
+    await until('sent', async () => (await g.ask('get', { t: 'orders', k: mine })).row && !(await g.ask('get', { t: 'items', k: item })).row, 10_000);
+    await a.sees('all sent', (l) => !l.busy && !l.pending);
+    const { counts } = await a.look();
+    await a.powerOff();
+    // (the disk had taken nothing of the last minute)
+    cpSync(before, a.dir, { recursive: true });
+    await a.open();
+    await a.sees('its job', (l) => l.orders[mine], 15_000);
+    await a.sees('in step', (l) => !l.busy && !l.pending);
+    expect((await a.look()).counts).toEqual(counts);
+    expect(await a.do('items', { id: ids[1] })).not.toContain(item);
+    expect(await g.ask('counts')).toMatchObject(counts);
+  });
+}, 180_000);
+
 it('the check of the simulator (src/check/serverCheck.ts) passes here too', async () => {
   const g = await garage('check');
   const p = await new Phone('d').open();
   await p.do('job', { no: 7000 });
   const r = await p.do('check', { port: g.port, jobs: 40 });
   expect(r.failed).toEqual([]);
-  expect(r.passed).toBe(8);
+  expect(r.passed).toBe(13);
 }, 240_000);

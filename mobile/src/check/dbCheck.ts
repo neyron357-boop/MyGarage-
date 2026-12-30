@@ -70,7 +70,7 @@ async function turns() {
 
 /** What one small statement costs through expo-sqlite: the database asks several of them for a record. */
 function statementMs() {
-  const sql = openExpoSqlite(openDatabaseSync(':memory:'));
+  const sql = openExpoSqlite(() => openDatabaseSync(':memory:'));
   sql.exec('CREATE TABLE t(k TEXT PRIMARY KEY, v TEXT) WITHOUT ROWID');
   const [add, get] = [sql.prepare('INSERT INTO t(k, v) VALUES(?,?)'), sql.prepare('SELECT v FROM t WHERE k=?')];
   const per = (n: number, fn: (i: number) => unknown) => {
@@ -248,7 +248,7 @@ export async function dbCheck() {
   // In a file of its own: the journal lets nothing be taken off, so nothing of a trial goes into the database checked here.
   await test('цена записи по частям и первая синхронизация', async () => {
     drop(COST);
-    about.write = await writeCost(openExpoSqlite(openDatabaseSync(COST)), { blobs: appBlobs, nextTask }, history, JOBS - 1, (k, v) => Storage.setItemSync(k, v));
+    about.write = await writeCost(openExpoSqlite((o) => openDatabaseSync(COST, o)), { blobs: appBlobs, nextTask }, history, JOBS - 1, (k, v) => Storage.setItemSync(k, v));
     drop(COST);
   });
   about.left = { orders: await db.orders.count(), items: await db.items.count(), events: await db.events.count() };
