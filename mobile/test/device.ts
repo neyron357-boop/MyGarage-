@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { openNodeSqlite } from '../src/db/idb/driverNode';
@@ -17,7 +17,8 @@ import { asked, onlyLocal, refused } from '../src/check/onlyLocal';
 const dir = process.argv.at(-1)!;
 const kv = join(dir, 'storage.json');
 const kept = new Map<string, string>(existsSync(kv) ? JSON.parse(readFileSync(kv, 'utf8')) : []);
-const save = () => writeFileSync(kv, JSON.stringify([...kept]));
+// (whole or not at all, as the phone's own: killed in the middle, the one before stays)
+const save = () => (writeFileSync(`${kv}.new`, JSON.stringify([...kept])), renameSync(`${kv}.new`, kv));
 const g = globalThis as Record<string, any>;
 const put = (name: string, value: unknown) => Object.defineProperty(g, name, { value, configurable: true, writable: true });
 put(

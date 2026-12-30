@@ -25,5 +25,5 @@ export interface SqlDatabase {
  */
 export const SETTLE_SETUP = 'PRAGMA checkpoint_fullfsync=1;';
 export const SETTLE = 'PRAGMA wal_checkpoint(PASSIVE)';
-/** Its answer — busy, pages in the log, pages of them in the file: all of them are (−1: no log here, nothing waits). */
-export const settled = ([busy, log, done]: number[]): boolean => !busy && log === done;
+/** Its answer — busy, pages in the log, pages of them in the file: all of them are (−1: the connection knows of no log — that is no yes). */
+export const settled = ([busy, log, done]: number[]): boolean => !busy && log >= 0 && log === done;

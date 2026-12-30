@@ -76,6 +76,7 @@ grep -q '"ok": true' "$docs/server.json" || failed "the check with the server di
 xcrun simctl terminate "$udid" "$id"
 # As with the battery gone just after the last sync: SQLite's log, not copied into the file yet, is lost. All of it is to be there again.
 ls -l "$docs/SQLite" | awk '{ print $5, $9 }'
+sqlite3 "$docs/SQLite/ExpoSQLiteStorage" "select 'the cursor kept: ' || json_extract(value, '\$.cursor') from storage where key = 'mygarage.sync.state'" || true
 rm -f "$docs/SQLite/garage.db-wal" "$docs/SQLite/garage.db-shm"
 # The app closed, the other device changes a job; started again, the app takes it by itself.
 node -e '

@@ -200,6 +200,21 @@ export async function dbCheck() {
     await db.mediaBlobs.delete('m1');
     same(Array.from(new Uint8Array(await kept.arrayBuffer())), Array.from(want));
   });
+  await test('записанное — на диске самом, посреди чужой записи тоже (settle)', async () => {
+    const said: boolean[] = [idb.settle()];
+    await db.mediaBlobs.put({ id: 's1' });
+    said.push(idb.settle(), idb.settle());
+    await db.transaction('rw', db.mediaBlobs, async () => {
+      await db.mediaBlobs.put({ id: 's2' });
+      said.push(idb.settle());
+      await db.mediaBlobs.delete('s1');
+      await db.mediaBlobs.toArray();
+    });
+    said.push(idb.settle());
+    await db.mediaBlobs.delete('s2');
+    said.push(idb.settle());
+    same(said, said.map(() => true));
+  });
   let first = '';
   await test('приёмка, 6 строк, согласие, инвойс, оплата — сервисами приложения', async () => {
     const { ensureSeed } = await import('../../../app/src/services/seed');

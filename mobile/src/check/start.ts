@@ -4,9 +4,10 @@ import i18n from '../../../app/src/i18n';
 import { db } from '../../../app/src/db/db';
 import { loadDemoData } from '../../../app/src/services/demo';
 import { sha256Hex } from '../../../app/src/services/media';
-import { syncConfig } from '../../../app/src/services/sync/config';
+import { syncConfig, syncState } from '../../../app/src/services/sync/config';
 import type { Screens } from '../go';
 import { demoPhoto } from '../platform/demoPhotos';
+import { settles } from '../platform/install';
 import { encodeJpegs, openPicture } from '../platform/jpegEncode';
 import { openBase, startServer } from '../server';
 import { afterRestart, checkFile, CHECKING, dbCheck, report } from './dbCheck';
@@ -66,10 +67,11 @@ const eyes: Eyes = {
 /** CI has a server of its own beside the simulator (ci/server.mjs) and says its port in `server.txt`: the check; the start after it — what came of it. */
 async function withServer() {
   if (!checkFile('server.txt').exists) return;
-  if (!checkFile('server.json').exists) return serverCheck(Number(checkFile('server.txt').textSync()), 400, (r) => report('server.json', r), eyes);
+  if (!checkFile('server.json').exists) return serverCheck(Number(checkFile('server.txt').textSync()), 400, (r) => report('server.json', { ...r, settles }), eyes);
   const { left } = JSON.parse(checkFile('server.json').textSync()).about;
+  const cursors = { left: left.cursor, kept: syncState().cursor };
   const e = await afterServer(left, eyes.sha).then(() => null, (x) => String(x));
-  report('server-after.json', { ok: !e && !refused.length, e, refused });
+  report('server-after.json', { ok: !e && !refused.length && cursors.kept >= cursors.left, e, refused, cursors, settles });
 }
 
 /** CI asks for the screen to photograph by a file: names of the screens over the tabs, one after another. */

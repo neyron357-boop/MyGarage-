@@ -223,9 +223,7 @@ export async function serverCheck(port: number, jobs: number, save: (r: object) 
 }
 
 /** The next start: what the other device changed while the app was closed (ci/simulator.sh), and everything still here. */
-export async function afterServer(left: { one: string; counts: object; photo?: string; cursor?: number }, sha: Eyes['sha']) {
-  // (kept, though it waits for the database to be on the disk)
-  same(syncState().cursor >= left.cursor!, true, 'the cursor of the last run');
+export async function afterServer(left: { one: string; counts: object; photo?: string }, sha: Eyes['sha']) {
   await until('changed while closed', async () => (await mileage(left.one)) === 555, 30_000);
   await until('all of it', async () => JSON.stringify(await here()) === JSON.stringify(left.counts), 15_000);
   // A photo that left the phone before the restart: opened from the server, at its new address.

@@ -23,12 +23,17 @@ const put = (name: string, value: unknown) => Object.defineProperty(g, name, { v
  * the database could lose its last seconds while the cursor stood past them — the server would never give those records again. Do not weaken.
  */
 const onDisk = () => {
+  let ok = false;
   try {
-    return garageIdb.settle();
-  } catch {
-    return false;
+    ok = garageIdb.settle();
+  } catch (e) {
+    settles.error = String(e);
   }
+  settles[ok ? 'done' : 'not']++;
+  return ok;
 };
+/** For the check: how often the disk had it, how often it had not yet. */
+export const settles: { done: number; not: number; error?: string } = { done: 0, not: 0 };
 put('localStorage', calmStorage(g.localStorage, (key) => key !== SYNC_STATE || onDisk()));
 put('Blob', AppBlob);
 put('File', AppFile);
