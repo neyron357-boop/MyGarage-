@@ -3656,6 +3656,9 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   background: inherit;
   transform: rotate(45deg);
 }
+.zam-says[data-low] {
+  transform-origin: 50% 0;
+}
 .zam-says[data-out] {
   transform: translateY(-10px) scale(0.96);
   opacity: 0;
@@ -7482,4 +7485,13 @@ html:not(.desk) .day-group-head > .group-title.group-title.group-title {
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
+}
+
+/* v1.139 — a job to the archive with money still open: the sum, then what to do with it. */
+.archive-sum {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 17px;
 }

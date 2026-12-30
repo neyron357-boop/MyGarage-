@@ -66,6 +66,7 @@ export function draftLike(i: OrderItem, id: string, now: string): OrderItem {
     // (a new line is in no request: nothing could take it off)
     shopNow: undefined,
     position: undefined,
+    pricedAt: undefined,
     createdAt: now,
   };
 }

@@ -17,10 +17,10 @@ import { useAction, useLang } from '../../ui/hooks';
 /**
  * A request's autopilot on its job (v0.98, services/autopilot.ts): its one next step, with what it does in sight —
  * «Спросить цены · 3» (whom: the suppliers ranked for the job) → the usual «Проверить и отправить»; «Ждём цены · ответили 1 из 3»;
- * «Осталось назвать цену» (which lines); «Смета готова · 1 250 AED → Отправить» (the job's own «Клиенту»). Read again as the
- * job changes (a reply priced it, a line added).
+ * «Осталось назвать цену» (which lines); «Смета готова · 1 250 AED» — sent by «Клиенту» at the bottom (v1.139: one button for it, the owner:
+ * «Нижнюю»). Read again as the job changes (a reply priced it, a line added).
  */
-export function AutopilotRow({ b, rough, onSend }: { b: OrderBundle; /** About what the whole quote will be, while a part waits for its price (v1.134). */ rough?: number; onSend: () => void }) {
+export function AutopilotRow({ b, rough }: { b: OrderBundle; /** About what the whole quote will be, while a part waits for its price (v1.134). */ rough?: number }) {
   const { t } = useTranslation();
   const lang = useLang();
   const { run, busy } = useAction({ exclusive: true });
@@ -114,8 +114,5 @@ export function AutopilotRow({ b, rough, onSend }: { b: OrderBundle; /** About w
   return row(
     v.optionTotals ? t('autopilot.quoteOptions', { sums: v.optionTotals.map((f) => formatAed(f, lang)).join(' · ') }) : t('autopilot.quote', { sum: formatAed(v.totalFils, lang) }),
     v.noLabour ? t('autopilot.noLabour') : v.byAnswers ? t('autopilot.quoteHint') : undefined,
-    <Button size="compact-md" variant="filled" disabled={busy} onClick={onSend} data-autopilot-send>
-      {t('autopilot.send')}
-    </Button>,
   );
 }

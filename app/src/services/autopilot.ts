@@ -1,8 +1,7 @@
 import { db } from '../db/db';
 import { askedFor, notAskedYet } from '../domain/askedBefore';
-import { autopilotStep, partsToPrice, silentParts, type AutopilotStep } from '../domain/autopilot';
+import { autopilotStep, partsToPrice, quoteOut, silentParts, type AutopilotStep } from '../domain/autopilot';
 import { liveLines } from '../domain/flow';
-import { groupOf, groupsAwaiting, groupsOf } from '../domain/lineGroups';
 import { itemAmounts } from '../domain/items';
 import { optionGross, optionsToChoose } from '../domain/quoteOptions';
 import type { Order, OrderItem } from '../domain/types';
@@ -53,18 +52,7 @@ export const AUTO_ASK = 3;
 /** Has an autopilot: made of a request in WhatsApp, or (v1.134) its suppliers were asked for prices. */
 export const hasAutopilot = (o: Pick<Order, 'fromChat' | 'asks'>): boolean => !!o.fromChat || !!o.asks?.length;
 
-/**
- * The quote's options or its groups are with the customer, not chosen yet: no quote to send again (they would go summed as one), the
- * answer is waited for. Over once any of their lines is decided another way («agreed in person», sent whole).
- */
-export function quoteOut(o: Order, items: OrderItem[]): boolean {
-  const drafts = (lines: OrderItem[]) => lines.every((i) => i.approvalState === 'draft' || i.approvalState === 'cancelled');
-  const sent = o.quoteOptions?.some((x) => x.chosenAt) ? [] : (o.quoteOptions ?? []).filter((x) => x.sentAt);
-  if (sent.length && drafts(items.filter((i) => sent.some((x) => x.itemIds.includes(i.id))))) return true;
-  const ids = groupsAwaiting(o);
-  const groups = groupsOf(o);
-  return ids.length > 0 && drafts(items.filter((i) => i.kind !== 'discount' && ids.includes(groupOf(i, groups))));
-}
+export { quoteOut };
 
 /** The job's autopilot (`hasAutopilot`). */
 export async function autopilotOf(orderId: string): Promise<AutopilotView | undefined> {

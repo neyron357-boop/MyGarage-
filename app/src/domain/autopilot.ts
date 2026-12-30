@@ -1,7 +1,8 @@
 import { openAfter } from './askTurns';
 import { liveLines } from './flow';
 import { itemAmounts } from './items';
-import type { OrderItem, PartAsk } from './types';
+import { groupOf, groupsAwaiting, groupsOf } from './lineGroups';
+import type { Order, OrderItem, PartAsk } from './types';
 
 /*
  * A request's autopilot (v0.98, the manager: «от меня потребуется все это зарегистрировать и найти эти запчасти, цены, создать
@@ -12,7 +13,7 @@ import type { OrderItem, PartAsk } from './types';
  *   wait   — asked, prices still coming;
  *   left   — the parts are priced (by the suppliers' answers, the sale price by the garage's markup), a line still has no price
  *            (a work the history knows no price of): it is named;
- *   quote  — every line priced: «Смета готова · 1 250 AED → Отправить».
+ *   quote  — every line priced: «Смета готова · 1 250 AED» («Клиенту» at the bottom sends it).
  * v1.134 (the owner, 29/12: «Готовая смета во всех заказах с запросом цен; отправляете вы касанием»): so goes every job whose suppliers
  * were asked, not only a request's.
  * Pure: the job's lines and its requests to suppliers → the step.
@@ -70,4 +71,17 @@ export function autopilotStep(items: Line[], asks: Pick<PartAsk, 'items' | 'at'>
   if (toPrice.length) return 'wait';
   const unpriced = drafts.filter((i) => !i.customerSupplied && !i.zeroByHand && !(itemAmounts(i as OrderItem).gross > 0));
   return unpriced.length ? 'left' : 'quote';
+}
+
+/**
+ * The quote's options or its groups are with the customer, not chosen yet: no quote to send again (they would go summed as one), the
+ * answer is waited for. Over once any of their lines is decided another way («agreed in person», sent whole).
+ */
+export function quoteOut(o: Partial<Pick<Order, 'quoteOptions' | 'lineGroups' | 'groupOn' | 'groupsSent' | 'groupsAre'>>, items: OrderItem[]): boolean {
+  const drafts = (lines: OrderItem[]) => lines.every((i) => i.approvalState === 'draft' || i.approvalState === 'cancelled');
+  const sent = o.quoteOptions?.some((x) => x.chosenAt) ? [] : (o.quoteOptions ?? []).filter((x) => x.sentAt);
+  if (sent.length && drafts(items.filter((i) => sent.some((x) => x.itemIds.includes(i.id))))) return true;
+  const ids = groupsAwaiting(o);
+  const groups = groupsOf(o);
+  return ids.length > 0 && drafts(items.filter((i) => i.kind !== 'discount' && ids.includes(groupOf(i, groups))));
 }

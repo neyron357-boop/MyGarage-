@@ -304,6 +304,27 @@ export async function takeJobPayments(orderId: string): Promise<RemovedEntry> {
   return t.removed();
 }
 
+/** The debts of a job signed and open — asked right before a payment, for `undoPaid`. */
+export const openDebtsOf = async (orderId: string): Promise<string[]> => (await db.debts.where('orderId').equals(orderId).toArray()).filter((d) => d.status === 'open').map((d) => d.id);
+
+/**
+ * «Отменить» of a payment just taken (v1.139): the debts it settled (`signed` — open right before it) are open again while the job owes —
+ * the car back in the workshop is no debtor yet (`resettle` passes it by), and its signed paper stayed «paid».
+ */
+export async function undoPaid(p: Pick<Payment, 'id' | 'orderId'>, signed: string[]): Promise<void> {
+  await removeEntry({ source: 'payment', id: p.id });
+  if (!signed.length) return;
+  const [order, items, invoices, payments, debts] = await Promise.all([
+    db.orders.get(p.orderId),
+    db.items.where('orderId').equals(p.orderId).toArray(),
+    db.invoices.where('orderId').equals(p.orderId).toArray(),
+    db.payments.where('orderId').equals(p.orderId).toArray(),
+    db.debts.bulkGet(signed),
+  ]);
+  if (!order || amountDue(summarize(items).approvedGross, invoices, payments) <= 0) return;
+  for (const d of debts) if (d?.status === 'paid') await db.debts.update(d.id, { status: 'open' });
+}
+
 /** Delete an operation of the money book — whatever it is, with everything that hangs on it. Returns it for "Undo". */
 export async function removeEntry(ref: EntryRef): Promise<RemovedEntry> {
   const t = new Touch();

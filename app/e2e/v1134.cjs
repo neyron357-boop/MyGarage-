@@ -92,7 +92,7 @@ async function launch() {
     check(!was.unitPriceFils && was.costPriceFils === undefined, 'nothing written on the line', was);
     const row = page.locator('[data-autopilot]:visible');
     check((await row.count()) === 1 && (await row.getAttribute('data-autopilot')) === 'wait', 'a job made by hand waits for its prices too', await text(row));
-    check((await page.locator('[data-to-client]:visible, [data-autopilot-send]:visible').count()) === 0, 'cannot go to the customer with a rough price');
+    check((await page.locator('[data-to-client]:visible').count()) === 0, 'cannot go to the customer with a rough price');
     await wait(500);
     await shot('1-rough');
 
@@ -123,7 +123,7 @@ async function launch() {
     check(/Без оплаты труда|No labour/.test(await text(list)), 'the quote says it has no labour', await text(list));
     await wait(800);
     await shot('4-ready');
-    await press(page.locator('[data-autopilot-send]:visible'));
+    await press(page.locator('[data-to-client]:visible'));
     await wait(1200);
     const sent = await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.versions.where('orderId').equals(id).count()), ids.job);
     check(sent === 0, 'a tap opens the quote — it has not gone', sent);

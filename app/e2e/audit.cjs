@@ -445,10 +445,10 @@ async function launch() {
     check(/Смета готова/.test(await top('.list-row').filter({ has: page.locator('[data-autopilot="quote"]') }).innerText()), '«Смета готова» with its sum');
     await settle(500);
     await shot('phone-21-autopilot-quote');
-    await top('[data-autopilot-send]').click();
+    await top('[data-to-client]').click();
     const quoteSheet = page.locator('.mantine-Modal-content').filter({ hasText: 'FRONT BRAKE PADS' }).first();
     await quoteSheet.waitFor({ timeout: 10000 });
-    check(true, '«Отправить» — the quote to send for approval (the usual sheet)');
+    check(true, '«Клиенту» — the quote to send for approval (the usual sheet)');
     await settle(400);
     await shot('phone-22-autopilot-send');
     await page.keyboard.press('Escape');

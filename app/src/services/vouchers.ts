@@ -127,7 +127,7 @@ export function buyFromVoucher(input: Omit<ExpenseInput, 'method' | 'parts'>, vo
   return oneAtATime('credit', async () => {
     const onCredit = rest.filter((p) => p.method === 'credit').reduce((s, p) => s + p.amountFils, 0);
     const parts = [{ method: 'credit' as const, amountFils: voucherFils + onCredit }, ...rest.filter((p) => p.method !== 'credit')];
-    const e = await addExpense({ ...input, method: 'credit', parts: parts.length > 1 ? parts : undefined });
+    const e = await addExpense({ ...input, wayAsk: input.wayAsk && rest.some((p) => p.method === 'cash'), method: 'credit', parts: parts.length > 1 ? parts : undefined });
     try {
       const credit = e.splitId ? (await db.expenses.filter((x) => x.splitId === e.splitId && x.method === 'credit').first())! : e;
       const took = await takeNow([credit.id], { mostFils: voucherFils, onDay: true });

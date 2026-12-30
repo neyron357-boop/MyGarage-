@@ -138,7 +138,7 @@ export async function saveFollowUps(next: FollowSettings): Promise<void> {
       const rate = i.vatRateBp ?? settings.vatRateBp;
       const price = settings.pricesIncludeVat && rate > 0 ? { unitGrossFils: fixed, unitPriceFils: netFromGross(fixed, rate) } : { unitPriceFils: fixed, unitGrossFils: undefined };
       if (price.unitPriceFils === i.unitPriceFils && price.unitGrossFils === i.unitGrossFils) continue;
-      await db.items.update(i.id, { ...price, histPrice: undefined, follow: { ...i.follow!, fils: price.unitPriceFils } });
+      await db.items.update(i.id, { ...price, histPrice: undefined, ...(i.unitPriceFils ? {} : { pricedAt: nowIso() }), follow: { ...i.follow!, fils: price.unitPriceFils } });
     }
     await settleFollowUps(orderId);
   }

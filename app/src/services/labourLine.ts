@@ -341,11 +341,11 @@ async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
   if (!guess) {
     // What it was priced for is gone and nothing says the new work's labour (v1.85): no price of the other work left on it — «+ Цена».
     if (!lone.labourGuess || !lone.unitPriceFils) return false;
-    await db.items.update(lone.id, { unitPriceFils: 0, unitGrossFils: undefined, labourGuess: undefined });
+    await db.items.update(lone.id, { unitPriceFils: 0, unitGrossFils: undefined, labourGuess: undefined, pricedAt: undefined });
     return true;
   }
   if ((guess.fils === lone.unitPriceFils && guess.gross === lone.unitGrossFils && JSON.stringify(guess) === JSON.stringify(lone.labourGuess))) return false;
-  await db.items.update(lone.id, { unitPriceFils: guess.fils, unitGrossFils: guess.gross, labourGuess: guess });
+  await db.items.update(lone.id, { unitPriceFils: guess.fils, unitGrossFils: guess.gross, labourGuess: guess, ...(lone.unitPriceFils ? {} : { pricedAt: nowIso() }) });
   return true;
 }
 

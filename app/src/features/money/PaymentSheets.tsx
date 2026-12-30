@@ -11,7 +11,7 @@ import { itemAmounts } from '../../domain/items';
 import { formatAed } from '../../domain/money';
 import { canCloseUnpaid, leavesPaid } from '../../domain/stages';
 import type { PayMethod, Payment } from '../../domain/types';
-import { removeEntry } from '../../services/entries';
+import { removeEntry, undoPaid } from '../../services/entries';
 import { closingFor } from '../../services/cashDays';
 import { canLeaveOnDebt, closeUnpaid, handOver, leaveOnDebt, undoLeave, type LeaveUndo } from '../../services/flow';
 import { addPayment, lastPayMethod } from '../../services/money';
@@ -67,14 +67,14 @@ const monthEnd = (day: string) => {
  * after every payment; «Главному» is a way of its own beside the money; «Без оплаты» is only «no money», and nothing is
  * picked for it beforehand; on credit, a part can be paid now — the rest is the debt, not typed; the due day by chips.
  */
-export function PaymentModal({ b, opened, onClose, onGone, kind: initialKind }: { b: OrderBundle; opened: boolean; onClose: () => void; /** v1.138: paid and handed over in one — the sheet is closed and the job left. */ onGone: () => void; kind?: Payment['kind'] }) {
+export function PaymentModal({ b, opened, onClose, onGone, kind: initialKind, way: initialWay }: { b: OrderBundle; /** The way picked before it opened (v1.139: «В долг» from the archive's sheet). */ way?: Way; opened: boolean; onClose: () => void; /** v1.138: paid and handed over in one — the sheet is closed and the job left. */ onGone: () => void; kind?: Payment['kind'] }) {
   const { t } = useTranslation();
   const { run, busy } = useAction({ exclusive: true });
   const due = bundleAmountDue(b);
   const kind: Payment['kind'] = initialKind ?? 'payment';
   const payMethods = payMethodsFor(b);
-  const [way, setWay] = useState<Way>('cash');
-  const picked = useRef(false);
+  const [way, setWay] = useState<Way>(initialWay ?? 'cash');
+  const picked = useRef(!!initialWay);
   const pick = (w: Way) => {
     picked.current = true;
     setOver(false);
@@ -150,8 +150,9 @@ export function PaymentModal({ b, opened, onClose, onGone, kind: initialKind }: 
   const canLeave = !!method && leavesPaid({ kind, stage: b.order.stage, invoiced: !!activeInvoice(b.invoices), reissue: reissueDue(b.invoices), dueFils: due, recordedFils: recorded });
   const leaves = canLeave && leave;
   const rest = Math.max(0, due - (now ?? 0));
-  const undoPayment = (p: Payment) =>
-    undoToast(t('payment.recorded', { sum: formatAed(p.amountFils), way: t(`payment.method.${p.method}`) }), t('common.undo'), () => void removeEntry({ source: 'payment', id: p.id }));
+  // (`signed` — the debts it settled: open again)
+  const undoPayment = (p: Payment, signed: string[]) =>
+    undoToast(t('payment.recorded', { sum: formatAed(p.amountFils), way: t(`payment.method.${p.method}`) }), t('common.undo'), () => void undoPaid(p, signed));
   // «Отменить» after the car went with no money now (v1.18.2, audit Г1, Г5).
   const undoGone = (text: string, u: LeaveUndo, paymentId?: string) =>
     undoToast(text, t('common.undo'), () =>
@@ -201,7 +202,7 @@ export function PaymentModal({ b, opened, onClose, onGone, kind: initialKind }: 
         } catch (e) {
           // The money is taken all the same; why the car did not go is said.
           onClose();
-          undoPayment(p);
+          undoPayment(p, signed);
           throw e;
         }
         haptic('success');
@@ -216,7 +217,7 @@ export function PaymentModal({ b, opened, onClose, onGone, kind: initialKind }: 
         celebrate(t('payment.paidFull'));
       }
       onClose();
-      undoPayment(p);
+      undoPayment(p, signed);
     });
   };
   const amountShown = settle === 'owner' || settle === 'unpaid' ? due : settle === 'debt' ? rest : amount;

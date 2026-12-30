@@ -4,7 +4,7 @@ import { nowIso } from '../domain/dates';
 import { flowStage, isToSend, jobPhase, nothingToBill, stepToward, type Phase } from '../domain/flow';
 import { consentOf, jobStatus, type HoldReason, type JobStatus } from '../domain/jobStatus';
 import { discountBase, discountLines, grossOf } from '../domain/discount';
-import { activeInvoice, amendingInvoice, canAmendInvoice, invoiceLines } from '../domain/invoice';
+import { activeInvoice, amendingInvoice, canAmendInvoice, invoiceLines, paidNet } from '../domain/invoice';
 import { isApart, isDraftGroup } from '../domain/lineGroups';
 import { followOfLine } from '../domain/followUps';
 import { byPosition, canReprice, isAwaitingClient, itemAmounts, unitGrossPrice } from '../domain/items';
@@ -46,6 +46,7 @@ export function statusOf(b: OrderBundle, now = nowIso()): JobStatus {
     decisions: b.decisions,
     dueFils: bundleAmountDue(b),
     consent: consentOf(b.customer),
+    carLeft: b.carLeft,
     now,
   });
 }
@@ -291,7 +292,7 @@ export async function undoRefuse(orderId: string, were: OrderItem[]): Promise<vo
   const took = were.filter((i) => isAwaitingClient(i) || (i.approvalState === 'draft' && !isDraftGroup(order, i.group)));
   const off = took.filter((i) => i.kind === 'discount');
   const n = await restoreFromBin(orderId, took.filter((i) => !off.includes(i)).map((i) => i.id));
-  if (!n) return void (await reopenJob(orderId));
+  if (!n) return void (await reopenJob(orderId, { stays: false }));
   if (!off.length) return;
   const pct = off[0].discountPctBp;
   await setDiscount(orderId, pct ? { pctBp: pct } : { grossFils: -off.reduce((s, i) => s + itemAmounts(i).gross, 0) }, { quiet: true });
@@ -518,7 +519,7 @@ export async function restoreFromBin(orderId: string, ids: string[]): Promise<nu
   const back = binOf(order, await db.items.where('orderId').equals(orderId).toArray()).filter((l) => wanted.has(l.id));
   if (!back.length) return 0;
   // A job closed or cancelled — refused, say (v0.70, «восстановить отменённые»): back on the board first, the lines on it.
-  if (order.stage === 'closed' || order.stage === 'cancelled') await reopenJob(orderId);
+  if (order.stage === 'closed' || order.stage === 'cancelled') await reopenJob(orderId, { stays: false });
   const job = (await db.orders.get(orderId)) ?? order;
   const now = nowIso();
   await db.transaction('rw', db.orders, db.items, async () => {
@@ -554,13 +555,14 @@ export async function restoreFromBin(orderId: string, ids: string[]): Promise<nu
  * «Долги» while it is here; the debt it signed stays and lets it go again («Выдать в долг»). Returns what «Отменить» needs
  * (`undoLeave`: the job as it was, only while nothing moved it since).
  */
-export async function reopenJob(orderId: string): Promise<LeaveUndo> {
+export async function reopenJob(orderId: string, { stays = true }: { stays?: boolean } = {}): Promise<LeaveUndo> {
   await assertJobOpen(orderId);
   const order = await db.orders.get(orderId);
   if (!order) throw new AppError('err.notFound');
   if (!canReopen(order) && !canBackToWork(order)) throw new AppError('stageErr.notAllowed');
   const invoiced = !!activeInvoice(await db.invoices.where('orderId').equals(orderId).toArray());
   const to = reopenStage(order, invoiced);
+  const carLeft = !!order.copyOf && !!(await loadOrderBundle(orderId))?.carLeft;
   const now = nowIso();
   const history = !!order.imported?.history;
   await db.transaction('rw', db.orders, db.items, db.events, async () => {
@@ -576,7 +578,8 @@ export async function reopenJob(orderId: string): Promise<LeaveUndo> {
       outcome: 'in_progress',
       archivedAt: undefined,
       // Back on the board by its step (v0.70), not in the tab it was put in before it closed.
-      boardTab: undefined,
+      // (A copy: here, though its original's car was handed over — v1.139; a refusal or a deleted line taken back says nothing of the car.)
+      boardTab: carLeft && to !== 'booked' && (stays || order.boardTab === 'here') ? 'here' : undefined,
       // Closed without payment by mistake: what it owes counts again.
       waived: undefined,
       closedAt: undefined,
@@ -657,16 +660,29 @@ export async function editInvoice(orderId: string): Promise<() => Promise<boolea
  * added, moved, and "Done" issues the new invoice. Payments made count towards it. While the job is open
  * (`canAmendInvoice`): a car gone on credit stays handed over (v0.34) — its debt is what the new invoice leaves.
  */
-export async function amendInvoice(orderId: string): Promise<void> {
+export async function amendInvoice(orderId: string, reason = 'Invoice corrected'): Promise<void> {
   await assertJobOpen(orderId);
   const b = await loadOrderBundle(orderId);
   if (!b) throw new AppError('err.notFound');
   const inv = activeInvoice(b.invoices);
   if (!inv) throw new AppError('err.notFound');
   if (!canAmendInvoice(b.order.stage, b.invoices)) throw new AppError('stageErr.notAllowed');
-  await issueCreditNote(inv.id, 'Invoice corrected');
-  if (b.order.stage === 'quality_check' || b.order.stage === 'ready') await changeStage(orderId, 'in_progress', 'Invoice corrected');
+  await issueCreditNote(inv.id, reason);
+  if (b.order.stage === 'quality_check' || b.order.stage === 'ready') await changeStage(orderId, 'in_progress', reason);
   await syncStage(orderId);
+}
+
+/**
+ * The invoice cancelled by a credit note and the job off the board (v1.139, the audit of 30/12, №26) — asked first: a credit note is not
+ * undone, «Отменить» after it only brings the job back to the board. Not once money was taken on it.
+ */
+export async function cancelInvoiceAndArchive(orderId: string): Promise<void> {
+  const b = await loadOrderBundle(orderId);
+  if (!b) throw new AppError('err.notFound');
+  if (paidNet(b.payments) !== 0) throw new AppError('stageErr.notAllowed');
+  await assertUnlocked(orderId);
+  await amendInvoice(orderId, 'Invoice cancelled');
+  await archiveJob(orderId, true);
 }
 
 /**
@@ -686,9 +702,10 @@ export async function archiveJob(orderId: string, archived: boolean): Promise<vo
 /**
  * «Машины нет» by hand (v1.52 — before, v0.70: a tab of the board): the car is not here — only asked about, or gone to come
  * back. null — it is here. 'work' and 'wait' of before v1.52 are read as nothing (domain/jobStatus.ts); setting one is not
- * offered any more. Only where the car is — the job's step, documents and money are not touched.
+ * offered any more. Only where the car is — the job's step, documents and money are not touched. 'here' (v1.139) — a copy whose original
+ * was handed over, while the car in fact stayed.
  */
-export async function setBoardStatus(orderIds: string[], status: 'request' | null): Promise<number> {
+export async function setBoardStatus(orderIds: string[], status: 'request' | 'here' | null): Promise<number> {
   // null (v1.19): by its step again — the tab put by hand taken off
   const to = status ?? undefined;
   let n = 0;

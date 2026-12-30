@@ -44,7 +44,7 @@ import { loadCatStats, sortSoon } from '../../services/expenseCats';
 import { addIncomeCategory, loadIncomeCategories, removeIncomeCategory, restoreIncomeCategory, saveIncomeCategory } from '../../services/incomeCategories';
 import { addIncome, type Links } from '../../services/ledger';
 import { addExpense, addPayment, categoryMonthSpent } from '../../services/money';
-import { removeEntry, removeSplit, splitExpense, undoSplitExpense } from '../../services/entries';
+import { removeEntry, removeSplit, splitExpense, undoSplitExpense, openDebtsOf, undoPaid } from '../../services/entries';
 import { CaptureButton } from '../../ui/CaptureButton';
 import { FormRow, Money, MoneyInput, PersonAvatar, PlateText, SelectCard, undoToast } from '../../ui/components';
 import { useKeepTyped } from '../../ui/keepTyped';
@@ -846,10 +846,11 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
       if (kind === 'in') {
         const way = method === 'credit' ? 'cash' : method;
         if (job) {
+          const signed = await openDebtsOf(job.orderId);
           const p = await addPayment(job.orderId, { kind: job.payKind, method: way as PayMethod, amountFils: amount ?? 0, date, reference: note });
           haptic('success');
           onClose();
-          undoToast(t('ledger.savedJob', { n: job.number }) + ' · ' + formatAed(p.amountFils), t('common.undo'), () => void removeEntry({ source: 'payment', id: p.id }));
+          undoToast(t('ledger.savedJob', { n: job.number }) + ' · ' + formatAed(p.amountFils), t('common.undo'), () => void undoPaid(p, signed));
           return;
         }
         const inc = debtIn
@@ -891,7 +892,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           ...link,
         };
         // v1.127: from the shop's voucher — the rest, if any, by the way picked.
-        const ex = fromVoucher ? await buyFromVoucher(input, fromVoucher, toPay ? (split ?? [{ method, amountFils: toPay }]) : []) : await addExpense({ ...input, method, parts: split, wayAsk: wayAsk && !split && method === 'cash' });
+        const ex = fromVoucher ? await buyFromVoucher({ ...input, wayAsk: wayAsk && !split && method === 'cash' }, fromVoucher, toPay ? (split ?? [{ method, amountFils: toPay }]) : []) : await addExpense({ ...input, method, parts: split, wayAsk: wayAsk && !split && method === 'cash' });
         if (!cat) sortSoon();
         // Paid in parts — «Отменить» takes every part (v1.18.3, audit Д10).
         undo = ex.splitId ? () => removeSplit(ex.splitId!) : () => removeEntry({ source: 'expense', id: ex.id });

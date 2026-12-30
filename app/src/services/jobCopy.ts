@@ -57,7 +57,7 @@ export async function duplicateJob(orderId: string, itemIds?: string[]): Promise
       ...(from.driver ? { driver: { ...from.driver } } : {}),
       ...(from.mileageKm ? { mileageKm: from.mileageKm } : {}),
       ...(from.promisedReadyAt && from.promisedReadyAt > now ? { promisedReadyAt: from.promisedReadyAt } : {}),
-      ...(from.boardTab ? { boardTab: from.boardTab } : {}),
+      ...(from.boardTab && from.boardTab !== 'here' ? { boardTab: from.boardTab } : {}),
       ...(from.notifyOff ? { notifyOff: true } : {}),
       // its labour charge left on the original (or taken off by hand there) — the app does not add one to the copy
       ...(from.labourOff || (left.some(isCharge) && !lines.some(isCharge)) ? { labourOff: true as const } : {}),

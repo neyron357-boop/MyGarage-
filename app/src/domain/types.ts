@@ -547,7 +547,7 @@ export interface Order {
    * ожидании, в работе… вкладка заявки»): in work, waiting, a request (no car here — only asked about). None — by its
    * step (domain/boardStatus.ts).
    */
-  boardTab?: 'work' | 'wait' | 'request';
+  boardTab?: 'work' | 'wait' | 'request' | /** v1.139: the car is here, though its original was handed over (a copy only). */ 'here';
   /**
    * «Стоит» with its reason (v1.52, the status audit 05/12: «факты + причина руками»): said by hand; holds while the job's
    * facts give the status they gave then (`on`) — once they move on, it is over by itself (domain/jobStatus.ts). Since v1.52
@@ -1268,6 +1268,8 @@ export interface OrderItem {
    * this car, the customer's same model (`fleet`), the same model, the customer's same kind of car, the same kind — that car's
    * model («Camry»), the day and job. Said on the line while its price is this one; typed by hand — gone.
    */
+  /** v1.139: when the line got its customer's price, had it none at first (none — with the line). */
+  pricedAt?: string;
   histPrice?: { fils: number; from: 'car' | 'fleet' | 'model' | 'customer' | 'kind'; at: string; car?: string; orderId?: string };
   /**
    * v1.76: a service the app added by itself for the job's parts (domain/followUps.ts — the owner: «приложение из позиции сразу

@@ -262,6 +262,10 @@ export async function updateItem(id: string, patch: Partial<OrderItem>, opts: { 
   if ('costPriceFils' in patch && !('costBy' in patch) && item.costBy && patch.costPriceFils !== item.costPriceFils) next.costBy = undefined;
   // …and no longer the history's (v1.06).
   if ('costPriceFils' in patch && !('costFrom' in patch) && item.costFrom && patch.costPriceFils !== item.costPriceFils) next.costFrom = undefined;
+  // v1.139: when its price came — a quote is ready to be told from then on.
+  // (his own part, «0» by hand — nothing to price: settled as well)
+  const settled = (i: Pick<OrderItem, 'unitPriceFils' | 'zeroByHand' | 'customerSupplied'>) => !!i.unitPriceFils || !!i.zeroByHand || !!i.customerSupplied;
+  if (settled(item) !== settled({ ...item, ...next })) next.pricedAt = settled(item) ? undefined : nowIso();
   await db.items.update(id, next);
   if (opts.log !== false) {
     const change = lineChangeOf(item, { ...item, ...next });

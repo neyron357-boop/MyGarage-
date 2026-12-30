@@ -598,7 +598,7 @@ export function MoneyPage() {
         }
       />
       {phone ? (
-        tabs
+        <div data-zam-under>{tabs}</div>
       ) : (
         <div ref={head} className="money-head" data-money-head>
           {/* v1.19.6: the whole of the money at a glance on a PC — the cash, the month in and out, the debts both ways */}

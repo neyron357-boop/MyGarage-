@@ -13,7 +13,7 @@ import type { SimpleTemplate } from './messages';
 import { DEBTOR_TABLES, loadDebtors } from './debts';
 import { mileageOfJob } from './mileage';
 import { keptRead } from './tableCache';
-import { phaseOf } from './flow';
+import { phaseOf, statusOf } from './flow';
 import type { OrderBundle } from './orders';
 
 /** What the Today list needs from a job on the board. */
@@ -30,6 +30,7 @@ export function openJobOf(b: OrderBundle): OpenJob {
     items: b.items,
     waitingSince: since,
     hasPhone: !!(b.customer?.phone || b.customer?.whatsapp),
+    ...(statusOf(b).left ? { carLeft: true } : {}),
   };
 }
 

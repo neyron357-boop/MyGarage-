@@ -90,6 +90,8 @@ export interface OpenJob {
   items: OrderItem[];
   /** When the lines waiting for the customer's answer were sent (the oldest). */
   waitingSince?: string;
+  /** v1.139: a copy whose car left with its original — nothing to collect. */
+  carLeft?: boolean;
 }
 
 export interface PastJob {
@@ -240,7 +242,7 @@ export function todayTasks(input: TodayInput): Task[] {
       tasks.push({ ...base, kind: 'bookedTomorrow', key: `bookedTomorrow:${o.id}`, at: `${today}${BOOKED_EVE_UTC}`, late: false });
     // A car booked for today (v0.74): due at its time; its time gone and the car not here — late.
     if (j.phase === 'booked' && o.bookedFor && dubaiDate(o.bookedFor) <= today) tasks.push({ ...base, kind: 'booked', key: `booked:${o.id}`, at: o.bookedFor, late: o.bookedFor < now });
-    if (o.promisedReadyAt && working.includes(j.phase) && dubaiDate(o.promisedReadyAt) <= today)
+    if (o.promisedReadyAt && !j.carLeft && working.includes(j.phase) && dubaiDate(o.promisedReadyAt) <= today)
       tasks.push({ ...base, kind: 'promised', key: `promised:${o.id}`, at: o.promisedReadyAt, late: o.promisedReadyAt < now });
     // (v1.126, №146: a booked car's quote is waited for too)
     if ((j.phase === 'wait' || j.phase === 'booked') && j.waitingSince && since(j.waitingSince) >= input.warnHours)
@@ -267,7 +269,7 @@ export function todayTasks(input: TodayInput): Task[] {
     }
     // Ready and not collected for a day — a car still here (v1.54, the status audit З8: a car gone, its invoice changed by a credit
     // note and paid, came back as «Готова · ждёт»).
-    if ((j.phase === 'out' || j.phase === 'pay') && o.stage !== 'delivered' && since(o.stageChangedAt) >= input.alertHours)
+    if ((j.phase === 'out' || j.phase === 'pay') && o.stage !== 'delivered' && !j.carLeft && since(o.stageChangedAt) >= input.alertHours)
       tasks.push({ ...base, kind: 'collect', key: `collect:${o.id}`, at: o.stageChangedAt, late: since(o.stageChangedAt) >= input.alertHours * 3 });
   }
 

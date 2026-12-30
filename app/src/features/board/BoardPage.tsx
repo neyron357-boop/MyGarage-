@@ -15,7 +15,7 @@ import { db } from '../../db/db';
 import { dayLong, dayShort } from '../../domain/dates';
 import { leftBoardAt, type Phase } from '../../domain/flow';
 import { customersWithMany } from '../../domain/boardStatus';
-import { HOLD_REASONS, TURN_TABS, type HoldReason, type JobStatus, type TurnTab } from '../../domain/jobStatus';
+import { HOLD_REASONS, readyFirst, TURN_TABS, type HoldReason, type JobStatus, type TurnTab } from '../../domain/jobStatus';
 import { nowIso } from '../../domain/dates';
 import { haptic } from '../../ui/haptics';
 import { notifications } from '@mantine/notifications';
@@ -32,16 +32,19 @@ import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
 import { openTab } from '../../ui/deskTabs';
 import { useOpenBeside } from '../../ui/deskTwin';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
-import { LazySheet } from '../../ui/lazy';
+import { LazySheet, SheetFor } from '../../ui/lazy';
 import { checkForUpdate } from '../../ui/pwa';
 import { usePullRefresh } from '../../ui/pullRefresh';
 import { HOLD_META, PHASE_META, StatusTag, TURN_META, useMetaGlow } from '../job/phase';
 import { DebtorList } from '../money/Debts';
+import type { OpenMoney } from '../../domain/archiveCheck';
+import { moneyLeft } from '../../services/archiveCheck';
+import { ArchiveSheet } from './ArchiveSheet';
 import { InsecureWarning, PushOffLine } from './BoardNotices';
 import { BoardViewSheet } from './BoardViewSheet';
 import { changedAt, OFF_BOARD, readWhole, WHOLE_TABLES } from './boardFresh';
 import { DeskBoard } from './DeskBoard';
-import { jobAmount, jobTotal } from './jobFacts';
+import { isReady, jobAmount, jobTotal } from './jobFacts';
 import { JobRow, type RowSwipe } from './JobRow';
 import { QueueSheet } from './QueueSheet';
 import { queueFirst, queueRanks } from '../../domain/workQueue';
@@ -253,6 +256,7 @@ export function BoardPage() {
   const finding = q.trim().length > 0;
   // v1.106 (the owner's note №107): the queue of cars to finish — its sheet.
   const [queueAt, setQueueAt] = useState(false);
+  const [archiving, setArchiving] = useState<{ b: OrderBundle; open: OpenMoney } | null>(null);
   // How the board looks on this device: large cards or rows, the tabs' order and the steps left out («Вид»).
   const view = useBoardView();
   // Cars pinned to the top on this phone (v0.73): first in every tab, the one pinned last on top.
@@ -402,10 +406,14 @@ export function BoardPage() {
     color: 'grape',
     onCommit: () =>
       void run(async () => {
+        // v1.139 (№26): money still open on it is said first
+        const open = await moneyLeft(b);
+        if (open) return setArchiving({ b, open });
         await archiveJob(b.order.id, true);
         undoToast(t('board.archived', { n: b.order.number }), t('common.undo'), () => void archiveJob(b.order.id, false));
       }),
   });
+  const archiveSheet = <SheetFor value={archiving}>{(x, o) => <ArchiveSheet b={x.b} open={x.open} opened={o} onClose={() => setArchiving(null)} />}</SheetFor>;
   const back = (b: OrderBundle): RowSwipe => ({
     label: t('board.unarchive'),
     icon: IconArrowBackUp,
@@ -470,7 +478,7 @@ export function BoardPage() {
   );
   // The search on top of the board (a phone): a plate, a name, a phone.
   const findBar = mobile ? (
-    <Box mb="md" className="board-find">
+    <Box mb="md" className="board-find" data-zam-under>
       <SearchField value={q} onChange={setQ} placeholder={t('board.findPlaceholder')} />
     </Box>
   ) : null;
@@ -556,11 +564,9 @@ export function BoardPage() {
     );
 
   // v1.19 (п. 11): the jobs awaiting their money are under «Оплата» only — not in «Все» (a PC's) either.
-  const shown = pinnedFirst(
-    queueFirst(customerJobs ?? (turnTab ? jobs.filter((j) => j.st.tab === turnTab) : jobs.filter(inAll)), (j) => j.b.order.id, ranks),
-    (j) => j.b.order.id,
-    mobile ? pins : [],
-  );
+  const listed = queueFirst(customerJobs ?? (turnTab ? jobs.filter((j) => j.st.tab === turnTab) : jobs.filter(inAll)), (j) => j.b.order.id, ranks);
+  // v1.139 (№6, the owner: «Да, первыми»): under «Мне» the quotes ready to go stand first, after the cars pinned by hand.
+  const shown = pinnedFirst(turnTab === 'me' && !customerJobs ? readyFirst(listed, isReady) : listed, (j) => j.b.order.id, mobile ? pins : []);
   const pinnedIds = new Set(mobile ? pins : []);
   // Searching (v0.81): the board's cars that match — whatever the filter, those taken off the board too — freshest first.
   const typedNo = finding ? jobNumberOf(q) : undefined;
@@ -582,6 +588,7 @@ export function BoardPage() {
       {header}
       <InsecureWarning />
       <PushOffLine />
+      {archiveSheet}
       {mobile ? (
         <>
           {findBar}
@@ -589,7 +596,7 @@ export function BoardPage() {
               the board's every list is here, in the order of «Вид» — a chip held opens it («Фильтры» are gone: the owner's note №124,
               «никогда не пользовался»). */}
           {!finding && !picking && (
-            <div className="chip-row fade-row board-quick" role="tablist" aria-label={t('board.tabs')} {...hold.handlers} data-board-quick>
+            <div className="chip-row fade-row board-quick" role="tablist" aria-label={t('board.tabs')} {...hold.handlers} data-board-quick data-zam-under>
               {filterTabs().map((x) => {
                 const k = x.value as BoardTab;
                 const on = tabNow === k;
@@ -621,7 +628,7 @@ export function BoardPage() {
           )}
           {/* v1.30: the customers with two jobs or more — a row of their own, each a person */}
           {!finding && !picking && many.length > 0 && (
-            <div className="chip-row fade-row board-people" role="tablist" aria-label={t('nav.customers')} data-board-people>
+            <div className="chip-row fade-row board-people" role="tablist" aria-label={t('nav.customers')} data-board-people data-zam-under>
               {many.map((c) => {
                 const tab: Filter = `c:${c.customerId}`;
                 const on = filter === tab;

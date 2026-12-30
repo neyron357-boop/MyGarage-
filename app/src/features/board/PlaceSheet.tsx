@@ -95,14 +95,16 @@ export function HoldRows({ order, st, onDone }: { order: Pick<Order, 'id' | 'sta
       undoToast(reason ? t('status.holdSet', { why: t(`status.hold.${reason}`) }) : t('status.holdOff'), t('common.undo'), () => void restoreHold(order.id, before));
     });
   // «Машины нет» by hand — not for a booking (it is not here by itself; «Приехал» says it came).
-  const awayByHand = order.boardTab === 'request';
+  // v1.139: a copy whose car left with its original is there by itself — picked, it says the car stayed.
+  const isAway = st.where === 'away';
+  const was = order.boardTab === 'request' || order.boardTab === 'here' ? order.boardTab : null;
   const canAway = order.stage !== 'booked';
   const away = () =>
     void run(async () => {
       onDone();
-      await setBoardStatus([order.id], awayByHand ? null : 'request');
+      await setBoardStatus([order.id], !isAway ? 'request' : st.left ? 'here' : null);
       haptic('success');
-      undoToast(t(awayByHand ? 'status.hereNow' : 'status.awayNow'), t('common.undo'), () => void setBoardStatus([order.id], awayByHand ? 'request' : null));
+      undoToast(t(isAway ? 'status.hereNow' : 'status.awayNow'), t('common.undo'), () => void setBoardStatus([order.id], was));
     });
   return (
     <>
@@ -129,7 +131,7 @@ export function HoldRows({ order, st, onDone }: { order: Pick<Order, 'id' | 'sta
             <ListRow
               title={t('status.turn.away')}
               left={<IconCalendarOff size={20} stroke={1.8} color="var(--mantine-color-gray-6)" />}
-              right={awayByHand ? <IconCheck size={20} stroke={2.4} color="var(--mantine-color-cobalt-6)" aria-label={t('board.current')} /> : undefined}
+              right={isAway ? <IconCheck size={20} stroke={2.4} color="var(--mantine-color-cobalt-6)" aria-label={t('board.current')} /> : undefined}
               onClick={away}
               data-away-pick
             />

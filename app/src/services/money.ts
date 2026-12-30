@@ -534,7 +534,7 @@ export async function addExpense(input: ExpenseInput): Promise<Expense> {
       lines: cleanPaperLines(input.lines),
       overLimitComment: input.overLimitComment?.trim() || undefined,
       ...(input.scanned ? { scanned: true as const } : {}),
-      ...(input.wayAsk ? { wayAsk: true as const } : {}),
+      ...(input.wayAsk && (!split || p.method === 'cash') ? { wayAsk: true as const } : {}),
       ...(input.catAi ? { catAi: input.catAi } : {}),
       createdAt,
       splitId: split ? ids[0] : undefined,

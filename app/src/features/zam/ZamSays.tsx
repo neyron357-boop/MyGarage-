@@ -28,6 +28,8 @@ interface Saying {
   url: string;
   /** The corner with its face is on this screen: the bubble's tail points at it; else it brings a small face of its own. */
   tail: boolean;
+  /** v1.139: a phone — under the search and the tabs of the screen it speaks on (px from the top); else at the corner. */
+  top?: number;
 }
 
 const NEWS_MS = 8000;
@@ -35,6 +37,15 @@ const BRIEF_MS = 9000;
 const OUT_MS = 220;
 const hidden = () => !!document.querySelector('html[data-client-lock], .cam, .viewer, .vp, .pdfv');
 const corner = () => [...document.querySelectorAll<HTMLElement>('[data-zam-corner]')].some((el) => el.offsetParent !== null && (!el.closest('.screen') || el.closest('.screen')!.getAttribute('data-role') === 'top'));
+/** v1.139 (the audit of 30/12, №39: it stood over the search and the tabs): the bottom of what must stay in reach — 0, nothing in sight. */
+const under = () => {
+  const low = [...document.querySelectorAll<HTMLElement>('[data-zam-under]')]
+    .filter((el) => el.offsetParent !== null && (!el.closest('.screen') || el.closest('.screen')!.getAttribute('data-role') === 'top'))
+    .reduce((m, el) => Math.max(m, el.getBoundingClientRect().bottom), 0);
+  // (scrolled away under the header: at its usual place, below the header)
+  const head = document.querySelector<HTMLElement>('.screen[data-role="top"] .nav-bar')?.getBoundingClientRect().bottom ?? 0;
+  return low > head && low < window.innerHeight * 0.45 ? low : 0;
+};
 const here = () => window.location.hash.slice(1).split('?')[0] || '/';
 
 export function ZamSays() {
@@ -57,7 +68,8 @@ export function ZamSays() {
     const x = queue.current.shift();
     if (!x) return;
     setOut(false);
-    setSay({ ...x.s, tail: corner() });
+    const low = heard.current ? under() : 0;
+    setSay({ ...x.s, tail: !low && corner(), ...(low ? { top: Math.round(low) + 6 } : {}) });
     if (heard.current) zamSound(x.s.id.startsWith('brief:') ? 'chirp' : 'news');
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => hide.current(), x.ms);
@@ -116,14 +128,19 @@ export function ZamSays() {
     };
   }, [t]);
 
-  // Its own word gives way to whatever one came to do: a tap or a scroll elsewhere — gone (news stay their time).
+  // It gives way to whatever one came to do: a tap or a scroll elsewhere — gone (v1.139: on a phone news too — they are kept in «Зам»). Not by the tap
+  // that was under way as it came up.
   const brief = !!say?.id.startsWith('brief:');
+  const sayId = say?.id;
   useEffect(() => {
-    if (!brief) return;
+    if (!sayId || (!phone && !brief)) return;
     const away = (e: Event) => !(e.target as Element | null)?.closest?.('.zam-says') && hide.current();
-    document.addEventListener('pointerdown', away, true);
-    return () => document.removeEventListener('pointerdown', away, true);
-  }, [brief]);
+    const on = window.setTimeout(() => document.addEventListener('pointerdown', away, true), 400);
+    return () => {
+      window.clearTimeout(on);
+      document.removeEventListener('pointerdown', away, true);
+    };
+  }, [sayId, brief, phone]);
 
   // A swipe up takes it away, as a notification of the phone.
   const from = useRef<number | null>(null);
@@ -139,6 +156,8 @@ export function ZamSays() {
       role="status"
       data-out={out || undefined}
       data-tail={say.tail || undefined}
+      data-low={say.top ? true : undefined}
+      style={say.top ? { top: say.top } : undefined}
       data-zam-says={brief ? 'brief' : 'news'}
       onTouchStart={(e) => (from.current = e.touches[0].clientY)}
       onTouchMove={(e) => {

@@ -2447,8 +2447,8 @@ export function JobPage() {
   if (phase === 'booked')
     bar = (
       <Group gap={10} wrap="nowrap">
-        {/* v1.126 (№146): its quote goes before the car comes — round, beside. (A request's autopilot has its own «Отправить».) */}
-        {canSendBooked && !hasAutopilot(b.order) && (
+        {/* v1.126 (№146): its quote goes before the car comes — round, beside (v1.139: a request's too — its row has no button of its own). */}
+        {canSendBooked && (
           <ActionIcon variant="default" size={48} radius="xl" loading={busy} onClick={toClient} aria-label={t('job.toClient')} title={t('job.toClient')} className="bar-round" data-to-client>
             <IconSend size={20} />
           </ActionIcon>
@@ -3089,7 +3089,7 @@ export function JobPage() {
             {/* v1.133: what the mechanic has not confirmed yet, or what is out of step — a tap: the parts. */}
             {onChosen && phase !== 'out' && <PartsRow b={b} jp={jp} onOpen={() => setPartsOpen({})} />}
             {/* v0.98: a request's autopilot — its one next step (ask the suppliers, the quote ready). */}
-            {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && hasAutopilot(b.order) && <AutopilotRow b={b} rough={roughSum} onSend={toClient} />}
+            {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && hasAutopilot(b.order) && <AutopilotRow b={b} rough={roughSum} />}
             {/* v1.10: suppliers asked in turn — whom it waits for, the next one and when, «Следующему сейчас» / «Стоп». */}
             {(onChosen || onDraft) && !!b.order.askTurns?.length && <AskTurnsRow b={b} draft={onDraft} />}
             {/* v1.06 (the owner's dream): every part priced from what the garage paid for it for this car — the quote without waiting. */}
