@@ -936,6 +936,19 @@ html.desk .dstep-time::before {
   background: linear-gradient(to top, var(--sheet-bg, var(--app-canvas)) calc(100% - 12px), transparent);
 }
 
+/* v1.135.1: over the keyboard the phone's home bar is not under the button — its room goes to the field typed into (the sheet's own
+   margin there is the same: styles.css, «html.kb .mg-sheet .mantine-Modal-body»). */
+@media (max-width: 48em) {
+  html.kb .mg-sheet .sheet-footer:last-child {
+    --sheet-foot: var(--mantine-spacing-md);
+  }
+  /* «Поставщики»: its foot (the request's text, the photos, the queue) took all the place there was — while the search is typed, its
+     buttons alone. */
+  html.kb .ask-sheet .sheet-footer > :not(:last-child) {
+    display: none;
+  }
+}
+
 /* v1.108: as wide as the sheet — a row of chips runs to the sheet's edges and showed past the footer, beside its button. */
 @media (max-width: 48em) {
   .mg-sheet .sheet-footer {

@@ -63,6 +63,8 @@ export function useRecorder({ keep = false, bits = VOICE_BITS }: { keep?: boolea
   const timer = useRef<number>();
   const done = useRef<((r: { blob: Blob; seconds: number } | null) => void) | null>(null);
   const cancelled = useRef(false);
+  /** Each asking counts, and the screen going away (v1.135.1): a microphone that comes for an older one is let go, never left on. */
+  const asked = useRef(0);
 
   const release = () => {
     window.clearInterval(timer.current);
@@ -73,6 +75,7 @@ export function useRecorder({ keep = false, bits = VOICE_BITS }: { keep?: boolea
   };
   useEffect(
     () => () => {
+      asked.current++;
       if (!keep) cancelled.current = true;
       if (rec.current?.state === 'recording') rec.current.stop();
       else release();
@@ -88,12 +91,18 @@ export function useRecorder({ keep = false, bits = VOICE_BITS }: { keep?: boolea
   const start = async (from?: MediaStream): Promise<{ blob: Blob; seconds: number } | null> => {
     // A browser that cannot give that voice gives its own (never no recording for a setting); a "no" to the
     // microphone stays a no — it is not asked twice.
+    if (rec.current?.state === 'recording') return null;
+    const mine = ++asked.current;
     letMicIn();
     const s = from?.active
       ? from.clone()
       : await navigator.mediaDevices
           .getUserMedia({ audio: VOICE })
           .catch((e: unknown) => ((e as Error)?.name === 'OverconstrainedError' || (e as Error)?.name === 'TypeError' ? navigator.mediaDevices.getUserMedia({ audio: true }) : Promise.reject(e)));
+    if (mine !== asked.current) {
+      s.getTracks().forEach((x) => x.stop());
+      return null;
+    }
     stream.current = s;
     const mime = pickMime();
     let r: MediaRecorder;

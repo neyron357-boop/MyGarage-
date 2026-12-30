@@ -264,7 +264,12 @@ export function LiveCamera({
     setBusy(true);
     try {
       if (!mic.current) letMicIn();
-      if (!mic.current) mic.current = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).catch(() => null);
+      if (!mic.current) {
+        const m = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } }).catch(() => null);
+        // Closed meanwhile (v1.135.1): the microphone goes at once — nothing else would let it go.
+        if (stream.current !== s || closing.current) m?.getTracks().forEach((x) => x.stop());
+        else mic.current = m;
+      }
     } finally {
       setBusy(false);
     }
