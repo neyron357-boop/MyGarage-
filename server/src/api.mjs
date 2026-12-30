@@ -5,6 +5,7 @@ import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
 import { VERSION } from './config.mjs';
 import { DIRS, httpError } from './store.mjs';
+import { createUploads } from './uploads.mjs';
 import { withAsker } from './ai.mjs';
 import { createScanner } from './scanner.mjs';
 import { createMyReply } from './myReply.mjs';
@@ -218,7 +219,11 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
    * Each part goes on the end of the file being made (`<id>.<variant>.upload`); a part not where the file ends — 409 with
    * what is here (`have`: the device goes on from there); the last one — the file kept as a whole one is (hash, place).
    */
+  const takePart = createUploads();
+  /** Files just made whole of their parts: part's path → its size, place, when. */
+  const kept = new Map();
   async function putPart(req, res, url, id, variant) {
+    for (const [k, v] of kept) if (Date.now() - v.t > 10 * 60_000) kept.delete(k);
     const type = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 100);
     const at = Number(url.searchParams.get('at'));
     const total = Number(url.searchParams.get('total'));
@@ -227,36 +232,30 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
     const dir = path.join(store.dataDir, DIRS.tmp);
     fs.mkdirSync(dir, { recursive: true });
     const part = path.join(dir, `${id}.${variant}.upload`);
-    const have = fs.existsSync(part) ? fs.statSync(part).size : 0;
-    if (at === 0) fs.rmSync(part, { force: true });
-    else if (have !== at) {
-      req.resume();
-      return send(res, 409, { ok: false, error: 'part out of place', have });
-    }
-    let size = 0;
-    await pipeline(
-      req,
-      async function* (source) {
-        for await (const chunk of source) {
-          size += chunk.length;
-          if (at + size > total) throw httpError(413, 'part too large');
-          yield chunk;
+    const got = await takePart(part, req, {
+      at,
+      total,
+      whole: async () => {
+        const h = crypto.createHash('sha256');
+        await pipeline(fs.createReadStream(part), async function (source) {
+          for await (const chunk of source) h.update(chunk);
+        });
+        try {
+          const rel = store.keepFile(id, variant, type, part, total, h.digest('hex'));
+          kept.set(part, { total, rel, t: Date.now() });
+          return rel;
+        } finally {
+          fs.rmSync(part, { force: true });
         }
       },
-      fs.createWriteStream(part, { flags: 'a' }),
-    );
-    const now = at + size;
-    if (now < total) return send(res, 200, { ok: true, partial: true, have: now });
-    const h = crypto.createHash('sha256');
-    await pipeline(fs.createReadStream(part), async function (source) {
-      for await (const chunk of source) h.update(chunk);
     });
-    try {
-      const rel = store.keepFile(id, variant, type, part, total, h.digest('hex'));
-      return send(res, 200, { ok: true, size: total, path: rel });
-    } finally {
-      fs.rmSync(part, { force: true });
-    }
+    if (got.done) return send(res, 200, { ok: true, size: total, path: got.done });
+    if (!got.moved) return send(res, 200, { ok: true, partial: true, have: got.have, exact: true });
+    // The last part came and its answer was lost on the way: the file is here, it is not asked for again.
+    const was = got.have === 0 ? kept.get(part) : null;
+    if (was && was.total === total && Date.now() - was.t < 10 * 60_000) return send(res, 200, { ok: true, size: total, path: was.rel });
+    // `exact` (v1.141.1): nobody else writes this file — the device may go on from any byte of it.
+    return send(res, 409, { ok: false, error: 'part out of place', have: got.have, exact: true });
   }
 
   /**

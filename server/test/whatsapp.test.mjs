@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
@@ -229,6 +229,9 @@ describe('whatsapp through the server', () => {
   let token = '';
   let device = '';
   let mediaKey = '';
+  /** The bridge busy with a file till this ends; the bridge refusing it. */
+  let fileWait = null;
+  let fileFails = null;
 
   before(async () => {
     bridge = createServer(async (req, res) => {
@@ -259,6 +262,8 @@ describe('whatsapp through the server', () => {
       if (url.pathname === '/chats') return json({ chats: [{ id: '971501234567@c.us', name: 'Ali' }], total: 1, unread: 1 });
       if (url.pathname === '/messages') return json({ messages: [{ id: 'false_971501234567@c.us_AA1', text: 'Hello' }], more: false });
       if (url.pathname === '/send') return json({ ok: true, msg: { id: 'true_971501234567@c.us_BB1', text: JSON.parse(body).text } });
+      if (url.pathname === '/file' && fileWait) await fileWait;
+      if (url.pathname === '/file' && fileFails) return json({ ok: false, error: fileFails.error }, fileFails.status);
       if (url.pathname === '/file') return json({ ok: true, msg: { id: 'true_971501234567@c.us_BB2' }, size: body.length });
       if (url.pathname === '/number') return json({ ok: true, chat: '971501234567@c.us' });
       if (url.pathname === '/forward') return json({ ok: true });
@@ -275,7 +280,7 @@ describe('whatsapp through the server', () => {
       return json({ ok: false, error: 'not found' }, 404);
     });
     await new Promise((r) => bridge.listen(0, '127.0.0.1', r));
-    wa = createWhatsApp({ config, store, events, bridge: { url: `http://127.0.0.1:${bridge.address().port}`, secret: SECRET } });
+    wa = createWhatsApp({ config, store, events, bridge: { url: `http://127.0.0.1:${bridge.address().port}`, secret: SECRET, goingMs: 60 } });
     wa.start();
     server = createServer(createApi({ store, config, pairing, log: () => {}, onSeen: () => {}, events, wa }));
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -361,6 +366,133 @@ describe('whatsapp through the server', () => {
     const c = await call(`/api/wa/file?chat=${encodeURIComponent('971501234567@c.us')}&name=c1.mp4&round=1`, { method: 'POST', body: bytes, headers: { 'Content-Type': 'video/mp4' } });
     assert.equal(c.status, 200);
     assert.deepEqual(asked.at(-1).query, { chat: '971501234567@c.us', name: 'c1.mp4', round: '1' });
+  });
+
+  describe('v1.141.1: a big file in parts (the owner: «почему большие файлы не получается отправить по ватсапу»)', () => {
+    const chat = encodeURIComponent('971501234567@c.us');
+    const part = (key, at, total, bytes) => call(`/api/wa/part?key=${encodeURIComponent(key)}&at=${at}&total=${total}`, { method: 'POST', body: new Uint8Array(bytes), headers: { 'Content-Type': 'application/octet-stream' } }).then((r) => r.json());
+    const go = (key, total) => call(`/api/wa/file?chat=${chat}&name=v.mp4&key=${encodeURIComponent(key)}&total=${total}&mime=video%2Fmp4`, { method: 'POST' });
+    const files = () => asked.filter((a) => a.path === '/file').length;
+    /** Asked till it is said how it ended (a busy computer: «going» first). */
+    const end = async (key, total, more = '') => {
+      for (;;) {
+        const r = await call(`/api/wa/file?chat=${chat}&name=v.mp4&key=${encodeURIComponent(key)}&total=${total}&mime=video%2Fmp4${more}`, { method: 'POST' });
+        const b = await r.json();
+        if (!b.going) return { ...b, status: r.status };
+      }
+    };
+    const lastFile = () => asked.filter((a) => a.path === '/file').at(-1);
+
+    it('its parts, then the sending: the bridge has the whole file once, with its type', async () => {
+      assert.deepEqual(await part('p:aaaaaa1', 0, 5, [1, 2]), { ok: true, have: 2 });
+      // a part said twice (its answer was lost): where the file ends, nothing doubled
+      assert.deepEqual(await part('p:aaaaaa1', 1, 5, [2, 3]), { ok: true, have: 2 });
+      // asked to send too early: what is here
+      assert.deepEqual(await (await go('p:aaaaaa1', 5)).json(), { ok: false, have: 2 });
+      assert.deepEqual(await part('p:aaaaaa1', 2, 5, [3, 4, 5]), { ok: true, have: 5 });
+      const before = files();
+      const r = await end('p:aaaaaa1', 5);
+      assert.equal(r.size, 5);
+      const last = lastFile();
+      assert.deepEqual([...last.body], [1, 2, 3, 4, 5]);
+      assert.equal(last.type, 'video/mp4');
+      assert.deepEqual(last.query, { chat: '971501234567@c.us', name: 'v.mp4', key: 'p:aaaaaa1' });
+      // the answer lost, asked again: the same one, not a second message
+      assert.equal((await end('p:aaaaaa1', 5)).size, 5);
+      assert.equal(files(), before + 1);
+    });
+
+    it('WhatsApp takes it long: «going», asked again — one message', async () => {
+      await part('p:aaaaaa2', 0, 3, [7, 8, 9]);
+      let done;
+      fileWait = new Promise((r) => (done = r));
+      const before = files();
+      assert.deepEqual(await (await go('p:aaaaaa2', 3)).json(), { ok: true, going: true });
+      assert.deepEqual(await (await go('p:aaaaaa2', 3)).json(), { ok: true, going: true });
+      done();
+      fileWait = null;
+      assert.equal((await end('p:aaaaaa2', 3)).size, 3);
+      assert.equal(files(), before + 1);
+    });
+
+    it('refused by WhatsApp: said so, and the file is still here for the next try', async () => {
+      await part('p:aaaaaa3', 0, 3, [7, 8, 9]);
+      fileFails = { status: 409, error: 'not ready' };
+      assert.equal((await end('p:aaaaaa3', 3)).status, 409);
+      fileFails = null;
+      assert.equal((await end('p:aaaaaa3', 3)).size, 3);
+    });
+
+    it('a part cut off halfway stays: the next one goes from there, the late one does not mix in', async () => {
+      const u = new URL(base);
+      const cut = httpRequest({ host: u.hostname, port: u.port, path: '/api/wa/part?key=p%3Aaaaaaa4&at=0&total=6', method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Length': 6 } });
+      cut.on('error', () => undefined);
+      cut.write(Buffer.from([1, 2, 3]));
+      await new Promise((r) => setTimeout(r, 150));
+      // the old request still hangs; the newer one takes its place
+      // (a part of nothing asks how much came; the beginning of the file stays)
+      assert.equal((await part('p:aaaaaa4', 0, 6, [])).have, 3);
+      assert.deepEqual(await part('p:aaaaaa4', 3, 6, [4, 5, 6]), { ok: true, have: 6 });
+      await end('p:aaaaaa4', 6);
+      assert.deepEqual([...lastFile().body], [1, 2, 3, 4, 5, 6]);
+    });
+
+    it('sent, and asked again after the server was started anew: the same answer from the disk, no second message', async () => {
+      await part('p:aaaaaa6', 0, 3, [7, 8, 9]);
+      const { status: _s, ...first } = await end('p:aaaaaa6', 3);
+      const before = files();
+      const again = createWhatsApp({ config, store, events: null, bridge: { url: `http://127.0.0.1:${bridge.address().port}`, secret: SECRET, goingMs: 60 } });
+      let out;
+      await again.api({ method: 'POST', headers: {} }, null, { url: new URL('http://x/api/wa/file?key=p%3Aaaaaaa6&total=3&chat=c'), parts: ['api', 'wa', 'file'], send: (_r, _s, b) => (out = b), readJson: async () => ({}), device: null });
+      again.stop();
+      assert.deepEqual(out, first);
+      assert.equal((await part('p:aaaaaa6', 0, 3, [7])).have, 3);
+      assert.equal(files(), before);
+    });
+
+    it('the bridge had all of it and failed: not known — not sent again by itself, only by a person’s own try', async () => {
+      await part('p:aaaaaa7', 0, 3, [7, 8, 9]);
+      fileFails = { status: 500, error: 'send: no answer in 300 s' };
+      const before = files();
+      assert.equal((await end('p:aaaaaa7', 3)).unsure, true);
+      fileFails = null;
+      assert.equal((await end('p:aaaaaa7', 3)).unsure, true);
+      assert.equal(files(), before + 1);
+      assert.equal((await end('p:aaaaaa7', 3, '&again=t1')).size, 3);
+      assert.equal(files(), before + 2);
+    });
+
+    it('a mark that cannot be read (the computer went off as it was written): not known, not sent by itself', async () => {
+      await part('p:aaaaaa8', 0, 3, [7, 8, 9]);
+      const tmp = path.join(dir, 'Служебное', 'tmp');
+      const kept = fs.readdirSync(tmp).filter((f) => /^wa-.*\.upload$/.test(f)).map((f) => path.join(tmp, f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+      fs.writeFileSync(kept.replace('.upload', '.json'), Buffer.alloc(40));
+      const before = files();
+      assert.equal((await end('p:aaaaaa8', 3)).unsure, true);
+      assert.equal(files(), before);
+    });
+
+    it('the disk does not take the mark once: that try fails, the next one goes', async () => {
+      await part('p:aaaaaa9', 0, 3, [7, 8, 9]);
+      const was = fs.renameSync;
+      fs.renameSync = () => {
+        throw Object.assign(new Error('EPERM'), { code: 'EPERM' });
+      };
+      try {
+        assert.equal((await end('p:aaaaaa9', 3)).status, 500);
+      } finally {
+        fs.renameSync = was;
+      }
+      assert.equal((await end('p:aaaaaa9', 3)).size, 3);
+    });
+
+    it('a bad key, a part past the end, a file too big — refused', async () => {
+      const st = (q, body = [1]) => call(`/api/wa/part?${q}`, { method: 'POST', body: new Uint8Array(body) }).then((r) => r.status);
+      assert.equal(await st('key=..%2Fx&at=0&total=5'), 400);
+      assert.equal(await st('key=p%3Aaaaaaa5&at=5&total=5'), 400);
+      assert.equal(await st('key=p%3Aaaaaaa5&at=0&total=2', [1, 2, 3]), 413);
+      assert.equal(await st('key=p%3Aaaaaaa5&at=0&total=99999999'), 413);
+    });
   });
 
   it("a message's file: by the device's key, or by its media key for a picture element — in parts when asked", async () => {

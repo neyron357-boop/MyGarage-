@@ -5,12 +5,14 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findBrowser } from '../whatsapp/browser.mjs';
+import { SEND_KEY } from '../whatsapp/once.mjs';
 import { liteRow, slimRow } from '../whatsapp/rows.mjs';
 import { DIRS, httpError } from './store.mjs';
 import { createHistoryLoader } from './waHistory.mjs';
 import { createMyPhrases } from './myPhrases.mjs';
 import { JUST_MS, createPlaceAsk } from './placeAsk.mjs';
 import { createOutbox } from './waOutbox.mjs';
+import { createUploads, sizeOf } from './uploads.mjs';
 
 /*
  * The garage's WhatsApp for the app (v0.78): this server starts the bridge (server/whatsapp/bridge.mjs — WhatsApp Web
@@ -38,6 +40,7 @@ import { createOutbox } from './waOutbox.mjs';
  *   POST /api/wa/send {chat, text, quote} · /seen {chat} · /forward {id, to} (v0.80.3) · /delete {id} (v0.83: ours, for
  *        everyone — while WhatsApp allows it)
  *   POST /api/wa/file?chat=&name=&caption=      — a file (the body is its bytes)
+ *   POST /api/wa/part?key=&at=&total=           — a part of a bigger one (v1.141.1); then /file?…&key=&total=&mime= with no body
  *        `key` on a send or a file (v0.84) — the app's own: the same key again is the same message, never a second one
  *   GET  /api/wa/shot?chat=&id=&by=             — a screenshot of a chat, WhatsApp Web's own, a phone's size (v1.131); kept nowhere
  *   GET  /api/wa/media?id= · /avatar?id=        — a message's file, a chat's picture: by the device's key, or by
@@ -205,6 +208,127 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
       if (body) req.pipe(out);
       else out.end();
     });
+  }
+
+  /* ----- A file for a chat, in parts (v1.141.1) ----- */
+
+  // The device brings it here first, part by part (a line that breaks costs one part, not the file); then the bridge has it
+  // from this disk at once, and the device asks how it went — as often as it likes: one key, one message.
+  const takePart = createUploads();
+  const tmp = path.join(config.dataDir, DIRS.tmp);
+  /** (The key has «:» — no name for a file.) */
+  const partOf = (key) => {
+    if (!SEND_KEY.test(key || '')) throw httpError(400, 'bad key');
+    return path.join(tmp, `wa-${crypto.createHash('sha256').update(key).digest('hex').slice(0, 32)}.upload`);
+  };
+  /**
+   * What became of a file, beside it on the disk: `going` — given to the bridge, `sent` — with WhatsApp's answer. Kept for days: a
+   * phone asleep for an hour, or this server started anew, asks again — and hears it, the file is not sent a second time. «going»
+   * with nobody sending it — not known whether it went: only a person sends it again (`again` — their own try, a new one each time).
+   */
+  const markOf = (file) => file.replace(/\.upload$/, '.json');
+  const readMark = (file) => {
+    try {
+      const mark = JSON.parse(fs.readFileSync(markOf(file), 'utf8'));
+      return mark?.state ? mark : { state: 'going' };
+    } catch (e) {
+      // There, and not to be read (the computer went off while it was written): something was sent, or was about to be.
+      return e.code === 'ENOENT' ? null : { state: 'going' };
+    }
+  };
+  const writeMark = (file, mark) => {
+    fs.writeFileSync(`${markOf(file)}.new`, JSON.stringify(mark));
+    fs.renameSync(`${markOf(file)}.new`, markOf(file));
+  };
+  /** Files nobody came back for in a day; what became of the sent ones — a week. */
+  function sweepParts() {
+    for (const f of fs.readdirSync(tmp)) {
+      const days = /^wa-\w+\.upload$/.test(f) ? 1 : /^wa-\w+\.json(\.new)?$/.test(f) ? 7 : 0;
+      if (!days) continue;
+      const abs = path.join(tmp, f);
+      const st = fs.statSync(abs, { throwIfNoEntry: false });
+      if (st && Date.now() - st.mtimeMs > days * 24 * 3600_000) fs.rmSync(abs, { force: true });
+    }
+  }
+  /**
+   * The file from this disk to the bridge, its answer back. No time limit of its own: the bridge has one, by the file's size.
+   * `unsure` on an error — the bridge had all of it: it may have gone.
+   */
+  const fromDisk = (file, size, pathname, type) =>
+    new Promise((resolve, reject) => {
+      let handed = false;
+      const rs = fs.createReadStream(file);
+      const no = (status, message) => {
+        rs.destroy();
+        reject(Object.assign(httpError(status, message), { unsure: handed && status >= 500 }));
+      };
+      const out = http.request(base + pathname, { method: 'POST', headers: { 'X-Bridge': secret, 'Content-Type': type || 'application/octet-stream', 'Content-Length': size } }, (got) => {
+        let text = '';
+        got.setEncoding('utf8');
+        got.on('data', (c) => (text += c));
+        got.on('error', () => no(503, 'whatsapp is starting'));
+        got.on('end', () => {
+          let body = {};
+          try {
+            body = JSON.parse(text);
+          } catch {
+            // said as not sent below
+          }
+          if (got.statusCode === 200 && body.msg) resolve(body);
+          else no(got.statusCode && got.statusCode !== 200 ? got.statusCode : 502, body.error || `whatsapp ${got.statusCode}`);
+        });
+      });
+      out.on('finish', () => (handed = true));
+      out.on('error', () => no(503, 'whatsapp is starting'));
+      rs.on('error', (e) => {
+        out.destroy();
+        no(500, e.message);
+      });
+      rs.pipe(out);
+    });
+  /** The sends on their way: file → its promise. */
+  const live = new Map();
+  /** The file sent, or what is known of it: `{ ok, msg }`, `{ have }` — not all of it is here, `{ unsure }`. */
+  function sendKept(file, total, again, pathname, type) {
+    const going = live.get(file);
+    if (going) return going;
+    const mark = readMark(file);
+    if (mark?.state === 'sent') return Promise.resolve(mark.answer);
+    if (mark && (!again || mark.again === again)) return Promise.resolve({ ok: false, unsure: true });
+    const have = sizeOf(file);
+    if (!have || have !== total) {
+      if (mark) fs.rmSync(markOf(file), { force: true });
+      return Promise.resolve({ ok: false, have });
+    }
+    const p = (async () => {
+      const began = Date.now();
+      try {
+        // (after `live.set`: a disk that does not write it is this try's failure, the next one begins anew)
+        await null;
+        writeMark(file, { state: 'going', again, at: Date.now() });
+        const answer = await fromDisk(file, have, pathname, type);
+        // It went: whatever the disk says now, the answer is that. Not written — the mark stays «going», never sent by itself.
+        try {
+          writeMark(file, { state: 'sent', at: Date.now(), answer });
+          fs.rmSync(file, { force: true });
+        } catch (e) {
+          log(`wa: a sent file's mark: ${e.message}`);
+        }
+        log(`wa: a file of ${(have / 1e6).toFixed(1)} MB sent in ${Math.round((Date.now() - began) / 1000)} s`);
+        return answer;
+      } catch (e) {
+        log(`wa: a file of ${(have / 1e6).toFixed(1)} MB not sent${e.unsure ? ' (or not known)' : ''}: ${e.message}`);
+        if (e.unsure) return { ok: false, unsure: true };
+        fs.rmSync(markOf(file), { force: true });
+        throw e;
+      } finally {
+        live.delete(file);
+      }
+    })();
+    live.set(file, p);
+    // (nobody may be waiting when it ends)
+    p.catch(() => undefined);
+    return p;
   }
 
   /* ----- What the bridge says, to the devices ----- */
@@ -534,6 +658,38 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
     if (req.method === 'POST' && what === 'seen') {
       const body = await readJson(req, 4096);
       send(res, 200, await call('/seen', { method: 'POST', body: { chat: body.chat }, timeout: 40_000 }));
+      return true;
+    }
+    // v1.141.1: a part of a file for a chat — put on the end of what is here; not in its place — where the file ends.
+    if (req.method === 'POST' && what === 'part') {
+      const file = partOf(url.searchParams.get('key'));
+      const at = Number(url.searchParams.get('at'));
+      const total = Number(url.searchParams.get('total'));
+      if (!Number.isSafeInteger(at) || at < 0 || !Number.isSafeInteger(total) || total <= 0 || at >= total) throw httpError(400, 'bad part');
+      if (total > MAX_FILE) throw httpError(413, 'file too large');
+      fs.mkdirSync(tmp, { recursive: true });
+      if (at === 0) sweepParts();
+      // Sent already, or being sent: nothing more of it is wanted.
+      if (live.has(file) || readMark(file)) {
+        req.resume();
+        send(res, 200, { ok: true, have: total });
+        return true;
+      }
+      const got = await takePart(file, req, { at, total });
+      send(res, 200, { ok: true, have: got.have });
+      return true;
+    }
+    // …and the file, all here, sent. Longer than a tunnel waits for an answer — «going», and the device asks again.
+    if (req.method === 'POST' && what === 'file' && url.searchParams.has('total')) {
+      const file = partOf(url.searchParams.get('key'));
+      const going = sendKept(file, Number(url.searchParams.get('total')), url.searchParams.get('again') || '', `/file${query(url, ['chat', 'name', 'caption', 'doc', 'quote', 'voice', 'round', 'key'])}`, url.searchParams.get('mime'));
+      let timer;
+      try {
+        const got = await Promise.race([going, new Promise((r) => (timer = setTimeout(() => r(null), given?.goingMs ?? 45_000)))]);
+        send(res, 200, got ?? { ok: true, going: true });
+      } finally {
+        clearTimeout(timer);
+      }
       return true;
     }
     if (req.method === 'POST' && what === 'file') {

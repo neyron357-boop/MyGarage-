@@ -1,4 +1,6 @@
 import type { SyncConfig } from './config';
+import { SyncError } from './error';
+import { partLost, partSize, partWent, sendParts, type PartAnswer } from './parts';
 import { serverFetch } from './route';
 
 /*
@@ -6,15 +8,7 @@ import { serverFetch } from './route';
  * its time limit — a phone on a weak network waits, then tries again later, it never hangs.
  */
 
-export class SyncError extends Error {
-  constructor(
-    readonly status: number,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'SyncError';
-  }
-}
+export { SyncError };
 
 /** The address as typed or pasted: a host, an https://… address, or the server page's link with its code. */
 export function parseAddress(input: string): { url: string; code?: string } {
@@ -75,54 +69,80 @@ export async function callJson<T>(cfg: Pick<SyncConfig, 'url' | 'token'>, path: 
   return (await res.json()) as T;
 }
 
-/** A file sent; the server says how much came — anything else is a failure (the file stays here). */
-/** A file over this goes in parts (v1.19): a Cloudflare quick tunnel takes no request over 100 MB. */
-export const WHOLE_FILE_MAX = 40 * 1024 * 1024;
-export const FILE_PART = 16 * 1024 * 1024;
+type Variant = 'blob' | 'thumb' | 'card';
+/** How long a request with a file may take: a minute, or 50 KB a second. */
+const fileLimit = (size: number): number => Math.max(60_000, size / 50);
 
-export async function putFile(cfg: SyncConfig, id: string, variant: 'blob' | 'thumb' | 'card', blob: Blob): Promise<void> {
-  if (blob.size > WHOLE_FILE_MAX) return putParts(cfg, id, variant, blob);
-  const res = await timed(
-    cfg,
-    `/api/media/${encodeURIComponent(id)}/${variant}`,
-    { method: 'PUT', headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': blob.type || 'application/octet-stream', 'X-Size': String(blob.size) }, body: blob },
-    Math.max(60_000, blob.size / 50),
-  );
+/**
+ * A file sent; the server says how much came — anything else is a failure (the file stays here). One the line takes at once
+ * goes whole; a bigger one, and one that did not go — in parts (v1.141.1, sync/parts.ts).
+ */
+export async function putFile(cfg: SyncConfig, id: string, variant: Variant, blob: Blob): Promise<void> {
+  if (blob.size > partSize()) return putParts(cfg, id, variant, blob);
+  const began = Date.now();
+  let res: Response;
+  try {
+    res = await timed(
+      cfg,
+      `/api/media/${encodeURIComponent(id)}/${variant}`,
+      { method: 'PUT', headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': blob.type || 'application/octet-stream', 'X-Size': String(blob.size) }, body: blob },
+      fileLimit(blob.size),
+    );
+  } catch (e) {
+    // Out of time (not «no network»): the next try goes in parts.
+    if (e instanceof SyncError && e.message === 'timeout') partLost(blob.size);
+    throw e;
+  }
   if (!res.ok) throw await failure(res);
   const got = (await res.json()) as { size?: number };
   if (got.size !== blob.size) throw new SyncError(500, `size ${got.size} ≠ ${blob.size}`);
+  partWent(blob.size, Date.now() - began);
 }
 
+/** Files on their way in parts: how much of each the server said it has — the next try goes on from there. */
+const reached = new Map<string, number>();
+
 /**
- * A big file (a video up to 200 MB) in parts of 16 MB, one after another (`?at=&total=`); the server says where its copy
- * ends when a part comes out of place (409 `have`) — the next part goes from there, so a broken send goes on, not again.
+ * A file in parts, one after another (`?at=&total=`); a part out of its place — the server says where its copy ends (409
+ * `have`), the next one goes from there. A server before v1.141.1 may still be writing the end of a part given up on (it does not
+ * say `exact`): after a break the file begins anew there.
  */
-async function putParts(cfg: SyncConfig, id: string, variant: 'blob' | 'thumb' | 'card', blob: Blob): Promise<void> {
+async function putParts(cfg: SyncConfig, id: string, variant: Variant, blob: Blob): Promise<void> {
   const type = blob.type || 'application/octet-stream';
-  let at = 0;
-  for (let turns = 0; turns < 64; turns++) {
-    const part = blob.slice(at, Math.min(blob.size, at + FILE_PART));
-    const res = await timed(
-      cfg,
-      `/api/media/${encodeURIComponent(id)}/${variant}?at=${at}&total=${blob.size}`,
-      { method: 'PUT', headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': type }, body: part },
-      Math.max(60_000, part.size / 50),
-    );
-    if (res.status === 409) {
-      const have = Number(((await res.json().catch(() => ({}))) as { have?: number }).have);
-      at = Number.isSafeInteger(have) && have >= 0 && have < blob.size && have % FILE_PART === 0 ? have : 0;
-      continue;
-    }
-    if (!res.ok) throw await failure(res);
-    const got = (await res.json()) as { size?: number; partial?: boolean; have?: number };
-    if (!got.partial) {
+  const key = `${id}/${variant}/${blob.size}`;
+  let exact = reached.has(key);
+  await sendParts<true>(
+    blob,
+    async (part, at): Promise<PartAnswer<true>> => {
+      const res = await timed(
+        cfg,
+        `/api/media/${encodeURIComponent(id)}/${variant}?at=${at}&total=${blob.size}`,
+        { method: 'PUT', headers: { Authorization: `Bearer ${cfg.token}`, 'Content-Type': type }, body: part },
+        fileLimit(part.size),
+      );
+      if (res.status === 409) {
+        const said = (await res.json().catch(() => ({}))) as { have?: number; exact?: boolean };
+        const have = Number(said.have);
+        exact = !!said.exact;
+        return { have: exact && Number.isSafeInteger(have) && have >= 0 && have < blob.size ? have : 0, moved: true };
+      }
+      if (!res.ok) throw await failure(res);
+      const got = (await res.json()) as { size?: number; partial?: boolean; have?: number; exact?: boolean };
+      if (got.partial) {
+        exact = !!got.exact;
+        return !part.size && !exact ? { have: 0, moved: true } : { have: Number(got.have) };
+      }
       if (got.size !== blob.size) throw new SyncError(500, `size ${got.size} ≠ ${blob.size}`);
-      return;
-    }
-    at = Number(got.have);
-    if (!Number.isSafeInteger(at) || at <= 0 || at >= blob.size) throw new SyncError(500, 'bad part');
-  }
-  throw new SyncError(500, 'too many parts');
+      return { have: blob.size, done: true };
+    },
+    {
+      from: reached.get(key),
+      // Tried again here only while the line takes something: no network — the sync comes back to it by itself.
+      tries: 1,
+      have: (at) => (exact ? reached.set(key, at) : reached.delete(key)),
+    },
+  );
+  reached.delete(key);
 }
 
 /** A file back from the server (none — not there). */

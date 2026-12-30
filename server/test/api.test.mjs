@@ -171,13 +171,15 @@ describe('MyGarage server', () => {
     const bytes = Uint8Array.from({ length: 25 }, (_, i) => i);
     const put = (at, part) => call(`/api/media/v1/blob?at=${at}&total=25`, { token: a, method: 'PUT', body: part, headers: { 'Content-Type': 'video/mp4' } });
     const first = await (await put(0, bytes.slice(0, 10))).json();
-    assert.deepEqual(first, { ok: true, partial: true, have: 10 });
+    assert.deepEqual(first, { ok: true, partial: true, have: 10, exact: true });
     const lost = await put(20, bytes.slice(20));
     assert.equal(lost.status, 409);
     assert.equal((await lost.json()).have, 10);
     assert.equal((await put(10, bytes.slice(10, 20))).status, 200);
     const last = await (await put(20, bytes.slice(20))).json();
     assert.equal(last.size, 25);
+    // v1.141.1: the last part's answer was lost, it is sent again — the file is here, it does not begin anew
+    assert.equal((await (await put(20, bytes.slice(20))).json()).size, 25);
     const got = new Uint8Array(await (await call('/api/media/v1/blob', { token: b })).arrayBuffer());
     assert.deepEqual([...got], [...bytes]);
     assert.equal((await call('/api/media/v1/blob?at=0&total=999999999999', { token: a, method: 'PUT', body: bytes, headers: { 'Content-Type': 'video/mp4' } })).status, 413);
