@@ -261,10 +261,14 @@ async function launch() {
     const day = page.locator('[data-day-report]');
     await day.waitFor({ timeout: 8000 });
     await wait(1500);
-    await day.locator('[data-owner-video]').evaluate((e) => e.scrollIntoView({ block: 'center' }));
-    await wait(300);
+    // (v1.146: the day's video — under «⋯»)
+    const dayVideo = async () => {
+      await press(day.locator('[data-day-more]:not([disabled])'));
+      await wait(300);
+      await press(page.locator('[role="menu"] [data-owner-video]'));
+    };
     await shot('6-day');
-    await press(day.locator('[data-owner-video]:not([disabled])'));
+    await dayVideo();
     const d = await ready();
     check(d.dur > 8 && d.top > 0.1, 'the day’s video', d);
     await box.evaluate((e) => (e.currentTime = e.duration - 1));
@@ -282,7 +286,7 @@ async function launch() {
     await page.keyboard.press('Escape');
     await wait(900);
     await press(page.locator('[data-day-report-open]').filter({ visible: true }).first());
-    await press(day.locator('[data-owner-video]:not([disabled])'));
+    await dayVideo();
     await box.waitFor({ timeout: 20000 });
     check(await until(async () => (await page.locator('[data-video-wa][data-loading]').count()) === 1), 'opened again — still going, no second one');
     await page.evaluate(() => window.__let());

@@ -75,10 +75,10 @@ const PART = process.env.PART;
       await day.waitFor({ timeout: 8000 });
       await wait(1200);
     }
-    const b = day.locator('[data-owner-video]:not([disabled])');
-    await b.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    // (v1.146: under «⋯»)
+    await day.locator('[data-day-more]:not([disabled])').tap();
     await wait(300);
-    await b.tap();
+    await page.locator('[data-owner-video]').filter({ visible: true }).tap();
   };
   try {
     await page.goto(BASE + '#/');

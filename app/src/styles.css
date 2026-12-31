@@ -10172,44 +10172,192 @@ button.day-check {
 .owner-figure[data-tone='bad'] .owner-figure-value {
   color: var(--mantine-color-red-7);
 }
-/* v1.90.1: the day report — each way its icon on its tint (as the PDF draws it). */
-.day-way {
+/* v1.146 — the day report: the cash in the sheet's head (it stays there as the message goes by), the remarks in one row that unfolds,
+   one button that says to whom and what goes. */
+.mantine-Modal-title:has(> .report-head) {
+  flex: 1;
+  min-width: 0;
+}
+.report-head {
+  padding-bottom: 4px;
+}
+.report-head-sum {
+  display: block;
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+}
+.report-head-sum .money {
+  font-weight: inherit;
+}
+.report-head-sum[data-tone='bad'] {
+  color: var(--mantine-color-red-7);
+}
+.report-head-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  min-height: 28px;
+  margin-top: 1px;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.3;
+  letter-spacing: 0;
+  color: var(--app-label-2);
+}
+/* (the words and the day on one line of text) */
+.report-head-line > span {
+  padding-top: 1px;
+  line-height: 27px;
+}
+.day-pill.day-pill-word button.day-pill-input {
+  height: 28px;
+  min-height: 28px;
+  padding-inline: 0 20px;
+  border-radius: 8px;
+  background: none;
+  color: var(--mantine-color-text);
+  line-height: 28px;
+}
+.day-pill.day-pill-word .day-pill-icon {
+  width: 18px;
+  padding-left: 0;
+  color: var(--app-label-2);
+}
+.day-remarks {
+  scroll-margin-bottom: 92px; /* over the sheet's button */
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--app-card);
+}
+[data-mantine-color-scheme='dark'] .day-remarks {
+  background: var(--app-soft);
+}
+.day-remark {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 7px 14px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.3;
+  text-align: left;
+  color: var(--mantine-color-text);
 }
-.day-way-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: 7px;
+button.day-remark {
+  cursor: pointer;
+}
+button.day-remark:active {
+  background: var(--app-press);
+}
+.fold-in > .day-remark {
+  border-top: 0.5px solid var(--app-hairline);
+}
+.day-remark > svg {
   flex: none;
 }
-.day-way-icon[data-way='cash'] {
-  background: var(--mantine-color-teal-light);
-  color: var(--mantine-color-teal-light-color);
+.day-remark-words {
+  flex: 1;
+  min-width: 0;
 }
-.day-way-icon[data-way='card'] {
-  background: var(--mantine-color-blue-light);
-  color: var(--mantine-color-blue-light-color);
+.day-remark-words b {
+  display: block;
+  font-weight: 600;
 }
-.day-way-icon[data-way='transfer'] {
-  background: var(--mantine-color-violet-light);
-  color: var(--mantine-color-violet-light-color);
+.fold-in > .day-remark b {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
-.day-way-icon[data-way='cheque'] {
-  background: var(--mantine-color-yellow-light);
-  color: var(--mantine-color-yellow-light-color);
+.day-remark-words small {
+  display: block;
+  font-size: 14px;
+  color: var(--app-label-2);
 }
-.day-way-icon[data-way='outside'] {
-  background: var(--mantine-color-gray-light);
-  color: var(--mantine-color-gray-light-color);
+.day-remark-go {
+  color: var(--app-label-3);
+  transition: transform var(--dur-3) var(--ease-ios);
 }
-.day-way-icon[data-way='credit'] {
-  background: var(--mantine-color-orange-light);
-  color: var(--mantine-color-orange-light-color);
+.day-remark[aria-expanded='true'] > .day-remark-go {
+  transform: rotate(90deg);
+}
+.day-send {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.day-send > .mantine-Button-root {
+  flex: 1;
+  min-width: 0;
+  height: 60px;
+  padding-inline: 14px;
+  border-radius: 30px;
+  -webkit-touch-callout: none;
+}
+.day-send > .mantine-ActionIcon-root {
+  flex: none;
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
+}
+.day-send-words {
+  display: grid;
+  min-width: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+}
+.day-send-words > small {
+  display: flex;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 400;
+  opacity: 0.85;
+}
+.day-send-words > small > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.day-send-words > small > span + span {
+  flex: none;
+}
+.day-send-words > small > span + span::before {
+  content: '\00a0· ';
+}
+/* a 320 px phone: the day beside the sum; to whom and what — one under another */
+@media (max-width: 359px) {
+  .report-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: 12px;
+  }
+  .report-head-line {
+    display: contents;
+  }
+  .report-head-line > span {
+    order: 1;
+    flex: 1 0 100%;
+  }
+  .day-send-words > small {
+    display: block;
+    line-height: 1.15;
+  }
+  .day-send-words > small > span {
+    display: block;
+  }
+  .day-send-words > small > span + span::before {
+    content: none;
+  }
 }
 
 /* ---------- v0.83 ---------- */

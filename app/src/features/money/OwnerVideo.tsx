@@ -43,7 +43,7 @@ export function OwnerVideoButton({ of, disabled, variant = 'light' }: { of?: Vid
   );
 }
 
-function OwnerVideoSheet({ of, opened, onClose }: { of: VideoOf; opened: boolean; onClose: () => void }) {
+export function OwnerVideoSheet({ of, opened, onClose }: { of: VideoOf; opened: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const phone = usePhone();
   const key = JSON.stringify(of);

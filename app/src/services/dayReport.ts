@@ -1,6 +1,6 @@
 import { db } from '../db/db';
 import { dubaiDate, formatDate, formatDateTime, monthWord, nowIso, shiftDay } from '../domain/dates';
-import { DAY_WAYS, dayReport, wayOf, type DayEntry, type DayJob, type DayReport, type DayWay } from '../domain/dayReport';
+import { DAY_WAYS, dayReport, wayOf, type DayCheckKind, type DayEntry, type DayJob, type DayReport, type DayWay } from '../domain/dayReport';
 import { incomeCategoryName } from '../domain/incomeCategories';
 import { noteBesides, type LedgerEntry } from '../domain/ledger';
 import { formatAed } from '../domain/money';
@@ -526,15 +526,24 @@ function msgWhat(x: DayEntry, d: DayData, k: Words): string {
 /** Something the manager fixes before he sends the day (v1.97): the owner's file says what there is, not what is missing. */
 export interface DayCheck {
   key: string;
-  text: string;
+  kind: DayCheckKind;
+  /** What it is about — «Инструмент · Ace Hardware», «Касса», «№350 Toyota Camry» —, its sum, what is wrong. */
+  what: string;
+  sum?: string;
+  say: string;
   /** The line of the book it is about — its sheet attaches the photo, takes the signature. */
   entry?: LedgerEntry;
+  /** The count without its reason (v1.146): it is written there. */
+  closingId?: string;
+  /** A job let go: the beginning of the message's line that says why (v1.146) — the message is the owner's, in English. */
+  lead?: string;
 }
 
 /**
  * What would make the owner ask, found before the day goes (v1.97, the manager: «в отчётах есть места… которые могут вызвать
  * вопросы с меня»): an expense without its receipt photo, an employee's cash without his signature, the cash not counted, a
  * difference without its reason, a job closed without payment (its reason — in the message). In the manager's language.
+ * v1.146: each leads to where it is put right; a past day whose money was counted by a later close has nothing left to count.
  */
 export async function dayChecks(d: DayData, lang: Lang): Promise<DayCheck[]> {
   const t = tFor(lang);
@@ -547,12 +556,18 @@ export async function dayChecks(d: DayData, lang: Lang): Promise<DayCheck[]> {
       ? (await db.media.where('ownerId').anyOf(paid.map((x) => x.e.id)).toArray()).filter(isPicture).map((m) => m.ownerId)
       : [],
   );
-  for (const x of paid) if (!withPhoto.has(x.e.id)) out.push({ key: `receipt ${x.e.id}`, text: c('receipt', { what: msgWhat(x, d, k), sum: money(x.e.amountFils) }), entry: x.e });
-  for (const x of d.r.moves) if (x.e.salary && x.e.method === 'cash' && !x.signed) out.push({ key: `sign ${x.e.id}`, text: c('sign', { what: msgWhat(x, d, k), sum: money(x.e.amountFils) }), entry: x.e });
-  const r = d.r;
-  if (!r.cash.closing) out.push({ key: 'count', text: c('count') });
-  else if (r.cash.diffFils && !r.cash.closing.comment?.trim()) out.push({ key: 'reason', text: c(r.cash.diffFils < 0 ? 'reasonShort' : 'reasonOver', { sum: money(Math.abs(r.cash.diffFils)) }) });
-  for (const j of r.jobs.filter((j) => j.how === 'waived')) out.push({ key: `free ${j.order.id}`, text: c('free', { job: [`№${j.order.number}`, k.car(d.vehicles.get(j.order.vehicleId))].filter(Boolean).join(' ') }) });
+  const line = (kind: 'receipt' | 'sign', x: DayEntry) => out.push({ key: `${kind} ${x.e.id}`, kind, what: msgWhat(x, d, k), sum: money(x.e.amountFils), say: c(kind), entry: x.e });
+  for (const x of paid) if (!withPhoto.has(x.e.id)) line('receipt', x);
+  for (const x of d.r.moves) if (x.e.salary && x.e.method === 'cash' && !x.signed) line('sign', x);
+  const { cash } = d.r;
+  if (!cash.closing) {
+    if (!cash.countedLater) out.push({ key: 'count', kind: 'count', what: c('cash'), sum: signedMoney(cash.end), say: c('count') });
+  } else if (cash.diffFils && !cash.closing.comment?.trim())
+    out.push({ key: 'reason', kind: 'reason', what: c(cash.diffFils < 0 ? 'short' : 'over'), sum: money(Math.abs(cash.diffFils)), say: c('reason'), closingId: cash.closing.id });
+  for (const j of d.r.jobs.filter((j) => j.how === 'waived')) {
+    const job = [`№${j.order.number}`, k.car(d.vehicles.get(j.order.vehicleId))].filter(Boolean).join(' ');
+    out.push({ key: `free ${j.order.id}`, kind: 'free', what: job, say: c('free'), lead: tFor(DAY_LANG)('dayReport.msg.free', { job }) });
+  }
   return out;
 }
 

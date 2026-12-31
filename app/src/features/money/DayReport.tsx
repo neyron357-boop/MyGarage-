@@ -1,36 +1,44 @@
-import { ActionIcon, Box, Button, Group, Modal, Skeleton, Stack, Text, Textarea } from '@mantine/core';
-import { IconAlertTriangle, IconBrandWhatsapp, IconCircleCheck, IconFileSpreadsheet, IconFileTypePdf, IconReportMoney, IconSend, IconShare } from '@tabler/icons-react';
-import { useEffect, useMemo, useState } from 'react';
+import { ActionIcon, Button, Menu, Modal, Skeleton, Stack, Textarea, VisuallyHidden } from '@mantine/core';
+import { IconAlertTriangle, IconBrandWhatsapp, IconChevronRight, IconCircleCheck, IconDots, IconFileSpreadsheet, IconFileTypePdf, IconMovie, IconReportMoney, IconSend, IconShare } from '@tabler/icons-react';
+import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { dubaiDate } from '../../domain/dates';
-import type { WaTarget } from '../../domain/waAuto';
-import type { DayTile } from '../../pdf/dayReport';
-import { markDaySent } from '../../services/dailySummary';
-import { dayChecks, dayReportFile, dayText, dayToReport, dayView, loadDay, type DayCheck, type DayData } from '../../services/dayReport';
+import { carryWords, cashSince, saidAfter, tallyChecks } from '../../domain/dayReport';
 import type { LedgerEntry } from '../../domain/ledger';
-import { exportMoneySheet } from '../../services/moneySheet';
+import { formatAed } from '../../domain/money';
+import type { WaTarget } from '../../domain/waAuto';
+import { markDaySent } from '../../services/dailySummary';
+import { dayChecks, dayReportFile, dayText, dayToReport, loadDay, type DayCheck, type DayData } from '../../services/dayReport';
 import { openPdf, type PdfFile } from '../../services/documents';
+import { exportMoneySheet } from '../../services/moneySheet';
 import { saveWaAuto } from '../../services/waAuto';
 import { sendWaFile, waReady } from '../../services/whatsapp';
+import { Money } from '../../ui/components';
 import { DayPill } from '../../ui/DateFields';
+import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { useAction, useLang } from '../../ui/hooks';
+import { useLongPress } from '../../ui/longPress';
 import { downloadFile } from '../../ui/share';
 import { useWaSel } from '../../ui/waSel';
 import { ChatPicker } from '../whatsapp/ChatPicker';
+import { CloseDaySheet, ClosingReasonSheet } from './CloseDay';
 import { EntryDetails, useCategoryLabel } from './LedgerTab';
 import { useOwnerChat } from './ownerChat';
-import { OwnerVideoButton } from './OwnerVideo';
-import { PURSE_ICON } from './MoneyEntry';
+import { OwnerVideoSheet } from './OwnerVideo';
 
 /**
  * The day's money for the owner (v1.90; v1.90.1 — the user: «максимально по-простому… движение денег… всё на английском»): the day
- * (today; in the morning, before anything happened today, — yesterday), what came and went by each way — the PDF's own tiles, in the
- * manager's words —, the message (English, ready, changed here if wanted), the PDF (English). One tap — the PDF with the message to
- * the owner's chat (picked here the first time); the share sheet beside it. Sent by hand, the evening's own summary of that day is
- * not prepared again. v1.97: the money book in Excel goes with the PDF (the manager's note #82), and on top — what to fix before
- * sending (a receipt photo, a signature, the count's reason): the owner's file says what there is, not what is missing.
+ * (today; in the morning, before anything happened today, — yesterday), the message (English, ready, changed here if wanted), the PDF
+ * (English) and the money book in Excel (v1.97, #82). Sent by hand, the evening's own summary of that day is not prepared again.
+ *
+ * v1.146 (the owner: «Номер 11 вариант 2» — «Сумма в шапке», «Номер 12 вариант 1» — «Одна кнопка»): the cash of the day in the head
+ * instead of the sheet's name — how much is left, how much it grew since the morning, the day — and it stays there as the sheet goes
+ * by; no tiles: the card and the rest are in the message. What the owner would ask about is one row, «4 замечания», that unfolds, and
+ * each remark leads to where it is put right. One button says to whom and what goes; held — the PDF. The files, the video and
+ * «Поделиться» — under «⋯».
  */
 export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const { t } = useTranslation();
@@ -39,19 +47,30 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
   const [data, setData] = useState<DayData>();
   const [pdf, setPdf] = useState<PdfFile | null>();
   const [text, setText] = useState('');
+  /** The app's own words the field was filled with: what the manager wrote besides stays when the day is read again. */
+  const own = useRef<{ day: string; text: string }>();
+  const field = useRef<HTMLTextAreaElement>(null);
   const [book, setBook] = useState<File | null>();
   const [checks, setChecks] = useState<DayCheck[]>();
-  // A line opened from «Check before sending» — its sheet attaches the photo, takes the signature; the day is read again after.
+  const [unfolded, setUnfolded] = useState(false);
+  // A remark opened: its line of the book (the photo, the signature), the count, the count's reason; the day is read again after.
   const [fixing, setFixing] = useState<LedgerEntry | null>(null);
+  const [counting, setCounting] = useState(false);
+  const [reason, setReason] = useState<DayCheck | null>(null);
   const [round, setRound] = useState(0);
+  const again = () => setRound((n) => n + 1);
   const ready = useWaSel(waReady);
   const [picking, setPicking] = useState(false);
+  const [video, setVideo] = useState(false);
   const { run, busy } = useAction({ exclusive: true });
 
   useEffect(() => {
     if (!opened) return;
     let alive = true;
     setDay(undefined);
+    setData(undefined);
+    setUnfolded(false);
+    own.current = undefined;
     void dayToReport().then((d) => alive && setDay(d));
     return () => {
       alive = false;
@@ -60,7 +79,8 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
   useEffect(() => {
     if (!opened || !day) return;
     let alive = true;
-    setData(undefined);
+    // (the same day read again after a remark — what stands on the sheet stays till the new is here)
+    setData((d) => (d?.r.day === day ? d : undefined));
     void loadDay(day).then((d) => alive && setData(d));
     return () => {
       alive = false;
@@ -68,11 +88,14 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
   }, [opened, day, round]);
   // Another day — its own words again; the PDF a moment later (it brings the photos of its lines). Not made — null.
   useEffect(() => {
-    if (!data) return;
+    if (!data) return setChecks(undefined);
     let alive = true;
     setPdf(undefined);
     setBook(undefined);
-    setText(dayText(data));
+    const words = dayText(data);
+    const was = own.current;
+    own.current = { day: data.r.day, text: words };
+    setText((mine) => (was?.day === data.r.day ? carryWords(was.text, mine, words) : words));
     void dayReportFile(data.r.day, data).then(
       (m) => alive && setPdf(m.pdf),
       () => alive && setPdf(null),
@@ -88,10 +111,10 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
   }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const label = useCategoryLabel(data?.cats);
-  // What the sheet shows — the PDF's own tiles, said in the manager's language.
-  const view = useMemo(() => (data ? dayView(data, appLang) : undefined), [data, appLang]);
   const owner = useOwnerChat();
-  const file = pdf ? new File([pdf.blob], pdf.filename, { type: 'application/pdf' }) : undefined;
+  // The files the button names go together: it waits for both (one not made — the other alone, and the button says so).
+  const making = !!data && (pdf === undefined || book === undefined);
+  const file = pdf && !making ? new File([pdf.blob], pdf.filename, { type: 'application/pdf' }) : undefined;
   const sent = () => {
     if (data) markDaySent(data.r.day);
     haptic('success');
@@ -117,105 +140,102 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
       void navigator.share(shared).catch((e: unknown) => (e as Error)?.name !== 'AbortError' && downloadFile(file));
     else downloadFile(file);
   };
+  const press = useLongPress(() => pdf && void openPdf(pdf));
+  const failed = pdf === null && !making;
+  const go = () => {
+    if (press.consumeClick()) return;
+    if (failed) return again();
+    if (!ready) return share();
+    if (owner) void toOwner(owner);
+    else setPicking(true);
+  };
+  const files = !data || making ? t('dayReport.making') : failed ? t('dayReport.pdfFailed') : t(book ? 'dayReport.files' : 'dayReport.onlyPdf');
+
+  // A job let go is asked about till the message says why.
+  const left = checks?.filter((c) => !c.lead || !saidAfter(text, c.lead));
+  const fix = (c: DayCheck) => {
+    if (c.entry) return setFixing(c.entry);
+    if (c.kind === 'count') return setCounting(true);
+    if (c.closingId) return setReason(c);
+    if (!c.lead) return;
+    // Its line begun in the message, the words typed after it (the field takes the keyboard in the tap).
+    const words = text.split('\n').some((l) => l.trim() === c.lead!.trim()) ? text : `${text.trimEnd()}\n\n${c.lead} `;
+    flushSync(() => setText(words));
+    const at = words.lastIndexOf(c.lead.trim()) + c.lead.trim().length;
+    const end = words[at] === ' ' ? at + 1 : at;
+    field.current?.focus();
+    field.current?.setSelectionRange(end, end);
+    if (field.current && end === words.length) field.current.scrollTop = field.current.scrollHeight;
+  };
 
   return (
-    <Modal opened={opened} onClose={onClose} title={t('dayReport.title')} classNames={{ content: 'sheet-grouped' }}>
-      <Stack gap="md" data-day-report>
-        <Group gap="xs">{day ? <DayPill value={day} onChange={setDay} max={dubaiDate()} label={t('common.date')} /> : <Skeleton height={36} width={120} radius="xl" />}</Group>
-        {view ? (
-          <div className="owner-figures" data-day-figures>
-            {view.tiles.map((k) => (
-              <Figure key={k.way} k={k} />
-            ))}
-          </div>
-        ) : (
-          <Skeleton height={150} radius="lg" />
-        )}
-        <Textarea
-          aria-label={t('dayReport.message')}
-          label={t('dayReport.message')}
-          autosize
-          minRows={5}
-          maxRows={12}
-          value={text}
-          onChange={(e) => setText(e.currentTarget.value)}
-          disabled={!data}
-          data-day-text
-        />
-        {checks && checks.length > 0 ? (
-          <div className="day-checks" data-day-checks>
-            <Group gap={8} wrap="nowrap">
-              <IconAlertTriangle size={18} color="var(--mantine-color-orange-6)" aria-hidden />
-              <Text fw={600} size="sm">
-                {t('dayReport.check.title')}
-              </Text>
-            </Group>
-            {checks.map((c) =>
-              c.entry ? (
-                <button key={c.key} type="button" className="day-check" onClick={() => setFixing(c.entry!)} data-day-check={c.key}>
-                  {c.text}
-                </button>
-              ) : (
-                <div key={c.key} className="day-check" data-day-check={c.key}>
-                  {c.text}
-                </div>
-              ),
+    <Modal
+      opened={opened}
+      onClose={onClose}
+      title={
+        <div className="report-head">
+          <VisuallyHidden>{t('dayReport.title')}</VisuallyHidden>
+          {data ? <DayCash cash={data.r.cash} /> : <Skeleton height={30} width={130} radius="md" />}
+          <div className="report-head-line">
+            {data && (
+              <span className="tnum" data-day-since>
+                {t('dayReport.left')}
+                {cashSince(data.r.cash) !== 0 && ` · ${t('dayReport.since', { sum: signedSum(cashSince(data.r.cash)) })}`}
+              </span>
             )}
+            {day && <DayPill value={day} onChange={setDay} max={dubaiDate()} label={t('common.date')} word />}
           </div>
-        ) : checks ? (
-          <Group gap={8} wrap="nowrap" data-day-checks-ok>
-            <IconCircleCheck size={18} color="var(--mantine-color-green-6)" aria-hidden />
-            <Text size="sm" c="dimmed">
-              {t('dayReport.check.ok')}
-            </Text>
-          </Group>
-        ) : null}
-        <Group gap={10} grow>
-          <Button
-            variant="light"
-            leftSection={<IconFileTypePdf size={18} />}
-            loading={!!data && pdf === undefined}
-            disabled={!pdf}
-            onClick={() => pdf && void openPdf(pdf)}
-            data-day-pdf
-          >
-            {t('dayReport.openPdf')}
-          </Button>
-          <Button variant="light" leftSection={<IconFileSpreadsheet size={18} />} loading={!!data && book === undefined} disabled={!book} onClick={() => book && downloadFile(book)} data-day-excel>
-            {t('dayReport.excel')}
-          </Button>
-        </Group>
-        <OwnerVideoButton of={day ? { day } : undefined} disabled={!data} />
-        {ready ? (
-          <Stack gap={4}>
-            <Group gap={10} wrap="nowrap">
-              <Button
-                size="lg"
-                color="green"
-                style={{ flex: 1 }}
-                leftSection={<IconBrandWhatsapp size={22} />}
-                loading={busy}
-                disabled={!file}
-                onClick={() => (owner ? void toOwner(owner) : setPicking(true))}
-                data-day-wa
-              >
-                {t('dayReport.toOwner')}
-              </Button>
-              <ActionIcon size={50} radius="xl" variant="default" aria-label={t('dayReport.share')} disabled={!file} onClick={share}>
-                <IconShare size={22} />
-              </ActionIcon>
-            </Group>
-            {owner && (
-              <Text size="xs" c="dimmed" ta="center" className="dt-clip">
-                {owner.name}
-              </Text>
-            )}
-          </Stack>
-        ) : (
-          <Button size="lg" fullWidth leftSection={<IconSend size={20} />} disabled={!file} onClick={share} data-day-share>
-            {t('dayReport.send')}
-          </Button>
-        )}
+        </div>
+      }
+      classNames={{ content: 'sheet-grouped' }}
+    >
+      <Stack gap="md" data-day-report={data ? data.r.day : ''}>
+        <Textarea ref={field} label={t('dayReport.message')} autosize minRows={5} maxRows={12} value={text} onChange={(e) => setText(e.currentTarget.value)} disabled={!data} data-day-text />
+        {left ? <Remarks list={left} open={unfolded} onOpen={setUnfolded} onFix={fix} /> : <Skeleton height={56} radius={16} />}
+        <div className="sheet-footer">
+          <div className="day-send">
+            <Button
+              color={ready ? 'green' : undefined}
+              leftSection={ready ? <IconBrandWhatsapp size={24} /> : <IconSend size={22} />}
+              loading={busy}
+              disabled={!data || making || (!file && !failed)}
+              {...press.handlers}
+              onClick={go}
+              {...(ready ? { 'data-day-wa': owner?.chat ?? '' } : { 'data-day-share': '' })}
+            >
+              <span className="day-send-words">
+                {t('dayReport.send')}
+                <small>
+                  {ready && !failed && <span>{owner?.name ?? t('dayReport.toWhom')}</span>}
+                  <span>{files}</span>
+                </small>
+              </span>
+            </Button>
+            <Menu position="top-end" width={232} shadow="md" radius="lg">
+              <Menu.Target>
+                <ActionIcon size={60} radius={30} variant="default" aria-label={t('nav.more')} disabled={!data} data-day-more>
+                  <IconDots size={22} stroke={2} />
+                </ActionIcon>
+              </Menu.Target>
+              <Menu.Dropdown onKeyDown={(e) => e.key === 'Escape' && e.preventDefault()}>
+                <Menu.Item leftSection={<IconFileTypePdf size={20} stroke={1.9} />} disabled={!pdf} onClick={() => pdf && void openPdf(pdf)} data-day-pdf>
+                  {t('dayReport.openPdf')}
+                </Menu.Item>
+                <Menu.Item leftSection={<IconFileSpreadsheet size={20} stroke={1.9} />} disabled={!book} onClick={() => book && downloadFile(book)} data-day-excel>
+                  {t('dayReport.excel')}
+                </Menu.Item>
+                <Menu.Item leftSection={<IconMovie size={20} stroke={1.9} />} onClick={() => setVideo(true)} data-owner-video>
+                  {t('ownerVideo.button')}
+                </Menu.Item>
+                {ready && (
+                  <Menu.Item leftSection={<IconShare size={20} stroke={1.9} />} disabled={!file} onClick={share} data-day-share-menu>
+                    {t('dayReport.share')}
+                  </Menu.Item>
+                )}
+              </Menu.Dropdown>
+            </Menu>
+          </div>
+        </div>
       </Stack>
       <SheetFor value={fixing}>
         {(e, o) => (
@@ -227,36 +247,77 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
             onReport={() => (setFixing(null), onClose())}
             onClose={() => {
               setFixing(null);
-              setRound((n) => n + 1);
+              again();
             }}
           />
         )}
       </SheetFor>
+      <SheetFor value={counting} keyboard>{(_, o) => <CloseDaySheet opened={o} onClose={() => setCounting(false)} onChanged={again} />}</SheetFor>
+      <SheetFor value={reason}>{(c, o) => <ClosingReasonSheet opened={o} id={c.closingId!} title={[c.what, c.sum].join(' · ')} onClose={() => setReason(null)} onChanged={again} />}</SheetFor>
+      {day && <LazySheet opened={video}>{(o) => <OwnerVideoSheet of={{ day }} opened={o} onClose={() => setVideo(false)} />}</LazySheet>}
       {ready && <ChatPicker opened={picking} onClose={() => setPicking(false)} onPick={pickOwner} kind="person" title={t('dayReport.pickOwner')} confirmLabel={t('wa.pickThis')} />}
     </Modal>
   );
 }
 
-const FIGURE_TONE: Partial<Record<DayTile['tone'], 'good' | 'bad'>> = { in: 'good', good: 'good', out: 'bad', bad: 'bad' };
+/** «+ 750.00», «− 120.00». */
+const signedSum = (fils: number) => `${fils < 0 ? '−' : '+'} ${formatAed(Math.abs(fils), 'en', false)}`;
 
-/** A way's tile: its icon (the app's, as the PDF draws it), what came or went by it. */
-function Figure({ k }: { k: DayTile }) {
-  const I = PURSE_ICON[k.way];
+/** What is left in the cash box at the day's end (now, for today); red — only below zero. */
+function DayCash({ cash }: { cash: DayData['r']['cash'] }) {
   return (
-    <Box className="owner-figure" data-tone={FIGURE_TONE[k.tone]} data-day-way={k.way}>
-      <span className="owner-figure-label day-way">
-        <span className="day-way-icon" data-way={k.way}>
-          <I size={15} stroke={2} aria-hidden />
+    <span className="report-head-sum" data-tone={cash.end < 0 ? 'bad' : undefined} data-day-cash={cash.end}>
+      <Money fils={cash.end} bare />
+    </span>
+  );
+}
+
+/** What the owner would ask about — one row with their number and kinds; unfolded, each leads to where it is put right. */
+function Remarks({ list, open, onOpen, onFix }: { list: DayCheck[]; open: boolean; onOpen: (open: boolean) => void; onFix: (c: DayCheck) => void }) {
+  const { t } = useTranslation();
+  const card = useRef<HTMLDivElement>(null);
+  // Unfolded at the sheet's foot — brought over the button, once it stands at its height (the fold takes 320 ms).
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => card.current?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }), 330);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+  if (!list.length)
+    return (
+      <div className="day-remarks" data-day-checks-ok>
+        <div className="day-remark">
+          <IconCircleCheck size={22} color="var(--mantine-color-green-6)" aria-hidden />
+          <span className="day-remark-words">{t('dayReport.check.ok')}</span>
+        </div>
+      </div>
+    );
+  return (
+    <div ref={card} className="day-remarks" data-day-checks={list.length}>
+      <button type="button" className="day-remark" aria-expanded={open} onClick={() => (haptic('selection'), onOpen(!open))} data-day-checks-row>
+        <IconAlertTriangle size={22} color="var(--mantine-color-orange-7)" aria-hidden />
+        <span className="day-remark-words">
+          <b>{t('dayReport.check.title', { count: list.length })}</b>
+          <small>
+            {tallyChecks(list.map((c) => c.kind))
+              .map((x) => t(`dayReport.check.kind.${x.kind}`, { count: x.n }))
+              .join(', ')}
+          </small>
         </span>
-        {k.label}
-      </span>
-      <span className="owner-figure-value tnum">{k.value}</span>
-      {k.sub.map((s) => (
-        <span key={s} className="owner-figure-vat">
-          {s}
-        </span>
-      ))}
-    </Box>
+        <IconChevronRight size={20} className="day-remark-go" aria-hidden />
+      </button>
+      <Fold open={open}>
+        {list.map((c) => (
+          <button key={c.key} type="button" className="day-remark" onClick={() => onFix(c)} data-day-check={c.key}>
+            <span className="day-remark-words">
+              <b>{c.what}</b>
+              <small>{c.say}</small>
+            </span>
+            {c.sum && <span className="tnum">{c.sum}</span>}
+            <IconChevronRight size={18} color="var(--app-label-3)" aria-hidden />
+          </button>
+        ))}
+      </Fold>
+    </div>
   );
 }
 

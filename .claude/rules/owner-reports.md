@@ -10,6 +10,7 @@ paths:
   - "app/src/domain/profit.ts"
   - "app/src/domain/reports.ts"
   - "app/src/features/job/OwnerCheck.tsx"
+  - "app/src/features/money/CloseDay.tsx"
   - "app/src/features/money/DayReport.tsx"
   - "app/src/features/money/WrittenAt.tsx"
   - "app/src/owner/app/settings.tsx"

@@ -96,7 +96,7 @@ const parts = {
     await p.close();
     await h.take('phone-money-day-report', 'Отчёт дня', G, async () => {
       await p.sel('[data-day-report-open]').click();
-      await p.page.locator('[data-day-figures]').waitFor();
+      await p.page.locator('[data-day-cash]').waitFor();
       await p.page.waitForFunction(() => !document.querySelector('.mantine-Modal-content [data-loading], .mantine-Modal-content [data-day-wa][disabled]'), null, { timeout: 9000 }).catch(() => 0);
       await p.wait(500);
       return { h: 1180, links: [['[data-day-wa]', 'phone-wa-confirm']], code: F + 'DayReport.tsx' };

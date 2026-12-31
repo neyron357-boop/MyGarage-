@@ -25,7 +25,7 @@ parts.book = { seed: 'money', async run(c) {
   await go('#/money', 1300); await marks(c);
   await s('pc-money-start', 'Начальный остаток', G, { links: X('pc-money'), code: L }, async () => { await page.locator('.money-card-main').click(); await shown(); });
   await s('pc-money-day-report', 'Отчёт дня владельцу', G, { sheet: true, links: [...X('pc-money'), ['[data-day-wa]', 'pc-wa-confirm']], code: F + 'DayReport.tsx' }, async () => {
-    await page.locator('[data-day-report-open]').first().click(); await page.locator('[data-day-figures]').waitFor();
+    await page.locator('[data-day-report-open]').first().click(); await page.locator('[data-day-cash]').waitFor();
     await page.waitForFunction(() => !document.querySelector('.mantine-Modal-content [data-loading], .mantine-Modal-content [data-day-wa][disabled]'), null, { timeout: 9000 }).catch(() => 0); await p.wait(600);
   });
   await s('pc-money-excel', 'Excel книги денег', G, { links: X('pc-money'), code: F + 'MoneySheetActions.tsx' }, async () => { await page.locator('[data-money-excel]').click(); await p.wait(900); });

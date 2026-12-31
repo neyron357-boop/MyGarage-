@@ -207,9 +207,11 @@ async function screen(browser, S) {
 
     // 3 — out of the day's report («Check before sending»): both sheets go.
     await press(top('[data-day-report-open]').first());
+    // (v1.146: the remarks unfold)
+    await press(page.locator('[data-day-checks-row]'));
     const line = page.locator('button[data-day-check^="receipt"]').filter({ hasText: '333' }).first();
     await line.waitFor();
-    await wait(500);
+    await wait(900);
     await line.scrollIntoViewIfNeeded();
     await press(line);
     await boss.waitFor();

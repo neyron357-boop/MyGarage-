@@ -442,6 +442,17 @@ export async function closeCashDay(actualFils: number, comment?: string): Promis
   return (await db.cashClosings.get(closing.id)) ?? closing;
 }
 
+/**
+ * Why a count differs, written after it was made (v1.146, from «Отчёт дня»): a day that matched is moved by a later edit, and its
+ * difference has no words of its own. Gives back what stood there — for «Отменить».
+ */
+export async function setClosingReason(id: string, comment: string | undefined): Promise<string | undefined> {
+  const c = await db.cashClosings.get(id);
+  if (!c) return undefined;
+  await db.cashClosings.update(id, { comment: comment?.trim() || undefined });
+  return c.comment;
+}
+
 // ---------- Expenses ----------
 
 export interface ExpenseInput {

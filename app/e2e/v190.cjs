@@ -6,13 +6,13 @@ const { chromium } = require('playwright');
  * v1.90 (v1.90.1 — the money as it went, in English, with the receipts) — the day's money for the owner. The demo data and a made-up
  * day on top of it (a job paid in cash, parts in cash with a receipt photo, an expense by card without one, the cash counted short),
  * then «Деньги → Учёт → Отчёт дня» on an iPhone 12 and «Касса → Отчёт дня» on a PC 1440×900:
- * - what came by each way — cash in hand and the card, each with its icon; no notes block, no language to pick;
+ * - the cash left in the sheet's head (v1.146; the tiles by each way are gone); no notes block, no language to pick;
  * - the message in English (the short count, the card);
  * - the PDF: English, the money of the day in its order, the receipt's photo in it (and on a page of its own); opened in the
  *   app's own viewer;
  * - no WhatsApp here — «Отправить» shares the PDF with the words;
  * - v1.97 (#82): the Excel book of the books goes with the PDF; what the owner would ask about (the card rent without its
- *   receipt) is listed under «Проверить перед отправкой» before anything goes.
+ *   receipt) is one of the remarks (v1.146: one row that unfolds) before anything goes.
  * Screenshots — test-results/v190/ (the PDF too: day.pdf).
  *
  * Usage: start the dev server afresh, then: BASE_URL=http://localhost:5173/ node e2e/v190.cjs
@@ -86,20 +86,19 @@ async function seed(p) {
     const open = p.locator('[data-day-report-open]:visible').first();
     check((await open.count()) === 1, 'Учёт: «Отчёт дня» under «Приход» and «Расход»');
     await open.click();
-    await p.locator('[data-day-figures]').waitFor({ timeout: 15000 });
-    const ways = await p.locator('[data-day-figures] [data-day-way]').evaluateAll((l) => l.map((x) => x.getAttribute('data-day-way')));
-    check(ways.join() === 'cash,card', 'what came by each way: the cash in hand, the card', ways);
-    check((await p.locator('[data-day-figures] .day-way-icon svg').count()) === 2, 'each way with its icon');
-    const cashTile = await p.locator('[data-day-way="cash"]').innerText();
-    check(/В кассе/.test(cashTile) && /недостача 15\.00/.test(cashTile), 'the cash tile: in hand, the short count', cashTile);
+    // v1.146: the cash in the sheet's head — no tiles; the short count and the card are in the message.
+    await p.locator('[data-day-cash]').waitFor({ timeout: 15000 });
+    check((await p.locator('.owner-figure').count()) === 0 && /осталось/.test(await p.locator('.report-head').innerText()), 'the head: the cash left; no tiles');
     check((await p.locator('[data-day-lang], [data-day-notes]').count()) === 0, 'no language to pick, no notes block');
     const en = await p.locator('[data-day-text]').inputValue();
     check(/^📊 \*Day report · \d\d\/\d\d\/\d{4}\*/.test(en) && /short 15\.00/.test(en) && /💳 Card: − 250\.00/.test(en), 'the message in English: the short count, the card', en);
-    await p.locator('[data-day-pdf]:not([disabled]):not([data-loading])').waitFor({ timeout: 30000 });
-    await p.locator('[data-day-excel]:not([disabled]):not([data-loading])').waitFor({ timeout: 30000 });
+    await p.locator('[data-day-share]:not([disabled])').waitFor({ timeout: 30000 });
+    check(/PDF и Excel/.test(await p.locator('[data-day-share]').innerText()), 'the button names what goes: the PDF and Excel');
+    await p.locator('[data-day-checks-row]').click();
+    await p.waitForTimeout(700);
     check(/Excel/.test(en), 'the message says the Excel table goes with it', en.split('\n').at(-1));
     const checks = await p.locator('[data-day-checks] [data-day-check]').allTextContents();
-    check(checks.length === 1 && /V190 Office/.test(checks[0]) && /чека/.test(checks[0]), 'the card rent without its receipt — under «Проверить перед отправкой»', checks);
+    check(checks.length === 1 && /V190 Office/.test(checks[0]) && /чека/.test(checks[0]), 'the card rent without its receipt — in the remarks', checks);
     await p.waitForTimeout(400);
     await p.screenshot({ path: path.join(OUT, 'phone-1-sheet.png') });
     // The PDF itself: English, the day's money in its order, the receipt's photo in it.
@@ -127,6 +126,7 @@ async function seed(p) {
     await p.locator('[data-day-share]').scrollIntoViewIfNeeded();
     await p.waitForTimeout(300);
     await p.screenshot({ path: path.join(OUT, 'phone-2-sheet-foot.png') });
+    await p.locator('[data-day-more]').click();
     await p.locator('[data-day-pdf]').click();
     await p.locator('.pdfv canvas').first().waitFor({ timeout: 30000 });
     await p.waitForTimeout(1200);
@@ -146,7 +146,7 @@ async function seed(p) {
     check((await cashOpen.count()) === 1, 'Касса: «Отчёт дня» beside «Закрыть день»');
     await d.screenshot({ path: path.join(OUT, 'pc-1-cash.png') });
     await cashOpen.click();
-    await d.locator('[data-day-pdf]:not([disabled]):not([data-loading])').waitFor({ timeout: 30000 });
+    await d.locator('[data-day-share]:not([disabled])').waitFor({ timeout: 30000 });
     await d.waitForTimeout(400);
     await d.screenshot({ path: path.join(OUT, 'pc-2-sheet.png') });
     await d.keyboard.press('Escape');

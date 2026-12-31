@@ -99,7 +99,7 @@ export interface DayReport {
   late: DayEntry[];
   money: { in: Record<DayWay, number>; out: Record<DayWay, number>; inFils: number; outFils: number; creditFils: number };
   /** The cash box: start + in − out ± the count's difference = end (the book's own running cash). */
-  cash: { start: number; inFils: number; outFils: number; handedFils: number; diffFils: number; end: number; closing?: CashClosing; closings: number };
+  cash: { start: number; inFils: number; outFils: number; handedFils: number; diffFils: number; end: number; closing?: CashClosing; closings: number; /** Not counted that day, counted since: the day of that count (its money is in it — v1.146). */ countedLater?: string };
   jobs: DayJob[];
   /**
    * As they stand now and what today did. v1.93: what was taken on credit today and paid off today is said as both (`takenPaidFils`,
@@ -200,6 +200,7 @@ export function dayReport(input: DayInput): DayReport {
     end: end ?? start,
     closing: closings.at(-1),
     closings: closings.length,
+    ...(closings.length ? {} : { countedLater: input.closings.map((c) => c.date).filter((d) => d > day).sort()[0] }),
   };
 
   // ---- the jobs of the day: invoiced (or a credit note), the car left, or let go today ----
@@ -285,4 +286,41 @@ export function dayReport(input: DayInput): DayReport {
   };
 
   return { day, moves, credits, late, money, cash, jobs, debts };
+}
+
+/* ---------- The sheet (v1.146, the owner: «Номер 11 вариант 2», «Номер 12 вариант 1») ---------- */
+
+/** By how much the cash box grew since the morning (went down — minus): the count's difference is in it, as in what is left. */
+export const cashSince = (cash: Pick<DayReport['cash'], 'start' | 'end'>): number => cash.end - cash.start;
+
+/** What the owner would ask about: a receipt's photo, a signature, the count, the difference's reason, a job let go. */
+export type DayCheckKind = 'receipt' | 'sign' | 'count' | 'reason' | 'free';
+
+/** The remarks by kind, in the order they come: «чек, 2 подписи, касса». */
+export function tallyChecks(kinds: readonly DayCheckKind[]): { kind: DayCheckKind; n: number }[] {
+  const n = new Map<DayCheckKind, number>();
+  for (const k of kinds) n.set(k, (n.get(k) ?? 0) + 1);
+  return [...n].map(([kind, n]) => ({ kind, n }));
+}
+
+/**
+ * The message of a day read again (a receipt added, the cash counted) keeps what the manager wrote into it: `was` — the app's own words
+ * before, `mine` — as they stand in the field, `now` — the app's words now. Untouched — the new ones; words added at the end stay at the
+ * end; changed in the middle — the lines he took out stay out, the lines he wrote come after the new ones.
+ */
+export function carryWords(was: string, mine: string, now: string): string {
+  if (mine === was) return now;
+  if (now === was) return mine;
+  if (mine.startsWith(was)) return now + mine.slice(was.length);
+  const a = was.split('\n');
+  const b = mine.split('\n');
+  const gone = new Set(a.filter((l) => l.trim() && !b.includes(l)));
+  const added = b.filter((l) => l.trim() && !a.includes(l));
+  return [...now.split('\n').filter((l) => !gone.has(l)), ...added].join('\n');
+}
+
+/** A line of the message begun with `lead` says something after it (the reason the job was let go). */
+export function saidAfter(text: string, lead: string): boolean {
+  const l = lead.trim();
+  return text.split('\n').some((x) => x.trim().startsWith(l) && x.trim().slice(l.length).trim().length > 1);
 }

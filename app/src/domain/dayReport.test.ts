@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dayReport, type DayInput } from './dayReport';
+import { carryWords, cashSince, dayReport, saidAfter, tallyChecks, type DayInput } from './dayReport';
 import { buildLedger } from './ledger';
 import type { CashClosing, CashMovement, CreditPayment, Debt, Expense, Income, Invoice, Order, Payment, SalaryPayment } from './types';
 
@@ -319,3 +319,39 @@ function emptyInput(): DayInput {
     owed: { customersFils: 0, customers: 0, weFils: 0, we: 0 },
   };
 }
+
+describe('v1.146: the sheet — the cash since the morning, the remarks, the manager’s own words', () => {
+  it('grew, went down, the same as in the morning', () => {
+    expect(cashSince({ start: 110_000, end: 185_000 })).toBe(75_000);
+    expect(cashSince({ start: 50_000, end: -2_000 })).toBe(-52_000);
+    expect(cashSince({ start: 50_000, end: 50_000 })).toBe(0);
+  });
+
+  it('the remarks by kind, in the order they come; none — none', () => {
+    expect(tallyChecks(['receipt', 'sign', 'sign', 'count'])).toEqual([
+      { kind: 'receipt', n: 1 },
+      { kind: 'sign', n: 2 },
+      { kind: 'count', n: 1 },
+    ]);
+    expect(tallyChecks([])).toEqual([]);
+  });
+
+  it('the message read again keeps what he wrote', () => {
+    const was = 'Cash 10 — not counted\nOut 5\n\nmore';
+    const now = 'Cash 10 — counted\nOut 5\n\nmore';
+    // Untouched — the new words; nothing new — his.
+    expect(carryWords(was, was, now)).toBe(now);
+    expect(carryWords(was, 'mine', was)).toBe('mine');
+    // Added at the end — at the end.
+    expect(carryWords(was, `${was}\n\n№1 — no charge: warranty`, now)).toBe(`${now}\n\n№1 — no charge: warranty`);
+    // A line taken out stays out, a line of his own comes after.
+    expect(carryWords(was, 'Cash 10 — not counted\nHello\n\nmore', now)).toBe('Cash 10 — counted\n\nmore\nHello');
+  });
+
+  it('the reason is said only when there are words after the lead', () => {
+    const lead = '№1 Test Car — no charge:';
+    expect(saidAfter(`Day\n\n${lead} warranty`, lead)).toBe(true);
+    expect(saidAfter(`Day\n\n${lead} `, lead)).toBe(false);
+    expect(saidAfter('Day\n№1 Test Car — 10.00 cash', lead)).toBe(false);
+  });
+});

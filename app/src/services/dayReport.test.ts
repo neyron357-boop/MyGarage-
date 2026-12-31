@@ -7,7 +7,7 @@ import { dayChecks, dayReportFile, dayText, dayView, loadDay, loadDayPictures } 
 import { addItem } from './estimate';
 import { approveAll, closeUnpaid, leaveOnDebt, refuseAll } from './flow';
 import { addIncome, setOpeningBalances } from './ledger';
-import { addCashMovement, addExpense, addPayment, closeCashDay, paySalary, quickInvoice } from './money';
+import { addCashMovement, addExpense, addPayment, closeCashDay, paySalary, quickInvoice, setClosingReason } from './money';
 import { addDebtPayment, payCredit } from './debts';
 import { changeStage, checkIn, loadOrderBundle } from './orders';
 import { bundleAmountDue } from './orders';
@@ -228,12 +228,38 @@ describe('the day’s money for the owner, from the records (v1.90.1)', () => {
     // The card rent has no receipt photo, Rustam's cash advance is not signed, №352 was closed without payment; the parts
     // receipt is photographed and the short count has its reason — no check for them.
     expect(keys.filter((k) => k === 'receipt')).toHaveLength(1);
-    expect(checks.find((c) => c.key.startsWith('receipt'))!.text).toContain('Rent');
+    expect(checks.find((c) => c.key.startsWith('receipt'))!).toMatchObject({ kind: 'receipt', what: expect.stringContaining('Rent'), sum: '150.00', say: 'no receipt photo' });
     expect(keys).toContain('sign');
     expect(keys).toContain('free');
     expect(keys).not.toContain('reason');
     expect(keys).not.toContain('count');
     expect(checks.every((c) => c.key.startsWith('free') || !!c.entry)).toBe(true);
+    // v1.146: the job let go — its line of the message begun, in the owner's English whatever the manager reads.
+    expect((await dayChecks(d, 'ru')).find((c) => c.kind === 'free')!.lead).toMatch(/^№\d+ .+ — no charge:$/);
+  });
+
+  it('v1.146: the cash not counted leads to the count; counted the next morning — nothing left to count; a day moved after it — its reason', async () => {
+    at('10:00');
+    await addCashMovement({ direction: 'in', amountFils: 50_000, reason: 'other', note: 'Demo' });
+    const only = async (day = DAY) => (await dayChecks(await loadDay(day), 'ru')).filter((c) => c.kind === 'count' || c.kind === 'reason');
+    expect(await only()).toMatchObject([{ kind: 'count', what: 'Касса', sum: '1,500.00', say: 'ещё не пересчитана' }]);
+    // The next morning: the count is today's, yesterday's money is in it.
+    const NEXT = '2027-03-11';
+    at('09:00', NEXT);
+    const c = await closeCashDay(150_000);
+    expect(c.date).toBe(NEXT);
+    expect(await only()).toEqual([]);
+    expect(await only(NEXT)).toEqual([]);
+    // It matched — and an expense of that day typed after it moved it: a difference with no words.
+    await db.cashClosings.update(c.id, { expectedFils: 151_000, cashInFils: 51_000, diffFils: -1_000 });
+    const [r] = await only(NEXT);
+    expect(r).toMatchObject({ kind: 'reason', what: 'Недостача', sum: '10.00', closingId: c.id });
+    expect(await setClosingReason(c.id, ' Demo change ')).toBeUndefined();
+    expect(await only(NEXT)).toEqual([]);
+    expect(dayText(await loadDay(NEXT))).toContain('(reason: Demo change)');
+    // «Отменить» — as it was.
+    expect(await setClosingReason(c.id, undefined)).toBe('Demo change');
+    expect(await only(NEXT)).toHaveLength(1);
   });
 
   it('the lines and the tiles add up; the receipt is the parts expense’s photo, numbered', async () => {
