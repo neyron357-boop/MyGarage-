@@ -116,7 +116,7 @@ export function PartsCheckSheet({ b, jp, opened, onClose, part, onPart }: { b: O
     <Modal
       opened={opened}
       onClose={onClose}
-      classNames={{ content: 'sheet-grouped' }}
+      classNames={{ content: 'sheet-grouped', title: 'pc-head' }}
       title={
         part ? (
           <Group gap={4} wrap="nowrap">
@@ -131,7 +131,7 @@ export function PartsCheckSheet({ b, jp, opened, onClose, part, onPart }: { b: O
       }
       size="lg"
     >
-      {part ? p ? <PartCard key={p.id} b={b} p={p} item={item} /> : <NoStory b={b} item={item} /> : <PartsList b={b} jp={jp} onPart={onPart} />}
+      {part ? p ? <PartCard key={p.id} b={b} p={p} item={item} /> : <NoStory b={b} item={item} /> : <PartsList b={b} jp={jp} onPart={onPart} onClose={onClose} />}
     </Modal>
   );
 }
@@ -155,7 +155,7 @@ function NoStory({ b, item }: { b: OrderBundle; item?: OrderItem }) {
   );
 }
 
-function PartsList({ b, jp, onPart }: { b: OrderBundle; jp: JobParts | undefined; onPart: (id: string) => void }) {
+function PartsList({ b, jp, onPart, onClose }: { b: OrderBundle; jp: JobParts | undefined; onPart: (id: string) => void; onClose: () => void }) {
   const { t } = useTranslation();
   const { run, busy } = useAction({ exclusive: true });
   const staff = useLiveQuery(() => db.employees.toArray(), []);
@@ -183,6 +183,8 @@ function PartsList({ b, jp, onPart }: { b: OrderBundle; jp: JobParts | undefined
       const text = askText(b, plate, url(link));
       setAsking(false);
       if ((await sendToMechanic(b.order.id, e, link, text, b.order.number)) === 'none') setByHand({ text, url: url(link), phone: e.phone });
+      // (this sheet goes: «Проверить и отправить» comes in its place — opened from here, it would lie under it)
+      else onClose();
       haptic('success');
     });
   const disputed = parts.filter(disputable);
