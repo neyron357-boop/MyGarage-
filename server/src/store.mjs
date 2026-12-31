@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { checkBase, copyBase, dropParts, takeReturned } from './baseFile.mjs';
 import { createPartsStore, OWN_TABLES } from './partsStore.mjs';
 import { eaglecartNumbered, FIRST_OWN, fromEaglecart, invoiceNumbers, planRenumber } from './numbers.mjs';
 
@@ -78,6 +79,8 @@ const MAX_RECORD = 8 * 1024 * 1024;
 export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   for (const d of Object.values(DIRS)) fs.mkdirSync(path.join(dataDir, d), { recursive: true });
   writeReadme(dataDir);
+  // v1.143.5 (the audit Б-11): a second copy put back here — its base is taken by the server itself.
+  takeReturned({ dataDir, live: path.join(dataDir, DIRS.service, 'garage.db'), backups: path.join(dataDir, DIRS.backups), log });
   const db = new DatabaseSync(path.join(dataDir, DIRS.service, 'garage.db'));
   db.exec(`
     PRAGMA journal_mode = WAL;
@@ -491,8 +494,22 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   function file(id, variant) {
     const f = getFile.get(id, variant);
     if (!f) return undefined;
-    const abs = path.join(dataDir, f.path);
-    return fs.existsSync(abs) ? { ...f, abs } : undefined;
+    const there = (x) => {
+      const abs = x && path.join(dataDir, x.path);
+      return abs && fs.existsSync(abs) ? { ...x, abs, size: x === f ? x.size : fs.statSync(abs).size } : undefined;
+    };
+    const own = there(f);
+    if (own) return own;
+    // v1.143.5 (the audit Б-11): brought back from a copy without «Служебное» — a PDF is read from «Документы», where it lies too; a
+    // photo's small one is the bigger (its card is made again: the row of the lost one goes).
+    if (variant === 'blob') return there(getFile.get(id, 'doc'));
+    const photo = there(getFile.get(id, 'blob'));
+    if (!photo || !/^image\//.test(photo.type || '')) return undefined;
+    if (variant === 'card') {
+      db.prepare("DELETE FROM files WHERE id = ? AND variant = 'card'").run(id);
+      return undefined;
+    }
+    return variant === 'thumb' ? there(getFile.get(id, 'card')) ?? photo : undefined;
   }
 
   /** A PDF the app made (an invoice, a quotation…): a copy under «Документы», by kind and month, by its own name. */
@@ -518,8 +535,10 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
     const day = new Date().toLocaleDateString('sv');
     const dir = path.join(dataDir, DIRS.backups);
     const target = path.join(dir, `garage-${day}.db`);
-    if (fs.existsSync(target)) return false;
-    db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+    // (v1.143.5: whole or not at all — one cut off has no name of a copy; an empty file is not a copy)
+    dropParts(dir);
+    if (fs.existsSync(target) && fs.statSync(target).size) return false;
+    copyBase(db, target);
     const old = fs
       .readdirSync(dir)
       .filter((f) => /^garage-\d{4}-\d{2}-\d{2}\.db$/.test(f))
@@ -530,7 +549,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
 
   /** A copy of the base, whole, into a file (v1.06: the hourly copies and the second ones — mirror.mjs). */
   function snapshot(target) {
-    db.exec(`VACUUM INTO '${target.replace(/'/g, "''")}'`);
+    copyBase(db, target);
   }
 
   /*
@@ -546,9 +565,10 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
       return undefined;
     }
   };
+  // (v1.143.5: a page left again does not turn a link on — only `pageOff(id, false)` does)
   const pagePut = (id, data, hash, media) =>
     db
-      .prepare('INSERT INTO client_pages (id, data, hash, media, at, off) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT (id) DO UPDATE SET data = excluded.data, hash = excluded.hash, media = excluded.media, at = excluded.at, off = 0')
+      .prepare('INSERT INTO client_pages (id, data, hash, media, at, off) VALUES (?, ?, ?, ?, ?, 0) ON CONFLICT (id) DO UPDATE SET data = excluded.data, hash = excluded.hash, media = excluded.media, at = excluded.at')
       .run(String(id), JSON.stringify(data), String(hash || ''), JSON.stringify([...media]), now());
   const pageOff = (id, off = true) => db.prepare('UPDATE client_pages SET off = ? WHERE id = ?').run(off ? 1 : 0, String(id)).changes > 0;
 
@@ -673,7 +693,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   }
   const claimCount = () => Number(db.prepare('SELECT COUNT(*) AS n FROM claims').get().n);
 
-  return { parts, dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, metaGet, metaSet, pageGet, pagePut, pageOff, rowsOf, pdfsOf, toldAll, toldPut, onWrite: (fn) => (watchers.add(fn), () => watchers.delete(fn)), aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
+  return { parts, dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, checkBase, metaGet, metaSet, pageGet, pagePut, pageOff, rowsOf, pdfsOf, toldAll, toldPut, onWrite: (fn) => (watchers.add(fn), () => watchers.delete(fn)), aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
 }
 
 export function httpError(status, message) {

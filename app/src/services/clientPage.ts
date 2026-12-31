@@ -11,6 +11,7 @@ import { loadServicePlan } from './regularService';
 import { tFor } from '../i18n';
 import { askAi } from './ai';
 import { coverOf } from './cover';
+import { dataWhole, isNobody, settleLinks } from './customers';
 import { AppError } from './errors';
 import { mileageOfJob } from './mileage';
 import { getSettings } from './settings';
@@ -97,34 +98,79 @@ export function pageAddress(code: string, id: string, here = typeof location !==
   return `${base}#${code}${id}`;
 }
 
-/** The car's link (the newest, on or off). */
+/**
+ * The link of the car's owner now (the newest, on or off). v1.143.5 (the audit Б-06): a link is a person's, not the car's — one made for
+ * the owner before is never given to the next.
+ */
 export async function linkOf(vehicleId: string): Promise<ClientLink | undefined> {
-  const all = await db.clientLinks.where('vehicleId').equals(vehicleId).toArray();
+  const car = await db.vehicles.get(vehicleId);
+  const all = (await db.clientLinks.where('vehicleId').equals(vehicleId).toArray()).filter((l) => !car || l.customerId === car.customerId);
   return all.sort((a, b) => Number(longLink(a.id)) - Number(longLink(b.id)) || b.createdAt.localeCompare(a.createdAt))[0];
 }
 
-/** The car's link — made the first time, and its page left on the server at once. */
-export async function ensureLink(vehicleId: string): Promise<ClientLink> {
-  let had = await linkOf(vehicleId);
-  // v1.46.1: a long link from before — a short one in its place (the long one, if it was sent, goes on working; never sent — off).
-  if (had && longLink(had.id)) {
-    if (!had.sentAt && !had.offAt) await setLinkOff(had.id, true);
-    had = undefined;
-  }
-  if (had) {
-    if (had.offAt) {
-      await db.clientLinks.update(had.id, { offAt: undefined });
-      await publishPage(had.id, { force: true });
-      return { ...had, offAt: undefined };
-    }
-    return had;
-  }
+/** A link made, its page left on the server at once; what was taken off the page before (`from`) stays off it. */
+async function makeLink(vehicleId: string, from?: ClientLink): Promise<ClientLink> {
   const car = await db.vehicles.get(vehicleId);
   if (!car) throw new AppError('err.notFound');
-  const link: ClientLink = { id: newLinkId(), vehicleId, customerId: car.customerId, createdAt: nowIso() };
+  const link: ClientLink = { id: newLinkId(), vehicleId, customerId: car.customerId, createdAt: nowIso(), ...(from?.lang ? { lang: from.lang } : {}), ...(from?.hidden?.length ? { hidden: from.hidden } : {}), ...(from?.also?.length && from.customerId === car.customerId ? { also: from.also } : {}) };
   await db.clientLinks.add(link);
   await publishPage(link.id, { force: true });
   return link;
+}
+
+/**
+ * The car's link — made the first time, and its page left on the server at once. v1.143.5 (the audit Б-07): one turned off stays off —
+ * the sheet opened on it only says so; on again — by «Включить снова», another address — by «Новая ссылка».
+ */
+export const ensureLink = (vehicleId: string): Promise<ClientLink> => inTurn(vehicleId, () => theLink(vehicleId));
+
+/** One car's link is asked for by one at a time: two askings at once made two links. */
+const turns = new Map<string, Promise<unknown>>();
+function inTurn<T>(vehicleId: string, act: () => Promise<T>): Promise<T> {
+  const p = (turns.get(vehicleId) ?? Promise.resolve()).then(act, act);
+  turns.set(vehicleId, p);
+  const end = () => void (turns.get(vehicleId) === p && turns.delete(vehicleId));
+  p.then(end, end);
+  return p;
+}
+
+async function theLink(vehicleId: string): Promise<ClientLink> {
+  await dropOldOwnerLinks(vehicleId);
+  if (Object.keys(switches.all()).length) await tellSwitches();
+  const had = await linkOf(vehicleId);
+  // v1.46.1: a long link from before — a short one in its place (the long one, if it was sent, goes on working; never sent — off).
+  if (had && longLink(had.id)) {
+    if (!had.sentAt && !had.offAt) await setLinksOff([had.id], true);
+    return makeLink(vehicleId, had);
+  }
+  return had ?? makeLink(vehicleId);
+}
+
+/** «Новая ссылка»: every link of the car turned off for good, another address made (the one before got to the wrong person). */
+export const renewLink = (vehicleId: string): Promise<ClientLink> => inTurn(vehicleId, () => anotherLink(vehicleId));
+async function anotherLink(vehicleId: string): Promise<ClientLink> {
+  const had = await linkOf(vehicleId);
+  // (made already, its page not left for want of a connection: that one)
+  if (had && !had.offAt && !longLink(had.id)) {
+    await publishPage(had.id, { force: true });
+    return had;
+  }
+  await turnLinksOff(vehicleId);
+  // (one turned off with no connection — the server hears it now, not in a minute)
+  if (Object.keys(switches.all()).length) await tellSwitches();
+  return makeLink(vehicleId, had);
+}
+
+/** The links of who owned the car before are turned off (v1.143.5, the audit Б-06): theirs showed the next owner's name, visits and money. */
+async function dropOldOwnerLinks(vehicleId?: string): Promise<void> {
+  if (!dataWhole()) return;
+  const on = await (vehicleId ? db.clientLinks.where('vehicleId').equals(vehicleId).toArray() : db.clientLinks.toArray());
+  if (!on.length) return;
+  const cars = new Map((await db.vehicles.bulkGet([...new Set(on.map((l) => l.vehicleId))])).flatMap((v) => (v ? [[v.id, v] as const] : [])));
+  const others = new Set(on.filter((l) => cars.has(l.vehicleId) && cars.get(l.vehicleId)!.customerId !== l.customerId).map((l) => l.vehicleId));
+  const old: string[] = [];
+  for (const v of others) old.push(...(await db.transaction('rw', db.vehicles, db.ownerships, db.customers, db.clientLinks, () => settleLinks(v, nowIso()))));
+  if (old.length) await setLinksOff(old, true, 'owner');
 }
 
 /** A photo or a video taken off the page (or put back); the page follows. */
@@ -144,14 +190,75 @@ export async function setPageLang(linkId: string, lang: Lang): Promise<void> {
   await publishPage(linkId);
 }
 
-/** The link turned off (its page says only that) — or on again. */
-export async function setLinkOff(linkId: string, off: boolean): Promise<void> {
-  await db.clientLinks.update(linkId, { offAt: off ? nowIso() : undefined });
-  if (off) {
-    const s = server();
-    if (s) await s.off(linkId, true).catch(() => undefined);
-    sent.delete(linkId);
-  } else await publishPage(linkId, { force: true });
+/**
+ * Links turned off (their pages say only that) — or on again. True when the garage's server has said so: until then the page is still
+ * open there (v1.143.5, the audit Б-07 — «отключена» was said without its answer), and the server is told again every minute and at the
+ * next launch.
+ */
+export async function setLinksOff(ids: string[], off: boolean, by?: 'owner'): Promise<boolean> {
+  const at = off ? nowIso() : undefined;
+  await db.transaction('rw', db.clientLinks, async () => {
+    for (const id of ids) await db.clientLinks.update(id, { offAt: at, offBy: by });
+  });
+  for (const id of ids) switches.set(id, off);
+  await tellSwitches();
+  const waiting = switches.all();
+  const told = ids.every((id) => !(id in waiting));
+  if (!told) soon(60_000);
+  else if (!off)
+    for (const id of ids) {
+      // (on already: a page that did not go now goes with the round)
+      if (await publishPage(id, { force: true }).catch(() => undefined)) pending.drop(id);
+      else soon(60_000);
+    }
+  return told;
+}
+
+/** «Отключить ссылку»: every link of the car that is on (a long one of before v1.46.1 too). Which ones, and whether the server knows. */
+export async function turnLinksOff(vehicleId: string): Promise<{ ids: string[]; told: boolean }> {
+  const ids = (await db.clientLinks.where('vehicleId').equals(vehicleId).toArray()).filter((l) => !l.offAt).map((l) => l.id);
+  return { ids, told: ids.length ? await setLinksOff(ids, true) : true };
+}
+
+/**
+ * On again: those just turned off («Отменить»), or the one of the sheet («Включить снова»). Not when the car has another link since, nor
+ * one of who owned it before.
+ */
+export async function turnLinksOn(vehicleId: string, ids: string[]): Promise<boolean> {
+  const [now, car] = await Promise.all([linkOf(vehicleId), db.vehicles.get(vehicleId)]);
+  if (!now || !ids.includes(now.id)) return true;
+  const theirs = (await db.clientLinks.bulkGet(ids)).filter((l): l is ClientLink => !!l && l.customerId === car?.customerId);
+  return setLinksOff(theirs.map((l) => l.id), false);
+}
+
+/** The server has not answered yet that this link is off (or on again). */
+export const switchWaiting = (linkId: string): boolean => linkId in switches.all();
+
+/** The links turned off or on that the server has not answered about yet: told again (the last word of each), one telling after another. */
+let telling: Promise<void> = Promise.resolve();
+const tellSwitches = (): Promise<void> => (telling = telling.then(tellNow, tellNow));
+async function tellNow(): Promise<void> {
+  const s = server();
+  if (!s) return;
+  // (the last one asked for — first: somebody waits for it)
+  for (const [id, want] of Object.entries(switches.all()).reverse()) {
+    // (as its record says now: turned on here, then the car sold — off)
+    const link = await db.clientLinks.get(id);
+    const off = link ? !!link.offAt : want;
+    try {
+      await s.off(id, off);
+      sent.delete(id);
+      // (its page as it is now — with the round)
+      if (!off) pending.add(id);
+    } catch (e) {
+      // No connection, or a server that is silent: the rest would wait as long, each of them — with the next round.
+      if (e instanceof SyncError && e.status === 0) return;
+      continue;
+    }
+    // (turned the other way while the server was asked: that is told next)
+    const now = await db.clientLinks.get(id);
+    if ((now ? !!now.offAt : off) === off) switches.drop(id);
+  }
 }
 
 /** The message with the link went to the customer. */
@@ -234,7 +341,10 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
   const customer = await db.customers.get(vehicle.customerId);
   const settings = await getSettings();
   const lang: Lang = link.lang ?? customer?.docLanguage ?? 'en';
-  const orders = await db.orders.where('vehicleId').equals(vehicle.id).toArray();
+  // v1.143.5 (the audit Б-06): the visits of the person the link was made for — another owner's complaints, quotes and payments are theirs.
+  // (theirs too — the visits from before they were written down, while still nobody's: `settleLinks`)
+  const before = new Set((await db.customers.bulkGet(link.also ?? [])).flatMap((c) => (c && isNobody(c) ? [c.id] : [])));
+  const orders = (await db.orders.where('vehicleId').equals(vehicle.id).toArray()).filter((o) => o.customerId === link.customerId || before.has(o.customerId));
   const ids = orders.map((o) => o.id);
   const [items, notes, acts] = await Promise.all([
     ids.length ? db.items.where('orderId').anyOf(ids).toArray() : Promise.resolve([] as OrderItem[]),
@@ -441,6 +551,8 @@ export async function publishPage(linkId: string, { force = false }: { force?: b
   const s = server();
   const link = await db.clientLinks.get(linkId);
   if (!s || !link || link.offAt) return false;
+  // (the car is another's now: nothing of theirs on the page of the owner before — the link is turned off by the round)
+  if ((await db.vehicles.get(link.vehicleId))?.customerId !== link.customerId) return false;
   let made = await makePage(linkId);
   if (!made) return false;
   // v1.63: an agreed quote with no PDF kept yet — drawn and kept (one at a time, the app free between), then the page again.
@@ -457,7 +569,16 @@ export async function publishPage(linkId: string, { force = false }: { force?: b
   const { made: _at, ...same } = made.page;
   const h = hashOf([same, made.media]);
   if (!force && sent.get(linkId) === h) return false;
+  // Turned off while the page was being made — not left; while it was on its way — the server is told «off» again (one of before
+  // v1.143.5 takes a page for «on»).
+  if ((await db.clientLinks.get(linkId))?.offAt) return false;
   await s.page(linkId, made.page, made.media);
+  if ((await db.clientLinks.get(linkId))?.offAt) {
+    switches.set(linkId, true);
+    await tellSwitches();
+    if (switchWaiting(linkId)) soon(60_000);
+    return false;
+  }
   sent.set(linkId, h);
   // The AI's words of the visits, then the page with them.
   void wordVisits(link).then((came) => came && publishPage(linkId));
@@ -543,6 +664,10 @@ const pagesV = () => {
   }
 };
 
+const soon = (ms: number) => {
+  if (!timer && typeof window !== 'undefined') timer = setTimeout(() => void round(), ms);
+};
+
 async function round() {
   timer = undefined;
   const cars = new Set(dirty);
@@ -551,6 +676,13 @@ async function round() {
   dirty.clear();
   all = false;
   again = false;
+  // The links first: turned off (by hand, or the car changed hands) and the server not told yet.
+  if (every || cars.size || Object.keys(switches.all()).length) {
+    if (every) await dropOldOwnerLinks();
+    else for (const id of cars) await dropOldOwnerLinks(id);
+    await tellSwitches();
+    if (Object.keys(switches.all()).length) soon(60_000);
+  }
   const waiting = pending.all();
   const left = anew ? sent.all() : {};
   const links = (await db.clientLinks.toArray()).filter((l) => !l.offAt && (every || cars.has(l.vehicleId) || waiting.has(l.id) || !!left[l.id]));
@@ -562,7 +694,7 @@ async function round() {
     else {
       pending.add(l.id);
       dirty.add(l.vehicleId);
-      if (!timer) timer = setTimeout(() => void round(), 60_000);
+      soon(60_000);
     }
   }
   if (anew)
@@ -610,12 +742,67 @@ const pending = {
   },
 };
 
+/** The links turned off (true) or on (false) here that the server has not been told of yet: told again until it answers. */
+const SWITCH_KEY = 'mygarage.pagesOff';
+const switches = {
+  all(): Record<string, boolean> {
+    try {
+      return JSON.parse(localStorage.getItem(SWITCH_KEY) ?? '{}') as Record<string, boolean>;
+    } catch {
+      return {};
+    }
+  },
+  save(a: Record<string, boolean>) {
+    try {
+      if (Object.keys(a).length) localStorage.setItem(SWITCH_KEY, JSON.stringify(a));
+      else localStorage.removeItem(SWITCH_KEY);
+    } catch {
+      // the server sees it in the link's own record
+    }
+  },
+  set(id: string, off: boolean) {
+    const a = this.all();
+    delete a[id];
+    this.save({ ...a, [id]: off });
+  },
+  drop(id: string) {
+    const a = this.all();
+    delete a[id];
+    this.save(a);
+  },
+};
+
+/**
+ * Once on this device: the links turned off before v1.143.5 are said to the server again — it might not have answered then, and a page
+ * left by another device turned them on.
+ */
+async function tellOldOnes(): Promise<void> {
+  const KEY = 'mygarage.pagesOffTold';
+  try {
+    if (localStorage.getItem(KEY)) return;
+    for (const l of await db.clientLinks.toArray()) if (l.offAt) switches.set(l.id, true);
+    localStorage.setItem(KEY, '1');
+    if (Object.keys(switches.all()).length) soon(0);
+  } catch {
+    // the next launch
+  }
+}
+
 let started = false;
 /** Once, at the app's start: a car's page follows what this device changes of it (a few seconds later). */
 export function startClientPages() {
   if (started || typeof window === 'undefined') return;
   started = true;
   onLocalWrites((writes) => {
+    // v1.143.5: a link turned off with its car's owner (services/customers.ts) — the server is told now, not in six seconds.
+    const off = writes.filter((w) => w.table === 'clientLinks' && w.kind === 'update' && !!w.obj.offAt && !w.was?.offAt && switches.all()[w.key] !== true);
+    // …and one on again with it (a wrong customer put right).
+    const on = writes.filter((w) => w.table === 'clientLinks' && w.kind === 'update' && !w.obj.offAt && !!w.was?.offAt && switches.all()[w.key] !== false);
+    if (off.length || on.length) {
+      for (const w of off) switches.set(w.key, true);
+      for (const w of on) switches.set(w.key, false);
+      void tellSwitches().then(() => soon(6000));
+    }
     void carsOf(writes)
       .then((c) => {
         if (c === 'all') all = true;
@@ -630,7 +817,15 @@ export function startClientPages() {
   // page built again at every launch; another device's change is left by that device).
   setTimeout(() => {
     if (pagesV() < PAGE_V) again = true;
-    if ((again || pending.all().size) && !timer) timer = setTimeout(() => void round(), 0);
+    if (again || pending.all().size || Object.keys(switches.all()).length) soon(0);
+    // The links given out before v1.143.5 to who owned the car then.
+    const settle = () => {
+      // (a base that is still coming from the server says nothing about whose a car is)
+      if (!dataWhole()) return void setTimeout(settle, 60_000);
+      void tellOldOnes();
+      void dropOldOwnerLinks().catch(() => undefined);
+    };
+    settle();
   }, 30_000);
 }
 

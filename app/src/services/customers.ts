@@ -9,6 +9,7 @@ import { normalizePlate, plateMatches, plateSearchKey } from '../domain/plates';
 import type { Customer, Order, Vehicle } from '../domain/types';
 import { AppError } from './errors';
 import { aiTrust } from './aiTrust';
+import { syncConfig, syncState } from './sync/config';
 
 export type CustomerInput = Omit<Customer, 'id' | 'createdAt' | 'archivedAt'>;
 export type VehicleInput = Omit<Vehicle, 'id' | 'createdAt' | 'archivedAt' | 'plateSearch' | 'customerId'>;
@@ -99,13 +100,56 @@ export async function updateVehicle(id: string, patch: Partial<VehicleInput>): P
   if (out.vin) aiReadVinLater(id);
 }
 
+/** The garage's data all here: no server, or it was taken to its end at least once and is not being taken again after a loss. */
+export const dataWhole = (): boolean => !syncConfig() || (!!syncState().lastAt && !syncState().refill);
+
+/** Nobody written down yet: a check-in without a name, a phone or a company. */
+export const isNobody = (c: Pick<Customer, 'name' | 'phone' | 'companyName'> | undefined): boolean => !c || (!c.name.trim() && !c.phone && !c.companyName);
+
+/**
+ * The car changed hands: the links to its page given to who had it before are turned off (v1.143.5, the audit Б-06 — they went on
+ * showing the next owner's name, visits and payments). A link made while nobody was written down is of the one written down next (the
+ * same person, now named): it goes on, theirs. Turned off so and the car theirs again (a wrong customer put right) — on again. Inside the change itself (a `rw` over vehicles, ownerships, customers, clientLinks);
+ * which were turned off — the server is told by services/clientPage.ts.
+ */
+export async function settleLinks(vehicleId: string, at: string, nobody?: string): Promise<string[]> {
+  const car = await db.vehicles.get(vehicleId);
+  if (!car) return [];
+  const off: string[] = [];
+  const links = await db.clientLinks.where('vehicleId').equals(vehicleId).toArray();
+  for (const l of links) {
+    if (l.customerId === car.customerId) {
+      if (l.offAt && l.offBy === 'owner' && !links.some((x) => x.customerId === l.customerId && !x.offAt)) {
+        await db.clientLinks.update(l.id, { offAt: undefined, offBy: undefined });
+        l.offAt = undefined;
+      }
+      continue;
+    }
+    let whose = l.customerId;
+    const card = await db.customers.get(whose);
+    // (no card here: deleted when named, by a version of before — or not come from the server yet: then nothing is decided)
+    if (!card && whose !== nobody && !dataWhole()) continue;
+    if (isNobody(card)) {
+      const after = (await db.ownerships.where('vehicleId').equals(vehicleId).toArray()).filter((o) => o.customerId !== l.customerId && o.from >= l.createdAt).sort((a, b) => a.from.localeCompare(b.from));
+      whose = after[0]?.customerId ?? whose;
+    }
+    if (whose === car.customerId) await db.clientLinks.update(l.id, { customerId: whose, also: [...(l.also ?? []), l.customerId] });
+    else if (!l.offAt) {
+      await db.clientLinks.update(l.id, { offAt: at, offBy: 'owner' });
+      off.push(l.id);
+    }
+  }
+  return off;
+}
+
 export async function changeVehicleOwner(vehicleId: string, customerId: string): Promise<void> {
-  await db.transaction('rw', db.vehicles, db.ownerships, async () => {
+  await db.transaction('rw', db.vehicles, db.ownerships, db.customers, db.clientLinks, async () => {
     const now = nowIso();
     const open = await db.ownerships.where('vehicleId').equals(vehicleId).filter((o) => !o.to).toArray();
     for (const o of open) await db.ownerships.update(o.id, { to: now });
     await db.ownerships.add({ id: uid(), vehicleId, customerId, from: now });
     await db.vehicles.update(vehicleId, { customerId });
+    await settleLinks(vehicleId, now);
   });
 }
 

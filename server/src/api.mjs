@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import zlib from 'node:zlib';
 import { VERSION } from './config.mjs';
+import { fileHead } from './fileType.mjs';
 import { DIRS, httpError } from './store.mjs';
 import { createUploads } from './uploads.mjs';
 import { withAsker } from './ai.mjs';
@@ -117,7 +118,8 @@ function pour(rs, res) {
 /** A file sent whole, or the part asked for (`Range: bytes=a-b`): a video starts as soon as its first part is in. */
 function sendFile(req, res, f) {
   const head = {
-    'Content-Type': f.type || 'application/octet-stream',
+    // v1.143.5 (the audit Б-05): only what a browser shows or plays keeps its type — the rest is a file to save.
+    ...fileHead(f.type),
     // through `/api/via` (v1.89) every file has the one address: kept by nobody, or another file's bytes could come back
     'Cache-Control': req.via ? 'no-store' : 'private, max-age=31536000, immutable',
     'Accept-Ranges': 'bytes',

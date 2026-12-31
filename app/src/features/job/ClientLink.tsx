@@ -9,7 +9,7 @@ import type { ClientPage, PageMedia, PageQuote } from '../../domain/clientPage';
 import { formatAed } from '../../domain/money';
 import type { ClientLink, Lang } from '../../domain/types';
 import { tFor } from '../../i18n';
-import { ensureLink, linkCode, markLinkSent, pageAddress, pageForSheet, pagesOn, setLinkOff, setPageHidden, setPageLang } from '../../services/clientPage';
+import { ensureLink, linkCode, markLinkSent, pageAddress, pageForSheet, pagesOn, renewLink, setPageHidden, setPageLang, switchWaiting, turnLinksOff, turnLinksOn } from '../../services/clientPage';
 import { mediaSrc } from '../../services/media';
 import { copyText } from '../../ui/clipboard';
 import { MediaImage, undoToast } from '../../ui/components';
@@ -22,6 +22,8 @@ import './carPage.css';
  * «Страница авто» (v1.46): the customer's page of their car, from the job — its link (made the first time), «Отправить
  * клиенту» (the message with the link, through the usual sheet — nothing goes by itself), «Копировать», «Открыть»; every photo
  * and video the page shows, a tap takes one off it (or puts it back); the page's language; «Отключить ссылку» with «Отменить».
+ * v1.143.5 (the audit Б-07): a link turned off stays off when the sheet is opened — «Новая ссылка» (another address, the old one off for
+ * good) or «Включить снова»; «отключена» only when the server has said so.
  * v1.63 (the owner: «я должен видеть, что отображается клиенту, особенно цены»): the quotes the page shows — each agreed version
  * with its lines, prices, discount and total, as the customer sees them, a tap hides one; what is paid and left; the
  * recommendations with their prices (or none).
@@ -74,6 +76,10 @@ function Body({ vehicleId, onSend }: { vehicleId: string; onSend: (text: string,
   const reload = async (id: string) => {
     setLink(await db.clientLinks.get(id));
     setMade(await pageForSheet(id));
+  };
+  const show = async (l: ClientLink) => {
+    setUrl(pageAddress(await linkCode(), l.id));
+    await reload(l.id);
   };
   useEffect(() => {
     let alive = true;
@@ -129,18 +135,20 @@ function Body({ vehicleId, onSend }: { vehicleId: string; onSend: (text: string,
   const advised = page.visits.filter((v) => v.advice?.length);
   const aed = (fils: number) => formatAed(fils, lang);
   const send = () => onSend(linkMessage(page, url, lang), lang, () => markLinkSent(link.id));
+  const turnOn = (ids: string[]) =>
+    void run(async () => {
+      await turnLinksOn(vehicleId, ids);
+      const now = await ensureLink(vehicleId);
+      await show(now);
+    });
   const turnOff = () =>
     void run(async () => {
-      await setLinkOff(link.id, true);
-      haptic('success');
+      const { ids, told } = await turnLinksOff(vehicleId);
+      haptic(told ? 'success' : 'warning');
       await reload(link.id);
-      undoToast(t('carPage.offDone'), t('common.undo'), () =>
-        void run(async () => {
-          await setLinkOff(link.id, false);
-          await reload(link.id);
-        }),
-      );
+      undoToast(t(told ? 'carPage.offDone' : 'carPage.offLater'), t('common.undo'), () => turnOn(ids));
     });
+  const waiting = switchWaiting(link.id);
 
   return (
     <div className="cp-sheet">
@@ -156,15 +164,20 @@ function Body({ vehicleId, onSend }: { vehicleId: string; onSend: (text: string,
             </Text>
           )}
           <Text fz={13} c={off ? 'red' : 'dimmed'} lh={1.3} data-cp-state>
-            {off ? t('carPage.isOff') : link.sentAt ? t('carPage.sentAt', { when: formatDate(link.sentAt) }) : t('carPage.notSent')}
+            {off ? t(waiting ? 'carPage.offLater' : 'carPage.isOff') : waiting ? t('carPage.onLater') : link.sentAt ? t('carPage.sentAt', { when: formatDate(link.sentAt) }) : t('carPage.notSent')}
           </Text>
         </div>
       </div>
 
       {off ? (
-        <Button fullWidth size="lg" radius="xl" loading={busy} onClick={() => void run(async () => (await setLinkOff(link.id, false), await reload(link.id)))}>
-          {t('carPage.turnOn')}
-        </Button>
+        <>
+          <Button fullWidth size="lg" radius="xl" loading={busy} onClick={() => void run(async () => show(await renewLink(vehicleId)))} data-cp-new>
+            {t('carPage.newLink')}
+          </Button>
+          <Button fullWidth size="lg" radius="xl" variant="default" disabled={busy} onClick={() => turnOn([link.id])} data-cp-on>
+            {t('carPage.turnOn')}
+          </Button>
+        </>
       ) : (
         <>
           <Button fullWidth size="lg" radius="xl" leftSection={<IconSend size={20} />} onClick={send} data-cp-send>

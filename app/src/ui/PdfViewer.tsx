@@ -21,6 +21,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { looksPdf } from "../domain/fileKind";
 import { setPdfViewer, type PdfFile } from "../services/documents";
 import { AppError } from "../services/errors";
 import { loadPdfjs } from "../services/pdfText";
@@ -104,6 +105,8 @@ export function PdfViewer({
   const phone = usePhone();
   const [file, setFile] = useState<PdfFile>();
   const [broken, setBroken] = useState(false);
+  // v1.143.5 (the audit Б-05): its bytes are a PDF's — else there is nothing to print or to show in the browser, only to save.
+  const [isPdf, setIsPdf] = useState(false);
   // v1.135: why, when the app knows (no connection — the photos are at the garage), else «PDF не открывается».
   const [why, setWhy] = useState<string>();
   const errorText = useRef(useErrorText());
@@ -149,10 +152,10 @@ export function PdfViewer({
     let alive = true;
     let task: { destroy: () => Promise<void> } | undefined;
     void (async () => {
+      const data = new Uint8Array(await file.blob.arrayBuffer());
+      if (alive) setIsPdf(looksPdf(data));
       const pdfjs = await loadPdfjs();
-      const loading = pdfjs.getDocument({
-        data: new Uint8Array(await file.blob.arrayBuffer()),
-      });
+      const loading = pdfjs.getDocument({ data });
       task = loading;
       const d = await loading.promise;
       const all: PageSize[] = [];
@@ -606,7 +609,8 @@ export function PdfViewer({
     setPage(n);
   }, []);
 
-  // The file to share or save — ready before the tap (an iPhone shares only right in it).
+  // The file to share or save — ready before the tap (an iPhone shares only right in it). Always of the type PDF, whatever its sender
+  // called it (v1.143.5): the browser is given only this one — a file that says it is a page would run as the app itself.
   const asFile = useMemo(
     () =>
       file
@@ -616,17 +620,17 @@ export function PdfViewer({
   );
   const shareable = canShareFile(asFile);
   const inBrowser = () => {
-    if (!file) return;
-    const url = URL.createObjectURL(file.blob);
-    if (!window.open(url, "_blank")) asFile && downloadFile(asFile);
+    if (!asFile || !isPdf) return;
+    const url = URL.createObjectURL(asFile);
+    if (!window.open(url, "_blank")) downloadFile(asFile);
     window.setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
   };
 
   // v1.70 (PC audit Л2): print at the counter — the PDF itself in a frame of the page, its print dialog (no «Открыть в браузере»
   // first). The frame and its address go after a while (the dialog may stay open).
   const printIt = () => {
-    if (!file) return;
-    const url = URL.createObjectURL(file.blob);
+    if (!asFile || !isPdf) return;
+    const url = URL.createObjectURL(asFile);
     const frame = document.createElement("iframe");
     frame.setAttribute("aria-hidden", "true");
     frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
@@ -682,9 +686,10 @@ export function PdfViewer({
             <button
               type="button"
               className="cam-icon"
-              disabled={!file}
+              disabled={!isPdf}
               onClick={inBrowser}
               aria-label={t("pdfView.inBrowser")}
+              data-pdf-browser
             >
               <IconExternalLink size={20} />
             </button>
@@ -693,7 +698,7 @@ export function PdfViewer({
             <button
               type="button"
               className="cam-icon"
-              disabled={!file}
+              disabled={!isPdf}
               onClick={printIt}
               aria-label={t("photos.print")}
               data-pdf-print

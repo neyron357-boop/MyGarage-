@@ -937,12 +937,16 @@ export interface ClientLink {
   id: string;
   vehicleId: string;
   customerId: string;
+  /** Cards with no name it was made for, before this person was written down (v1.143.5): their visits are this person's. */
+  also?: string[];
   /** The page's language (none — the customer's documents' language). */
   lang?: Lang;
   /** Photos and videos the manager took off the page (media ids). */
   hidden?: string[];
   /** Turned off: the page says only that, and how to reach the garage. */
   offAt?: string;
+  /** …by the car's going to another owner, not by hand (v1.143.5): the car theirs again (a wrong customer put right) — on again. */
+  offBy?: 'owner';
   createdAt: string;
   /** Last sent to the customer (the message with the link went). */
   sentAt?: string;

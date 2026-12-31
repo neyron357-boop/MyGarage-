@@ -113,7 +113,7 @@ const seal = (key: string, topic: string, u: string, t: number) => {
   return `mg1.${iv.toString('base64url')}.${body.toString('base64url')}`;
 };
 
-const newCode = async () => ((await (await fetch(`${admin}/code`, { method: 'POST' })).json()) as { code: string }).code;
+const newCode = async () => ((await (await fetch(`${admin}/code`, { method: 'POST', headers: { 'Content-Type': 'application/json' } })).json()) as { code: string }).code;
 
 interface Device {
   name: string;

@@ -39,7 +39,14 @@ function log(msg) {
   }
 }
 
-const store = openStore(config.dataDir, { keepBackups: config.keepBackups, log });
+let store;
+try {
+  store = openStore(config.dataDir, { keepBackups: config.keepBackups, log });
+} catch (e) {
+  // v1.143.5: why — in the log: the hidden launcher shows nobody what is said on the screen.
+  log(`the server does not start: ${e?.message || e}`);
+  process.exit(1);
+}
 const pairing = createPairing();
 const events = createEvents();
 const cards = createCards({ store, dataDir: config.dataDir, log });
@@ -141,7 +148,7 @@ api.listen(config.port, config.host, () => {
 });
 // v1.06: the base every hour, and a second copy of everything on a disk or the OneDrive (mirror.mjs).
 const mirror = createMirror({ store, dataDir: config.dataDir, log });
-const admin = createServer(createAdmin({ store, config, pairing, publicUrl, tunnel, events, relay, ai, push, wa, mirror, mechanics }));
+const admin = createServer(createAdmin({ store, config, pairing, publicUrl, tunnel, events, relay, ai, push, wa, mirror, mechanics, log }));
 admin.listen(config.adminPort, config.adminHost, () => log(`this computer's page: http://localhost:${config.adminPort}`));
 
 // v1.136: a failure said once, when it is over (outage.mjs).

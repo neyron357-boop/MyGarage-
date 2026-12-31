@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next';
 import { ZamCorner } from '../zam/ZamCorner';
 import { useNavigate, useParams } from 'react-router-dom';
 import { dubaiTime } from '../../domain/dates';
+import { isPictureType } from '../../domain/fileKind';
+import { downloadFile } from '../../ui/share';
 import { CAR_MAKES, POPULAR_MAKES } from '../../domain/carCatalog';
 import { formatPhone } from '../../domain/phone';
 import { aiRoleOf, chatFound, orderChats, chatPath, chatRole, chatTitle, filterChats, folderChats, folderCounts, NO_ROLES, personalChats, sideCounts, WA_TAGS, waDigits, whoOf, type DeskFolder, type WaChat, type WaTag, type Who, type WhoKind } from '../../domain/whatsapp';
@@ -1468,18 +1470,28 @@ export function WhatsAppPage() {
       const r = await chatOp(row.id, row.muted ? 'unmute' : 'mute').finally(() => setMuting(false));
       if (!r.ok) notifications.show({ color: 'orange', message: t('wa.menu.failed') });
     })();
-  // A document of the panel's: a PDF in the app's own viewer, anything else beside the app.
+  // A document of the panel's: a PDF in the app's own viewer, a picture beside the app, anything else saved (v1.143.5, the audit Б-05:
+  // a page or an SVG opened by its address would run at the garage's server).
   const openDoc = (m: WaMessage) => {
     if (/pdf/i.test(m.file?.mime ?? '') || /\.pdf$/i.test(m.file?.name ?? '')) {
       showPdf(waFileBlob(m).then((f) => (f ? { blob: f, filename: f.name || 'document.pdf' } : undefined)), m.file?.name?.replace(/\.pdf$/i, ''));
       return;
     }
     const src = waFileSrc(m.id);
-    if (src) window.open(src, '_blank', 'noopener');
+    if (src && isPictureType(m.file?.mime)) {
+      window.open(src, '_blank', 'noopener');
+      return;
+    }
+    void waFileBlob(m)
+      .catch(() => undefined)
+      .then((f) => (f ? downloadFile(f) : notifications.show({ color: 'orange', message: t('wa.fileGone') })));
   };
+  // Its films — in the app's player (v1.143.5): never by their address, the type of one is its sender's word.
+  const [film, setFilm] = useState<{ el: HTMLVideoElement; m: WaMessage } | null>(null);
   const jump = (m: WaMessage) => window.dispatchEvent(new CustomEvent('mg-wa-jump', { detail: { chat: m.chat, id: m.id, t: m.t } }));
   const sheets = (
     <>
+      {film && <VideoPlayer video={film.el} file={() => waFileBlob(film.m)} onClose={() => setFilm(null)} />}
       <LazySheet opened={adding}>{(o) => <NewChatSheet opened={o} onClose={() => setAdding(false)} people={people} onOpen={openNumber} />}</LazySheet>
       {face && <LazySheet opened={info}>{(o) => <ChatInfoSheet c={face.c} who={face.who} title={face.title} opened={o} onClose={() => setInfo(false)} customerId={quick?.customerId} onJump={jump} onDoc={openDoc} />}</LazySheet>}
     </>
@@ -1590,7 +1602,7 @@ export function WhatsAppPage() {
                               </section>
                             )}
                             {quick?.customerId && <ChatJobsBlock customerId={quick.customerId} />}
-                            <ChatMediaBlock chatId={chatId} onDoc={openDoc} onVideo={(m) => waFileSrc(m.id) && window.open(waFileSrc(m.id), '_blank', 'noopener')} />
+                            <ChatMediaBlock chatId={chatId} onDoc={openDoc} onVideo={(m) => { const src = waFileSrc(m.id); if (src) setFilm({ el: startVideo(src), m }); }} />
                           </>
                         }
                       />

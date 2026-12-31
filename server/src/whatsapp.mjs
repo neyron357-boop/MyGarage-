@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { findBrowser } from '../whatsapp/browser.mjs';
 import { SEND_KEY } from '../whatsapp/once.mjs';
 import { liteRow, slimRow } from '../whatsapp/rows.mjs';
+import { fileHead } from './fileType.mjs';
 import { DIRS, httpError } from './store.mjs';
 import { createHistoryLoader } from './waHistory.mjs';
 import { createMyPhrases } from './myPhrases.mjs';
@@ -187,7 +188,9 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
         (got) => {
           const pass = {};
           for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges', 'cache-control', 'x-file-name']) if (got.headers[h]) pass[h] = got.headers[h];
-          res.writeHead(got.statusCode || 502, { ...pass, ...headers });
+          // v1.143.5 (the audit Б-05): a file's type is its sender's word — fileType.mjs says what a browser may show.
+          const file = /^\/(media|avatar)\b/.test(pathname) && (got.statusCode === 200 || got.statusCode === 206);
+          res.writeHead(got.statusCode || 502, { ...pass, ...(file ? fileHead(pass['content-type']) : {}), ...headers });
           got.pipe(res);
           got.on('end', resolve);
           got.on('error', () => {

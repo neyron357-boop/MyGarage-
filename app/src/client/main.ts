@@ -581,7 +581,16 @@ async function look(first: boolean, keptPage?: { page: ClientPage; base: string 
     }
     return;
   }
-  if (!first) return;
+  // v1.143.5 (the audit Б-07): the link turned off while the page is open — it goes from the screen and from this phone's memory at once
+  // (from the start: whatever is open over the page goes too).
+  const gone = got.status === 410 || (got.status === 404 && (got.body as { ok?: boolean } | undefined)?.ok === false);
+  if (!first) {
+    if (gone) {
+      localStorage.removeItem(PAGE_KEY);
+      location.reload();
+    }
+    return;
+  }
   if (got.status === 410) {
     localStorage.removeItem(PAGE_KEY);
     const garage = (got.body as { garage?: { name?: string; phone?: string } } | undefined)?.garage;
