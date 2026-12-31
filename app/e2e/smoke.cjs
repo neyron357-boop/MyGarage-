@@ -287,7 +287,7 @@ async function launchBrowser() {
     // The next steps look for a job's buttons on the whole page: one job screen kept, not two.
     await page.goto(BASE);
     await page.reload();
-    await page.getByText('Доска', { exact: true }).first().waitFor();
+    await page.locator('.board-lists').waitFor();
   });
   await step('pdfs', async () => {
     const out = await page.evaluate(async () => {
@@ -2657,7 +2657,7 @@ async function launchBrowser() {
     await page.waitForURL(/orders\/new$/);
     await page.goBack();
     await page.waitForURL((u) => !/orders\/new/.test(u.href));
-    await page.waitForTimeout(600);
+    await page.waitForTimeout(1000); // (0.8 s after a slide a click on «＋» is its tail — QuickActions `swallow`)
     // v1.108 (the owner's note №108): a tap is the camera inside the app — a new job by the photo of the car; a car with a Dubai plate,
     // B 70415, before it — the test's camera is a canvas.
     const photo = await page.evaluate(async () => {
