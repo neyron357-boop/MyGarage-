@@ -1,11 +1,12 @@
 import { ActionIcon, Button, Modal, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconArrowUp, IconBuildingStore, IconCornerDownLeft, IconMicrophone, IconMinus, IconPackage, IconPlayerStopFilled, IconPlus, IconSearch, IconSparkles, IconStack2, IconTool, IconWand, IconX, type Icon } from '@tabler/icons-react';
+import { IconArrowUp, IconBuildingStore, IconCornerDownLeft, IconEye, IconLock, IconMicrophone, IconMinus, IconPackage, IconPlayerStopFilled, IconPlus, IconReceipt, IconSearch, IconSparkles, IconStack2, IconTool, IconWand, IconX, type Icon } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { itemTitle, lineName } from '../../domain/items';
+import { additionsOf, chosenGroup, groupLines, groupsChoice, groupTitle, placeFor, placeOf, type AddPlace, type PlaceTarget } from '../../domain/lineGroups';
 import { sameOnJob, twinName } from '../../domain/lineTwins';
 import { hintsFor } from '../../domain/together';
 import type { JobTemplate } from '../../domain/types';
@@ -19,6 +20,7 @@ import { fromNet, priceFromEntered, rateFor, vatModeOf } from '../../domain/vat'
 import { aiAfterLine, aiOn, aiVoiceLines, type SaidLine } from '../../services/ai';
 import { addItem, addTemplate, ensureLabourLine } from '../../services/estimate';
 import { removeLines, syncStage } from '../../services/flow';
+import { intoNewGroup } from '../../services/lineGroups';
 import type { OrderBundle } from '../../services/orders';
 import { Money } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
@@ -39,6 +41,8 @@ import { forgetSuggestions, type LineKind } from './LineSheet';
  *  - right by the field, always the same row: what Enter adds — its kind (a tap: the next kind), its name as it goes on the job (the
  *    count written in it taken out — domain/quickAdd.ts `readTyped`) and how many (− +). Nothing typed — the kind of the lines to come
  *    (Авто · Запчасть · Работа · Услуга);
+ *  - where they go (v1.151, the owner 31/12, №18 — «Один ＋»): «В заказ · Дополнение · Черновик · Совет» at the top, the open tab first,
+ *    who sees them said under it; a tab is made with its first line;
  *  - what was added stays in sight at the sheet's edge, the newest first, each with × (to the job's bin) — and the lines the app added
  *    by itself with them (the labour charge, the alignment a part brought), so none comes unseen;
  *  - a list pasted at once — its lines to look over before they go;
@@ -76,6 +80,9 @@ function KindMark({ kind, unsure, compact }: { kind: AutoKind; unsure?: boolean;
   );
 }
 
+/** v1.151: «＋ ещё одно» — the next line makes an addition of its own, though there is one still being made. */
+const NEW = 'new';
+
 /** Taps on the sheet's buttons keep the field's focus (and the keyboard): a mouse's press does not take it either. */
 const keep = (e: React.MouseEvent) => e.preventDefault();
 
@@ -95,7 +102,15 @@ interface BatchLine extends TypedLine {
   sure: boolean;
 }
 
-export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: { b: OrderBundle; kind: QuickKind; opened: boolean; onClose: () => void; suggestions?: SuggestionSet; /** v1.45 (#40): the group of lines open on the job — the new lines go into it. */ group?: string }) {
+/** v1.151 (№18): the places of the switch, each with who sees its lines — the padlock, the eye, the sum. */
+const PLACES: { place: AddPlace; icon: typeof IconLock }[] = [
+  { place: 'job', icon: IconReceipt },
+  { place: 'more', icon: IconReceipt },
+  { place: 'draft', icon: IconLock },
+  { place: 'advice', icon: IconEye },
+];
+
+export function QuickAddSheet({ b, kind, opened, onClose, suggestions, open, places, onPlaced }: { b: OrderBundle; kind: QuickKind; opened: boolean; onClose: () => void; suggestions?: SuggestionSet; /** v1.45 (#40): the group of lines open on the job — the new lines go into it, until another place is picked (v1.151). */ open: string; /** v1.151 (№18): the place is asked (not while the customer picks an option of a quote). */ places: boolean; /** The group a line went into: its tab opens. */ onPlaced: (group: string) => void }) {
   const { t } = useTranslation();
   const uiLang = useLang();
   const phone = usePhone();
@@ -109,9 +124,29 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
   const [qtyOwn, setQtyOwn] = useState<number>();
   const [added, setAdded] = useState<{ id: string; title: string; kind?: AutoKind; qty: number; /** v1.101: it was on the job already */ twin?: boolean }[]>([]);
   const [batch, setBatch] = useState<BatchLine[] | null>(null);
+  // v1.151 (the owner 31/12, №18, «Один ＋»): where the lines go — the open tab first; an addition, the draft, the recommendations are
+  // made with their first line (`intoNewGroup`), never empty. `more` — the addition this sheet is at: the one it made, or «новая» asked.
+  const [place, setPlace] = useState<AddPlace>('job');
+  const [more, setMore] = useState<string>();
+  const moreNow = useRef<string>();
+  const setMoreAt = (id: string | undefined) => ((moreNow.current = id), setMore(id));
+  const goes: PlaceTarget = place === 'more' && more === NEW ? { make: groupsChoice(b.order) ? 'choice' : 'parts' } : placeFor(b.order, b.items, place, more ?? open);
+  /** Written into the place picked: its group, or a new one with this very line. */
+  const into = async <T,>(put: (group?: string) => Promise<T>): Promise<T> => {
+    if (!goes.make) {
+      const out = await put(goes.id);
+      onPlaced(goes.id ?? chosenGroup(b.order));
+      return out;
+    }
+    const made = await intoNewGroup(b.order.id, goes.make, put, () => (place === 'more' ? moreNow.current : undefined));
+    if (place === 'more') setMoreAt(made.group);
+    onPlaced(made.group);
+    return made.out;
+  };
   // What the job has already (v0.99, audit З22): its suggestion is marked «уже есть». v1.101 (the owner's note №100: «защита от
   // случайных дублей»): where it would count beside it (domain/lineTwins.ts) — and such a line is added by a second tap only.
-  const has = (title: string) => !!sameOnJob(b.order, b.items, title, group);
+  // (a new option, draft or list of advice has nothing yet; a new addition counts with the rest of the job)
+  const has = (title: string) => !(goes.make && goes.make !== 'parts') && !!sameOnJob(b.order, b.items, title, goes.id);
   /** The name a first tap was asked again for (it is on the job): the next tap or Enter on it adds it. */
   const [again, setAgain] = useState<string | null>(null);
   const field = useRef<HTMLInputElement>(null);
@@ -137,6 +172,8 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
     }
     before.current = new Set(b.items.map((i) => i.id));
     setMode(kind);
+    setPlace(places ? placeOf(b.order, open) : 'job');
+    setMoreAt(undefined);
     setQ('');
     setLineKind(undefined);
     setQtyOwn(undefined);
@@ -291,13 +328,13 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
       const price = own ? { ...priceFromEntered(own, b.settings.vatRateBp, vat), vatRateBp: rateFor(vat, b.settings.vatRateBp) } : svc ? servicePatch(svc) : {};
       // v1.129 (№150): a labour charge typed with what it is for («LABOUR CHARGE: WIPER MOTOR») — its words kept, its price by them.
       const said = kindNow === 'labor' && isLabourCharge(name) && /:\s*\S/.test(name);
-      const item = await addItem(b.order.id, { kind: lineKind, block: 'A', qty: n, ...(noted ? { qtyNoted: noted } : {}), ...titles, ...(said ? { ownName: true } : {}), ...price, ...(!guess.sure ? { autoKind: true as const } : {}), ...(group ? { group } : {}) });
+      const item = await into((group) => addItem(b.order.id, { kind: lineKind, block: 'A', qty: n, ...(noted ? { qtyNoted: noted } : {}), ...titles, ...(said ? { ownName: true } : {}), ...price, ...(!guess.sure ? { autoKind: true as const } : {}), ...(group ? { group } : {}) }));
       // In sight as soon as it is on the job (v1.40.3, the iPhone recording of 03/12: the line showed 0.13 s after Enter, its chip here
       // 0.43 s — it waited for the labour charge's price, read from the whole history).
       haptic('light');
       setAdded((a) => [{ id: item.id, title: name, kind: kindNow, qty: item.qty, ...(twin ? { twin: true } : {}) }, ...a]);
       // A job's first part brings its labour charge (v0.90, #70): last of the lines, named and priced by itself.
-      await ensureLabourLine(b.order.id, group);
+      await ensureLabourLine(b.order.id, item.group);
       await syncStage(b.order.id);
       forgetSuggestions();
       // Every line's name looked at, and the labour charge said by the parts (v0.86) — in the background.
@@ -383,7 +420,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
         const p = ti.kind === 'labor' ? svcPrice(lineName(ti.titleEn ?? ''), lineName(ti.titleRu ?? '')) : undefined;
         return p ? servicePatch(p) : null;
       });
-      const lines = await addTemplate(b.order.id, tpl.id, 'A', prices, group);
+      const lines = await into((group) => addTemplate(b.order.id, tpl.id, 'A', prices, group));
       // v1.101: a template's line that was on the job already — marked in the strip, × a tap away.
       const twinOf = (l: { titleEn?: string; titleRu?: string }) => [l.titleEn, l.titleRu].some((x) => !!x && has(x));
       await syncStage(b.order.id);
@@ -445,6 +482,63 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
           </button>
         </span>
       ))}
+    </div>
+  );
+
+  // Where they go, one tap (the keyboard stays), and quietly under it who sees them.
+  const PlaceIcon = PLACES.find((p) => p.place === place)!.icon;
+  const choice = groupsChoice(b.order);
+  const placeWord = (p: AddPlace) => t(p === 'job' ? 'qa.place.job' : p === 'more' ? (choice ? 'lg.addChoice' : 'lg.addParts') : p === 'draft' ? 'lg.addDraft' : 'qa.place.advice');
+  const hasMore = place === 'more' && !!goes.id && groupLines(b.order, b.items, goes.id).length > 0;
+  const where = places && (
+    <div key="where" className="qa-where">
+      <div className="qa-places" role="radiogroup" aria-label={t('qa.place.label')}>
+        {PLACES.map((p) => (
+          <button
+            key={p.place}
+            type="button"
+            role="radio"
+            aria-checked={place === p.place}
+            data-active={place === p.place}
+            className="qa-kind"
+            onMouseDown={keep}
+            onClick={() => {
+              focus();
+              if (place !== p.place) haptic('selection');
+              setAgain(null);
+              setPlace(p.place);
+            }}
+            data-qa-place={p.place}
+          >
+            <span>{placeWord(p.place)}</span>
+          </button>
+        ))}
+      </div>
+      <div className="qa-place-says" data-qa-place-says={goes.make ? 'new' : 'have'}>
+        <PlaceIcon size={15} stroke={2} aria-hidden />
+        <span className="qa-place-text" aria-live="polite">
+          {t(place === 'job' ? 'qa.place.jobSays' : place === 'draft' ? 'qa.place.draftSays' : place === 'advice' ? 'qa.place.adviceSays' : choice ? 'qa.place.choiceSays' : 'qa.place.moreSays')}
+          {/* Which one — once there are two, or it has a name of his own. */}
+          {hasMore && (additionsOf(b.order, b.items).length > 1 || !!b.order.lineGroups?.find((g) => g.id === goes.id)?.name) && ` · ${groupTitle(b.order, goes.id!, uiLang)}`}
+        </span>
+        {hasMore && (
+          // Into the addition there is — or one more of its own.
+          <button
+            type="button"
+            className="qa-place-new"
+            onMouseDown={keep}
+            onClick={() => {
+              focus();
+              haptic('selection');
+              setAgain(null);
+              setMoreAt(NEW);
+            }}
+            data-qa-place-new
+          >
+            {t('qa.place.another')}
+          </button>
+        )}
+      </div>
     </div>
   );
 
@@ -728,7 +822,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, group }: 
     >
       {/* A phone: the field by the keyboard, the row by it, the list on them, what was added at the top. A PC: the field at the top,
           as a palette — Tab goes from it to the row by it, then the list. */}
-      <div className="qa-body">{phone ? [strip, list, slot, fieldEl] : [fieldEl, slot, list, strip]}</div>
+      <div className="qa-body">{phone ? [where, strip, list, slot, fieldEl] : [where, fieldEl, slot, list, strip]}</div>
     </Modal>
   );
 }

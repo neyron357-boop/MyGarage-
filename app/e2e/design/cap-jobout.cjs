@@ -6,7 +6,7 @@ const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const J = 'src/features/job/';
 const TABS = [['.job-tabs [data-tab="main"]', 'phone-job'], ['.job-tabs [data-tab="car"]', 'phone-job-car'], ['.job-tabs [data-tab="notes"]', 'phone-job-notes'], ['.job-tabs [data-tab="expenses"]', 'phone-job-expenses']];
 const HEAD = [...TABS, ['.nav-back', 'phone-board'], ['[data-job-status]', 'phone-job-status'], ['.nav-right button[aria-label="Ещё"]', 'phone-job-actions'], ['.job-head-who', 'phone-job-car'], ['.tab-plus', 'phone-add-line']];
-const MAIN = [...HEAD, ['[data-group-add]', 'phone-group-add'], ['.lg-tabs [data-active="true"]', 'phone-group'], ['.add-extra[aria-label="Скидка на всё"]', 'phone-job-discount'], ['.add-extra[aria-label="Поставщики"]', 'phone-suppliers-ask'], ['.add-extra[aria-label="Заказать"]', 'phone-buy'], ['.add-extra[aria-label="Владельцу"]', 'phone-job-owner'], ['[data-to-client]', 'phone-quote-send']];
+const MAIN = [...HEAD, ['.lg-tabs [data-active="true"]', 'phone-group'], ['.add-extra[aria-label="Скидка на всё"]', 'phone-job-discount'], ['.add-extra[aria-label="Поставщики"]', 'phone-suppliers-ask'], ['.add-extra[aria-label="Заказать"]', 'phone-buy'], ['.add-extra[aria-label="Владельцу"]', 'phone-job-owner'], ['[data-to-client]', 'phone-quote-send']];
 const X = (to) => [['.mantine-Modal-close', to]];
 
 /** Chrome in Russian (24 h in the time fields, ДД.ММ.ГГГГ), with a drawn 3D (the car of the Job card). */

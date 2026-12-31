@@ -814,7 +814,7 @@ export const en: typeof ru = {
       gone: 'A part is no longer on the job — make the order again',
     },
   },
-  qa: { title: 'Add', addedN: 'Added · {{n}}', undo: 'Remove {{name}}', addTyped: 'Add “{{name}}”', add: 'Add', labor: 'Labour', kind: 'What to add', auto: 'Auto', autoPlaceholder: 'Part, labour or service', fixed: 'fixed', templates: 'Templates', together: 'Often together', voice: 'Dictate', stop: 'Done', listening: 'Speak… {{time}}', hearing: 'The AI is listening…', voiceNone: 'Didn’t catch that — say it again', have: '✓ on the job', again: 'Add again?', twinAdded: 'Was on the job already — × removes it', twinShort: 'again', recording: 'Recording the conversation', rec: 'Record', recStart: 'Record the conversation', recStop: 'Stop recording', micNo: 'No access to the microphone', micNoShort: 'No access', recSaving: 'Saving…', recSaved: 'Saved', often: 'Frequent', found: 'Found', none: 'Not in the history', autoLabour: 'Added by itself — the labour charge', autoFollow: 'Added by itself — a service for a part', kindNext: 'next kind', addAll: 'Add · {{n}}', tplN_one: '{{count}} line', tplN_few: '{{count}} lines', tplN_many: '{{count}} lines', tplN_other: '{{count}} lines' },
+  qa: { title: 'Add', addedN: 'Added · {{n}}', undo: 'Remove {{name}}', addTyped: 'Add “{{name}}”', add: 'Add', labor: 'Labour', kind: 'What to add', auto: 'Auto', place: { label: 'Where to add', job: 'On the job', advice: 'Advice', jobSays: 'In the total', moreSays: 'In the total', choiceSays: 'The customer picks one', draftSays: 'Only you see it', adviceSays: 'No price, the customer sees it', another: 'One more' }, autoPlaceholder: 'Part, labour or service', fixed: 'fixed', templates: 'Templates', together: 'Often together', voice: 'Dictate', stop: 'Done', listening: 'Speak… {{time}}', hearing: 'The AI is listening…', voiceNone: 'Didn’t catch that — say it again', have: '✓ on the job', again: 'Add again?', twinAdded: 'Was on the job already — × removes it', twinShort: 'again', recording: 'Recording the conversation', rec: 'Record', recStart: 'Record the conversation', recStop: 'Stop recording', micNo: 'No access to the microphone', micNoShort: 'No access', recSaving: 'Saving…', recSaved: 'Saved', often: 'Frequent', found: 'Found', none: 'Not in the history', autoLabour: 'Added by itself — the labour charge', autoFollow: 'Added by itself — a service for a part', kindNext: 'next kind', addAll: 'Add · {{n}}', tplN_one: '{{count}} line', tplN_few: '{{count}} lines', tplN_many: '{{count}} lines', tplN_other: '{{count}} lines' },
   // v1.134: rough — примерная цена по истории, не цена
   price: {
     rough: 'About',
@@ -1649,20 +1649,14 @@ export const en: typeof ru = {
     areToast: 'Groups — {{what}}',
     jobTotal: 'Job total',
     // v1.63: recommendations — a tab of their own, out of the total
-    addWhat: 'Add',
     addParts: 'Addition',
-    addPartsHint: 'More work — in the total and the invoice',
     addChoice: 'Option',
-    addChoiceHint: 'Another option for the customer to choose',
-    addAdvice: 'Recommendations',
-    addAdviceHint: 'What we advise — no prices, out of the total; in the quote, the invoice and the customer’s page',
     advice: 'Recommendations',
     adviceAside: 'Not in the total · a page of its own in the quote and the invoice',
     adviceN: 'Items: {{n}}',
     adviceEmpty: 'Add what you advise the customer',
     // v1.108 (№122): the draft — the manager's own
     addDraft: 'Draft',
-    addDraftHint: 'For you only — never goes to the customer or a document',
     draftAside: 'For you only — not on the job',
     draftIn: 'Into the job · {{n}}',
     draftInSum: 'Into the job · {{n}} · {{sum}}',

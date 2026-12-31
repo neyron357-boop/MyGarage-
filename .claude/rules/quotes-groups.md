@@ -5,6 +5,7 @@ paths:
   - "app/src/domain/quoteOptions.ts"
   - "app/src/domain/wholeQuote.ts"
   - "app/src/features/job/LineGroups.tsx"
+  - "app/src/features/job/QuickAdd.tsx"
   - "app/src/features/job/QuoteOptions.tsx"
   - "app/src/pdf/advice.tsx"
   - "app/src/services/groupFlags.ts"

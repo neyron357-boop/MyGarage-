@@ -834,7 +834,7 @@ export const ru = {
       gone: 'Детали уже нет на заказе — подготовьте заказ снова',
     },
   },
-  qa: { title: 'Добавить', addedN: 'Добавлено · {{n}}', undo: 'Убрать {{name}}', addTyped: 'Добавить «{{name}}»', add: 'Добавить', labor: 'Работа', kind: 'Что добавить', auto: 'Авто', autoPlaceholder: 'Запчасть, работа или услуга', fixed: 'исправлено', templates: 'Шаблоны', together: 'Часто вместе', voice: 'Надиктовать', stop: 'Готово', listening: 'Говорите… {{time}}', hearing: 'ИИ слушает…', voiceNone: 'Не расслышал — скажите ещё раз', have: '✓ уже есть', again: 'Ещё раз?', twinAdded: 'Уже была на заказе — × уберёт', twinShort: 'повтор', recording: 'Идёт запись разговора', rec: 'Запись', recStart: 'Записать разговор', recStop: 'Остановить запись', micNo: 'Нет доступа к микрофону', micNoShort: 'Нет доступа', recSaving: 'Сохраняю…', recSaved: 'Сохранено', often: 'Частые', found: 'Найдено', none: 'Нет в истории', autoLabour: 'Добавлено само — оплата труда', autoFollow: 'Добавлено само — услуга к детали', kindNext: 'другой вид', addAll: 'Добавить · {{n}}', tplN_one: '{{count}} строка', tplN_few: '{{count}} строки', tplN_many: '{{count}} строк', tplN_other: '{{count}} строки' },
+  qa: { title: 'Добавить', addedN: 'Добавлено · {{n}}', undo: 'Убрать {{name}}', addTyped: 'Добавить «{{name}}»', add: 'Добавить', labor: 'Работа', kind: 'Что добавить', auto: 'Авто', place: { label: 'Куда добавить', job: 'В заказ', advice: 'Совет', jobSays: 'В общий счёт', moreSays: 'В общий счёт', choiceSays: 'Клиент выберет один', draftSays: 'Видите только вы', adviceSays: 'Без цены, в смете и у клиента', another: 'Ещё одно' }, autoPlaceholder: 'Запчасть, работа или услуга', fixed: 'исправлено', templates: 'Шаблоны', together: 'Часто вместе', voice: 'Надиктовать', stop: 'Готово', listening: 'Говорите… {{time}}', hearing: 'ИИ слушает…', voiceNone: 'Не расслышал — скажите ещё раз', have: '✓ уже есть', again: 'Ещё раз?', twinAdded: 'Уже была на заказе — × уберёт', twinShort: 'повтор', recording: 'Идёт запись разговора', rec: 'Запись', recStart: 'Записать разговор', recStop: 'Остановить запись', micNo: 'Нет доступа к микрофону', micNoShort: 'Нет доступа', recSaving: 'Сохраняю…', recSaved: 'Сохранено', often: 'Частые', found: 'Найдено', none: 'Нет в истории', autoLabour: 'Добавлено само — оплата труда', autoFollow: 'Добавлено само — услуга к детали', kindNext: 'другой вид', addAll: 'Добавить · {{n}}', tplN_one: '{{count}} строка', tplN_few: '{{count}} строки', tplN_many: '{{count}} строк', tplN_other: '{{count}} строки' },
   // v1.134: rough — примерная цена по истории, не цена
   price: {
     rough: 'Примерно',
@@ -1681,20 +1681,14 @@ export const ru = {
     areToast: 'Группы — {{what}}',
     jobTotal: 'Итого по заказу',
     // v1.63: рекомендации — своя вкладка, вне итога
-    addWhat: 'Добавить',
     addParts: 'Дополнение',
-    addPartsHint: 'Ещё работы — в общий итог и инвойс',
     addChoice: 'Вариант',
-    addChoiceHint: 'Ещё вариант на выбор клиенту',
-    addAdvice: 'Рекомендации',
-    addAdviceHint: 'Что советуем — без цен, вне итога; в смете, инвойсе и на странице клиента',
     advice: 'Рекомендации',
     adviceAside: 'Не входят в итог · в смете и инвойсе — отдельной страницей',
     adviceN: '{{n}} поз.',
     adviceEmpty: 'Добавьте, что советуете клиенту',
     // v1.108 (№122): черновик — только для менеджера
     addDraft: 'Черновик',
-    addDraftHint: 'Только для вас — клиенту и в документы не уходит',
     draftAside: 'Только для вас — не в заказе',
     draftIn: 'В заказ · {{n}}',
     draftInSum: 'В заказ · {{n}} · {{sum}}',

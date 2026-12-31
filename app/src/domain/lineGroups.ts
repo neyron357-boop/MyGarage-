@@ -188,6 +188,56 @@ export function newLinePlace(order: Pick<Order, 'lineGroups' | 'groupOn' | 'grou
   return group === on || groupsParts(order) ? { group } : { group, unconfirmed: 'group' };
 }
 
+/** The group holds a line the job still has: one that counts, set aside, archived, or refused (seen on its tab). */
+const holds = (order: Pick<Order, 'lineGroups'>, items: OrderItem[], id: string): boolean =>
+  groupLines(order, items, id).some((i) => i.approvalState !== 'cancelled' && !(i.approvalState === 'declined' && i.restoredAt));
+
+/**
+ * The job's tabs (v1.151, the owner 31/12, №18: «пустых вкладок не бывает: вкладка появляется вместе с первой строкой»): the job's own
+ * group and every other with a line in it. One left empty — its last line taken off — is no tab: kept on the job (a line brought back
+ * from the bin is in its place), and the next addition takes it (`emptyAddition`).
+ */
+export function tabsOf(order: Pick<Order, 'lineGroups' | 'groupOn'>, items: OrderItem[]): LineGroup[] {
+  const on = chosenGroup(order);
+  return groupsOf(order).filter((g) => g.id === on || holds(order, items, g.id));
+}
+
+/** Where «＋» puts new lines (v1.151, №18): the job, an addition (an option, when the groups are options), the draft, the recommendations. */
+export type AddPlace = 'job' | 'more' | 'draft' | 'advice';
+/** The group a place means: one there is (`id`; none — a job without groups), or one made with its first line (`make`). */
+export interface PlaceTarget {
+  id?: string;
+  make?: 'parts' | 'choice' | 'draft' | 'advice';
+}
+
+/** The place the open tab is. */
+export const placeOf = (order: Pick<Order, 'lineGroups' | 'groupOn'>, open: string): AddPlace => (isAdvice(order, open) ? 'advice' : isDraftGroup(order, open) ? 'draft' : open === chosenGroup(order) ? 'job' : 'more');
+
+/** The additions (options) of the job: its work beside its own group, those with lines. */
+export const additionsOf = (order: Pick<Order, 'lineGroups' | 'groupOn'>, items: OrderItem[]): LineGroup[] => tabsOf(order, items).filter((g) => isWork(g) && g.id !== chosenGroup(order));
+
+/** An addition left without a line and never named by hand: the next one is it again, not «Дополнение 2» beside a hidden one. */
+export const emptyAddition = (order: Pick<Order, 'lineGroups' | 'groupOn'>, items: OrderItem[]): LineGroup | undefined =>
+  groupsOf(order).find((g) => isWork(g) && g.id !== chosenGroup(order) && !g.name.trim() && !holds(order, items, g.id));
+
+/**
+ * Where a place puts a line now. An addition: the one open; else the last the customer has not been told a line of — it is still being
+ * made; else a new one: what he asks for after he was told is another addition (v1.56: «клиент согласился, потом попросил сделать что-то
+ * ещё»). An option — the one open, else a new one (each is its own).
+ */
+export function placeFor(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre'>, items: OrderItem[], place: AddPlace, open?: string): PlaceTarget {
+  if (place === 'job') return hasGroups(order) ? { id: chosenGroup(order) } : {};
+  if (place === 'draft' || place === 'advice') {
+    const g = place === 'draft' ? draftGroup(order) : adviceGroup(order);
+    return g ? { id: g.id } : { make: place };
+  }
+  const more = groupsOf(order).filter((g) => isWork(g) && g.id !== chosenGroup(order));
+  if (open && more.some((g) => g.id === open)) return { id: open };
+  if (groupsChoice(order)) return { make: 'choice' };
+  const last = additionsOf(order, items).at(-1);
+  return last && groupLines(order, items, last.id).every((i) => i.approvalState === 'draft') ? { id: last.id } : { make: 'parts' };
+}
+
 /**
  * A line that can go to another group: a draft (a line the customer was told of stays where he saw it — a copy can go). The groups
  * are additions (v1.101, the owner's note №100): any line the job counts — told of, agreed, done — goes with the customer's word on it:

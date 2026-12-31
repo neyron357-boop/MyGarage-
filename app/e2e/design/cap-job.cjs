@@ -5,7 +5,7 @@ const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const J = 'src/features/job/';
 const TABS = [['.job-tabs [data-tab="main"]', 'phone-job'], ['.job-tabs [data-tab="car"]', 'phone-job-car'], ['.job-tabs [data-tab="notes"]', 'phone-job-notes'], ['.job-tabs [data-tab="expenses"]', 'phone-job-expenses']];
 const HEAD = [...TABS, ['.nav-back', 'phone-board'], ['[data-job-status]', 'phone-job-status'], ['.nav-right button[aria-label="Ещё"]', 'phone-job-actions'], ['.job-head-who', 'phone-job-car'], ['.screen .tab-plus', 'phone-add-line'], ['.tab-plus', 'phone-add-line']];
-const MAIN = [...HEAD, ['[data-group-add]', 'phone-group-add'], ['.lg-tabs [data-active="true"]', 'phone-group'], ['.add-extra[aria-label="Скидка на всё"]', 'phone-job-discount'], ['.add-extra[aria-label="Поставщики"]', 'phone-suppliers-ask'], ['.add-extra[aria-label="Заказать"]', 'phone-buy'], ['.add-extra[aria-label="Владельцу"]', 'phone-job-owner']];
+const MAIN = [...HEAD, ['.lg-tabs [data-active="true"]', 'phone-group'], ['.add-extra[aria-label="Скидка на всё"]', 'phone-job-discount'], ['.add-extra[aria-label="Поставщики"]', 'phone-suppliers-ask'], ['.add-extra[aria-label="Заказать"]', 'phone-buy'], ['.add-extra[aria-label="Владельцу"]', 'phone-job-owner']];
 const DRAFT = [...MAIN, ['.job-lines .price-tap-row', 'phone-price'], ['.job-lines .list-row .body', 'phone-line'], ['[data-to-client]', 'phone-quote-send'], ['[data-price-missing]', 'phone-price']];
 const SOLD = [...MAIN, ['.job-lines .list-row .body', 'phone-line-agreed'], ['[data-done]', 'phone-job-done']];
 const SHEET_LINKS = (to) => [['.mantine-Modal-close', to]];
@@ -241,7 +241,7 @@ const PARTS = {
     const G = 'Группы и варианты';
     const pick = async (id, n) => { await job(id); await hold(p.sel('.job-lines .list-row').first()); for (let i = 1; i < n; i++) { await p.sel('.job-lines .list-row').nth(i).locator('.title').click(); await p.wait(200); } await p.wait(500); };
     const tab = async (n) => { await p.sel('.lg-tabs [role="tab"], .lg-tabs button').nth(n).click(); await p.wait(800); };
-    await s('phone-group-add', 'Новая группа — какая', G, { code: 'LineGroups.tsx', links: [['.mantine-Modal-close', 'phone-job-groups']] }, async () => { await job(j.lc); await p.sel('[data-group-add]').click(); await p.wait(900); });
+    await s('phone-group-add', 'Добавить — в черновик', G, { code: 'QuickAdd.tsx', links: [['.mantine-Modal-close', 'phone-job-groups']] }, async () => { await job(j.lc); await page.locator('.tab-plus').last().click(); await page.locator('[data-qa-place="draft"]').click(); await p.wait(900); });
     await ev(async (o) => {
       const { addLineGroup, renameLineGroup } = await import('/src/services/lineGroups.ts');
       const est = await import('/src/services/estimate.ts');

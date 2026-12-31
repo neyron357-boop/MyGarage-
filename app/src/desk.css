@@ -4541,13 +4541,13 @@ html.desk .jp .lg-row {
   gap: 6px;
   margin: 6px 0 2px;
 }
-html.desk .jp .lg-add {
+html.desk .jp .lg-send {
   --ai-size: 28px !important;
   border: 0;
   background: transparent;
   color: var(--app-label-2);
 }
-html.desk .jp .lg-add:hover {
+html.desk .jp .lg-send:hover {
   background: var(--app-fill);
   color: var(--mantine-color-text);
 }

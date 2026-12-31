@@ -182,11 +182,11 @@ import { onNewsHere, seeNewsOf } from '../../services/news';
 import { ReminderSheet } from '../notify/ReminderSheet';
 import { OwnerCheckSheet } from './OwnerCheck';
 import { QuoteOptionsSheet } from './QuoteOptions';
-import { draftGross, GroupAddSheet, GroupMoveSheet, GroupSheet, GroupTabs } from './LineGroups';
+import { draftGross, GroupMoveSheet, GroupSheet, GroupTabs } from './LineGroups';
 import { lineFilled } from '../../domain/lineFilled';
-import { asOnJob, chosenGroup, draftLines, groupGross, groupOf, groupsAwaiting, groupsChoice, groupsOf, groupsToSend, groupTitle, isAdvice, isDraftGroup, isWork, switchOf, unpricedIn } from '../../domain/lineGroups';
+import { asOnJob, chosenGroup, draftLines, groupGross, groupOf, groupsAwaiting, groupsChoice, groupsToSend, groupTitle, isAdvice, isDraftGroup, isWork, switchOf, tabsOf, unpricedIn } from '../../domain/lineGroups';
 import { lineTwins } from '../../domain/lineTwins';
-import { addLineGroup, chooseLineGroup, draftBack, draftToJob, markGroupsSent, removeLineGroup, restoreLineGroup, setGroupsAre } from '../../services/lineGroups';
+import { chooseLineGroup, draftBack, draftToJob, markGroupsSent, removeLineGroup, restoreLineGroup, setGroupsAre } from '../../services/lineGroups';
 import { quotationGroupsPdf } from '../../services/documents';
 import { PartThumb } from './PartThumb';
 import { PartsBatchSheet } from './PartsBatch';
@@ -1541,7 +1541,6 @@ export function JobPage() {
   // v1.45 (#40): a group's sheet (its tab tapped again), picked lines to another group, the question before choosing a group.
   const [groupSheet, setGroupSheet] = useState<string | null>(null);
   // v1.63: «＋» over the lines — an addition or the recommendations.
-  const [groupAdd, setGroupAdd] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [chooseAsk, setChooseAsk] = useState<string | null>(null);
   const [act, setAct] = useState<OrderItem | null>(null);
@@ -1731,7 +1730,8 @@ export function JobPage() {
 
   // Lines moved by hand in edit mode (≡ at the row's end): the quote and the invoice list them so.
   // v1.45 (#40): the job's groups — the open one's lines on the screen; the discount is the job's (on its own group's tab).
-  const lgGroups = b ? groupsOf(b.order) : [];
+  // v1.151 (№18): the tabs — the groups with lines («пустых вкладок не бывает»).
+  const lgGroups = b ? tabsOf(b.order, b.items) : [];
   const lgOn = b ? chosenGroup(b.order) : '';
   // v1.56: the groups are the job's parts (additions) unless made as options — then every tab is the job's.
   const lgChoice = !!b && groupsChoice(b.order);
@@ -2832,7 +2832,7 @@ export function JobPage() {
       {/* v1.75: the car's battery under warranty from an earlier visit — found at once when the car is back */}
       <CarWarrantyRow vehicleId={b.vehicle.id} orderId={b.order.id} onOpen={(cid) => setCardOf({ id: cid })} />
       {/* Audit 27/11: what the customer said no to on an earlier visit — a tap puts it on this job. */}
-      {addable && <DeclinedBefore orderId={b.order.id} order={b.order} onJob={b.items.flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x))} lang={docLang} />}
+      {addable && <DeclinedBefore orderId={b.order.id} order={b.order} group={multi ? openG : undefined} onJob={b.items.flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x))} lang={docLang} />}
       <ObdLine orderId={b.order.id} scans={b.order.obdScans ?? []} open={open} />
       {/* One flow of chips: when the car was promised, the car's own papers (VIN, Mulkiya, Job card, the mileage),
           who does the job (one or several — each chip on or off by itself), its suppliers: beside the lines they wrap. */}
@@ -2921,27 +2921,9 @@ export function JobPage() {
       open={openG}
       onOpen={pickGroup}
       onEdit={(g) => (haptic('selection'), setGroupSheet(g))}
-      canAdd={editable}
       onSendAll={canSendGroups ? sendGroups : undefined}
-      onAdd={() =>
-        // v1.63, v1.108: «＋» asks — an addition, the draft or the recommendations; the job has both already — a group at once.
-        b.order.lineGroups?.some((g) => g.advice) && b.order.lineGroups.some((g) => g.draft)
-          ? void run(async () => {
-              const g = await addLineGroup(oid);
-              haptic('light');
-              pickGroup(g.id);
-            })
-          : (haptic('selection'), setGroupAdd(true))
-      }
     />
   ) : null;
-  const addGroupOf = (are: 'parts' | 'choice' | 'advice' | 'draft') =>
-    run(async () => {
-      const g = await addLineGroup(oid, are);
-      setGroupAdd(false);
-      haptic('light');
-      pickGroup(g.id);
-    });
 
   // The tabs and what they show: the job (its lines, money, next step), a phone's car and its customer (v1.108), its history — what
   // happened, and the notes (v1.35), its expenses.
@@ -3276,7 +3258,7 @@ export function JobPage() {
         )}
         {!inPanel && addBar}
         {/* v1.108: a phone — what this customer said no to on an earlier visit, chips by the lines (a tap puts it on the job). */}
-        {phone && addable && onChosen && !onAdvice && <DeclinedBefore orderId={b.order.id} order={b.order} onJob={b.items.flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x))} lang={docLang} chips />}
+        {phone && addable && onChosen && !onAdvice && <DeclinedBefore orderId={b.order.id} order={b.order} group={multi ? openG : undefined} onJob={b.items.flatMap((i) => [i.titleEn, i.titleRu].filter((x): x is string => !!x))} lang={docLang} chips />}
         {(phase === 'look' || phase === 'price') && editable && quick.length > 0 && (
           // Building the quote: the usual jobs for such a complaint, one tap each — under the lines, where the work is added.
           // Their names only (v1.69, PC audit З2): the line comes without a price.
@@ -3588,7 +3570,7 @@ export function JobPage() {
         )}
       </LazySheet>
       <LazySheet opened={!!quickKind} warm={editable}>
-        {(o) => <QuickAddSheet b={b} kind={quickKind ?? lastQuick.current} opened={o} onClose={() => setQuick(null)} suggestions={suggestions} group={multi ? openG : undefined} />}
+        {(o) => <QuickAddSheet b={b} kind={quickKind ?? lastQuick.current} opened={o} onClose={() => setQuick(null)} suggestions={suggestions} open={openG} places={!toChoose.length && !sentOptions.length} onPlaced={(g) => g !== openG && pickGroup(g)} />}
       </LazySheet>
       <LazySheet opened={labourOpen}>{(o) => <LabourSheet b={b} group={multi ? openG : undefined} opened={o} onClose={() => setLabourOpen(false)} />}</LazySheet>
       <LazySheet opened={askOpen === 'job'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} />}</LazySheet>
@@ -3662,7 +3644,6 @@ export function JobPage() {
         )}
       </LazySheet>
       {/* v1.45 (#40): a group's sheet; picked lines to another group; choosing a group the customer was told of another. */}
-      <LazySheet opened={groupAdd}>{(o) => <GroupAddSheet opened={o} onClose={() => setGroupAdd(false)} choice={lgChoice} have={{ advice: lgGroups.some((g) => g.advice), draft: lgGroups.some((g) => g.draft) }} onAdd={(are) => void addGroupOf(are)} />}</LazySheet>
       <SheetFor value={groupSheet}>
         {(g, o) => <GroupSheet b={b} id={g} opened={o} onClose={() => setGroupSheet(null)} editable={editable} onChoose={() => askChoose(g)} onPdf={() => void printGroup(g)} onRemove={() => void dropGroup(g)} onSendAll={canSendGroups ? sendGroups : undefined} sendCount={groupsOut.length} onAre={(are) => void groupsAre(are)} onDraftIn={() => void draftIn()} />}
       </SheetFor>

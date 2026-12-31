@@ -4,10 +4,11 @@ import { nowIso } from '../domain/dates';
 import { activeInvoice } from '../domain/invoice';
 import { byPosition } from '../domain/items';
 import { lineCopy } from '../domain/jobCopy';
-import { adviceGroup, canBeChoice, chosenGroup, copyable, draftGroup, draftLines, FIRST_GROUP, groupLines, groupOf, groupsChoice, groupsOf, groupTitle, hasGroups, isApart, isWork, movable, movedTo, switchOf } from '../domain/lineGroups';
+import { adviceGroup, canBeChoice, chosenGroup, copyable, draftGroup, emptyAddition, draftLines, FIRST_GROUP, groupLines, groupOf, groupsChoice, groupsOf, groupTitle, hasGroups, isApart, isWork, movable, movedTo, switchOf } from '../domain/lineGroups';
 import type { LineGroup, Order, OrderItem } from '../domain/types';
 import { syncDiscount } from './discount';
 import { AppError } from './errors';
+import { oneAtATime } from './serial';
 import { ensureLabourLine, removeItem } from './estimate';
 import { approveAll, restoreLines, reviseLine, syncStage, takeBack, type AgreedHow } from './flow';
 import { settleGroups } from './groupFlags';
@@ -61,6 +62,35 @@ export async function addLineGroup(orderId: string, are: 'parts' | 'choice' | 'a
     await logEvent(orderId, are === 'advice' ? 'advice_added' : are === 'draft' ? 'draft_added' : 'line_group_added', { n: work ? all.filter(isWork).length : groups.length + 1 });
   });
   return group;
+}
+
+/**
+ * A tab made with its first line (v1.151, №18: «пустых вкладок не бывает»): `put` writes into the group — the one there is (`made` — of
+ * the same sheet a moment ago; an addition left empty; the job's draft or recommendations), else a new one; nothing written — the job
+ * is as it was. One at a time: two lines typed fast are of one new addition.
+ */
+export function intoNewGroup<T>(orderId: string, are: 'parts' | 'choice' | 'advice' | 'draft', put: (group: string) => Promise<T>, made?: () => string | undefined): Promise<{ group: string; out: T }> {
+  return oneAtATime(`line-group:${orderId}`, async () => {
+    const { order: was, items: had } = await changeable(orderId);
+    const mine = made?.();
+    const have = mine && was.lineGroups?.some((g) => g.id === mine) ? mine : are === 'parts' || are === 'choice' ? emptyAddition(was, had)?.id : undefined;
+    const group = have ?? (await addLineGroup(orderId, are)).id;
+    const drop = async () => {
+      if (was.lineGroups?.some((g) => g.id === group)) return;
+      const [order, items] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray()]);
+      if (!order || items.some((i) => i.group === group)) return;
+      const left = groupsOf(order).filter((g) => g.id !== group);
+      await db.orders.update(orderId, was.lineGroups?.length ? { lineGroups: left } : { lineGroups: undefined, groupsAre: was.groupsAre });
+    };
+    try {
+      const out = await put(group);
+      await drop();
+      return { group, out };
+    } catch (e) {
+      await drop();
+      throw e;
+    }
+  });
 }
 
 /**

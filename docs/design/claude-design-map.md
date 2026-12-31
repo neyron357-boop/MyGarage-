@@ -181,7 +181,7 @@
 
 - `phone-job-groups` Две группы работ — `features/job/JobPage.tsx`, `features/job/LineGroups.tsx`
 - `phone-group` Лист группы — `features/job/LineGroups.tsx`
-- `phone-group-add` Новая группа — какая — `features/job/LineGroups.tsx`
+- `phone-group-add` Добавить — в черновик — `features/job/QuickAdd.tsx`
 - `phone-group-move` В другую группу — `features/job/LineGroups.tsx`
 - `phone-job-draft` Черновик — только для себя — `features/job/JobPage.tsx`, `features/job/LineGroups.tsx`
 - `phone-job-advice` Рекомендации клиенту — `features/job/JobPage.tsx`, `features/job/LineGroups.tsx`
@@ -866,7 +866,7 @@
 **Несколько позиций и группы**
 
 - `pc-job-pick` Выбор позиций — `features/job/JobPage.tsx`
-- `pc-group-add` Новая группа — какая — `features/job/LineGroups.tsx`
+- `pc-group-add` Добавить — в черновик — `features/job/QuickAdd.tsx`
 - `pc-job-groups` Две группы работ — `features/job/JobPage.tsx`, `features/job/LineGroups.tsx`
 - `pc-group` Лист группы — `features/job/LineGroups.tsx`
 - `pc-job-choice` Группы — варианты на выбор — `features/job/JobPage.tsx`, `features/job/LineGroups.tsx`

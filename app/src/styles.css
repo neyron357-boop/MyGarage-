@@ -9495,6 +9495,75 @@ html:not(.desk) .ios-group > .wa-steps {
   border-radius: 999px;
   background: var(--app-fill, rgba(120, 120, 128, 0.12));
 }
+/* v1.151 (№18): where the lines go — over the list, the chosen place the black pill of the job's tabs; who sees them, quietly under
+   it. The segments are as wide as their words: «Дополнение» is twice «Совет» (320 pt). */
+.qa-where {
+  flex: none;
+}
+.qa-places {
+  display: flex;
+  gap: 2px;
+  height: 44px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+}
+.qa-places > .qa-kind {
+  flex: 1 1 auto;
+  height: 38px;
+  padding: 0 6px;
+  font-size: 14px;
+}
+.qa-places > .qa-kind::after {
+  inset: -3px 0;
+}
+.qa-sheet .qa-places > .qa-kind[data-active='true'] {
+  background: var(--app-pill);
+  color: var(--app-pill-text);
+  box-shadow: none;
+}
+.qa-place-says {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 4px 0;
+  color: var(--app-label-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+.qa-place-says > svg {
+  flex: none;
+}
+.qa-place-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.qa-place-new {
+  position: relative;
+  flex: none;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.qa-place-new::after {
+  content: '';
+  position: absolute;
+  inset: -13px -4px;
+}
+@media (max-width: 350px) {
+  .qa-places > .qa-kind {
+    padding: 0 4px;
+    font-size: 13px;
+  }
+}
 .qa-kind {
   position: relative;
   display: inline-flex;

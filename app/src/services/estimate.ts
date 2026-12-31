@@ -32,6 +32,7 @@ import type {
 import { toldLines, toldNow, neverSent, unsaidIn, wholeLines } from '../domain/wholeQuote';
 import type { LinePrice } from '../domain/vat';
 import { syncDiscount } from './discount';
+import { oneAtATime } from './serial';
 import { AppError } from './errors';
 import { addMedia, deleteMedia } from './media';
 import { logEvent, tryStage } from './orders';
@@ -99,9 +100,14 @@ export async function addItem(orderId: string, input: NewItem, { id }: { id?: st
  * The labour charge brought by a job's first part (v0.90, the owner's note #70: «всегда внизу должна быть оплата труда… чтоб
  * я сам каждый раз не добавлял… если я принудительно это сам не убираю»): added by the app — in the garage's own words,
  * named by the parts and priced by the history (services/labourLine.ts) — and kept last of the lines. A line added by hand
- * calls it (the quick sheet, a line's card); the documents carried over, the demo and the services' own work do not.
+ * calls it (the quick sheet, a line's card); the documents carried over, the demo and the services' own work do not. One at a time a
+ * job (v1.151): two lines typed fast — each looked for a labour charge before the other's was there, and two came.
  */
-export async function ensureLabourLine(orderId: string, group?: string): Promise<OrderItem | undefined> {
+export function ensureLabourLine(orderId: string, group?: string): Promise<OrderItem | undefined> {
+  return oneAtATime(`labour-line:${orderId}`, () => labourLineOf(orderId, group));
+}
+
+async function labourLineOf(orderId: string, group?: string): Promise<OrderItem | undefined> {
   // v1.45 (#40): of the group the lines were added to (each alternative its own labour); none — the job's.
   const added = (await wantsLabour(orderId, group)) ? await addItem(orderId, { kind: 'labor', block: 'A', qty: 1, titleEn: await usualLabourWords(), autoLabour: true, ...(group ? { group } : {}) }) : undefined;
   // v1.76: the services the parts bring (an alignment, the discs' skimming, the AC's gas) — where a line is added by hand, as the labour.
@@ -191,7 +197,7 @@ export async function addTemplate(
  * A line the customer declined on an earlier visit, on this job again (audit 27/11): a new draft with its name, number
  * and price then — the earlier visit's line and its «no» stay as they were.
  */
-export async function addDeclinedBack(orderId: string, itemId: string): Promise<OrderItem> {
+export async function addDeclinedBack(orderId: string, itemId: string, /** v1.151: the group open on the job. */ group?: string): Promise<OrderItem> {
   const was = await db.items.get(itemId);
   if (!was) throw new AppError('err.notFound');
   const added = await addItem(orderId, {
@@ -205,8 +211,9 @@ export async function addDeclinedBack(orderId: string, itemId: string): Promise<
     ...(was.unitGrossFils !== undefined ? { unitGrossFils: was.unitGrossFils } : {}),
     ...(was.vatRateBp !== undefined ? { vatRateBp: was.vatRateBp } : {}),
     ...(was.partNumber ? { partNumber: was.partNumber } : {}),
+    ...(group ? { group } : {}),
   });
-  await ensureLabourLine(orderId);
+  await ensureLabourLine(orderId, group);
   return added;
 }
 

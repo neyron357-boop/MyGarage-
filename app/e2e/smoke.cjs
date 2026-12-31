@@ -950,6 +950,8 @@ async function launchBrowser() {
     await addLine('labor', 'Air filter clean', { price: 20 });
     await page.getByText('AIR FILTER CLEAN', { exact: true }).waitFor();
     // v0.99 (audit С16): the other lines agreed — «Готово» right beside «Клиенту», it agrees the new one in person (said).
+    // (right after the price's «Сохранить» the tap guard drops a tap near it — ui/tapGuard.ts: as a person would)
+    await page.waitForTimeout(900);
     await page.locator('[data-done-now]').click();
     await dlg.locator('[data-agree-on-done]').waitFor();
     await dlg.getByRole('button', { name: 'Сохранить инвойс' }).click();

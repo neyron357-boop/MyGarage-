@@ -1,13 +1,13 @@
 import { ActionIcon, Modal, Stack, Text, TextInput } from '@mantine/core';
-import { IconArrowRight, IconBulb, IconCheck, IconChevronDown, IconCopy, IconFileTypePdf, IconPencil, IconPlus, IconSend, IconSquarePlus, IconTrash } from '@tabler/icons-react';
+import { IconArrowRight, IconBulb, IconCheck, IconChevronDown, IconCopy, IconFileTypePdf, IconPencil, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
 import { useEffect, useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
-import { adviceLines, canBeChoice, chosenGroup, copyable, draftLines, groupGross, groupLines, groupName, groupOf, groupsChoice, groupsOf, groupsParts, hasGroups, isWork, movable } from '../../domain/lineGroups';
+import { adviceLines, canBeChoice, chosenGroup, copyable, draftLines, groupGross, groupLines, groupName, groupOf, groupsChoice, groupsOf, groupsParts, hasGroups, isWork, movable, tabsOf } from '../../domain/lineGroups';
 import { itemAmounts } from '../../domain/items';
 import { formatAed } from '../../domain/money';
-import type { Order, OrderItem } from '../../domain/types';
-import { addLineGroup, copyToGroup, dropCopies, moveToGroup, putLinesBack, renameLineGroup } from '../../services/lineGroups';
+import type { LineGroup, Order, OrderItem } from '../../domain/types';
+import { copyToGroup, dropCopies, intoNewGroup, moveToGroup, putLinesBack, renameLineGroup } from '../../services/lineGroups';
 import type { OrderBundle } from '../../services/orders';
 import { ScrollTabs, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
@@ -17,7 +17,8 @@ import { useAction, useLang } from '../../ui/hooks';
  * The job's groups of lines on its screen (v1.45, the owner's note #40: «наверху вкладочки групп, первая текущая, и кнопка плюс…
  * позиции можно перемещать / копировать между группами… переключил на вкладку другой группы и нажал на печать сметы — печатаются
  * позиции именно той группы»; the rules — domain/lineGroups.ts, the writes — services/lineGroups.ts). A row of tabs over the lines
- * — the group's name, its sum once there are two, ✓ at the job's own; «＋» beside them (an empty group); the open tab tapped again
+ * — the group's name, its sum once there are two, ✓ at the job's own; a new tab comes with its first line, from the one «＋» of the job
+ * (v1.151, №18 — QuickAdd.tsx) or from picked lines moved; the open tab tapped again
  * (a PC: a right click on any) — its sheet: name, «Выбрать для заказа», its quote's PDF, «Удалить группу». Picked lines go to another
  * group from the picking bar (`GroupMoveSheet`).
  */
@@ -25,10 +26,12 @@ import { useAction, useLang } from '../../ui/hooks';
 /** What the draft's lines come to (v1.108, №122): the manager's own reckoning, in no total. */
 export const draftGross = (order: Order, items: OrderItem[]): number => draftLines(order, items).reduce((s, i) => s + itemAmounts(i).gross, 0);
 
-export function GroupTabs({ b, open, onOpen, onEdit, onAdd, canAdd, onSendAll }: { b: OrderBundle; open: string; onOpen: (id: string) => void; onEdit: (id: string) => void; onAdd: () => void; canAdd: boolean; /** v1.45.1: every group to the customer (two with lines). */ onSendAll?: () => void }) {
+export function GroupTabs({ b, open, onOpen, onEdit, onSendAll }: { b: OrderBundle; open: string; onOpen: (id: string) => void; onEdit: (id: string) => void; /** v1.45.1: every group to the customer (two with lines). */ onSendAll?: () => void }) {
   const { t } = useTranslation();
   const lang = useLang();
-  const groups = groupsOf(b.order);
+  // v1.151 (№18): the tabs with lines; a group's number — its place among all (as the documents say it).
+  const groups = tabsOf(b.order, b.items);
+  const nOf = (g: LineGroup) => groupsOf(b.order).indexOf(g) + 1;
   const on = chosenGroup(b.order);
   // v1.56: the job's parts (additions) — no group is «the job's», no ✓.
   const parts = groupsParts(b.order);
@@ -51,14 +54,14 @@ export function GroupTabs({ b, open, onOpen, onEdit, onAdd, canAdd, onSendAll }:
           value={open}
           mb="0"
           onChange={(v) => (v === open ? onEdit(v) : (haptic('selection'), onOpen(v)))}
-          items={groups.map((g, k) => ({
+          items={groups.map((g) => ({
             value: g.id,
             label: (
-              <span className="lg-tab" data-group-tab={k + 1} data-group-on={(multi && g.id === on) || undefined}>
+              <span className="lg-tab" data-group-tab={nOf(g)} data-group-on={(multi && g.id === on) || undefined}>
                 {multi && g.id === on && <IconCheck size={14} stroke={2.6} className="lg-tab-on" aria-label={t('lg.chosen')} />}
                 {g.advice && <IconBulb size={14} stroke={2.2} className="lg-tab-on" aria-hidden />}
                 {g.draft && <IconPencil size={14} stroke={2.2} className="lg-tab-on" aria-hidden />}
-                <span className="lg-tab-name">{groupName(g, k + 1, lang, parts)}</span>
+                <span className="lg-tab-name">{groupName(g, nOf(g), lang, parts)}</span>
                 {sums && isWork(g) && <span className="lg-tab-sum tnum">{formatAed(groupGross(b.order, b.items, g.id), lang, false)}</span>}
                 {g.draft && draftSum > 0 && <span className="lg-tab-sum tnum">{formatAed(draftSum, lang, false)}</span>}
                 {/* v1.63: the recommendations — how many, never a sum (out of the total). */}
@@ -70,13 +73,8 @@ export function GroupTabs({ b, open, onOpen, onEdit, onAdd, canAdd, onSendAll }:
         />
       </div>
       {onSendAll && (
-        <ActionIcon variant="default" size={36} radius="xl" className="lg-add" aria-label={t('lg.sendShort')} title={t('lg.sendShort')} onClick={onSendAll} data-groups-send>
+        <ActionIcon variant="default" size={36} radius="xl" className="lg-send" aria-label={t('lg.sendShort')} title={t('lg.sendShort')} onClick={onSendAll} data-groups-send>
           <IconSend size={17} stroke={2} />
-        </ActionIcon>
-      )}
-      {canAdd && (
-        <ActionIcon variant="default" size={36} radius="xl" className="lg-add" aria-label={t('lg.add')} title={t('lg.add')} onClick={onAdd} data-group-add>
-          <IconPlus size={18} stroke={2.2} />
         </ActionIcon>
       )}
     </div>
@@ -193,7 +191,8 @@ export function GroupSheet({ b, id, opened, onClose, onChoose, onPdf, onRemove, 
 
 /**
  * Picked lines to another group (the owner: «позиции можно перемещать / копировать между группами»): «Перенести · Копировать», then
- * the group — another of the job's or a new one. A line the customer was told of only as a copy (it stays where he saw it). Each
+ * the group — another of the job's, a new one, or the draft and the recommendations the job has not yet (v1.151, №18: made with these
+ * lines). A line the customer was told of only as a copy (it stays where he saw it). Each
  * with «Отменить».
  */
 export function GroupMoveSheet({ b, lines, opened, onClose, onDone }: { b: OrderBundle; lines: OrderItem[]; opened: boolean; onClose: () => void; onDone: (group: string) => void }) {
@@ -213,25 +212,41 @@ export function GroupMoveSheet({ b, lines, opened, onClose, onDone }: { b: Order
   }, [opened]);
   const moving = mode === 'move';
   const twice = lines.filter(copyable).reduce((s, i) => s + itemAmounts(i).gross, 0);
-  const go = (to: string | 'new') =>
+  const put = async (target: string): Promise<boolean> => {
+    // (read again: a new group is in the job only now)
+    const now = groupsOf((await db.orders.get(b.order.id)) ?? b.order);
+    const k = Math.max(0, now.findIndex((g) => g.id === target));
+    const name = groupName(now[k], k + 1, lang, parts);
+    if (moving) {
+      const was = await moveToGroup(canMove.map((i) => i.id), target);
+      haptic('success');
+      if (!was) return false;
+      undoToast(t('lg.movedN', { name, n: was.lines.length }), t('common.undo'), () => void putLinesBack(was));
+    } else {
+      const made = await copyToGroup(lines.map((i) => i.id), target);
+      haptic('success');
+      if (!made) return false;
+      undoToast(t('lg.copiedN', { name, n: made.ids.length }), t('common.undo'), () => void dropCopies(made));
+    }
+    return true;
+  };
+  const go = (to: string) =>
     run(async () => {
-      const target = to === 'new' ? (await addLineGroup(b.order.id)).id : to;
-      // (read again: a new group is in the job only now)
-      const now = groupsOf((await db.orders.get(b.order.id)) ?? b.order);
-      const k = Math.max(0, now.findIndex((g) => g.id === target));
-      const name = groupName(now[k], k + 1, lang, parts);
-      if (moving) {
-        const was = await moveToGroup(canMove.map((i) => i.id), target);
-        haptic('success');
-        if (was) undoToast(t('lg.movedN', { name, n: was.lines.length }), t('common.undo'), () => void putLinesBack(was));
-      } else {
-        const made = await copyToGroup(lines.map((i) => i.id), target);
-        haptic('success');
-        if (made) undoToast(t('lg.copiedN', { name, n: made.ids.length }), t('common.undo'), () => void dropCopies(made));
-      }
-      onDone(target);
+      if (await put(to)) onDone(to);
+      else onClose();
     });
-  const others = groups.map((g, k) => ({ g, k })).filter(({ g }) => !(from.size === 1 && from.has(g.id)));
+  const goNew = (are: 'parts' | 'choice' | 'draft' | 'advice') =>
+    run(async () => {
+      const made = await intoNewGroup(b.order.id, are, put);
+      if (made.out) onDone(made.group);
+      else onClose();
+    });
+  // v1.151: the tabs seen (one left empty is not offered: «Новая группа» is it), and the two of a kind the job has not.
+  const shown = tabsOf(b.order, b.items);
+  const others = groups.map((g, k) => ({ g, k })).filter(({ g }) => shown.includes(g) && !(from.size === 1 && from.has(g.id)));
+  const apart = ([['draft', IconPencil], ['advice', IconBulb]] as const).filter(([k]) => !shown.some((g) => g[k]));
+  /** Into the draft and the recommendations — a line not told of only (`movable`). */
+  const aside = lines.some((i) => i.kind !== 'discount' && i.approvalState === 'draft');
   return (
     <Modal opened={opened} onClose={onClose} title={t('lg.toGroup')} classNames={{ content: 'sheet-grouped' }}>
       <Stack gap="md" data-group-move>
@@ -264,59 +279,18 @@ export function GroupMoveSheet({ b, lines, opened, onClose, onDone }: { b: Order
               {groups.length > 1 && <span className="ask-row-note tnum">{g.advice ? t('lg.adviceN', { n: adviceLines(b.order, b.items).length }) : formatAed(g.draft ? draftGross(b.order, b.items) : groupGross(b.order, b.items, g.id), lang, false)}</span>}
             </button>
           ))}
-          <button type="button" className="ask-row" disabled={busy || (moving && !canMove.length)} onClick={() => void go('new')} data-group-to="new">
+          <button type="button" className="ask-row" disabled={busy || (moving && !canMove.length)} onClick={() => void goNew(parts ? 'parts' : 'choice')} data-group-to="new">
             <IconPlus size={20} stroke={2.2} className="ask-check" aria-hidden />
             <span className="ask-row-name">{t('lg.add')}</span>
           </button>
+          {apart.map(([k, I]) => (
+            <button key={k} type="button" className="ask-row" disabled={busy || (moving && !aside)} onClick={() => void goNew(k)} data-group-to={k}>
+              <I size={20} stroke={2} className="ask-check" aria-hidden />
+              <span className="ask-row-name">{groupName({ name: '', [k]: true }, 2, lang, parts)}</span>
+            </button>
+          ))}
         </div>
       </Stack>
-    </Modal>
-  );
-}
-
-/**
- * «＋» over the lines (v1.63, the owner 09/12: «по этой же кнопке, которую я группы создавал, создавал рекомендации»): an addition to
- * the work (an option, when the groups are options) or the job's recommendations — out of the total, without prices until the
- * manager puts one, a page of their own in the quote and the invoice and on the customer's page; v1.108 (№122) — or the draft, the
- * manager's own. What the job has already is not offered (both there — «＋» adds a group at once).
- */
-export function GroupAddSheet({ opened, onClose, choice, have, onAdd }: { opened: boolean; onClose: () => void; choice: boolean; have: { advice: boolean; draft: boolean }; onAdd: (are: 'parts' | 'choice' | 'advice' | 'draft') => void }) {
-  const { t } = useTranslation();
-  return (
-    <Modal opened={opened} onClose={onClose} title={t('lg.addWhat')} classNames={{ content: 'sheet-grouped' }}>
-      <div className="ios-group" data-group-add-sheet>
-        <button type="button" className="ask-row" onClick={() => onAdd(choice ? 'choice' : 'parts')} data-group-add-kind={choice ? 'choice' : 'parts'}>
-          <IconSquarePlus size={20} stroke={1.9} className="ask-check" aria-hidden />
-          <span className="ask-row-name">
-            {t(choice ? 'lg.addChoice' : 'lg.addParts')}
-            <Text span display="block" size="sm" c="dimmed">
-              {t(choice ? 'lg.addChoiceHint' : 'lg.addPartsHint')}
-            </Text>
-          </span>
-        </button>
-        {!have.draft && (
-          <button type="button" className="ask-row" onClick={() => onAdd('draft')} data-group-add-kind="draft">
-            <IconPencil size={20} stroke={1.9} className="ask-check" aria-hidden />
-            <span className="ask-row-name">
-              {t('lg.addDraft')}
-              <Text span display="block" size="sm" c="dimmed">
-                {t('lg.addDraftHint')}
-              </Text>
-            </span>
-          </button>
-        )}
-        {!have.advice && (
-          <button type="button" className="ask-row" onClick={() => onAdd('advice')} data-group-add-kind="advice">
-            <IconBulb size={20} stroke={1.9} className="ask-check" aria-hidden />
-            <span className="ask-row-name">
-              {t('lg.addAdvice')}
-              <Text span display="block" size="sm" c="dimmed">
-                {t('lg.addAdviceHint')}
-              </Text>
-            </span>
-          </button>
-        )}
-      </div>
     </Modal>
   );
 }

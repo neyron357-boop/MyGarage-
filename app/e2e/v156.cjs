@@ -91,9 +91,13 @@ async function state(page, id) {
       const first = await state(page, id);
 
       // ---- «＋»: «Дополнение», opened, counting
-      await top('[data-group-add]').tap();
-      // v1.63: «＋» asks «Дополнение · Рекомендации».
-      await page.locator('[data-group-add-kind]:not([data-group-add-kind="advice"])').first().click();
+      // v1.151 (№18): the job's one «＋» — «Дополнение» on its sheet; the tab comes with the first line.
+      await page.locator('.tab-plus').last().tap();
+      await page.locator('[data-qa-place="more"]').tap();
+      await page.locator('.qa-field input').fill('WIPER BLADES -- 80');
+      await page.keyboard.press('Enter');
+      await settle(1200);
+      await page.locator('.qa-sheet .mantine-Modal-close').tap();
       await settle(900);
       let s = await state(page, id);
       check(s.are === 'parts' && s.groups.length === 2, `${scheme}: «＋» — the job's parts (${JSON.stringify(s)})`);
@@ -101,16 +105,6 @@ async function state(page, id) {
       check(/Основные работы/.test(tabs) && /Дополнение/.test(tabs), `${scheme}: tabs «Основные работы · Дополнение» (${tabs})`);
       check((await top('[data-group-on]').count()) === 0, `${scheme}: no ✓ «в заказе» on a tab`);
 
-      // A line on the addition's tab (as the quick sheet adds it there)
-      await page.evaluate(
-        async ({ id, g }) => {
-          const { addItem } = await import('/src/services/estimate.ts');
-          await addItem(id, { kind: 'part', block: 'A', titleEn: 'WIPER BLADES', unitPriceFils: 8000, group: g });
-        },
-        { id, g: s.groups[1].id },
-      );
-      await settle(1200);
-      s = await state(page, id);
       check(s.jobGross === first.jobGross + s.groups[1].gross && s.groups[1].gross > 0, `${scheme}: the addition counts — the job's total grows (${first.jobGross} → ${s.jobGross})`);
       check((await top('[data-group-choose-bar]').count()) === 0, `${scheme}: no «Выбрать · сумма» on the addition's tab`);
       const sums = await top('[data-group-sum]').count();

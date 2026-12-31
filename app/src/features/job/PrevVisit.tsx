@@ -85,7 +85,7 @@ async function declinedOnCar(order: Pick<Order, 'id' | 'vehicleId' | 'createdAt'
  * what was said no to before and is still not done — one tap puts it on this job as a draft. Only while lines can be added.
  * `chips` (v1.108, a phone) — a row of chips under the lines, as the usual jobs there: the car's block is on its own tab.
  */
-export function DeclinedBefore({ orderId, order, onJob, lang, chips }: { orderId: string; order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt' | 'copyOf'>; onJob: string[]; lang: 'ru' | 'en'; chips?: boolean }) {
+export function DeclinedBefore({ orderId, order, group, onJob, lang, chips }: { orderId: string; /** v1.151: the group open on the job — it goes there. */ group?: string; order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt' | 'copyOf'>; onJob: string[]; lang: 'ru' | 'en'; chips?: boolean }) {
   const { t } = useTranslation();
   const uiLang = useLang();
   const { run, busy } = useAction();
@@ -93,7 +93,7 @@ export function DeclinedBefore({ orderId, order, onJob, lang, chips }: { orderId
   if (!list?.length) return null;
   const add = (itemId: string) =>
     run(async () => {
-      await addDeclinedBack(orderId, itemId);
+      await addDeclinedBack(orderId, itemId, group);
       await syncStage(orderId);
       forgetSuggestions();
       haptic('light');

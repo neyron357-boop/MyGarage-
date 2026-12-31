@@ -1863,8 +1863,8 @@ html.desk .add-kbd {
 }
 
 /* ================= 20. The job's groups of lines (v1.45, the owner's note #40) ================= */
-/* Tabs over the lines (the board's capsules), «＋» at the row's end: one row on an iPhone 12 — the tabs scroll sideways under
-   their fade, «＋» stays where the thumb finds it. */
+/* Tabs over the lines (the board's capsules), one row on an iPhone 12 — the tabs scroll sideways under their fade; ✈ «Группы клиенту»
+   after them. (v1.151, №18: no «＋» here — the one «＋» of the job asks where the lines go.) */
 .lg-row {
   display: flex;
   align-items: center;
@@ -1876,21 +1876,24 @@ html.desk .add-kbd {
   flex: 0 1 auto;
   min-width: 0;
 }
-/* The row of tabs ends where its box ends (its -2 px margins let the open tab's pill run under «＋»). */
+/* The row of tabs ends where its box ends (its -2 px margins let the open tab's pill run under ✈). */
 .lg-tabs .scroll-tabs {
   margin-inline: 0;
 }
-/* No fade at the end of this row: «＋» stands right after the last tab (the fade cut the open tab under it). */
+/* (v1.123: from the screen's own 16 — the full-width row's padding stood on, 32.) The end fades as every sideways row's (v1.151: «＋»
+   stood there); with ✈ right after the last tab — no fade, it cut the open tab under it. */
 html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented]) {
+  padding-left: 0;
+  scroll-padding-inline: 0 24px;
+}
+html:not(.desk) .lg-row:has(.lg-send) .scroll-tabs:not([data-segmented]) {
   -webkit-mask-image: none;
   mask-image: none;
-  /* (v1.123: from the screen's own 16 — the full-width row's padding stood on, 32) */
-  padding-left: 0;
   padding-right: 2px;
   scroll-padding-inline: 0;
 }
 /* Scrolled from its start (ui/fadeRows.ts): the first tab fades out at the left edge, as every sideways row does (К8). */
-html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
+html:not(.desk) .lg-row:has(.lg-send) .scroll-tabs:not([data-segmented])[data-scrolled] {
   -webkit-mask-image: linear-gradient(to right, transparent, #000 24px);
   mask-image: linear-gradient(to right, transparent, #000 24px);
   padding-right: 2px;
@@ -1916,7 +1919,7 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
   margin-left: -2px;
   opacity: 0.7;
 }
-.lg-add {
+.lg-send {
   flex: 0 0 auto;
 }
 .ask-row.lg-remove,
