@@ -123,7 +123,7 @@ function recorder({ page, cdp }, name, K = 12) {
       while (on) {
         const t = await vnow().catch(() => null);
         if (t === null) continue;
-        const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 93, optimizeForSpeed: true });
+        const { data } = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: 92, optimizeForSpeed: true, clip: { x: 0, y: 0, ...page.viewportSize(), scale: 3 } }); // scale: без него снимок — в точках CSS, 390×844, и при наезде камеры мягкий
         const f = `${String(n++).padStart(5, '0')}.jpg`;
         fs.writeFileSync(path.join(dir, f), Buffer.from(data, 'base64'));
         frames.push([Math.round(t - t0), f]);
@@ -213,4 +213,4 @@ const CSS = `.screen *{overflow-wrap:normal!important;word-break:normal!importan
 .jc-full,.jc-top,.jc-foot,.jc-main,.jc-stage,.jc-panel{max-width:390px!important;box-sizing:border-box}
 .jc-top>*{min-width:0}.jc-top>.jc-pdf,.jc-top>.jc-close{flex:none}
 .jc-views .mantine-SegmentedControl-label{padding-inline:2px!important;font-size:11.5px!important;letter-spacing:-.02em}`;
-module.exports = { newJob, CSS, open, seed, recorder, BASE, PHOTOS };
+module.exports = { newJob, CSS, open, seed, recorder, shim, BASE, PHOTOS };
