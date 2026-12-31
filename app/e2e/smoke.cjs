@@ -1,5 +1,6 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
+const { listNames, pickList } = require('./boardlists.cjs');
 // Browser smoke test of the whole job flow on a phone-sized screen.
 // Usage: start the dev server (npm run dev -- --port 5173), then: node e2e/smoke.cjs [outDir]
 // Browser: Playwright's Chromium if installed (npx playwright install chromium), otherwise the
@@ -304,16 +305,14 @@ async function launchBrowser() {
   });
 
   const closeModal = () => page.locator('.mantine-Modal-close').first().click();
-  // v1.108 (the owner's note №124: «Фильтры — никогда не пользовался»): the board's lists are its chips, all of them; a chip held (a
-  // right click here) — «Вид».
-  const lists = () => front('[data-board-quick] [data-quick]');
-  const boardFilter = async (label) => {
-    await lists().filter({ hasText: label }).first().click();
-    // The mouse off the chips (its hover keeps a Mantine banner up — a phone has none).
+  // v1.145 (№10): the board's lists are in its title's menu, «Архив» — in «Ещё»; the title held (a right click here) — «Вид».
+  const boardFilter = async (key) => {
+    await pickList(page, key);
+    // The mouse off the row (its hover keeps a Mantine banner up — a phone has none).
     await page.mouse.move(2, 2);
   };
   const boardView = async () => {
-    await lists().first().click({ button: 'right' });
+    await front('[data-board-lists]').click({ button: 'right' });
     const sheet = page.getByRole('dialog', { name: 'Вид' });
     await sheet.waitFor();
     return sheet;
@@ -338,10 +337,7 @@ async function launchBrowser() {
     await page.waitForTimeout(450);
   };
   /** The board's lists by name, in their order. */
-  const filterNames = async () => {
-    await lists().first().waitFor();
-    return (await lists().allInnerTexts()).map((x) => x.split('\n')[0].replace(/\s*\d+$/, '').trim());
-  };
+  const filterNames = () => listNames(page);
   // A small PDF with text pieces at given places — a scanner report's layout, for the OBD import.
   const makePdf = (lines) => {
     const esc = (s) => s.replace(/[\\()]/g, (c) => '\\' + c);
@@ -486,7 +482,7 @@ async function launchBrowser() {
     await viewSheet.locator('.list-row').filter({ hasText: 'Долги' }).locator('.mantine-Switch-track').click();
     await closeModal();
     await viewSheet.waitFor({ state: 'hidden' });
-    await boardFilter('Долги');
+    await boardFilter('debts');
     const card = front('.debt-card').filter({ hasText: 'Rashid Debtor' });
     await card.filter({ hasText: '1,000.00' }).waitFor();
     // v0.30: a customer is folded — a tap unfolds the cars and the papers.
@@ -591,10 +587,10 @@ async function launchBrowser() {
     await dlg.waitFor({ state: 'hidden' });
     await front('.debt-card').filter({ hasText: 'Rashid Debtor' }).waitFor({ state: 'detached' });
     await page.goto(BASE + '#/');
-    await boardFilter('Архив');
+    await boardFilter('archive');
     await front('.job-row').filter({ hasText: 'Altima' }).waitFor();
     await front('.job-row').filter({ hasText: 'Sunny' }).waitFor();
-    await boardFilter(/^Все/);
+    await boardFilter('all');
     // The board as it comes, for the steps after this one.
     await page.evaluate(() => localStorage.removeItem('mygarage.board'));
   });
@@ -1297,7 +1293,7 @@ async function launchBrowser() {
     await front('.job-row').filter({ hasText: '31415' }).first().waitFor();
     await page.waitForTimeout(700);
     // The board opens on «Все» (v0.81: no filter picked — none said under the search).
-    if ((await lists().first().getAttribute('data-active')) !== 'true') throw new Error('the board does not open on «Все»');
+    if ((await front('[data-board-lists]').getAttribute('data-board-lists')) !== 'all') throw new Error('the board does not open on «Все»');
     await swipeLeft(row, true);
     // v0.81: the board has no tabs of its own — a sideways drag from a card's middle is the tab bar's: «Деньги» beside.
     await page.waitForFunction(() => location.hash.startsWith('#/money'), null, { timeout: 5000 });
@@ -1308,7 +1304,7 @@ async function launchBrowser() {
     await swipeLeft(row);
     await page.getByText(/в архиве$/).first().waitFor();
     await page.locator('.job-row', { hasText: '31415' }).waitFor({ state: 'detached' });
-    await boardFilter('Архив');
+    await boardFilter('archive');
     const back = page.locator('.job-row', { hasText: '31415' }).first();
     await back.waitFor();
     // v0.22: the archive's rows are small and dated — no 2 : 1 cards there; the job just taken off is «Сегодня».
@@ -1322,7 +1318,7 @@ async function launchBrowser() {
     await shot('02c-archive');
     await swipeLeft(back);
     await page.getByText('Заказ снова на доске').first().waitFor();
-    await boardFilter(/^Все/);
+    await boardFilter('all');
     await page.locator('.job-row', { hasText: '31415' }).first().waitFor();
   });
   await step('refused: the job closes without an invoice', async () => {
@@ -2064,10 +2060,10 @@ async function launchBrowser() {
   await step('v0.22: «Вид» — the board compact, its tabs dragged into another order, a step left out, kept on the device', async () => {
     await page.goto(BASE + '#/');
     await front('.job-card').first().waitFor();
-    // The board's chips by name (their counts come in as the board and the debtors are read) — the order «Вид» sets is theirs.
+    // The board's lists by name — the order «Вид» sets is theirs.
     const strip = filterNames;
     const before = await strip();
-    // The first list after «Все» (v1.52: «Мне», whose move it is): left out below.
+    // The first list after «Все» (v1.52: whose move it is — «Мои дела»): left out below.
     const step1 = before[1];
     const v = await boardView();
     await v.locator('.mantine-SegmentedControl-label', { hasText: 'Компактно' }).click();
@@ -2076,9 +2072,9 @@ async function launchBrowser() {
     const row1 = v.locator('.list-row').filter({ has: page.locator('[data-sort-id="me"]') });
     await row1.locator('.mantine-Switch-track').click();
     await row1.getByRole('switch', { checked: false }).waitFor({ state: 'attached' });
-    // «Архив» moved up to right after «Все» by its grip (its keys; the finger's drag of a grip — motion §16).
+    // «Машины ещё нет» moved up to right after «Все машины» by its grip (its keys; the finger's drag of a grip — motion §16).
     for (let i = 0; i < 12; i++) {
-      await v.locator('[data-sort-id="archive"]').press('ArrowUp');
+      await v.locator('[data-sort-id="away"]').press('ArrowUp');
       await page.waitForTimeout(80);
     }
     await shot('02d-board-view');
@@ -2086,7 +2082,7 @@ async function launchBrowser() {
     await v.waitFor({ state: 'hidden' });
     const check = async (when) => {
       const now = await strip();
-      if (now[1] !== 'Архив' || now.includes(step1)) throw new Error(`${when}: the filters are ${JSON.stringify(now)}`);
+      if (now[1] !== 'Машины ещё нет' || now.includes(step1)) throw new Error(`${when}: the filters are ${JSON.stringify(now)}`);
       await front('.job-mini').first().waitFor();
       if (await front('.job-card').count()) throw new Error(`${when}: large cards on a compact board`);
     };
@@ -2096,7 +2092,7 @@ async function launchBrowser() {
     await front('.job-mini').first().waitFor();
     await check('after a reload');
     const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('mygarage.board') ?? '{}'));
-    if (kept.size !== 'compact' || kept.order?.[1] !== 'archive' || !kept.hidden?.includes('me')) throw new Error('kept on the device: ' + JSON.stringify(kept));
+    if (kept.size !== 'compact' || kept.order?.[1] !== 'away' || !kept.hidden?.includes('me')) throw new Error('kept on the device: ' + JSON.stringify(kept));
     // Back as it was, for the steps after this one.
     await page.evaluate(() => localStorage.removeItem('mygarage.board'));
     await page.reload();

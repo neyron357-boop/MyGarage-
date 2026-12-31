@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const { pickList } = require('./boardlists.cjs');
 
 /*
  * v1.61.1 — the owner's shift of 09/12 (8 h): «Добавить позицию», «+ Цена», «Расход» opened without the keyboard 7 times of
@@ -99,8 +100,8 @@ async function launch() {
     await page.getByText('Демо-данные загружены').first().waitFor({ timeout: 60000 });
     await page.waitForTimeout(500);
     await page.goto(BASE + '#/');
-    await top('[data-board-quick]').first().waitFor({ timeout: 30000 });
-    await top('[data-board-quick] [data-quick="all"]').tap();
+    await top('[data-board-lists]').first().waitFor({ timeout: 30000 });
+    await pickList(page, 'all');
     await page.waitForTimeout(400);
     // The first card may be a job with an issued invoice — its «Добавить позицию» asks «Изменить инвойс?» first (the board's order
     // of the demo's jobs made in one moment is by chance): a job without an invoice, by its plate (v1.62).

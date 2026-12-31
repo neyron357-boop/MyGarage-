@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { listNames, pickList } = require('./boardlists.cjs');
 
 /*
  * v1.15, as the owner sees it (a phone 390×844; every name and number is made up):
@@ -48,28 +49,28 @@ async function launch() {
     await top().locator('.job-row').first().waitFor({ timeout: 30000 });
 
     // 1. The board's tabs on top
-    const quick = top().locator('[data-board-quick]');
-    // (v1.52: the lists are whose move it is; v1.108: all of them are here — there is no «Фильтры»)
-    check((await quick.locator('[data-quick]').count()) >= 4 && (await page.locator('[data-board-filters]').count()) === 0, 'the board: its lists on top, no «Фильтры»');
-    check((await quick.innerText()).replace(/\s+/g, ' ').match(/Все.*Мне.*Клиент.*Машины нет.*Архив/) !== null, 'the board: «Все · Мне · Клиент · … · Машины нет · Архив»');
-    await page.waitForTimeout(400);
+    // (v1.52: the lists are whose move it is; v1.145: in the title's menu, «Архив» — in «Ещё»)
+    const now = () => top().locator('[data-board-lists]').getAttribute('data-board-lists');
+    const names = await listNames(page);
+    check(names.join(' · ').match(/Все машины.*Мои дела.*Ждём клиента.*Машины ещё нет/) !== null, `the board: its lists — ${names.join(' · ')}`);
     await shot('phone-01-board-tabs');
-    await quick.locator('[data-quick="client"]').click();
+    await pickList(page, 'client');
     await page.waitForTimeout(500);
-    check((await quick.locator('[data-quick="client"]').getAttribute('data-active')) === 'true', 'the board: «Клиент» picked');
+    check((await now()) === 'client', 'the board: «Ждём клиента» picked');
     const payRows = await top().locator('.job-row').count();
     await shot('phone-02-board-pay');
-    await quick.locator('[data-quick="away"]').click();
+    await pickList(page, 'away');
     await page.waitForTimeout(500);
-    check((await quick.locator('[data-quick="away"]').getAttribute('data-active')) === 'true', 'the board: «Машины нет» picked');
-    await quick.locator('[data-quick="archive"]').click();
+    check((await now()) === 'away', 'the board: «Машины ещё нет» picked');
+    await pickList(page, 'archive');
     await top().locator('.job-mini').first().waitFor({ timeout: 10000 });
-    check(true, 'the board: «Архив» — the archive’s rows');
+    check((await now()) === 'archive', 'the board: «Архив» — the archive’s rows');
     await shot('phone-03-board-archive');
-    await quick.locator('[data-quick="archive"]').click();
+    await page.waitForTimeout(600);
+    await pickList(page, 'all');
     await page.waitForTimeout(500);
-    check((await quick.locator('[data-quick="all"]').getAttribute('data-active')) === 'true', 'the board: a tap on the picked tab — back to «Все»');
-    check(payRows >= 0, `the board: «Клиент» shows its cars (${payRows})`);
+    check((await now()) === 'all', 'the board: back to «Все машины»');
+    check(payRows >= 0, `the board: «Ждём клиента» shows its cars (${payRows})`);
 
     // 2. The suppliers' countries
     await page.evaluate(async () => {

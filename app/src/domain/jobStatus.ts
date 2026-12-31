@@ -224,6 +224,29 @@ export function jobStatus(f: StatusFacts): JobStatus {
   return { ...s, turn, late, hold, tab, ...(s.where === 'away' && leftSo(f) ? { left: true } : {}) };
 }
 
+/** What the jobs of one list wait for: a fact, or the reason said by hand — and how many of them. */
+export interface WaitPart {
+  kind: StatusKind;
+  hold?: HoldReason;
+  n: number;
+}
+
+/**
+ * v1.145 (the board's lists in the title, №10): what waits in a list, the most of it first — «сказать цену 4 · нужна цена 3». A job is counted
+ * once, by what its card says (its hold over its facts). Cars not come yet say nothing by themselves: the list's own name says it.
+ */
+export function waitingIn(jobs: Pick<JobStatus, 'kind' | 'hold'>[]): WaitPart[] {
+  const by = new Map<string, WaitPart>();
+  for (const { kind, hold } of jobs) {
+    const key = hold ? `hold:${hold.reason}` : kind;
+    const had = by.get(key);
+    if (had) had.n += 1;
+    else by.set(key, { kind, ...(hold ? { hold: hold.reason } : {}), n: 1 });
+  }
+  const parts = [...by.values()].sort((a, b) => b.n - a.n);
+  return parts.length === 1 && parts[0].kind === 'coming' && !parts[0].hold ? [] : parts;
+}
+
 /** Every line priced, the customer not told: a quote ready to go (v1.139, №6) — not one that is said to stand. */
 export const quoteReady = (s: JobStatus): boolean => s.kind === 'tellPrice' && !s.hold;
 

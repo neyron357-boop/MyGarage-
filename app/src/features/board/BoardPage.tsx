@@ -1,12 +1,12 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack } from '@mantine/core';
-import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconArrowRight, IconChevronRight, IconX, IconCar, IconCloudDownload, IconExternalLink, IconLayoutColumns, IconLayoutKanban, IconListNumbers, IconPlus, IconUserDollar } from '@tabler/icons-react';
+import { IconAdjustmentsHorizontal, IconArchive, IconArrowBackUp, IconArrowRight, IconChevronRight, IconX, IconCar, IconCloudDownload, IconExternalLink, IconLayoutColumns, IconLayoutKanban, IconPlus, IconUserDollar } from '@tabler/icons-react';
 import { boardMatches } from '../../domain/boardSearch';
 import { jobNumberOf } from '../../domain/search';
 import { jobOpenedAt } from '../../ui/recentJobs';
 import { SearchResults } from '../search/SearchPage';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { stepMainTab } from '../../ui/mainSwipe';
-import { hintNavigation } from '../../ui/stack';
+import { hintNavigation, scrollToTop } from '../../ui/stack';
 import { useTabSwipe } from '../../ui/tabSwipe';
 import { pinnedFirst, useDeskBoard } from '../../ui/deskBoard';
 import { useTranslation } from 'react-i18next';
@@ -24,8 +24,8 @@ import { visitCovers } from '../../services/cover';
 import { loadDebtors } from '../../services/debts';
 import { archiveJob, phaseOf, setBoardStatus, setHold, statusOf } from '../../services/flow';
 import { bundleAmountDue, loadRowBundles, prefetchBundle, startRead, type OrderBundle } from '../../services/orders';
-import { useBoardView, type BoardTab } from '../../ui/boardView';
-import { EmptyState, List, ListRow, MediaImage, Money, PageHeader, PersonAvatar, PageSkeleton, PlateText, SearchField, StickyBar, undoToast, type TabItem } from '../../ui/components';
+import { useBoardView } from '../../ui/boardView';
+import { EmptyState, List, ListRow, MediaImage, Money, PageHeader, PageSkeleton, PlateText, SearchField, StickyBar, undoToast } from '../../ui/components';
 import { StockCar } from '../../ui/StockCar';
 import { DataTable, type Column } from '../../ui/DataTable';
 import { DeskMenu, type DeskMenuItem } from '../../ui/desk';
@@ -40,6 +40,7 @@ import { DebtorList } from '../money/Debts';
 import type { OpenMoney } from '../../domain/archiveCheck';
 import { moneyLeft } from '../../services/archiveCheck';
 import { ArchiveSheet } from './ArchiveSheet';
+import { BoardLists, type BoardList } from './BoardLists';
 import { InsecureWarning, PushOffLine } from './BoardNotices';
 import { BoardViewSheet } from './BoardViewSheet';
 import { changedAt, OFF_BOARD, readWhole, WHOLE_TABLES } from './boardFresh';
@@ -53,7 +54,6 @@ import { useMoreRows } from '../../ui/moreRows';
 import { useSync } from '../../services/sync/config';
 import { ZamCorner } from '../zam/ZamCorner';
 import { MoreButton } from '../../ui/MoreButton';
-import { useLongPress } from '../../ui/longPress';
 
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -115,10 +115,11 @@ type Filter = 'all' | 'archive' | 'debts' | TurnTab | `c:${string}`;
 const customerTab = (f: string): string | undefined => (f.startsWith('c:') ? f.slice(2) : undefined);
 const isTurnTab = (k: string): k is TurnTab => (TURN_TABS as string[]).includes(k);
 /*
- * v1.52 (the status audit 05/12 — «Чей ход»; the owner: «чего ждём и от кого», «заявка и запись — одно: машины ещё нет»): on
- * top of a phone's board — «Все» (every car but those awaiting their money — v1.19: «если заказы ждут оплаты — не показывать их
- * во «Все»»), whose move it is «Мне · Клиент · Поставщик · Механики · Машины нет» (domain/jobStatus.ts: each job in exactly one;
- * «Поставщик» while it has cars), «Архив» last. v1.30: the customers with two jobs or more — a row of their own under them.
+ * v1.52 (the status audit 05/12 — «Чей ход»; the owner: «чего ждём и от кого», «заявка и запись — одно: машины ещё нет»): every car,
+ * whose move it is «Мне · Клиент · Поставщик · Механики · Машины нет» (domain/jobStatus.ts: each job in exactly one; «Поставщик»
+ * while it has cars), the customers with two jobs or more. v1.145 (№10, «Список в заголовке»): on a phone the open one's name is the
+ * title, the rest — its menu (BoardLists.tsx); «Все» there is every car, those awaiting their money too — the lists add up to it.
+ * «Архив» and the queue are in «Ещё» (`?list=`).
  */
 
 type Job = { b: OrderBundle; phase: Phase; st: JobStatus };
@@ -248,7 +249,15 @@ export function BoardPage() {
     setParams((p) => (p.delete('today'), p), { replace: true });
     navigate('/todo');
   }, [params, setParams, navigate]);
-  // «Все» — every car but those awaiting their money (v1.19).
+  // v1.145: «Архив» and the queue of cars, opened from «Ещё».
+  const asked = params.get('list');
+  useEffect(() => {
+    if (!asked) return;
+    setParams((p) => (p.delete('list'), p), { replace: true });
+    setQ('');
+    if (asked === 'queue') setQueueAt(true);
+    else if (asked === 'archive') (setFilter('archive'), scrollToTop());
+  }, [asked, setParams]);
   const home: Filter = 'all';
   const [filter, setFilter] = useState<Filter>(home);
   // The board's own search (v0.81): a plate, a name, a phone — the board's cars first, the rest of the base under them.
@@ -262,8 +271,6 @@ export function BoardPage() {
   // Cars pinned to the top on this phone (v0.73): first in every tab, the one pinned last on top.
   const pins = useDeskBoard().pinned;
   const [viewOpen, setViewOpen] = useState(false);
-  // A chip held (v1.108): «Вид» — the tabs' order and which are shown, the cards' size.
-  const hold = useLongPress(() => setViewOpen(true));
   const compact = view.size === 'compact';
   // Pull to refresh (the phone): the board read again, and a new version of the app looked for — it shows
   // its "Update" bar when there is one.
@@ -302,11 +309,8 @@ export function BoardPage() {
   const hidden = new Set<string>(view.hidden);
   // Whose move it is (v1.52): a tab each, left out in «Вид» when not wanted; «Поставщик» shows while it has cars.
   const tabCount = (k: TurnTab) => jobs.filter((j) => j.st.tab === k).length;
-  const lateCount = (k: TurnTab) => jobs.filter((j) => j.st.tab === k && j.st.late).length;
   const turnShown = (k: TurnTab) => !hidden.has(k) && (k !== 'supplier' || tabCount(k) > 0);
   const turnTab = isTurnTab(filter) && !hidden.has(filter) ? filter : undefined;
-  // «Все» (v1.19): without the jobs awaiting their money — they are the customer's move, under «Клиент».
-  const inAll = (j: Job) => j.st.kind !== 'waitPay';
   // v1.19: the customers with two jobs or more — a tab each (no name nor phone — not a customer to group by).
   const many = customersWithMany(jobs, (j) => (j.b.customer.name.trim() || j.b.customer.companyName?.trim() || j.b.customer.phone ? j.b.order.customerId : undefined));
   const customerNow = customerTab(filter);
@@ -369,31 +373,8 @@ export function BoardPage() {
   const sw = useTabSwipe(mobile ? [tabNow] : tabOrder, tabNow, (v) => setFilter(v as Filter), (dir) => void stepMainTab(navigate, hintNavigation, '/', dir));
   // v1.13 (the garage's board: 69 cars): on a phone the cards in sight first, the next ones as the end comes near — all of
   // them made and laid out before the first frame were most of the app's start.
-  const inTab = customerJobs ? customerJobs.length : turnTab ? tabCount(turnTab) : jobs.filter(inAll).length;
+  const inTab = customerJobs ? customerJobs.length : turnTab ? tabCount(turnTab) : jobs.length;
   const rows = useMoreRows(inTab, `${tabNow}|${compact}`, compact ? 24 : 10, 0, compact ? 8 : 4);
-  // The tab picked is seen in its row (v1.20.3, design audit 01/12, Д3): «Архив» — the row's last — picked from «Фильтры» sat
-  // past the screen's edge, and nothing on the board said where one was. Its row slides to it (sideways only).
-  // v1.46.3: looked at when the tab changes (and when the board first comes) — not with every change of the board's data, and
-  // a frame later: measured right after the board was built, the rows made the browser lay the whole board out at once (~165 ms
-  // of the start on a slow phone, again at every sync). The first chip of a row that was never slid needs no look.
-  const hasData = !!data;
-  const slid = useRef(false);
-  useEffect(() => {
-    if (!mobile || !hasData) return;
-    const frame = requestAnimationFrame(() => {
-      // (v1.30: and the customers' row under it)
-      for (const row of document.querySelectorAll<HTMLElement>('.screen[data-role="top"] :is([data-board-quick], [data-board-people])')) {
-        const chip = row.querySelector<HTMLElement>('.chip[data-active="true"]');
-        if (!chip || (!slid.current && chip === row.querySelector('.chip'))) continue;
-        slid.current = true;
-        const left = chip.getBoundingClientRect().left - row.getBoundingClientRect().left + row.scrollLeft;
-        // (the row's last 28 px fade out — a chip under them is not in sight)
-        if (left >= row.scrollLeft && left + chip.offsetWidth <= row.scrollLeft + row.clientWidth - 28) continue;
-        row.scrollTo({ left: Math.max(0, left - (row.clientWidth - chip.offsetWidth) / 2), behavior: 'smooth' });
-      }
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [tabNow, mobile, hasData]);
   if (!data) return <PageSkeleton />;
   const { covers } = data;
   const closed = live?.closed;
@@ -423,22 +404,29 @@ export function BoardPage() {
 
   const dateLabel = dayLong(new Date(), lang);
   const owing = debtors?.length ?? 0;
-  // The board's lists in the order of «Вид»: «Все», whose move it is — those with cars and not left out —, «Долги», «Архив»: a PC's
-  // bar, a phone's chips.
-  const tabItem = (k: BoardTab): TabItem | null => {
-    // (v1.19: without the jobs awaiting their money — they are under «Оплата»)
-    if (k === 'all') return { value: 'all', label: t('board.all'), count: jobs.filter(inAll).length };
-    if (k === 'debts') return hidden.has('debts') ? null : { value: 'debts', label: t('board.tabDebts'), count: owing || undefined, color: PHASE_META.debt.color, icon: IconUserDollar };
-    if (isTurnTab(k)) {
+  const customerName = (b: OrderBundle) => ((b.customer.type === 'company' && b.customer.companyName?.trim()) || b.customer.name.trim() || (b.customer.phone ? formatPhone(b.customer.phone) : '')).trim();
+  // v1.145 (№10): a phone's lists — every car, whose move it is in the order of «Вид», «Долги» when switched on there, the customers
+  // with two jobs or more; the archive (opened from «Ещё») only while it is the one shown.
+  const lists = (): BoardList[] => [
+    { key: 'all', name: t('board.list.all'), count: jobs.length },
+    ...view.order.flatMap((k): BoardList[] => {
+      if (k === 'debts') return hidden.has(k) ? [] : [{ key: k, name: t('board.tabDebts'), count: owing || undefined }];
       // (the one looked at stays while it is — its last car just left it)
-      if (!turnShown(k) && turnTab !== k) return null;
-      const m = TURN_META[k];
-      return { value: k, label: t(`status.turn.${k}`), count: tabCount(k) || undefined, color: m.color, icon: m.icon };
-    }
-    if (k === 'archive') return { value: 'archive', label: t('board.archive'), count: archived.length || undefined, icon: IconArchive };
-    return null;
+      if (!isTurnTab(k) || (!turnShown(k) && turnTab !== k)) return [];
+      const of = jobs.filter((j) => j.st.tab === k);
+      return [{ key: k, name: t(`board.list.${k}`), count: of.length || undefined, jobs: of.map((j) => j.st) }];
+    }),
+    ...many.map((c) => ({ key: `c:${c.customerId}`, name: customerName(c.jobs[0].b), count: c.jobs.length, person: { company: c.jobs[0].b.customer.type === 'company' } })),
+    ...(archive ? [{ key: 'archive', name: t('board.archive') }] : []),
+  ];
+  // The title of a phone's board: the open list — picking jobs, its name alone; searching, the search (it looks through all of them).
+  const phoneTitle = () => {
+    if (finding) return t('search.title');
+    const all = lists();
+    if (picking) return (all.find((x) => x.key === tabNow) ?? all[0]).name;
+    return <BoardLists lists={all} now={tabNow} onPick={(k) => (setFilter(k as Filter), scrollToTop())} onHold={() => setViewOpen(true)} />;
   };
-  const filterTabs = () => view.order.map(tabItem).filter((x): x is TabItem => !!x);
+  const bare = jobs.length === 0 && archived.length === 0 && !archive && !debtsTab && !finding;
   // «Вид»: a round glass button in the head (phone), after «Долги» and «Архив» (PC).
   const viewButton = (
     <ActionIcon variant="default" size={40} radius="xl" aria-label={t('board.view')} onClick={() => setViewOpen(true)}>
@@ -452,7 +440,7 @@ export function BoardPage() {
         // Picking jobs for a tab (v0.70): how many in place of the date. The phone's compact header (design/calm) has no
         // date: the owner chose the bar alone over the large title with the day over it.
         eyebrow={picking ? (picked.size ? t('board.picked', { n: picked.size }) : t('board.pickHint')) : mobile ? undefined : dateLabel}
-        title={t('board.title')}
+        title={mobile && !bare ? phoneTitle() : t('board.title')}
         corner={<ZamCorner />}
         right={
           mobile ? (
@@ -463,7 +451,7 @@ export function BoardPage() {
                   <IconX size={22} stroke={2} />
                 </ActionIcon>
               )}
-              {/* v1.108 (notes №109, №124): «Ещё» in the place of «Фильтры» — the board's lists are the chips under the search. */}
+              {/* v1.108 (notes №109, №124): «Ещё» in the place of «Фильтры». */}
               {!picking && <MoreButton />}
             </Group>
           ) : (
@@ -519,7 +507,7 @@ export function BoardPage() {
       <PageSkeleton />
     );
 
-  if (jobs.length === 0 && archived.length === 0 && !archive && !debtsTab && !finding)
+  if (bare)
     return (
       <>
         {header}
@@ -563,8 +551,7 @@ export function BoardPage() {
       </>
     );
 
-  // v1.19 (п. 11): the jobs awaiting their money are under «Оплата» only — not in «Все» (a PC's) either.
-  const listed = queueFirst(customerJobs ?? (turnTab ? jobs.filter((j) => j.st.tab === turnTab) : jobs.filter(inAll)), (j) => j.b.order.id, ranks);
+  const listed = queueFirst(customerJobs ?? (turnTab ? jobs.filter((j) => j.st.tab === turnTab) : jobs), (j) => j.b.order.id, ranks);
   // v1.139 (№6, the owner: «Да, первыми»): under «Мне» the quotes ready to go stand first, after the cars pinned by hand.
   const shown = pinnedFirst(turnTab === 'me' && !customerJobs ? readyFirst(listed, isReady) : listed, (j) => j.b.order.id, mobile ? pins : []);
   const pinnedIds = new Set(mobile ? pins : []);
@@ -581,7 +568,6 @@ export function BoardPage() {
         .sort((a, b) => Number(b.b.order.number === typedNo) - Number(a.b.order.number === typedNo))
     : [];
   const foundIds = new Set(found.map((j) => j.b.order.id));
-  const customerName = (b: OrderBundle) => ((b.customer.type === 'company' && b.customer.companyName?.trim()) || b.customer.name.trim() || (b.customer.phone ? formatPhone(b.customer.phone) : '')).trim();
   return (
     <>
       <span ref={glowRef} hidden />
@@ -592,70 +578,15 @@ export function BoardPage() {
       {mobile ? (
         <>
           {findBar}
-          {/* v1.19: «Все» (but those awaiting their money), the places, «Архив» — one tap; v1.30: the customers — their own row. v1.108:
-              the board's every list is here, in the order of «Вид» — a chip held opens it («Фильтры» are gone: the owner's note №124,
-              «никогда не пользовался»). */}
-          {!finding && !picking && (
-            <div className="chip-row fade-row board-quick" role="tablist" aria-label={t('board.tabs')} {...hold.handlers} data-board-quick data-zam-under>
-              {filterTabs().map((x) => {
-                const k = x.value as BoardTab;
-                const on = tabNow === k;
-                // (v1.52: how many wait longer than a day — said by the count turning red, the one threshold)
-                const late = isTurnTab(k) && lateCount(k) > 0;
-                return (
-                  <Fragment key={k}>
-                    {/* v1.106: the queue of cars to finish — its sheet (not a tab: the board has the queue's cars first anyway) */}
-                    {k === 'archive' && (
-                      <button type="button" className="chip board-queue-chip" onClick={() => !hold.consumeClick() && (setQueueAt(true), haptic('selection'))} data-board-queue>
-                        <IconListNumbers size={15} stroke={2} aria-hidden />
-                        {t('queue.title')}
-                        {ranks.size > 0 && <span className="chip-count">{ranks.size}</span>}
-                      </button>
-                    )}
-                    <button type="button" role="tab" aria-selected={on} className="chip" data-active={on} data-quick={k} onClick={() => !hold.consumeClick() && (setFilter(on ? home : k), haptic('selection'))}>
-                      {x.color && k !== 'all' && <span className="board-quick-dot" style={{ background: `var(--mantine-color-${x.color}-6)` }} aria-hidden />}
-                      {x.label}
-                      {k === 'all' || (x.count && k !== 'archive') ? (
-                        <span className="chip-count" data-late={late || undefined}>
-                          {x.count ?? 0}
-                        </span>
-                      ) : null}
-                    </button>
-                  </Fragment>
-                );
-              })}
-            </div>
-          )}
-          {/* v1.30: the customers with two jobs or more — a row of their own, each a person */}
-          {!finding && !picking && many.length > 0 && (
-            <div className="chip-row fade-row board-people" role="tablist" aria-label={t('nav.customers')} data-board-people data-zam-under>
-              {many.map((c) => {
-                const tab: Filter = `c:${c.customerId}`;
-                const on = filter === tab;
-                const b = c.jobs[0].b;
-                return (
-                  <button key={tab} type="button" role="tab" aria-selected={on} className="chip board-quick-customer" data-active={on} data-quick-customer={c.customerId} onClick={() => (setFilter(on ? home : tab), haptic('selection'))}>
-                    <PersonAvatar name={customerName(b)} company={b.customer.type === 'company'} size={24} />
-                    <span className="board-quick-name">{customerName(b)}</span>
-                    <span className="chip-count">{c.jobs.length}</span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-          {/* v1.19: a customer's tab — who, how many, what is due, their card one tap away */}
+          {/* v1.19: a customer's list — their card one tap away, what is due (who and how many — in the title, v1.145) */}
           {customerJobs && !finding && (
             <button type="button" className="board-customer-head rise-enter" data-route={`/customers/${customerNow}`} onClick={() => navigate(`/customers/${customerNow}`)} data-board-customer>
-              <span className="board-customer-name">{customerName(customerJobs[0].b)}</span>
-              <span className="board-customer-sub">
-                {t('board.customerJobs', { count: customerJobs.length })}
-                {customerJobs.some((j) => j.st.kind === 'waitPay') && (
-                  <>
-                    {' · '}
-                    {t('board.customerDue')} <Money fils={customerJobs.filter((j) => j.st.kind === 'waitPay').reduce((s, j) => s + jobAmount(j.b), 0)} bare />
-                  </>
-                )}
-              </span>
+              <span className="board-customer-name">{t('board.customerCard')}</span>
+              {customerJobs.some((j) => j.st.kind === 'waitPay') && (
+                <span className="board-customer-sub">
+                  {t('board.customerDue')} <Money fils={customerJobs.filter((j) => j.st.kind === 'waitPay').reduce((s, j) => s + jobAmount(j.b), 0)} bare />
+                </span>
+              )}
               <IconChevronRight size={18} stroke={2} aria-hidden />
             </button>
           )}
@@ -674,7 +605,7 @@ export function BoardPage() {
               </Box>
             </div>
           ) : (
-          <div key={tabNow} ref={sw.panel} className="tab-panel">
+          <div key={tabNow} ref={sw.panel} className="tab-panel" data-one-customer={customerJobs ? true : undefined}>
             {debtsTab ? (
               debtList
             ) : archive ? (

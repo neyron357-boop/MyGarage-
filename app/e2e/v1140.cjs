@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { fromMore } = require('./boardlists.cjs');
 
 /*
  * v1.140, the audit of 30/12/2026, package 6 («списки и порядок»): a company's page — statement, jobs with their sums, then the cars; a
@@ -199,8 +200,9 @@ async function launch() {
     if (!desk) {
       await open('#/');
       await wait(1200);
-      const arch = page.locator('[data-board-quick] button:visible, [data-board-steps] button:visible').filter({ hasText: /Архив|Archive/ }).first();
+      const arch = page.locator('[data-board-steps] button:visible').filter({ hasText: /Архив|Archive/ }).first();
       if (await arch.count()) await press(arch);
+      else await fromMore(page, 'archive');
       await wait(1200);
       check((await page.locator('[data-archive-step]:visible').count()) > 0, 'the step in words', await text(page.locator('.job-row:visible')));
       await shot('archive');

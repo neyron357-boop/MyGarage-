@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const { pickList } = require('./boardlists.cjs');
 
 /*
  * v1.41.1 — the owner's iPhone recording of 03/12, 17:10:
@@ -67,8 +68,8 @@ async function launch() {
     await page.evaluate(async () => (await import('/src/services/demo.ts')).loadDemoData());
     await page.waitForTimeout(800);
     await page.goto(BASE + '#/');
-    await top('[data-board-quick]').first().waitFor({ timeout: 30000 });
-    await top('[data-board-quick] [data-quick="all"]').tap();
+    await top('[data-board-lists]').first().waitFor({ timeout: 30000 });
+    await pickList(page, 'all');
     await page.waitForTimeout(400);
     // (a car that is here: a booking takes no lines yet)
     await top('.job-row').filter({ hasText: /Осмотр|В работе|Сказать цену/ }).first().locator('.job-card-open').tap();

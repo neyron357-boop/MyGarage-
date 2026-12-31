@@ -2,6 +2,7 @@ const { chromium } = require('playwright');
 const { openJobTab } = require('./jobtab.cjs');
 const fs = require('fs');
 const path = require('path');
+const { pickList } = require('./boardlists.cjs');
 // Design review: screenshots of the main screens on a phone (light and dark) and on a PC.
 // Usage: start the dev server (npm run dev -- --port 5173), then: node e2e/shots.cjs [outDir]
 // SHOTS_SEED=1 — the page's random ids repeat run to run (a counter instead of crypto.randomUUID, a seeded Math.random): the
@@ -120,7 +121,7 @@ async function launchBrowser() {
     await settle(900);
     // v1.108: the board's lists are its chips.
     const boardFilter = async (label) => {
-      await page.locator('.screen[data-role="top"] [data-board-quick] [data-quick]').filter({ hasText: label }).first().click();
+      await pickList(page, /Архив|Archive/.test(String(label)) ? 'archive' : label);
       await settle(600);
     };
     await boardFilter(/Долги|Debts/);
@@ -129,8 +130,8 @@ async function launchBrowser() {
     await boardFilter(/Архив|Archive/);
     await shot(`${prefix}-01d-board-archive`);
     await boardFilter(/^(Все|All)/);
-    // v0.22: «Вид» — the sheet (v1.108: a chip held, here a right click), and the board in «Компактно» (then back to large cards).
-    await page.locator('.screen[data-role="top"] [data-board-quick] [data-quick]').first().click({ button: 'right' });
+    // v0.22: «Вид» — the sheet (v1.145: the title held, here a right click), and the board in «Компактно» (then back to large cards).
+    await page.locator('.screen[data-role="top"] [data-board-lists]').click({ button: 'right' });
     await settle(700);
     await shot(`${prefix}-01e-board-view`);
     await page.getByRole('dialog').locator('.mantine-SegmentedControl-label', { hasText: /Компактно|Compact/ }).click();

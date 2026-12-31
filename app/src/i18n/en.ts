@@ -305,6 +305,10 @@ export const en: typeof ru = {
     inShop: 'In the workshop',
     emptyTitle: 'No jobs yet',
     all: 'All',
+    // v1.145 (№10): the lists of a phone's board — the open one's name in the title, the rest in its menu.
+    lists: 'Lists',
+    list: { all: 'All cars', me: 'My tasks', client: 'Awaiting customer', supplier: 'Awaiting supplier', mech: 'With mechanics', away: 'Not here yet' },
+    lateN: 'overdue {{n}}',
     tryDemo: 'Demo data',
     filling: 'Getting the garage’s data',
     archive: 'Archive',
@@ -325,10 +329,7 @@ export const en: typeof ru = {
     closedOnes: 'Closed',
     jobs: 'Jobs',
     tabDebts: 'Debts',
-    customerJobs_one: '{{count}} job',
-    customerJobs_few: '{{count}} jobs',
-    customerJobs_many: '{{count}} jobs',
-    customerJobs_other: '{{count}} jobs',
+    customerCard: 'Customer card',
     customerDue: 'to pay',
     pickMany: 'Pick several',
     call: 'Call',
@@ -3595,6 +3596,8 @@ export const en: typeof ru = {
   more: {
     // v1.108 (замечание №124): было внизу «Фильтров» доски
     boardView: 'Board view',
+    queue: 'Car queue',
+    archive: 'Job archive',
     waSetup: 'WhatsApp setup',
     localTitle: 'Backup',
   },

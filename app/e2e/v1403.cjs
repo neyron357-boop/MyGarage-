@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const { pickList } = require('./boardlists.cjs');
 
 /*
  * v1.40.3 — what the owner's iPhone recording of 03/12 showed (a phone 390×844 with touch; demo data only):
@@ -48,8 +49,8 @@ async function launch() {
     await page.getByRole('button', { name: 'Загрузить демо-данные' }).click();
     await page.getByText('Демо-данные загружены').first().waitFor({ timeout: 60000 }); // (written for a few seconds — longer beside other scenarios)
     await page.goto(BASE + '#/');
-    await top('[data-board-quick]').first().waitFor({ timeout: 30000 });
-    await top('[data-board-quick] [data-quick="all"]').tap();
+    await top('[data-board-lists]').first().waitFor({ timeout: 30000 });
+    await pickList(page, 'all');
     await page.waitForTimeout(400);
     // (a job that takes lines: not a car still to come, not one paid)
     await top('.job-row').filter({ hasNotText: /Ждём машину|Оплачено|Готова/ }).first().locator('.job-card-open').tap();

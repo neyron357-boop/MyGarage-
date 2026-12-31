@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { pickList } = require('./boardlists.cjs');
 
 /*
  * v1.139, the audit of 30/12/2026, package 5 («чистая доска»): under «Мне» the quotes ready to go stand first; a copy whose original was handed
@@ -98,10 +99,11 @@ async function launch() {
     });
     const order = (id) => page.evaluate(async (x) => (await import('/src/db/db.ts')).db.orders.get(x), id);
     const row = (plate) => page.locator(desk ? '[data-row]:visible, .dcard:visible' : '.job-row:visible').filter({ hasText: plate }).first();
-    const tab = (re) => page.locator('[data-board-quick] button:visible, [data-board-steps] button:visible').filter({ hasText: re }).first();
+    // (a phone: the title's menu — v1.145)
+    const tab = (key) => (desk ? press(page.locator(`[data-board-steps] [data-step="${key}"]`)) : pickList(page, key));
     await open('#/');
-    await tab(/^(Мне|Me|Mine|My move)/).waitFor();
-    await press(tab(/^(Мне|Me|Mine|My move)/));
+    await page.locator(desk ? '[data-board-steps] [data-step="me"]' : '[data-board-lists]').first().waitFor();
+    await tab('me');
     await wait(1200);
     const plates = () => page.evaluate(() => (document.querySelector('.screen[data-role="top"]') ?? document.body).innerText.match(/4100\d/g) ?? []);
 
@@ -112,13 +114,13 @@ async function launch() {
     // 2. red — the quote not told for a day; a price waited for as long — not
     const red = (plate) => row(plate).evaluate((e) => !!e.querySelector('[data-late="true"]'));
     check((await red('41001')) && !(await red('41004')), 'red only what is ours to end', [await red('41001'), await red('41004')]);
-    await press(tab(/^(Машины нет|No car|Not here|Car not here)/));
+    await tab('away');
     await wait(900);
     check((await plates()).includes('41002'), 'the copy is under «Машины нет»', await plates());
     await shot('2-away');
 
     // 3. to the archive with an unpaid invoice — asked
-    await press(tab(/^(Клиент|Customer|Client)/));
+    await tab('client');
     await wait(900);
     const menu = async () => {
       const r = row('41003');
@@ -179,11 +181,11 @@ async function launch() {
     await says.waitFor();
     await wait(600);
     if (!desk) {
-      const gap = await page.evaluate(() => document.querySelector('.zam-says').getBoundingClientRect().top - document.querySelector('.screen[data-role="top"] [data-board-quick]').getBoundingClientRect().bottom);
-      check(gap >= 0, 'under the tabs, not over them', gap);
+      const gap = await page.evaluate(() => document.querySelector('.zam-says').getBoundingClientRect().top - document.querySelector('.screen[data-role="top"] .board-find').getBoundingClientRect().bottom);
+      check(gap >= 0, 'under the search, not over it', gap);
     }
     await shot('6-says');
-    await press(tab(/^(Мне|Me|Mine|My move)/));
+    await tab('me');
     check(await until(async () => (await says.count()) === 0), 'a tap elsewhere — it goes');
     check(await until(async () => (await plates())[0] === '41001'), '…and the tap did its work', await plates());
 

@@ -110,10 +110,11 @@ export function controlName(el: Element): string {
   if (el.matches('.mantine-Modal-overlay, .mantine-Drawer-overlay')) return 'backdrop';
   if (el.closest('.mantine-Notification-root')) return el.matches('.mantine-Notification-closeButton, .mantine-CloseButton-root') ? 'toastClose' : 'toastAction';
   if (el.matches('[data-add-line]')) return 'addLine';
-  if (el.closest('[data-board-quick]')) {
-    if (el.matches('.board-quick-customer')) return 'boardCustomer';
-    const q = pick(el.getAttribute('data-quick'), BOARD_TABS);
-    return q ? `boardTab.${q}` : 'boardTab';
+  // v1.145: the board's lists — its title («boardTab»), and the menu it opens.
+  if (el.matches('[data-board-lists]')) return 'boardTab';
+  if (el.matches('[data-board-list]')) {
+    const q = pick(el.getAttribute('data-board-list'), BOARD_TABS);
+    return q ? `boardTab.${q}` : 'boardCustomer';
   }
   if (el.matches('.job-card-open') || el.closest('.job-card, .job-mini')) return 'jobCard';
   if (el.matches('.nav-back')) return 'back';

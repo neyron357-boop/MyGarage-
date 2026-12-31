@@ -389,10 +389,10 @@ html.phone-shell .screen:has(> .screen-nav > .nav-bar[data-calm][data-left]) .pa
 }
 /* The board is white on every tab (it was white only while a list of rows showed — «Долги» flipped it back to grey); a card
    on it keeps a hairline edge. */
-html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.board-quick) {
+html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.board-find) {
   --app-canvas: #ffffff;
 }
-html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.board-quick) :is(.list, .ios-group):not(.mini-list) {
+html.phone-shell[data-mantine-color-scheme='light'] .screen:has(.board-find) :is(.list, .ios-group):not(.mini-list) {
   box-shadow: inset 0 0 0 0.5px var(--app-hairline);
 }
 /* A board row: the photo in the middle of its three lines. */
@@ -888,28 +888,6 @@ html.desk .dstep-time::before {
 .wa-chats.wa-in-folder .wa-who {
   display: none;
 }
-/* v1.30 (the owner's note #34: «размести вкладки клиентов как-то отдельно, появление как-то по-другому»): the customers with two
-   jobs or more — a row of their own under the places, each a person (initials, name, how many), as the mechanics on a job. */
-.board-quick:has(+ .board-people) {
-  margin-bottom: 4px;
-}
-.board-people {
-  margin: 0 0 12px;
-}
-.board-people .chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding-left: 6px;
-}
-/* people, not lists: an outline, no grey fill (picked — the ink of any picked tab) */
-.board-people .chip:not([data-active='true']) {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mantine-color-text) 14%, transparent);
-}
-.board-people .chip[data-active='true'] .person-avatar {
-  box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.7);
-}
 
 /* ================= 18. The design audit of 02/12/2026 (v1.39; the owner: «Делай пакеты 1–8») =================
    One block per finding (its id in the audit doc: С… systemic, Л… sheets, З… job, Т… dark, П… PC). */
@@ -1040,11 +1018,6 @@ html.desk .money-glance-tile[data-active] {
 [data-mantine-color-scheme='dark'] .job-mini-body[data-three] .job-mini-step {
   background: color-mix(in srgb, var(--c) 30%, #1c1c1e);
   color: color-mix(in srgb, var(--c) 55%, #ffffff);
-}
-
-/* Д3 — the board's places without a coloured dot before the word (DESIGN: no dot-and-word as a status). */
-.board-quick-dot {
-  display: none;
 }
 
 /* С5/С6 — a sum never breaks from its «AED» («262.50 / AED» in the customer's tiles), its minus sits close («− 170.43» stood a
@@ -1769,19 +1742,8 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.chip .chip-count[data-late] {
-  color: var(--mantine-color-red-7);
-}
-[data-mantine-color-scheme='dark'] :is(.phase-state-time[data-late], .chip .chip-count[data-late], .cl-car [data-late], .wa-side-part [data-late]) {
+[data-mantine-color-scheme='dark'] :is(.phase-state-time[data-late], .cl-car [data-late], .wa-side-part [data-late]) {
   color: var(--mantine-color-red-4);
-}
-/* On the chosen tab the ground turns over, and so does the red: light on the black, deep on the dark theme's light ink. */
-.chip[data-active='true'] .chip-count[data-late] {
-  color: var(--mantine-color-red-4);
-  opacity: 1;
-}
-[data-mantine-color-scheme='dark'] .chip[data-active='true'] .chip-count[data-late] {
-  color: var(--mantine-color-red-8);
 }
 
 /* v1.53 (С4): «Деталь клиента» — a row of its own, its switch at the row's end (as iOS settings). */
@@ -5391,9 +5353,6 @@ html.desk .dpart-list {
   border-radius: 50%;
   background: var(--app-fill);
   color: var(--app-label);
-}
-.board-queue-chip svg {
-  margin-right: 2px;
 }
 /* v1.106 (the owner's note №105): the check of the job's lines — the quantity's orange card, its buttons wrap under the words. */
 /* the words across the card, what to do under them — from the words' edge (not squeezed beside the buttons) */

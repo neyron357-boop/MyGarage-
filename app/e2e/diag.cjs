@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const zlib = require('zlib');
 const { chromium } = require('playwright');
+const { pickList } = require('./boardlists.cjs');
 
 /*
  * «Диагностика iPhone» (src/devtools/diag) in a browser — a phone 390×844 with touch, Chromium (not an iPhone: Safari's
@@ -169,7 +170,7 @@ const dataStrings = (page) =>
     /** The scenario: «Все» → a job → three parts → back. Fields get a VIN, a plate and a phone typed on the way. */
     const scenario = async (label) => {
       await page.goto(BASE + '#/');
-      await top('[data-board-quick]').first().waitFor({ timeout: 30000 });
+      await top('[data-board-lists]').first().waitFor({ timeout: 30000 });
       await page.waitForTimeout(500);
       // Typed into the board's search: a plate and a phone (then cleared).
       const find = top('.board-find input').first();
@@ -180,14 +181,14 @@ const dataStrings = (page) =>
       await page.waitForTimeout(250);
       await find.fill('');
       await find.blur();
-      await top('[data-board-quick] [data-quick="all"]').tap();
+      await pickList(page, 'all');
       await page.waitForTimeout(300);
       await page.evaluate(() => document.querySelector('.screen[data-role="top"] .screen-scroll')?.scrollBy(0, 260));
       await page.waitForTimeout(400);
       await page.evaluate(() => document.querySelector('.screen[data-role="top"] .screen-scroll')?.scrollTo(0, 0));
       await page.waitForTimeout(300);
       // A car in the workshop (the demo's freshest is a booking — no lines to add on it yet).
-      await top('[data-board-quick] [data-quick="mech"]').tap();
+      await pickList(page, 'mech');
       await page.waitForTimeout(400);
       await top('.job-card-open').first().tap();
       await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
@@ -218,7 +219,7 @@ const dataStrings = (page) =>
       await sheet().locator('.mantine-Modal-close').tap();
       await page.waitForTimeout(700);
       await top('.nav-back').first().tap();
-      await top('[data-board-quick]').first().waitFor({ timeout: 20000 });
+      await top('[data-board-lists]').first().waitFor({ timeout: 20000 });
       await page.waitForTimeout(700);
     };
 
@@ -240,7 +241,7 @@ const dataStrings = (page) =>
     check(await page.locator('[data-diag="stop"]').isDisabled(), '«Стоп» is off while not recording');
     await page.goto(BASE + '#/');
     await page.waitForTimeout(400);
-    await top('[data-board-quick] [data-quick="all"]').tap();
+    await pickList(page, 'all');
     await page.waitForTimeout(400);
     check((await kept()) === null, 'the section opened but not started: still nothing kept');
 
@@ -260,7 +261,7 @@ const dataStrings = (page) =>
     const cdp = await ctx.newCDPSession(page);
     const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id, force: 0.4, radiusX: 11, radiusY: 11 })) });
     await page.goto(BASE + '#/');
-    await top('[data-board-quick]').first().waitFor({ timeout: 20000 });
+    await top('[data-board-lists]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(600);
     // A finger dragged up the board's list (a scroll), then two fingers held still (the person's mark).
     await touch('touchStart', [[200, 640]]);
@@ -338,7 +339,7 @@ const dataStrings = (page) =>
         { once: true, capture: true },
       ),
     );
-    await top('[data-board-quick] [data-quick="all"]').tap();
+    await pickList(page, 'all');
     await page.waitForTimeout(800);
     // A label cut off (put on the board by the test: a chip of the app's own style, too narrow for its words — the words
     // hold a name, never in the file); found by itself once the list stopped.
@@ -404,7 +405,7 @@ const dataStrings = (page) =>
     const n = stored.files[0].n;
     await page.goto(BASE + '#/');
     await page.waitForTimeout(400);
-    await top('[data-board-quick] [data-quick="all"]').tap();
+    await pickList(page, 'all');
     await top('.job-card-open').first().tap();
     await page.waitForTimeout(800);
     await top('.nav-back').first().tap();
@@ -547,12 +548,12 @@ const dataStrings = (page) =>
     await page.locator('[data-diag="start"]').tap();
     await page.waitForTimeout(400);
     await page.goto(BASE + '#/');
-    await top('[data-board-quick] [data-quick="all"]').tap();
+    await pickList(page, 'all');
     // (a piece is written every 5 s, with what is older than 6 s: the first one within ~10 s)
     await page.waitForTimeout(11500);
     const piece = JSON.parse((await kept()) || 'null');
     check(!!piece?.running && piece.running.pieces >= 1 && piece.on, `while recording: ${piece?.running?.pieces ?? 0} piece(s) and the note on the device`);
-    await top('[data-board-quick] [data-quick="mech"]').tap();
+    await pickList(page, 'mech');
     await page.waitForTimeout(150);
     await page.evaluate(() => {
       Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
@@ -561,9 +562,9 @@ const dataStrings = (page) =>
     const tail = await page.evaluate(() => localStorage.getItem('mygarage.diag.tail'));
     check(!!tail && JSON.parse(tail).events.some((e) => e.e === 'rec.hidden'), 'to the background: the last moments written at once (the tail)');
     await page.reload();
-    await top('[data-board-quick]').first().waitFor({ timeout: 20000 });
+    await top('[data-board-lists]').first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(600);
-    await top('[data-board-quick] [data-quick="all"]').tap();
+    await pickList(page, 'all');
     await page.waitForTimeout(700);
     await page.goto(BASE + '#/settings?tab=diag');
     await page.locator('[data-diag-status="recording"]').waitFor({ timeout: 20000 });
@@ -588,7 +589,7 @@ const dataStrings = (page) =>
     await page.locator('[data-diag="start"]').tap();
     await page.waitForTimeout(400);
     await page.goto(BASE + '#/');
-    await top('[data-board-quick] [data-quick="all"]').tap();
+    await pickList(page, 'all');
     await page.waitForTimeout(11500);
     // (the note is written again on the way out — pagehide: it is dropped before the app starts again)
     await page.addInitScript(() => {

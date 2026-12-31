@@ -2,6 +2,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { chromium } = require('playwright');
+const { pickList } = require('./boardlists.cjs');
 /*
  * Main-thread cost of the usual moves on the phone (CPU time from a Chrome trace, so the CPU slowdown's
  * pauses do not count): for each move the busiest task — what stands between the tap and the first frame
@@ -172,8 +173,8 @@ async function run(dir) {
     await top('.job-row').first().waitFor();
   });
   await measure('board: archive', async () => {
-    // (the board's chip — there before v1.108 too)
-    await top('[data-board-quick] [data-quick="archive"]').click();
+    // (from «Ещё» since v1.145)
+    await pickList(page, 'archive');
     await top('.job-mini').first().waitFor({ timeout: 60000 });
   });
   // v0.81: the search is the board's own field (no «Поиск» in the tab bar).

@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { fromMore } = require('./boardlists.cjs');
 /*
  * v1.143.4 — «Проверить и отправить» never under the sheet it was prepared from: its layer is in the app's root (App.tsx), older than the
  * screens' sheets. Each place below — a tap, then one sheet on the screen, its «Отправить» seen, nothing over it, and tapped at once:
@@ -139,7 +140,7 @@ async function screen(browser, S) {
 
     // 1 — the queue. First: the cars cannot be read — the sheet stays, nothing prepared.
     await go('#/');
-    await press(top('[data-board-queue]').first());
+    await (S.desk ? press(top('[data-board-queue]').first()) : fromMore(page, 'queue'));
     const toWork = page.locator('[data-queue-to-work]');
     await toWork.waitFor();
     await wait(500);

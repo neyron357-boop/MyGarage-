@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { jobPhase } from './flow';
-import { consentOf, jobStatus, quoteReady, readyFirst, type StatusFacts } from './jobStatus';
+import { consentOf, jobStatus, quoteReady, readyFirst, waitingIn, type HoldReason, type StatusFacts, type StatusKind } from './jobStatus';
 import type { EstimateVersion, Invoice, ItemDecision, Order, OrderItem, Payment } from './types';
 
 /*
@@ -166,6 +166,19 @@ describe('«Чей ход» — one status of a job, read off its facts (v1.52)'
     expect(readyFirst([1, 2, 3, 4, 5], (x) => x % 2 === 0)).toEqual([2, 4, 1, 3, 5]);
     const all = [1, 3];
     expect(readyFirst(all, () => false)).toBe(all);
+  });
+
+  it('v1.145 (№10): what waits in a list — each job once, by its hold or its fact, the most first; cars to come alone say nothing', () => {
+    const j = (kind: StatusKind, reason?: HoldReason) => ({ kind, ...(reason ? { hold: { reason, at: NOW, on: kind } } : {}) });
+    const list = [j('needPrice'), j('tellPrice'), j('tellPrice'), j('needPrice', 'other'), j('tellPrice')];
+    const parts = waitingIn(list);
+    expect(parts).toEqual([{ kind: 'tellPrice', n: 3 }, { kind: 'needPrice', n: 1 }, { kind: 'needPrice', hold: 'other', n: 1 }]);
+    expect(parts.reduce((s, p) => s + p.n, 0)).toBe(list.length);
+    expect(waitingIn([j('waitAnswer', 'client'), j('waitPay', 'client')])).toEqual([{ kind: 'waitAnswer', hold: 'client', n: 2 }]);
+    expect(waitingIn([])).toEqual([]);
+    expect(waitingIn([j('coming'), j('coming')])).toEqual([]);
+    expect(waitingIn([j('coming'), j('needPrice')])).toHaveLength(2);
+    expect(waitingIn([j('coming', 'part')])).toHaveLength(1);
   });
 
   it('one threshold — a day (the owner: «один порог — 1 день»): 23 hours is not late, 25 is', () => {

@@ -9123,42 +9123,139 @@ html:not(.desk) .ios-group > .wa-steps {
   text-overflow: ellipsis;
 }
 
-/* v1.15: «Все · Запись · Оплата · Архив» on top of a phone's board */
-.board-quick {
-  margin: -4px 0 12px;
-}
-.board-quick .chip {
-  display: inline-flex;
+/* v1.145 (№10, «Список в заголовке»): the board's title on a phone is the list it shows — name, how many, ⌄; a tap opens all of them */
+.board-lists {
+  display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
-/* v1.19: each place its step's colour as a dot; a customer's tab — a name cut short, never wider than half the screen */
-.board-quick-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  flex: none;
-}
-.board-quick .chip[data-active='true'] .board-quick-dot {
-  box-shadow: 0 0 0 2px var(--app-card);
-}
-.board-quick-customer .board-quick-name {
-  max-width: 42vw;
+.board-lists-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.board-lists-n {
+  flex: none;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.board-lists > svg {
+  flex: none;
+}
+@media (max-width: 359px) {
+  .nav-title > .board-lists {
+    gap: 4px;
+    font-size: 16px;
+  }
+  .board-lists > svg {
+    width: 16px;
+    height: 16px;
+  }
+  /* («Вид»: a name beside its switch and grip — a word is not broken) */
+  .board-tabs-list .list-row .title {
+    font-size: 15px;
+  }
+}
+/* (from the screen's side, not from the title: names and what waits need the width) */
+.board-lists-menu {
+  left: 12px !important;
+  width: min(330px, calc(100vw - 24px)) !important;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--app-nav-h) - 100px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--app-card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.board-list {
+  position: relative;
+  min-height: 56px;
+  padding-block: 7px;
+}
+.board-list + .board-list::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 14px;
+  left: 14px;
+  border-top: 0.5px solid var(--app-hairline);
+}
+.board-list-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.board-list .mantine-Menu-itemLabel {
+  min-width: 0;
+}
+/* what waits in the list: whole parts, a second line when they do not fit in one (a line's first dot is cut off at its left edge) */
+.board-list-sub {
+  display: block;
+  overflow: hidden;
+  margin-top: 1px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+}
+.board-list-sub > span {
+  display: flex;
+  flex-wrap: wrap;
+  margin-left: -13px;
+}
+.board-list-sub > span > span {
+  white-space: nowrap;
+}
+.board-list-sub > span > span::before {
+  content: '·';
+  display: inline-block;
+  width: 13px;
+  text-align: center;
+  color: var(--app-label-2);
+}
+.board-list-sub [data-late] {
+  color: var(--mantine-color-red-7);
+}
+[data-mantine-color-scheme='dark'] .board-list-sub [data-late] {
+  color: var(--mantine-color-red-4);
+}
+.board-list-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-weight: 500;
+  color: var(--app-label-2);
+}
+.board-list-end > svg {
+  color: var(--mantine-color-text);
+}
+/* a customer's list: whose the cars are stands in the title, not in each row again */
+.tab-panel[data-one-customer] :is(.job-mini-who, .job-card-who) {
+  display: none;
 }
 .board-customer-head {
   display: flex;
   align-items: center;
   gap: 8px;
   width: 100%;
-  min-height: 52px;
-  margin: -4px 0 12px;
-  padding: 8px 12px 8px 16px;
+  min-height: 44px;
+  margin: -8px 0 4px;
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-group);
-  background: var(--app-card);
+  background: none;
   color: var(--mantine-color-text);
   font: inherit;
   text-align: left;

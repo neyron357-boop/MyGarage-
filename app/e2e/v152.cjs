@@ -1,14 +1,15 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { listNames, pickList } = require('./boardlists.cjs');
 
 /*
  * v1.52 — «Чей ход» (the status audit 05/12, packages С1–С3): one status of a job everywhere, «Стоит» with its reason instead of
  * the tabs put by hand, consent as a fact (a phone 390×844 with touch and a PC 1440×900; every name and number is made up):
- * - the board's tabs are whose move it is: «Все · Мне · Клиент · Механики · Машины нет · Архив» («Поставщик» only with cars);
+ * - the board's tabs are whose move it is: (a phone, v1.145) «Все машины · Мои дела · Ждём клиента · У механиков · Машины ещё нет» («Поставщик» only with cars);
  * - a person's priced lines not told — «Сказать цену · 2», ○ on each line; a company's — «В работе», no marks, «Готово»;
  * - a line without a price — «Нужна цена · 1»; a quote sent — «Ждём ответ», ⧗ on its lines; a booking — under «Машины нет»;
- * - invoiced and unpaid — «Ждём оплату», under «Клиент», not in «Все»;
+ * - invoiced and unpaid — «Ждём оплату», under «Клиент» (a PC: not in «Все»);
  * - the job's head: a tap — «Стоит» → «Клиент думает» (with «Отменить»); the head and the card say it;
  * - «Готово» on lines never told — the history says «Согласовано устно при выписке», not that a quote went.
  * Screenshots — test-results/v152/.
@@ -86,15 +87,13 @@ async function seed(page) {
 
       if (phone) {
         // The board's tabs: whose move it is.
-        const quick = top('[data-board-quick]');
-        await quick.waitFor();
-        const names = (await quick.locator('[data-quick]').allInnerTexts()).map((x) => x.replace(/\s*\d+$/, '').trim());
-        check(JSON.stringify(names) === JSON.stringify(['Все', 'Мне', 'Клиент', 'Механики', 'Машины нет', 'Архив']), `phone: the tabs are whose move it is — ${names.join(' · ')}`);
+        const names = await listNames(page);
+        check(JSON.stringify(names) === JSON.stringify(['Все машины', 'Мои дела', 'Ждём клиента', 'У механиков', 'Машины ещё нет']), `phone: the tabs are whose move it is — ${names.join(' · ')}`);
         await shot('board-all');
         const allText = await top('.tab-panel').innerText();
-        check(!/Explorer/.test(allText), 'phone: «Все» without the job awaiting its money');
+        check(/Explorer/.test(allText), 'phone: «Все машины» — every car, the one awaiting its money too (v1.145)');
         const tabText = async (k) => {
-          await tap(top(`[data-quick="${k}"]`));
+          await pickList(page, k);
           await page.waitForTimeout(500);
           return top('.tab-panel').innerText();
         };

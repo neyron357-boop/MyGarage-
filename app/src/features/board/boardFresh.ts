@@ -1,6 +1,8 @@
 import { lastChange } from '../../domain/flow';
+import { queueOf } from '../../domain/workQueue';
+import { phaseOf } from '../../services/flow';
 import { db } from '../../db/db';
-import { loadOrderBundles, startRead, type OrderBundle } from '../../services/orders';
+import { loadOrderBundles, loadRowBundles, startRead, type OrderBundle } from '../../services/orders';
 
 /*
  * What the board does not show but goes by (v1.108, the speed audit on the garage's own data). Its cards are made of a job's lines,
@@ -24,6 +26,14 @@ function changes(): Map<string, string> {
     known = new Map();
   }
   return known;
+}
+
+/** v1.145: how many cars stand in the queue (its row in «Ещё») — only the jobs given a place are read. */
+export async function queueCount(): Promise<number> {
+  const orders = await db.orders.where('stage').noneOf(OFF_BOARD).filter((o) => o.queue != null && !o.archivedAt).toArray();
+  if (!orders.length) return 0;
+  const read = (await loadRowBundles(orders)).filter((b): b is OrderBundle => !!b);
+  return queueOf(read, (b) => b.order, phaseOf).length;
 }
 
 /** When anything last happened on a job of the board, as far as this device has read it. */

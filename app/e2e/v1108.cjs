@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { launch, setup } = require('./walook.cjs');
+const { listNames } = require('./boardlists.cjs');
 
 /*
  * v1.108 — the owner's eighteen notes of 22/12 (№108–№125), a phone as fingers hold it: the camera button, «Ещё» on top, no filters, the
@@ -66,8 +67,8 @@ fs.mkdirSync(OUT, { recursive: true });
       await go('#/', 1500);
       check(JSON.stringify(await bar()) === JSON.stringify(['Доска', 'Деньги', 'WhatsApp']), `№109: the bar — three places (${(await bar()).join(' · ')})`);
       check((await top('[data-board-filters]').count()) === 0 && (await top('[data-more]').count()) === 1, '№124: no «Фильтры» on the board — «Ещё» in its place');
-      const chips = await top('[data-board-quick] [data-quick]').evaluateAll((els) => els.map((e) => e.getAttribute('data-quick')));
-      check(chips.length >= 4, `№124: the board's lists — all in its chips (${chips.join(', ')})`);
+      const lists = await listNames(page);
+      check(lists.length >= 4, `№124: the board's lists — all in its title's menu (${lists.join(', ')})`);
       const plus = page.locator('.tab-plus');
       check((await plus.getAttribute('data-plus')) === 'camera', '№108: the big button — a camera');
       await shot('01-board');

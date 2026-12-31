@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { fromMore } = require('./boardlists.cjs');
 
 /*
  * v1.106 — the owner's notes of 21/12: №105 «сделай так чтобы ИИ находил дубли и ошибки в позициях. также не логичность… смета с
@@ -154,7 +155,7 @@ async function seed(page, number, lines, make = 'Nissan', model = 'Urvan') {
     const firstBadge = await top('.job-card-open').first().locator('.queue-badge').innerText().catch(() => '');
     check(firstBadge === '1', 'the queue’s first car first on the board');
     await page.screenshot({ path: `${OUT}/06-phone-board.png` });
-    await top('[data-board-queue]').first().tap();
+    await fromMore(page, 'queue');
     await page.locator('[data-queue-sheet]').waitFor({ timeout: 10000 });
     const order = await page.locator('[data-queue-sheet] [data-queue-car]').evaluateAll((els) => els.map((e) => e.getAttribute('data-queue-car')));
     check(order.join() === [d.order, a.order].join(), 'the sheet: in the queue’s order');

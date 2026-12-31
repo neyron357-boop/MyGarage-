@@ -1,4 +1,5 @@
 const { chromium } = require('playwright');
+const { pickList } = require('./boardlists.cjs');
 
 /*
  * v1.40.5 — the owner's second iPhone recording of 03/12: «Добавить позицию», «Расход», the pay of «Мы должны» opened with
@@ -96,8 +97,8 @@ async function launch() {
       await addExpense({ date: dubaiDate(), categoryId: cat.id, amountFils: 100000, vatFils: 0, vendor: 'Test Parts Trading', method: 'credit' });
     });
     await page.goto(BASE + '#/');
-    await top('[data-board-quick]').first().waitFor({ timeout: 30000 });
-    await top('[data-board-quick] [data-quick="all"]').tap();
+    await top('[data-board-lists]').first().waitFor({ timeout: 30000 });
+    await pickList(page, 'all');
     await page.waitForTimeout(400);
     // The first card may be a job with an issued invoice — its «Добавить позицию» asks «Изменить инвойс?» first (the board's order
     // of the demo's jobs made in one moment is by chance): a job without an invoice, by its plate (v1.62).

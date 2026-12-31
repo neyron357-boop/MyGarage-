@@ -52,7 +52,7 @@ async function launch() {
     await page.getByRole('button', { name: 'Загрузить демо-данные' }).click();
     await page.getByText('Демо-данные загружены').first().waitFor({ timeout: 60000 }); // (written for a few seconds — longer beside other scenarios)
     await page.goto(BASE + '#/');
-    await top('[data-board-quick]').first().waitFor({ timeout: 30000 });
+    await top('[data-board-lists]').first().waitFor({ timeout: 30000 });
     // (a job that takes lines: not a car still to come, not one paid)
     await top('.job-row').filter({ hasNotText: /Ждём машину|Оплачено|Готова/ }).first().locator('.job-card-open').tap();
     await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });

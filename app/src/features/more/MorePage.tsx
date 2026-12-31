@@ -1,5 +1,5 @@
 import { Box, Image, Text } from '@mantine/core';
-import { IconBattery2, IconFolder,
+import { IconArchive, IconListNumbers, IconBattery2, IconFolder,
   IconStethoscope, IconBell, IconCamera, IconBrandWhatsapp, IconCalendarCheck, IconChecklist, IconCash, IconChartBar, IconChevronDown, IconChevronRight, IconCloudDownload, IconDevices, IconLayoutList, IconPackage, IconPalette, IconSettings, IconShieldCheck, IconTool, IconTruck, IconUsers, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
 import { BoardViewSheet } from '../board/BoardViewSheet';
@@ -17,6 +17,8 @@ import { getSettings } from '../../services/settings';
 import { openTodos } from '../../services/todos';
 import { todoCounts } from '../../domain/todos';
 
+import { hintNavigation, useStack } from '../../ui/stack';
+import { queueCount } from '../board/boardFresh';
 import { WaCount } from '../../ui/WaCount';
 import { waTab } from '../../ui/tabBar';
 import { useBackupAge } from '../../ui/device';
@@ -28,6 +30,9 @@ import { TransferSheet } from './Transfer';
 const LINKS: { to: string; icon: Icon; label: string; color: string }[] = [
   // v1.64: the day's things to do — what WhatsApp's messages ask, and one's own
   { to: '/todo/all', icon: IconChecklist, label: 'todo.all', color: 'teal' },
+  // v1.145 (№10): the queue of cars to finish and the archive — they were chips of the board
+  { to: '/?list=queue', icon: IconListNumbers, label: 'more.queue', color: 'indigo' },
+  { to: '/?list=archive', icon: IconArchive, label: 'more.archive', color: 'gray' },
   // (v1.108: «Заметки» and «Снимки» are gone from here — the owner's notes №113–№114, «удалить! не пользуюсь». What was written in the
   // garage's notes is kept: on a PC, Ctrl K.)
   // The garage's WhatsApp (v0.78) — green, as the app itself.
@@ -76,6 +81,8 @@ function GarageCard() {
 
 /** What a phone's bar has already is not said again here (v1.108): the money, the chats. */
 const inBar = (to: string) => to === '/money' || (to === '/whatsapp' && waTab());
+/** The board's own lists (v1.145) — a phone's: a PC's board has them in its bar. */
+const ofBoard = (to: string) => to.startsWith('/?');
 
 export function MorePage() {
   const { t, i18n } = useTranslation();
@@ -91,6 +98,13 @@ export function MorePage() {
   // …and the board's: which lists it has, their order, the cards' size (it was at the foot of «Фильтры»).
   const [view, setView] = useState(false);
   const checks = useScreenLiveQuery(() => partsSince(), []);
+  const queued = useScreenLiveQuery(() => (phone ? queueCount() : 0), [phone]);
+  const stack = useStack();
+  const go = (to: string) => {
+    // «Ещё» opened from another tab: the board comes as its tab, not over it.
+    if (ofBoard(to) && stack?.previous?.pathname !== '/') hintNavigation('tab');
+    navigate(to);
+  };
   const todo = useScreenLiveQuery(async () => todoCounts(await openTodos(), nowIso()).due, []);
   return (
     <>
@@ -99,7 +113,7 @@ export function MorePage() {
       <GarageCard />
       <SetupChecklist compact />
       <List>
-        {LINKS.filter((l) => !(phone && inBar(l.to)) && (l.to !== '/parts/checks' || checks)).map((l) => (
+        {LINKS.filter((l) => !(phone ? inBar(l.to) : ofBoard(l.to)) && (l.to !== '/parts/checks' || checks)).map((l) => (
           <ListRow
             key={l.to}
             left={
@@ -109,16 +123,16 @@ export function MorePage() {
             }
             title={t(l.label)}
             right={
-              l.to === '/todo/all' && todo ? (
+              (l.to === '/todo/all' && todo) || (l.to === '/?list=queue' && queued) ? (
                 <Text c="dimmed" className="tnum" aria-hidden>
-                  {todo}
+                  {l.to === '/todo/all' ? todo : queued}
                 </Text>
               ) : l.to === '/whatsapp' ? (
                 // WhatsApp messages waiting to be read (v0.78) — drawn by itself (v0.80.2).
                 <WaCount className="wa-badge" />
               ) : undefined
             }
-            data-route={l.to} onClick={() => navigate(l.to)}
+            data-route={l.to} onClick={() => go(l.to)}
             chevron
           />
         ))}

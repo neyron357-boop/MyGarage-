@@ -14,6 +14,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { pickList } = require('./boardlists.cjs');
 
 const BASE = (process.argv[2] || 'http://localhost:5173/').replace(/\/?$/, '/');
 const OUT = path.join(__dirname, '..', 'test-results', 'diaglook');
@@ -104,7 +105,7 @@ async function drawn(page, list, file) {
 
     await visit('board', route('#/'));
     if (phone) {
-      await visit('board-inwork', async () => tap(top('[data-board-quick] [data-quick="mech"]')));
+      await visit('board-inwork', async () => pickList(page, 'mech'));
       await visit('job', async () => {
         await tap(top('.job-card-open').first());
         await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });

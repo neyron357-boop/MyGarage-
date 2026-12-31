@@ -7,23 +7,24 @@ import { usePhone } from '../../ui/hooks';
 import { useSortable } from '../../ui/sortable';
 import { PHASE_META, TURN_META } from '../job/phase';
 
-/** A tab of the board as the sheet lists it: its symbol on a squircle of its colour, its name. */
+/** A tab of the board as the sheet lists it: its symbol on a squircle of its colour, its name (a phone — as its menu says it, v1.145). */
 export function useBoardTabLook() {
   const { t } = useTranslation();
+  const phone = usePhone();
   return (k: BoardTab): { name: string; icon: Icon; color: string } => {
-    if (k === 'all') return { name: t('board.all'), icon: IconLayoutKanban, color: 'gray' };
+    if (k === 'all') return { name: t(phone ? 'board.list.all' : 'board.all'), icon: IconLayoutKanban, color: 'gray' };
     if (k === 'debts') return { name: t('board.tabDebts'), icon: IconUserDollar, color: PHASE_META.debt.color };
     if (k === 'archive') return { name: t('board.archive'), icon: IconArchive, color: 'gray' };
     // v1.52: whose move it is.
     const m = TURN_META[k];
-    return { name: t(`status.turn.${k}`), icon: m.icon, color: m.color };
+    return { name: t(phone ? `board.list.${k}` : `status.turn.${k}`), icon: m.icon, color: m.color };
   };
 }
 
 /**
  * «Вид» of the board (v0.22), on this device: the cards large or compact, and the tabs — dragged by their grip
  * (≡) into the order the strip shows them; a step switched off leaves the strip (its cars stay under «Все»).
- * «Все» stays first; «Архив» moves but stays (v0.70: «Долги» may be switched off; the manager's tabs come first). On a PC
+ * «Все» stays first; a phone's «Архив» is in «Ещё», not here (v1.145); on a PC it moves but stays (v0.70: «Долги» may be switched off; the manager's tabs come first). On a PC
  * the steps of its bar and its cars follow the order, and a step is never switched off there.
  */
 export function BoardViewSheet({ opened, onClose }: { opened: boolean; onClose: () => void }) {
@@ -31,7 +32,7 @@ export function BoardViewSheet({ opened, onClose }: { opened: boolean; onClose: 
   const phone = usePhone();
   const view = useBoardView();
   const look = useBoardTabLook();
-  const movable = view.order.filter((k) => k !== 'all');
+  const movable = view.order.filter((k) => k !== 'all' && !(phone && k === 'archive'));
   const grip = useSortable(movable, (ids) => setBoardView({ order: ['all', ...(ids as BoardTab[])] }));
   const hidden = new Set(view.hidden);
   const icon = (k: BoardTab) => {
@@ -58,7 +59,7 @@ export function BoardViewSheet({ opened, onClose }: { opened: boolean; onClose: 
           />
         )}
         <div>
-          <div className="group-title">{t('board.tabs')}</div>
+          <div className="group-title">{t(phone ? 'board.lists' : 'board.tabs')}</div>
           <List animate className="board-tabs-list">
             <ListRow left={icon('all')} title={look('all').name} />
             {movable.map((k) => (

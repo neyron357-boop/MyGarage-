@@ -2,6 +2,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 const { chromium } = require('playwright');
+const { pickList } = require('./boardlists.cjs');
 /*
  * Where the main thread's time goes in a move (v1.13): a CPU profile of each usual move on the phone, its functions by
  * their own time (and with what they call), so the heaviest code shows by name. Best on a build without minifying:
@@ -148,8 +149,8 @@ function tally(profile) {
   await page.goBack();
   await top('.job-row').first().waitFor();
   await profileOf('board: archive', async () => {
-    // (the board's chip — there before v1.108 too)
-    await top('[data-board-quick] [data-quick="archive"]').click();
+    // (from «Ещё» since v1.145)
+    await pickList(page, 'archive');
     await top('.job-mini').first().waitFor({ timeout: 60000 });
   });
   await profileOf('search: type', async () => {
