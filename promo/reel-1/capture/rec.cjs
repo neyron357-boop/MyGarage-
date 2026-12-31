@@ -7,6 +7,8 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 const path = require('path');
 const BASE = process.env.BASE_URL || 'http://localhost:5173/';
+// Ролик 2 пишет кадры в свою папку: PROMO_BUILD.
+const BUILD = process.env.PROMO_BUILD || path.join(__dirname, '..', 'build');
 const PHOTOS = path.join(__dirname, '..', 'assets', 'photos');
 
 const shim = () => {
@@ -105,7 +107,7 @@ async function seedStory() {
 }
 
 function recorder({ page, cdp }, name, K = 12) {
-  const dir = path.join(__dirname, '..', 'build', 'clips', name);
+  const dir = path.join(BUILD, 'clips', name);
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   const frames = [], taps = [], marks = {};
