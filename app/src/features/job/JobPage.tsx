@@ -91,7 +91,7 @@ import { addDays, dayShort, dubaiDate, dubaiTime, dueShort, formatDate, hoursBet
 import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
 import { currentDiscount, discountBase } from '../../domain/discount';
-import { freeLine, isAside, isToSend, isUnconfirmed, jobLines, liveLines, type Phase } from '../../domain/flow';
+import { freeLine, isAside, isToSend, isUnconfirmed, jobLines, liveLines, newLines, quoteToRemind, type Phase } from '../../domain/flow';
 import { liveOptions, optionGross, optionName, optionsToChoose } from '../../domain/quoteOptions';
 import { chooseQuoteOption, putQuoteOptions } from '../../services/quoteOptions';
 import type { QuoteOption } from '../../domain/types';
@@ -1903,7 +1903,8 @@ export function JobPage() {
     if (!editable) return;
     if (s === 'add') return openQuick('auto');
     if (s === 'price') return unpriced.length ? toPrice(unpriced[0]) : undefined;
-    if (phase === 'price' && !unpriced.length) toClient();
+    // (v1.154.1: something new beside a quote that waits — as «Отправить» of its part)
+    if ((phase === 'price' || (phase === 'wait' && newLines(b.items).length > 0)) && !unpriced.length) toClient();
   };
   // v1.45.1 (the owner: «Да, добавь»): every group to the customer — one message (each group: its number, lines, total; «answer with
   // the number») and one PDF, a page each; nothing frozen or agreed. A line without its price stops it (never «0.00»).
@@ -2316,7 +2317,7 @@ export function JobPage() {
     }
   };
   // What «Готово» agrees in person on the way (v0.99, audit С16): said in its sheet.
-  const toAgree = live.filter((i) => i.kind !== 'discount' && isToSend(i)).length;
+  const toAgree = newLines(b.items).length;
   // (What «Готово» says before the invoice — its lines, the ones at 0 AED, the unconfirmed — `InvoiceConfirmBody`.)
   // v0.99 (audit С1): the options went and none is chosen yet — «Варианты отправлены», and the bar is «Вариант N · сумма»
   // (its «Клиенту · сумма» was every line, the original and the copy at once).
@@ -2424,7 +2425,7 @@ export function JobPage() {
     // (v1.152, №19: something new is not in the quote he has — the new quote goes, not a call for a «yes» to the old sum)
     else if (phase === 'wait' && toAgree > 0) {
       if (!unpriced.length) list.push({ key: 'estimate', icon: IconSend, color: 'cobalt', run: toClient });
-    } else if (phase === 'wait') list.push({ key: 'remind', icon: IconSend, color: 'cobalt', run: remind });
+    } else if (phase === 'wait' && quoteToRemind(b.items, b.versions)) list.push({ key: 'remind', icon: IconSend, color: 'cobalt', run: remind });
     else if ((phase === 'price' || canSendBooked) && !unpriced.length && live.length) list.push({ key: 'estimate', icon: IconSend, color: 'cobalt', run: toClient });
     if (waLinked && waGroups?.work) list.push({ key: 'toWork', icon: IconUsersGroup, color: 'teal', run: toWork });
     if (live.some((i) => i.kind !== 'discount')) list.push({ key: 'owner', icon: IconUserCheck, color: 'grape', run: () => setOwnerOpen(true) });
@@ -3025,7 +3026,7 @@ export function JobPage() {
     if (p.key === 'waiting') {
       const since = b.versions.filter((v) => p.items.some((i) => i.lastVersionId === v.id)).map((v) => v.sentAt).sort()[0];
       // «Напомнить» — only while he has it all: with something new it called him to agree to the old sum.
-      return { ...base, tone: 'orange', facts: partFacts(p, since), action: since && !toAgree ? { label: t('job.remind'), onClick: remind, 'data-act': 'remind' } : undefined };
+      return { ...base, tone: 'orange', facts: partFacts(p, since), action: since && quoteToRemind(b.items, b.versions) ? { label: t('job.remind'), onClick: remind, 'data-act': 'remind' } : undefined };
     }
     // (on every other step the bottom button sends it — one button for it, v1.139)
     return { ...base, tone: 'grape', facts: partFacts(p), action: phase === 'wait' && editable && !unpriced.length ? { label: t('job.sendNew'), onClick: toClient, loading: busy, tone: 'grape', 'data-act': 'send' } : undefined };

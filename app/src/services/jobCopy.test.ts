@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { dubaiDate } from '../domain/dates';
 import { itemAmounts } from '../domain/items';
-import { copyableLines, earlierVisits, lineCopy, sameVisit, visitsBefore } from '../domain/jobCopy';
+import { carCame, copyableLines, earlierVisits, lineCopy, visitsBefore } from '../domain/jobCopy';
 import { invoiceDayFor } from '../domain/jobDay';
 import type { OrderItem } from '../domain/types';
 import { setDiscount } from './discount';
@@ -138,13 +138,6 @@ describe('v1.17: what a line keeps', () => {
     for (const k of ['lastVersionId', 'introducedInVersionId', 'doneAt', 'mediaIds', 'diagramIds'] as const) expect(c[k]).toBeUndefined();
     expect(c.outsource?.expenseId).toBeUndefined();
   });
-  it('a job and its copies — one visit (not each other’s «earlier visit»); another job of the car — not', () => {
-    const o = { id: 'o' };
-    const c1 = { id: 'c1', copyOf: { id: 'o', number: 400 } };
-    const c2 = { id: 'c2', copyOf: { id: 'o', number: 400 } };
-    expect([sameVisit(o, c1), sameVisit(c1, o), sameVisit(c1, c2)]).toEqual([true, true, true]);
-    expect([sameVisit(o, { id: 'x' }), sameVisit(c1, { id: 'x' }), sameVisit({ id: 'x' }, { id: 'y' })]).toEqual([false, false, false]);
-  });
   it('the lines a copy can take: drafts, sent, agreed — not refused, cancelled or the discount', () => {
     const ls = [line({ id: 'a', approvalState: 'draft', position: 1 }), line({ id: 'b', approvalState: 'declined' }), line({ id: 'c', approvalState: 'cancelled' }), line({ id: 'd', kind: 'discount' }), line({ id: 'e', approvalState: 'pending', position: 0 })];
     expect(copyableLines({}, ls).map((i) => i.id)).toEqual(['e', 'a']);
@@ -170,4 +163,24 @@ describe('the car’s visits before this one (v1.148)', () => {
     expect(earlierVisits(all, now).map((x) => x.id)).toEqual(['a', 'a2', 'b']);
   });
   it('a car here for the first time: none', () => expect(visitsBefore([now], now)).toBe(0));
+  it('a copy of a copy — the same visit, whichever is asked and in any order (v1.154.1)', () => {
+    const a = o('a', '2026-12-20');
+    const b = o('b', '2026-12-20', { copyOf: { id: 'a', number: 1 } });
+    const c = o('c', '2026-12-20', { copyOf: { id: 'b', number: 2 } });
+    const d = o('d', '2026-12-20', { copyOf: { id: 'a', number: 1 } });
+    const all = [a, b, c, d];
+    expect(all.map((x) => visitsBefore(all, x))).toEqual([0, 0, 0, 0]);
+    const next = o('next', '2026-12-28', { stage: 'diagnostics' });
+    for (const list of [all, [c, a, d, b], [d, c, b, a]]) expect(visitsBefore([...list, next], next)).toBe(1);
+    // the original gone — its copies are still one; two jobs of one day that are no copies — two
+    expect(visitsBefore([b, d, next], next)).toBe(1);
+    expect(visitsBefore([a, o('z', '2026-12-20'), next], next)).toBe(2);
+  });
+  it('the car came for it: not a booking or a request it never came for, not a cancelled one (v1.154.1)', () => {
+    expect((['diagnostics', 'ready', 'delivered', 'closed'] as const).map((stage) => carCame({ stage }))).toEqual([true, true, true, true]);
+    expect([carCame({ stage: 'booked' }), carCame({ stage: 'cancelled' }), carCame({ stage: 'intake', boardTab: 'request' })]).toEqual([false, false, false]);
+    // done and closed, though nobody said it came
+    expect(carCame({ stage: 'closed', boardTab: 'request' })).toBe(true);
+    expect(visitsBefore([o('r', '2026-08-01', { stage: 'intake', boardTab: 'request' }), now], now)).toBe(0);
+  });
 });

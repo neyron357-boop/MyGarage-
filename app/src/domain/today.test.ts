@@ -91,6 +91,9 @@ describe('Today list', () => {
     // v1.54 (З8): a car gone — its invoice changed by a credit note, paid — is not «Готова · ждёт».
     const gone = job({ phase: 'out', stageChangedAt: '2026-11-10T08:00:00.000Z' });
     expect(run([{ ...gone, order: { ...gone.order, stage: 'delivered' } }])).toEqual([]);
+    // v1.139, v1.154.1: no car of it here — gone with its original, or «Машины нет» by hand: nothing to collect
+    expect(run([{ ...job({ phase: 'out', stageChangedAt: '2026-11-10T08:00:00.000Z' }), carLeft: true }])).toEqual([]);
+    expect(run([{ ...job({ phase: 'pay', stageChangedAt: '2026-11-10T08:00:00.000Z' }), carAway: true }])).toEqual([]);
     const owes: DebtTerm = { customerId: 'c1', orderId: 'o1', vehicleId: 'v1', debtId: 'd', due: '2026-11-10', dueFils: 30000, count: 1 };
     expect(run([job({ phase: 'debt' })], [], undefined, [owes])).toMatchObject([{ kind: 'debt', key: 'debt:d', orderId: 'o1', late: true, amountFils: 30000 }]);
     // v1.136: its job put in the archive (not among the jobs on the board) — owed all the same

@@ -28,6 +28,19 @@ describe('the next step of a job, as one button outside it', () => {
     expect(step('wait', { reach: false, quote: true })).toBe('open');
     expect(step('out', { reach: false, invoiced: true })).toBe('handOver');
   });
+  it('something new beside a quote that waits — its price, then the new quote; never a «yes» to the old sum (v1.154.1)', () => {
+    expect(step('wait', { quote: true, fresh: 1 })).toBe('toClient');
+    expect(step('wait', { quote: true, fresh: 2, unpriced: 1 })).toBe('price');
+    expect(step('wait', { quote: true, fresh: 1, locked: true })).toBe('open');
+    expect(step('wait', { quote: true, fresh: 1, chosenThere: true })).toBe('open');
+    // nothing new — as before
+    expect(step('wait', { quote: true, fresh: 0 })).toBe('remind');
+  });
+  it('the car gone with its original, or not here by hand — nobody is called to come for it (v1.154.1)', () => {
+    expect(step('out', { invoiced: true, away: true })).toBe('handOver');
+    // the money of a car gone is still taken
+    expect(step('pay', { invoiced: true, away: true })).toBe('pay');
+  });
   it('waits, but no quote of ours is out — the job itself', () => {
     expect(step('wait')).toBe('open');
   });

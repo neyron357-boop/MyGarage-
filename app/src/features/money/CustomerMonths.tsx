@@ -7,7 +7,7 @@ import { dubaiDate, formatDate, monthLong, monthName, monthRange, monthShort, mo
 import { monthTerm } from '../../domain/debts';
 import { formatAed } from '../../domain/money';
 import type { HistoryInvoice } from '../../domain/types';
-import { dayIn, lockAsk, type MonthWork, type WorkMonth } from '../../domain/workMonths';
+import { dayIn, lockAsk, monthOpen, type MonthWork, type WorkMonth } from '../../domain/workMonths';
 import { setMonthLocked } from '../../services/monthLock';
 import { loadWorkMonths, type WorkMonthsView } from '../../services/workMonths';
 import { ConfirmModal, EmptyState, List, ListRow, Money, NotFound, PageHeader, PageSkeleton, undoToast } from '../../ui/components';
@@ -133,9 +133,13 @@ function MonthView({ m, view, onPay, onHistory, onLock }: { m: WorkMonth; view: 
           <span>{t('months.lockedNote')}</span>
         </div>
       )}
-      <List className="month-works">
-        <FirstRows rows={m.works.map((w) => <WorkRow key={w.key} w={w} view={view} onHistory={onHistory} />)} />
-      </List>
+      {m.works.length ? (
+        <List className="month-works">
+          <FirstRows rows={m.works.map((w) => <WorkRow key={w.key} w={w} view={view} onHistory={onHistory} />)} />
+        </List>
+      ) : (
+        <EmptyState icon={IconCalendarDollar} title={t('months.empty')} />
+      )}
       <LazySheet opened={stating}>{(o) => <StatementSheet customerId={c} period={{ from, to }} opened={o} onClose={() => setStating(false)} />}</LazySheet>
     </>
   );
@@ -173,7 +177,7 @@ function MonthStrip({ view, shown, onPick }: { view: WorkMonthsView; shown: stri
                   {monthShort(m.month, lang)}
                   {m.locked && <IconLock size={13} stroke={2.4} className="month-lock" role="img" aria-label={t('months.closed')} />}
                 </b>
-                <span className="tnum">{m.leftFils > 0 ? whole(m.leftFils, lang) : m.totalFils > 0 ? t('debt.paidOff') : t('months.open')}</span>
+                <span className="tnum">{m.leftFils > 0 ? whole(m.leftFils, lang) : m.totalFils > 0 ? t('debt.paidOff') : m.open ? t('months.open') : '—'}</span>
               </button>
             );
           })}
@@ -227,9 +231,8 @@ function CustomerMonths({ view }: { view: WorkMonthsView }) {
   const id = view.customer.id;
   const today = dubaiDate();
   const months = view.months;
-  // One month is always open: the one asked for, else the newest.
-  const want = params.get('month');
-  const open = months.find((m) => m.month === want) ?? months[months.length - 1];
+  // One month is always open: the one asked for, else the newest (`monthOpen`).
+  const open = monthOpen(months, params.get('month'), today);
   const shown = open?.month ?? '';
   const pick = (month: string) =>
     setParams(
@@ -306,7 +309,7 @@ function CustomerMonths({ view }: { view: WorkMonthsView }) {
                           {m.locked && <IconLock size={14} stroke={2.2} className="month-lock" role="img" aria-label={t('months.closed')} />}
                         </Text>
                       }
-                      subtitle={<Dots parts={[own.due ? <TermWords due={own.due} lateDays={own.lateDays} /> : m.totalFils > 0 && !m.leftFils ? t('debt.paidOff') : '', count ? t('months.works', { count }) : '', m.open ? t('months.inWork', { count: m.open }) : '']} />}
+                      subtitle={<Dots parts={[own.due ? <TermWords due={own.due} lateDays={own.lateDays} /> : m.totalFils > 0 && !m.leftFils ? t('debt.paidOff') : '', count ? t('months.works', { count }) : '', m.open ? t('months.inWork', { count: m.open }) : '', m.works.length ? '' : t('months.empty')]} />}
                       right={m.totalFils > 0 && <Money fils={m.leftFils || m.totalFils} size="sm" c={own.late ? 'red' : m.leftFils ? undefined : 'dimmed'} fw={600} bare />}
                     />
                   );

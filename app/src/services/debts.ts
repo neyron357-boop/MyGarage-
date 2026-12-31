@@ -406,7 +406,7 @@ async function payOne(expenseId: string, input: { amountFils: number; method: Pa
 /** What money in for a car or a customer settles — `paysWhat`. */
 export type PaysWhat =
   | { kind: 'job'; orderId: string; number: number; dueFils: number; payKind: 'payment' | 'prepayment' }
-  | { kind: 'debt'; customerId: string; orderId?: string; dueFils: number };
+  | { kind: 'debt'; customerId: string; orderId?: string; /** All he owes: the months it is for. */ months?: string[]; dueFils: number };
 
 /** A job still in the garage — its money is the job's payment, not income beside it. */
 const IN_GARAGE = new Set(['booked', 'intake', 'diagnostics', 'awaiting_approval', 'awaiting_parts', 'in_progress', 'quality_check', 'ready']);
@@ -435,7 +435,7 @@ export async function paysWhat(link: { orderId?: string; customerId?: string }):
   }
   if (!customerId) return null;
   const owes = (await loadDebtors()).find((d) => d.customer.id === customerId);
-  return owes && owes.totalFils > 0 ? { kind: 'debt', customerId, dueFils: owes.totalFils } : null;
+  return owes && owes.totalFils > 0 ? { kind: 'debt', customerId, months: owes.months.filter((m) => m.dueFils > 0).map((m) => m.month), dueFils: owes.totalFils } : null;
 }
 
 export type { Creditor, DebtJob, Debtor };

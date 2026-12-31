@@ -16,6 +16,7 @@ import { aiOn, askAi } from './ai';
 import { subscribeWaiting, waitingNow } from './customerWaiting';
 import { carName, customerOf, DAY_TABLES, itemOf, loadDay, vehicleOf, whoName, type Day } from './day';
 import { statusOf } from './flow';
+import { newLines } from '../domain/flow';
 import { tidyNews } from './news';
 import { bundleAmountDue } from './orders';
 import { getSettings } from './settings';
@@ -303,6 +304,9 @@ const STATUS: Partial<Record<StatusKind, string>> = {
 const day2 = (iso: string) => formatDate(dubaiDate(iso)).slice(0, 5);
 const money = (fils: number) => `${shortAed(fils)} AED`;
 
+/** The job has something new since the quote he is silent on (v1.154.1): a new quote is due, not a reminder of the old sum. */
+const newSince = (x: Task, day: Day): boolean => newLines(day.byOrder.get(x.orderId ?? '')?.items ?? []).length > 0;
+
 /** A thing as the AI is told of it: what it is and its times as they are (never «for 3 hours» — that would change every hour). */
 function factLine(x: Task, day: Day): string {
   const part = x.itemId ? itemOf(day, x) : undefined;
@@ -328,7 +332,7 @@ function factLine(x: Task, day: Day): string {
     case 'booked':
       return `booked to come ${day2(x.at)} ${dubaiTime(x.at)}${x.late ? ' — has not come' : ''}`;
     case 'answer':
-      return `the quote was sent ${day2(x.at)} ${dubaiTime(x.at)}, the customer has not answered`;
+      return `the quote was sent ${day2(x.at)} ${dubaiTime(x.at)}, the customer has not answered${newSince(x, day) ? '; new lines were added since — a new quote is to be sent, not a reminder of the old one' : ''}`;
     case 'collect':
       return `ready since ${day2(x.at)}, not picked up`;
     case 'returnBy':
@@ -404,7 +408,7 @@ export function ownWords(s: ZamStory, day: Day, t: TFunction, lang: Lang, now = 
     case 'booked':
       return { head: t(x.late ? 'zam.own.bookedLate' : 'zam.own.booked', { car, when: at(x.at) }), say: t(x.late ? 'zam.own.bookedLateSay' : 'zam.own.bookedSay', { who, when: at(x.at) }) + and };
     case 'answer':
-      return { head: whoName(c) ? t('zam.own.answer', { who }) : t('zam.own.answerCar', { car }), say: t('zam.own.answerSay', { car, when: at(x.at) }) + and };
+      return { head: whoName(c) ? t('zam.own.answer', { who }) : t('zam.own.answerCar', { car }), say: t(newSince(x, day) ? 'zam.own.answerNew' : 'zam.own.answerSay', { car, when: at(x.at) }) + and };
     case 'collect':
       return { head: t('zam.own.collect', { car }), say: t('zam.own.collectSay', { who, date: day2(x.at) }) + and };
     case 'returnBy':

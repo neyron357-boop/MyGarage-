@@ -110,10 +110,10 @@ function CarsPart({ card }: { card: CustomerCard }) {
 /** The visits before: what was done, when, which car, the sum and what is left of it. */
 function VisitsPart({ card, phone }: { card: CustomerCard; phone: boolean }) {
   const { t } = useTranslation();
-  const { c, now } = card;
+  const { c, now, last } = card;
   const company = c.type === 'company';
   // (nobody here — the last visit is the card on top)
-  const visits = now.length ? card.visits : card.visits.slice(1);
+  const visits = now.length ? card.visits : card.visits.filter((x) => x.b.order.id !== last?.b.order.id);
   const visitRows = useMoreRows(visits.length, c.id, 20);
   const [all, setAll] = useState('');
   const first = company && all !== c.id;

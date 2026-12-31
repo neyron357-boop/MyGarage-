@@ -1,5 +1,5 @@
 import { isFirstQuote, toldNow, unsaidIn } from '../../domain/wholeQuote';
-import { freeLine, isToSend, liveLines } from '../../domain/flow';
+import { freeLine, isToSend, liveLines, newLines, quoteToRemind } from '../../domain/flow';
 import { activeInvoice } from '../../domain/invoice';
 import { isAwaitingClient, itemAmounts } from '../../domain/items';
 import { formatAed } from '../../domain/money';
@@ -41,7 +41,8 @@ export function jobDocs(b: OrderBundle): JobDocs {
   const sent = (v: EstimateVersion, photos: string[]): SendRequest => ({ text: versionMessage(ctx, quoteAgain(v, b.items, b)), template: 'estimate', lang: v.language, orderId: oid, pdf: () => versionPdf(v.id), photos });
 
   let estimate: JobDocs['estimate'];
-  if (!inv && phase === 'price' && lines.length && !unpriced.length)
+  // (v1.154.1: with a quote waiting too, once there is something new, priced — as «Отправить» of the job; the old one went with its old sum)
+  if (!inv && (phase === 'price' || (phase === 'wait' && newLines(b.items).length > 0)) && lines.length && !unpriced.length)
     estimate = {
       fresh: true,
       make: async () => {
@@ -85,10 +86,9 @@ export function jobDocs(b: OrderBundle): JobDocs {
   return { estimate, qtyAsk: !!estimate?.fresh && live.some((i) => qtyShort(i)), invoice };
 }
 
-/** The quote's short reminder with its PDF (v0.99, audit С7) — the version he has not answered; none — nothing to remind of. */
+/** The quote's short reminder with its PDF (v0.99, audit С7) — the version he has not answered; none — nothing to remind of (`quoteToRemind`). */
 export function quoteReminderOf(b: OrderBundle): SendRequest | undefined {
-  const waiting = new Set(b.items.filter(isAwaitingClient).map((i) => i.lastVersionId));
-  const v = b.versions.filter((x) => waiting.has(x.id)).at(-1);
+  const v = quoteToRemind(b.items, b.versions);
   if (!v) return undefined;
   return {
     text: quoteReminder({ customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name }, quoteAgain(v, b.items)),

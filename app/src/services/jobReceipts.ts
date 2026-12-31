@@ -1,5 +1,6 @@
 import { db } from '../db/db';
-import { firstOf, jobOfCar } from '../domain/profit';
+import { firstOf } from '../domain/jobCopy';
+import { jobOfCar } from '../domain/profit';
 import { boughtRoles } from '../domain/shelf';
 import type { Order, ShelfRole } from '../domain/types';
 import { wholeTable } from './tableCache';

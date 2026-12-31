@@ -24,13 +24,15 @@ export function openJobOf(b: OrderBundle): OpenJob {
     const v = b.versions.find((x) => x.id === i.lastVersionId);
     if (v && (!since || v.sentAt < since)) since = v.sentAt;
   }
+  const status = statusOf(b);
   return {
     order: b.order,
     phase: phaseOf(b),
     items: b.items,
     waitingSince: since,
     hasPhone: !!(b.customer?.phone || b.customer?.whatsapp),
-    ...(statusOf(b).left ? { carLeft: true } : {}),
+    ...(status.left ? { carLeft: true } : {}),
+    ...(status.where === 'away' ? { carAway: true } : {}),
   };
 }
 

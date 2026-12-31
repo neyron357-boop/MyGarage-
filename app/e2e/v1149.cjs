@@ -140,8 +140,45 @@ const seed = async () => {
     await handOver(o.id);
     await db.orders.update(o.id, { createdAt: days(20 + k), arrivedAt: days(20 + k) });
   }
+  // v1.154.1. Rania: a quote with her, then a line more. Tariq: his car left with the original, the copy is paid. Yara: here two months ago,
+  // then booked and never came (put in the archive). Kamal: two jobs on credit in one month.
+  const rania = await who('Rania Demo', '+971500006109', { make: 'Kia', model: 'Rio' });
+  await line(rania, 'BRAKE SERVICE', 20000);
+  await sendVersion(rania.id, { via: 'whatsapp' });
+  const raniaLine = await line(rania, 'WHEEL BEARING', 0);
+  const paidOff = async (o) => {
+    await approveAll(o.id);
+    const inv = await quickInvoice(o.id);
+    await addPayment(o.id, { kind: 'payment', method: 'cash', amountFils: inv.totalFils });
+  };
+  const { duplicateJob } = await import('/src/services/jobCopy.ts');
+  const { archiveJob } = await import('/src/services/flow.ts');
+  const tariq = await who('Tariq Demo', '+971500006110', { make: 'Kia', model: 'Rio' });
+  await line(tariq, 'BRAKE SERVICE', 20000);
+  const copy = await duplicateJob(tariq.id);
+  await paidOff(tariq);
+  await handOver(tariq.id);
+  await paidOff(copy);
+  const yara = await who('Yara Demo', '+971500006111', { make: 'Kia', model: 'Rio' });
+  await line(yara, 'BRAKE SERVICE', 50000);
+  await paidOff(yara);
+  await handOver(yara.id);
+  await db.orders.update(yara.id, { createdAt: days(60), arrivedAt: days(60) });
+  const yv = await db.vehicles.get(yara.vehicleId);
+  const noShow = await job('Yara Demo', '+971500006111', { vehicleId: yv.id, customerId: yv.customerId, plate: yv.plate, make: 'Kia', model: 'Rio', complaint: 'Noise', arrivedNow: false, bookedFor: new Date().toISOString() });
+  await archiveJob(noShow.id, true);
+  const onCredit = async (o, sum) => {
+    await line(o, 'BRAKE SERVICE', sum);
+    await approveAll(o.id);
+    const inv = await quickInvoice(o.id);
+    await leaveOnDebt(o.id, { amountFils: inv.totalFils, dueDate: '2030-12-01', signature: new Blob(['sig'], { type: 'image/png' }) });
+  };
+  const kamal = await who('Kamal Demo', '+971500006112', { make: 'Kia', model: 'Rio' });
+  await onCredit(kamal, 70000);
+  const kamal2 = await job('Kamal Demo', '+971500006112', { make: 'Kia', model: 'Cerato' });
+  await onCredit(kamal2, 30000);
   const pick = (o) => ({ id: o.id, c: o.customerId, v: o.vehicleId });
-  return { omar: pick(omar), owing: owing.id, lina: pick(lina), lina2: lina2.id, lina3: lina3.id, adam: pick(adam), sara: pick(sara), hugo: pick(hugoFirst), nina: pick(nina), fatima: pick(fatima), fleet: pick(fleet), fleetCars: await db.vehicles.where('customerId').equals(fleet.customerId).count() };
+  return { rania: pick(rania), raniaLine: raniaLine.id, tariq: pick(tariq), copy: copy.id, yara: pick(yara), noShow: noShow.id, kamal: pick(kamal), kamal2: kamal2.id, omar: pick(omar), owing: owing.id, lina: pick(lina), lina2: lina2.id, lina3: lina3.id, adam: pick(adam), sara: pick(sara), hugo: pick(hugoFirst), nina: pick(nina), fatima: pick(fatima), fleet: pick(fleet), fleetCars: await db.vehicles.where('customerId').equals(fleet.customerId).count() };
 };
 
 async function screen(browser, S) {
@@ -386,6 +423,55 @@ async function screen(browser, S) {
     await wait(300);
     await shot('16-company-all', S.desk);
     check((await page.locator('[data-route^="/vehicles/"]:visible').count()) > 0, 'its cars are here');
+
+    // 8. v1.154.1: something new beside the quote she has — its price, then the new quote; never a reminder of the old sum.
+    await open(`#/customers/${s.rania.c}`);
+    check(await stepIs('price'), 'a new line without a price — the price, not «remind»', await step().getAttribute('data-next-step'));
+    await page.evaluate(async (id) => (await import('/src/db/db.ts')).db.items.update(id, { unitPriceFils: 30000 }), s.raniaLine);
+    check(await stepIs('toClient'), 'priced — the new quote, not a call for a «yes» to 210.00', await step().getAttribute('data-next-step'));
+    await wait(500);
+    await shot('17-new-line');
+    const stepSays = await text(step());
+    check(stepSays.includes('525.00') && !stepSays.includes(w.remind), 'with the whole sum', stepSays);
+    await press(step());
+    await words.waitFor();
+    check(await until(async () => page.url().includes(`/orders/${s.rania.id}`)), 'it is sent from the job');
+    const asks = await words.evaluate((e) => (e.matches('textarea') ? e : e.querySelector('textarea'))?.value ?? '');
+    check(/525\.00/.test(asks) && (await page.locator('[role="dialog"]:visible').count()) > 0, 'the whole quote to check', asks);
+    await wait(400);
+    await shot('18-new-quote');
+    await esc();
+
+    // 9. The car left with the original: he is not called to come for it — its copy is closed by the keys.
+    await open(`#/customers/${s.tariq.c}`);
+    check(await stepIs('handOver'), 'the car is gone — no «Позвать забрать»', await step().getAttribute('data-next-step'));
+    await wait(500);
+    await shot('19-copy-gone');
+    await press(step());
+    check(await until(async () => (await row('orders', s.copy)).stage === 'closed'), 'the copy is closed');
+
+    // 10. The last visit is one the car came for; the booking it never came for — a row that says so.
+    await open(`#/customers/${s.yara.c}`);
+    await page.locator('[data-customer-last]:visible').waitFor();
+    await wait(600);
+    await shot('20-last-visit');
+    check((await page.locator('[data-customer-last]:visible').getAttribute('data-customer-last')) === s.yara.id && (await text(page.locator('[data-customer-last]:visible'))).includes('525.00'), 'the last visit — the one two months ago');
+    check((await rows.count()) === 1 && (await page.locator(`[data-visit="${s.noShow}"] .cust-visit-state:visible`).count()) === 1, 'the booking — a row with its status', await rows.allInnerTexts());
+
+    // 11. «Принять»: the month's jobs stand picked; one taken off — the sum goes with it, and only the other is paid.
+    await open(`#/customers/${s.kamal.c}`);
+    await press(page.locator('[data-take-debt]:visible'));
+    await save.waitFor();
+    await wait(700);
+    const jobs = page.locator('[role="dialog"]:visible .choice-card:has([data-debt-job])');
+    const picked = () => page.locator('[role="dialog"]:visible .choice-card[data-active="true"]:has([data-debt-job])').count();
+    check((await text(save)).includes('1,050.00') && (await jobs.count()) === 2 && (await picked()) === 2, 'the whole month: 1,050.00, both its jobs picked', [await text(save), await jobs.count(), await picked()]);
+    await press(jobs.filter({ hasText: 'Cerato' }));
+    check(await until(async () => (await text(save)).includes('735.00')), 'one taken off — the sum goes with it', await text(save));
+    await shot('21-one-job');
+    await press(save);
+    check(await until(async () => (await pays(s.kamal.id)).includes(73500)), 'the one picked is paid', await pays(s.kamal.id));
+    check(!(await pays(s.kamal2)).length && (await until(async () => (await text(page.locator('[data-customer-owes]:visible'))).includes('315.00'))), 'the other is still owed', await pays(s.kamal2));
   } catch (e) {
     failed.push(`[${S.name}] ${e.message}`);
     say.push(`✗ [${S.name}] ${e.message}`);
@@ -396,10 +482,65 @@ async function screen(browser, S) {
   console.log(say.join('\n'));
 }
 
+/** v1.154.1: «Зам» of a quote silent for three days — a reminder; with something new in the job since — the job, where the new quote is sent. */
+async function zam(browser, S) {
+  const w = { ru: ['Напомнить клиенту', 'Открыть заказ', 'Отправьте новую смету'], en: ['Remind the customer', 'Open the job', 'Send a new quote'] }[S.lang];
+  const ctx = await browser.newContext({ viewport: { width: S.w, height: S.h }, deviceScaleFactor: 2, locale: 'ru-RU', timezoneId: 'Asia/Dubai', colorScheme: S.scheme, isMobile: !S.desk, hasTouch: !S.desk });
+  await ctx.addInitScript(([s, l]) => {
+    localStorage.setItem('mygarage.feedback', '0');
+    localStorage.setItem('mygarage.zamVoice', '0');
+    localStorage.setItem('mygarage.scheme', s);
+    localStorage.setItem('mygarage.lang', l);
+  }, [S.scheme, S.lang]);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(20000);
+  const check = (is, m, info) => {
+    console.log(`${is ? '✓' : '✗'} [${S.name} zam] ${m}${is || info === undefined ? '' : ` ${JSON.stringify(info)}`}`);
+    if (!is) failed.push(`[${S.name} zam] ${m}`);
+  };
+  try {
+    await page.goto(BASE + '#/');
+    await page.waitForTimeout(1500);
+    const id = await page.evaluate(async () => {
+      const { runAt } = await import('/src/domain/dates.ts');
+      const { checkIn } = await import('/src/services/orders.ts');
+      const { addItem, sendVersion } = await import('/src/services/estimate.ts');
+      const ago = (d) => new Date(Date.now() - d * 86400000).toISOString();
+      const o = await runAt(ago(3), () => checkIn({ plate: { emirate: 'DXB', code: 'K', number: '61990' }, make: 'Kia', model: 'Rio', name: 'Rania Demo', phone: '+971500006109', docLanguage: 'en', complaint: 'Noise', arrivedNow: true }));
+      await runAt(ago(3), async () => {
+        await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'BRAKE SERVICE', unitPriceFils: 20000, vatRateBp: 500 });
+        await sendVersion(o.id, { via: 'whatsapp' });
+      });
+      return o.id;
+    });
+    const main = page.locator('[data-zam-main]:visible').first();
+    const open = async () => {
+      await page.goto('about:blank');
+      await page.goto(BASE + '#/todo');
+      await main.waitFor();
+      await page.waitForTimeout(700);
+    };
+    await open();
+    check((await main.innerText()).includes(w[0]), 'silent — a reminder', await main.innerText());
+    await page.evaluate(async (o) => (await import('/src/services/estimate.ts')).addItem(o, { kind: 'labor', block: 'A', titleEn: 'WHEEL BEARING', unitPriceFils: 30000, vatRateBp: 500 }), id);
+    await open();
+    const said = (await page.locator('body').innerText()).replace(/\u00a0/g, ' ');
+    check((await main.innerText()).includes(w[1]) && said.includes(w[2]), 'something new since — the job, not a call for a «yes» to the old sum', [await main.innerText(), said.slice(0, 300)]);
+    await page.screenshot({ path: path.join(OUT, `${S.name}-22-zam.png`) });
+    await (S.desk ? main.click() : main.tap());
+    await page.waitForFunction((x) => location.hash.includes(`/orders/${x}`), id);
+    check(true, 'and it leads there');
+  } catch (e) {
+    check(false, e.message);
+  }
+  await ctx.close();
+}
+
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await launch();
   for (const S of SCREENS) await screen(browser, S);
+  for (const S of SCREENS.filter((x) => ['390ru', '390en', 'desk'].includes(x.name))) await zam(browser, S);
   await browser.close();
   console.log(failed.length ? `\nFAILED: ${failed.length}` : '\nall passed');
   process.exit(failed.length ? 1 : 0);

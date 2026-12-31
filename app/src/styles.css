@@ -238,6 +238,10 @@ a {
   background: var(--app-fill);
   color: var(--app-label-3);
 }
+/* A plain grey one that cannot be pressed looks so too (v1.154.1: «＋ Заказ» over a closed month stood as a live one). */
+.mantine-Button-root[data-variant='light']:is([data-disabled], :disabled) {
+  color: var(--app-label-3);
+}
 /* A filled button glows in its own colour and has a lit top edge (iOS 26 "prominent"): the thing to tap
    is the brightest thing on the screen. */
 .mantine-Button-root[data-variant='filled']:not([data-size^='compact']):not([data-disabled]):not(:disabled) {
@@ -3828,6 +3832,9 @@ html .job-tabs .scroll-tabs button[data-tint='green'][role='tab'] .count {
 }
 .screen-nav .nav-bar .mantine-Button-root[data-variant]:not([data-variant='filled']) {
   color: var(--mantine-color-text);
+}
+.screen-nav .nav-bar .mantine-Button-root[data-variant]:not([data-variant='filled']):is([data-disabled], :disabled) {
+  color: var(--app-label-3);
 }
 :root .screen-nav .nav-bar .mantine-Button-root:is([data-variant='filled'], :not([data-variant])) {
   background: var(--button-bg, var(--mantine-primary-color-filled));
@@ -7760,6 +7767,12 @@ html.desk .wa-pending {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+/* A term moves to the next line whole; wider than the line itself, it breaks at its space, not inside a word (v1.154.1, 320 px). */
+.debt-term {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: normal;
 }
 /* What is overdue, what is not yet, the buttons — under the name; a month's too (`.month-head`). */
 .debt-sum {

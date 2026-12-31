@@ -2,8 +2,9 @@ import { db } from '../db/db';
 import { customerLineOf, type CustomerLine } from '../domain/customerLine';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { groupDebts } from '../domain/debts';
+import { newLines, quoteToRemind } from '../domain/flow';
 import { activeInvoice, amendingInvoice, invoiceSince } from '../domain/invoice';
-import { isAwaitingClient } from '../domain/items';
+import { carCame } from '../domain/jobCopy';
 import type { JobStatus } from '../domain/jobStatus';
 import { chosenOnJob, nextStep, nowOrder, pricesMissing, READY_WORDS, type NextStep } from '../domain/nextStep';
 import { orderLocked } from '../domain/orderLock';
@@ -40,6 +41,8 @@ export interface CustomerCard {
   now: CardNow[];
   /** The rest, the latest first. */
   visits: CardJob[];
+  /** Of them the last one the car came for — on top while nobody is here (v1.154.1: a booking put in the archive stood there). */
+  last?: CardJob;
   line: CustomerLine;
   /** Every invoice they were given, those from before the app too. */
   invoicedFils: number;
@@ -67,7 +70,10 @@ export async function loadCustomerCard(id: string, now = nowIso()): Promise<Cust
   const isNow = (x: CardJob) => !!x.status.tab && !x.b.order.archivedAt;
   const here = nowOrder(all.filter(isNow));
   const visits = all.filter((x) => !isNow(x)).sort((a, b) => visitAt(b.b.order).localeCompare(visitAt(a.b.order)));
-  const [covers, told] = await Promise.all([visitCovers([...here, ...visits.slice(0, 1)].map((x) => x.b.order)), toldReady(here.filter((x) => phaseOf(x.b) === 'out').map((x) => x.b))]);
+  const last = visits.find((x) => carCame(x.b.order));
+  const away = (x: CardJob) => x.status.where !== 'here';
+  const [covers, told] = await Promise.all([visitCovers([...here, ...(last ? [last] : [])].map((x) => x.b.order)), toldReady(here.filter((x) => phaseOf(x.b) === 'out' && !away(x)).map((x) => x.b))]);
+  const covered = (x: CardJob): CardJob => ({ ...x, cover: covers.get(x.b.order.id) });
   const reach = !!(c.whatsapp || c.phone);
   return {
     c,
@@ -75,7 +81,6 @@ export async function loadCustomerCard(id: string, now = nowIso()): Promise<Cust
     now: here.map((x) => {
       const { order, items, invoices, versions } = x.b;
       const unpriced = pricesMissing(items);
-      const waiting = items.filter(isAwaitingClient);
       const step = nextStep({
         phase: phaseOf(x.b),
         unpriced,
@@ -83,13 +88,16 @@ export async function loadCustomerCard(id: string, now = nowIso()): Promise<Cust
         locked: orderLocked(order),
         amending: !!amendingInvoice(invoices),
         reach,
-        quote: versions.some((v) => waiting.some((i) => i.lastVersionId === v.id)),
+        fresh: newLines(items).length,
+        quote: !!quoteToRemind(items, versions),
         invoiced: !!activeInvoice(invoices),
         told: told.has(order.id),
+        away: away(x),
       });
       return { ...x, step, unpriced, cover: covers.get(order.id) };
     }),
-    visits: visits.map((x) => ({ ...x, cover: covers.get(x.b.order.id) })),
+    visits: visits.map(covered),
+    ...(last ? { last: covered(last) } : {}),
     line: customerLineOf(debtor, [], dubaiDate(now)),
     invoicedFils: bundles.reduce((a, b) => a + (activeInvoice(b.invoices)?.totalFils ?? 0), 0) + before.reduce((a, h) => a + h.totalFils, 0),
   };

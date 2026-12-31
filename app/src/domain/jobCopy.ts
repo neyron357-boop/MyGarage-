@@ -103,25 +103,40 @@ export function lineCopy(i: OrderItem, to: { orderId: string; id: string; at: st
   return copy;
 }
 
-/** A job and its copy (or two copies of one job) — one visit of the car: not each other's «earlier visit». */
-export function sameVisit(a: Pick<Order, 'id' | 'copyOf'>, b: Pick<Order, 'id' | 'copyOf'>): boolean {
-  return a.copyOf?.id === b.id || b.copyOf?.id === a.id || (!!a.copyOf && a.copyOf.id === b.copyOf?.id);
+/** The job a copy was made from, through copies of copies; itself — when it is none. */
+export function firstOf(order: Pick<Order, 'id' | 'copyOf'>, orders: ReadonlyMap<string, Pick<Order, 'id' | 'copyOf'>>): string {
+  let o = order;
+  for (let i = 0; i < 20 && o.copyOf; i++) {
+    const from = orders.get(o.copyOf.id);
+    if (!from) return o.copyOf.id;
+    o = from;
+  }
+  return o.id;
 }
 
-type VisitOf = Pick<Order, 'id' | 'copyOf' | 'stage' | 'arrivedAt' | 'createdAt'>;
+type VisitOf = Pick<Order, 'id' | 'copyOf' | 'stage' | 'arrivedAt' | 'createdAt'> & Partial<Pick<Order, 'boardTab'>>;
+
+/** The car came for this job: not one cancelled, not a booking or a request it never came for (put in the archive, v1.154.1). */
+export const carCame = (o: Pick<Order, 'stage'> & Partial<Pick<Order, 'boardTab'>>): boolean =>
+  o.stage === 'delivered' || o.stage === 'closed' || (o.stage !== 'cancelled' && o.stage !== 'booked' && o.boardTab !== 'request');
+
+/** One visit is a job and its copies, copies of copies too (v1.154.1: A → B → C was two visits): the same first job up the chain. */
+const visitOf = (all: VisitOf[], order: Pick<VisitOf, 'id' | 'copyOf'>) => {
+  const byId = new Map<string, Pick<VisitOf, 'id' | 'copyOf'>>([...all, order].map((o) => [o.id, o]));
+  return (o: Pick<VisitOf, 'id' | 'copyOf'>) => firstOf(o, byId);
+};
 
 /**
- * The car's jobs of its visits before this one (the day the car came — v0.88; not a copy of this visit, not cancelled, not only
- * booked). v1.148: one rule for the last visit's line, what was declined then, and how many there were.
+ * The car's jobs of its visits before this one (the day the car came — v0.88; not a copy of this visit, not one the car did not come
+ * for). v1.148: one rule for the last visit's line, what was declined then, and how many there were.
  */
 export function earlierVisits<O extends VisitOf>(all: O[], order: Pick<VisitOf, 'id' | 'copyOf' | 'arrivedAt' | 'createdAt'>): O[] {
   const day = order.arrivedAt ?? order.createdAt;
-  return all.filter((o) => o.id !== order.id && !sameVisit(o, order) && o.stage !== 'cancelled' && o.stage !== 'booked' && (o.arrivedAt ?? o.createdAt) <= day);
+  const visit = visitOf(all, order);
+  return all.filter((o) => visit(o) !== visit(order) && carCame(o) && (o.arrivedAt ?? o.createdAt) <= day);
 }
 
 /** How many times the car was here before this visit: a job and its copies — once. */
 export function visitsBefore(all: VisitOf[], order: Pick<VisitOf, 'id' | 'copyOf' | 'arrivedAt' | 'createdAt'>): number {
-  const counted: VisitOf[] = [];
-  for (const o of earlierVisits(all, order)) if (!counted.some((c) => sameVisit(c, o))) counted.push(o);
-  return counted.length;
+  return new Set(earlierVisits(all, order).map(visitOf(all, order))).size;
 }

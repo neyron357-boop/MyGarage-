@@ -73,6 +73,23 @@ export function workMonths(lines: OwedLine[], payments: AccountPayment[], open: 
   return [...by.values()].sort((a, b) => a.month.localeCompare(b.month));
 }
 
+/**
+ * The months of the row (v1.154.1): those with works and the one going now — in its first days it has no works yet, and a job of today had
+ * nowhere to go. Nothing at all — none.
+ */
+export function monthsWithNow(months: WorkMonth[], today: string, customer?: Pick<Customer, 'lockedMonths'>): WorkMonth[] {
+  const month = today.slice(0, 7);
+  if (!months.length || months.some((m) => m.month === month)) return months;
+  return [...months, { month, works: [], totalFils: 0, leftFils: 0, open: 0, locked: monthLocked(customer, month) }].sort((a, b) => a.month.localeCompare(b.month));
+}
+
+/** The month open: the one asked for, else the newest with works — closed already, the one going now (a job goes into the month open). */
+export function monthOpen(months: WorkMonth[], want: string | null, today: string): WorkMonth | undefined {
+  const last = months.filter((m) => m.works.length).at(-1);
+  const now = months.find((m) => m.month === today.slice(0, 7));
+  return months.find((m) => m.month === want) ?? (last?.locked && now && !now.locked ? now : last);
+}
+
 /** The day a missed job of this month is typed in on: today in this month, else its last day (not after today). */
 export function dayIn(month: Month, today: string): string {
   if (today.startsWith(month)) return today;

@@ -4,7 +4,7 @@ import { liveLines, type Phase } from '../domain/flow';
 import { itemAmounts } from '../domain/items';
 import { formatPlate } from '../domain/plates';
 import type { Customer, HistoryInvoice, Order, Vehicle } from '../domain/types';
-import { workMonths, type OpenWork, type WorkMonth } from '../domain/workMonths';
+import { monthsWithNow, workMonths, type OpenWork, type WorkMonth } from '../domain/workMonths';
 import { groupDebts, type Debtor } from '../domain/debts';
 import { customerAccount } from './account';
 import { loadDebtJobs, loadHistoryDebts } from './debts';
@@ -58,7 +58,7 @@ export async function loadWorkMonths(customerId: string): Promise<WorkMonthsView
       label: v ? [[v.make, v.model].filter(Boolean).join(' '), formatPlate(v.plate, 'en')].filter(Boolean).join(' · ') : undefined,
     };
   });
-  const months = workMonths(account.lines, account.payments, works, account.customer);
+  const months = monthsWithNow(workMonths(account.lines, account.payments, works, account.customer), dubaiDate(), account.customer);
   return {
     customer: account.customer,
     months,

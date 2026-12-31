@@ -678,7 +678,8 @@ describe('what money in for a car or a customer pays (the audit of 30/11, Д1)',
     const { a, customerId } = await twoDebts();
     expect(customerId).toBe(here.customerId);
     expect(await paysWhat({ orderId: a.id, customerId })).toMatchObject({ kind: 'debt', customerId, orderId: a.id, dueFils: 60_000 });
-    expect(await paysWhat({ customerId })).toMatchObject({ kind: 'debt', customerId, dueFils: 100_000 });
+    // (all he owes — with the months it is for: they stand picked, and the sum goes with them, v1.154.1)
+    expect(await paysWhat({ customerId })).toMatchObject({ kind: 'debt', customerId, dueFils: 100_000, months: (await loadDebtors()).find((d) => d.customer.id === customerId)!.months.map((m) => m.month) });
     // its paid job picked, the customer owing on others: a debt payment
     expect(await paysWhat({ orderId: here.id, customerId })).toMatchObject({ kind: 'debt', customerId, dueFils: 100_000 });
   });

@@ -53,6 +53,19 @@ export function liveLines(items: OrderItem[]): OrderItem[] {
   return live.some(billable) ? live : [];
 }
 
+/** The lines the customer has not been told of: those that go with the next quote (the discount goes with any). */
+export const newLines = (items: OrderItem[]): OrderItem[] => liveLines(items).filter((i) => billable(i) && isToSend(i));
+
+/**
+ * The quote he can be reminded of (v1.154.1): the last one with lines that wait for his answer — none while the job has something new, or
+ * a line priced anew: the reminder asks for a «yes» to the old sum (v1.152 on the job; the customer's card and «Зам» ask here too).
+ */
+export function quoteToRemind<V extends { id: string }>(items: OrderItem[], versions: V[]): V | undefined {
+  if (newLines(items).length) return undefined;
+  const waiting = new Set(items.filter(isAwaitingClient).map((i) => i.lastVersionId));
+  return versions.filter((v) => waiting.has(v.id)).at(-1);
+}
+
 /** The lines a job's screen lists (v0.88): those that count, and the unconfirmed ones among them, in their order. */
 export function jobLines(items: OrderItem[]): OrderItem[] {
   return items.filter((i) => i.approvalState === 'draft' || i.approvalState === 'pending' || i.approvalState === 'approved');

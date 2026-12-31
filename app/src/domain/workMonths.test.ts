@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AccountPayment, OwedLine } from './account';
 import { jobMonth, lockedMonthOf, monthLocked, withMonthLock } from './monthLock';
 import type { Invoice, Order } from './types';
-import { dayIn, lockAsk, workMonths } from './workMonths';
+import { dayIn, lockAsk, monthOpen, monthsWithNow, workMonths } from './workMonths';
 
 const line = (key: string, date: string, totalFils: number, number?: string): OwedLine => ({ key, owner: 'c', date, at: `${date}T10:00:00.000`, totalFils, number });
 const pay = (date: string, parts: [string, number][]): AccountPayment => ({ id: `p${date}${parts.length}`, source: 'income', owner: 'c', date, at: `${date}T12:00:00.000`, amountFils: parts.reduce((a, [, f]) => a + f, 0), method: 'cash', parts: parts.map(([key, amountFils]) => ({ key, amountFils })), debt: true });
@@ -34,6 +34,30 @@ describe('a customer’s works by month (v0.69)', () => {
     expect(dayIn('2026-11', '2026-11-23')).toBe('2026-11-23');
     expect(dayIn('2026-02', '2026-11-23')).toBe('2026-02-28');
     expect(dayIn('2026-06', '2026-11-23')).toBe('2026-06-30');
+  });
+});
+
+describe('the first days of a month (v1.154.1)', () => {
+  const today = '2027-01-05';
+  const was = (lockedMonths?: string[]) => workMonths([line('a', '2026-11-02', 1), line('b', '2026-12-02', 1)], [], [], { lockedMonths });
+  const row = (lockedMonths?: string[]) => monthsWithNow(was(lockedMonths), today, { lockedMonths });
+  it('the month going now is in the row with no works yet: a job of today has where to go', () => {
+    expect(row().map((m) => [m.month, m.works.length])).toEqual([['2026-11', 1], ['2026-12', 1], ['2027-01', 0]]);
+    expect(dayIn('2027-01', today)).toBe(today);
+  });
+  it('once there is a work in it — not twice; no works at all — no row', () => {
+    const with1 = workMonths([line('a', '2027-01-02', 1)], [], []);
+    expect(monthsWithNow(with1, today)).toBe(with1);
+    expect(monthsWithNow([], today)).toEqual([]);
+  });
+  it('open: the one asked for, else the newest with works; that one closed — the one going now', () => {
+    expect(monthOpen(row(), null, today)?.month).toBe('2026-12');
+    expect(monthOpen(row(), '2026-11', today)?.month).toBe('2026-11');
+    expect(monthOpen(row(['2026-12']), null, today)?.month).toBe('2027-01');
+    expect(monthOpen(row(['2026-12']), '2026-12', today)?.month).toBe('2026-12');
+    // both closed — the works
+    expect(monthOpen(row(['2026-12', '2027-01']), null, today)?.month).toBe('2026-12');
+    expect(monthOpen([], null, today)).toBeUndefined();
   });
 });
 

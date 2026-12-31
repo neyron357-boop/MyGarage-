@@ -1,6 +1,7 @@
 import { dubaiDate, inRange } from './dates';
 import { liveLines } from './flow';
-import { firstOf, goneJob, heirsOf, jobOfCar, jobProfit, movedCosts, type CostCategories, type MovedCosts } from './profit';
+import { firstOf } from './jobCopy';
+import { goneJob, heirsOf, jobOfCar, jobProfit, movedCosts, type CostCategories, type MovedCosts } from './profit';
 import type { CashClosing, Expense, Income, Invoice, Order, OrderItem, Payment } from './types';
 
 /*

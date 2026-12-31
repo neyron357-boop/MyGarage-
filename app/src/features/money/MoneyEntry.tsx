@@ -830,7 +830,8 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
       setAmount((a) => a ?? p.dueFils);
       if (p.kind === 'debt') {
         setIncomeCat('debt');
-        setDebt({ customerId: p.customerId, orderId: p.orderId });
+        // (what the sum is for is picked with it — v1.154.1: one job taken off, and the sum goes with it; a sum typed before — as it was)
+        setDebt({ customerId: p.customerId, orderId: p.orderId, ...(amount ? {} : { months: p.months }) });
       }
     });
     return () => {

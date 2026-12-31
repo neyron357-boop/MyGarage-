@@ -319,6 +319,22 @@ async function screen(browser, S) {
       check(!/\d/.test(await page.locator('[data-car-row="history"]').last().textContent()), 'a first visit: no number of visits');
       await wait(500);
       await shot('14-act-black-suv');
+      // v1.154.1: a copy of a copy of it is this very visit still — no number on any of them.
+      const copies = await page.evaluate(async (id) => {
+        const { duplicateJob } = await import('/src/services/jobCopy.ts');
+        const second = await duplicateJob(id);
+        return [id, second.id, (await duplicateJob(second.id)).id];
+      }, act.id);
+      const numbers = [];
+      for (const id of copies) {
+        await page.goto(BASE + '#/orders/' + id);
+        await openJobTab(page, 'car');
+        const history = page.locator('.screen[data-role="top"] [data-car-row="history"]');
+        await history.waitFor();
+        await wait(900);
+        numbers.push(await history.textContent());
+      }
+      check(numbers.length === 3 && numbers.every((x) => !/\d/.test(x)), 'three invoices of one visit: no number of visits on any', numbers);
       // No picture (not kept, no canvas): the drawn car, the marks as they are.
       await page.route('**/bodies/*.webp', (r) => r.abort());
       const plain = await make(page, S.w + '3', { type: 'pickup', car: { color: 'Red' } });

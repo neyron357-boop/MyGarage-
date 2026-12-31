@@ -92,6 +92,8 @@ export interface OpenJob {
   waitingSince?: string;
   /** v1.139: a copy whose car left with its original — nothing to collect. */
   carLeft?: boolean;
+  /** v1.154.1: no car of it here — that, or «Машины нет» said by hand: nobody is waited for to collect it. */
+  carAway?: boolean;
 }
 
 export interface PastJob {
@@ -269,7 +271,7 @@ export function todayTasks(input: TodayInput): Task[] {
     }
     // Ready and not collected for a day — a car still here (v1.54, the status audit З8: a car gone, its invoice changed by a credit
     // note and paid, came back as «Готова · ждёт»).
-    if ((j.phase === 'out' || j.phase === 'pay') && o.stage !== 'delivered' && !j.carLeft && since(o.stageChangedAt) >= input.alertHours)
+    if ((j.phase === 'out' || j.phase === 'pay') && o.stage !== 'delivered' && !j.carLeft && !j.carAway && since(o.stageChangedAt) >= input.alertHours)
       tasks.push({ ...base, kind: 'collect', key: `collect:${o.id}`, at: o.stageChangedAt, late: since(o.stageChangedAt) >= input.alertHours * 3 });
   }
 

@@ -2,6 +2,7 @@ import { dubaiDate, shiftDay } from './dates';
 import { liveLines } from './flow';
 import { activeInvoice } from './invoice';
 import { itemAmounts, itemCostPaid } from './items';
+import { firstOf } from './jobCopy';
 import { shelfCost } from './shelf';
 import type { Expense, ExpenseCategory, Invoice, Order, OrderItem, ShelfRole } from './types';
 
@@ -287,17 +288,6 @@ export function movedCosts(group: (CostInput & { id: string })[]): Map<string, M
 export function heirsOf(group: { id: string; invoiced: boolean; gone: boolean }[]): Map<string, string> {
   const heir = group.find((g) => g.invoiced) ?? group.find((g) => !g.gone);
   return new Map(heir ? group.flatMap((g) => (g.gone && !g.invoiced ? [[g.id, heir.id] as const] : [])) : []);
-}
-
-/** The job a copy was made from, through copies of copies; itself — when it is none. */
-export function firstOf(order: Pick<Order, 'id' | 'copyOf'>, orders: ReadonlyMap<string, Pick<Order, 'id' | 'copyOf'>>): string {
-  let o = order;
-  for (let i = 0; i < 20 && o.copyOf; i++) {
-    const from = orders.get(o.copyOf.id);
-    if (!from) return o.copyOf.id;
-    o = from;
-  }
-  return o.id;
 }
 
 /** No invoice will come for it: closed, refused, off the board. */

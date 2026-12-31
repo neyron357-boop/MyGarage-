@@ -1,5 +1,5 @@
 import { quoteOut } from './autopilot';
-import { isToSend, liveLines, unpriced, type Phase } from './flow';
+import { newLines, unpriced, type Phase } from './flow';
 import type { JobStatus } from './jobStatus';
 import type { Order, OrderItem } from './types';
 
@@ -40,12 +40,22 @@ export interface NextFacts {
   amending?: boolean;
   /** The customer can be written to. */
   reach: boolean;
-  /** There is a quote he has not answered, to remind him of. */
+  /** Lines he has not been told of (`newLines`): while a quote waits for his answer they come first (v1.154.1). */
+  fresh?: number;
+  /** There is a quote he has not answered, to remind him of (`quoteToRemind`). */
   quote?: boolean;
   /** An invoice is out (a car that goes back refused has none). */
   invoiced?: boolean;
   /** He was told the car is ready since that invoice. */
   told?: boolean;
+  /** The car is not here: it left with the original of this copy, or it is said by hand — nobody is called to come for it (v1.154.1). */
+  away?: boolean;
+}
+
+/** Lines to tell him of: their prices, then the quote. */
+function toTell(f: NextFacts): NextStep {
+  if (f.chosenThere || f.locked) return 'open';
+  return f.unpriced ? 'price' : 'toClient';
 }
 
 export function nextStep(f: NextFacts): NextStep | undefined {
@@ -55,10 +65,9 @@ export function nextStep(f: NextFacts): NextStep | undefined {
     case 'look':
       return f.locked ? 'open' : 'add';
     case 'price':
-      if (f.chosenThere || f.locked) return 'open';
-      if (f.unpriced) return 'price';
-      return f.amending ? 'finish' : 'toClient';
+      return toTell(f) === 'toClient' && f.amending ? 'finish' : toTell(f);
     case 'wait':
+      if (f.fresh) return toTell(f);
       return f.reach && f.quote ? 'remind' : 'open';
     case 'work':
       return 'finish';
@@ -66,14 +75,14 @@ export function nextStep(f: NextFacts): NextStep | undefined {
     case 'debt':
       return 'pay';
     case 'out':
-      return f.invoiced && f.reach && !f.told ? 'collect' : 'handOver';
+      return f.invoiced && f.reach && !f.told && !f.away ? 'collect' : 'handOver';
     default:
       return undefined;
   }
 }
 
 /** The lines whose price stops the quote — as the job counts them. */
-export const pricesMissing = (items: OrderItem[]): number => liveLines(items).filter((i) => i.kind !== 'discount' && isToSend(i) && unpriced(i)).length;
+export const pricesMissing = (items: OrderItem[]): number => newLines(items).filter(unpriced).length;
 export const chosenOnJob = (order: Order, items: OrderItem[]): boolean => quoteOut(order, items);
 
 /** What was sent to him that said «ready» (the message log's names, services/messages.ts). */

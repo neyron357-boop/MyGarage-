@@ -363,11 +363,141 @@ async function screen(browser, S) {
   console.log(say.join('\n'));
 }
 
+/**
+ * v1.154.1: the first days of a month — it has no works yet and stands in the row, so a job of today has where to go; the month before closed —
+ * it is the one open. And the term of a debtor on a narrow phone in Russian: never cut inside a word.
+ */
+async function newMonth(browser, S) {
+  const tag = `${S.name}${S.lang} 05/01`;
+  const check = (is, m, info) => {
+    console.log(`${is ? '✓' : '✗'} [${tag}] ${m}${is || info === undefined ? '' : ` ${JSON.stringify(info)}`}`);
+    if (!is) failed.push(`[${tag}] ${m}`);
+  };
+  const ctx = await browser.newContext({ viewport: { width: S.w, height: S.h }, deviceScaleFactor: 2, locale: 'ru-RU', colorScheme: S.scheme, isMobile: !S.desk, hasTouch: !S.desk });
+  await ctx.addInitScript(([s, l]) => {
+    const Real = Date;
+    const off = Real.UTC(2027, 0, 5, 8) - Real.now();
+    window.Date = class extends Real {
+      constructor(...a) {
+        if (a.length) super(...a);
+        else super(Real.now() + off);
+      }
+      static now() {
+        return Real.now() + off;
+      }
+    };
+    localStorage.setItem('mygarage.feedback', '0');
+    localStorage.setItem('mygarage.scheme', s);
+    localStorage.setItem('mygarage.lang', l);
+  }, [S.scheme, S.lang]);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(15000);
+  page.on('pageerror', (e) => check(false, `error: ${e.message}`));
+  const press = (loc) => (S.desk ? loc.click() : loc.tap());
+  const wait = (ms) => page.waitForTimeout(ms);
+  const shot = (n) => page.screenshot({ path: path.join(OUT, `${S.name}${S.lang}-${n}.png`) });
+  const front = (sel) => page.locator(S.desk ? sel : `.screen[data-role="top"] ${sel}`);
+  try {
+    await page.goto(BASE + '#/money');
+    await page.locator('[data-tab="book"]:visible').first().waitFor({ timeout: 60000 });
+    const firm = await page.evaluate(async () => {
+      const { db } = await import('/src/db/db.ts');
+      const { runAt } = await import('/src/domain/dates.ts');
+      const { issueInvoice, createDebt } = await import('/src/services/money.ts');
+      const { createCustomer, createVehicle } = await import('/src/services/customers.ts');
+      const { createOrder, loadOrderBundle, bundleAmountDue } = await import('/src/services/orders.ts');
+      const { addItem } = await import('/src/services/estimate.ts');
+      const { approveAll } = await import('/src/services/flow.ts');
+      const { demoSignature } = await import('/src/services/demoPhotos.ts');
+      const signature = await demoSignature(5);
+      let n = 40100;
+      const owe = async (c, day, fils, due) => {
+        const v = await createVehicle(c.id, { plate: { emirate: 'DXB', code: 'H', number: String(++n) }, make: 'Toyota', model: 'Hiace' });
+        await runAt(new Date(`${day}T10:00:00+04:00`).toISOString(), async () => {
+          const o = await createOrder({ customerId: c.id, vehicleId: v.id, complaint: 'Test', arrivedNow: true });
+          await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Suspension repair', unitPriceFils: fils });
+          await approveAll(o.id);
+          await issueInvoice(o.id, 'tax_invoice', { day });
+          if (due) await createDebt(o.id, bundleAmountDue(await loadOrderBundle(o.id)), due, signature);
+          const left = new Date(`${day}T18:00:00+04:00`).toISOString();
+          await db.orders.update(o.id, { stage: 'delivered', stageChangedAt: left, deliveredAt: left, outcome: 'completed' });
+        });
+      };
+      const who = (name, more) => createCustomer({ name, phone: '', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual', ...more });
+      const a = await who('Dispatcher', { type: 'company', companyName: 'Sample Couriers LLC' });
+      await owe(a, '2026-11-10', 80000);
+      await owe(a, '2026-12-12', 150000);
+      await owe(await who('Daniel Costa'), '2026-11-10', 150000, '2026-11-24');
+      await owe(await who('Nora Sample'), '2026-08-10', 1250000, '2026-08-24');
+      return a.id;
+    });
+    // The terms: every word of them whole, on one line of its own or with the rest.
+    await page.evaluate(() => { location.hash = '#/money?tab=debts'; });
+    await front('.debt-card').first().waitFor();
+    await wait(900);
+    await shot('17-terms');
+    const terms = await page.evaluate(() => [...document.querySelectorAll('.debt-list [data-debt-term]')].filter((e) => e.offsetParent).map((e) => {
+      const node = e.firstChild;
+      const torn = [...node.data.matchAll(/[^ ]+/g)].filter((m) => {
+        const r = document.createRange();
+        r.setStart(node, m.index);
+        r.setEnd(node, m.index + m[0].length);
+        return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size > 1;
+      });
+      const box = e.closest('.debt-under').getBoundingClientRect();
+      return { says: node.data, torn: torn.map((m) => m[0]), out: e.getBoundingClientRect().right > box.right + 1 };
+    }));
+    check(terms.length === 3 && terms.some((x) => /134/.test(x.says)) && terms.every((x) => !x.torn.length && !x.out), 'the terms are not cut inside a word', terms);
+
+    const add = front('[data-months-add]');
+    const months = async (query = '') => {
+      await page.evaluate((h) => { location.hash = h; }, `#/money/months?who=${firm}${query}`);
+      await front('[data-month-panel]').waitFor();
+      await wait(700);
+    };
+    const chips = () => front('[data-work-month]').evaluateAll((l) => l.map((x) => x.dataset.workMonth));
+    const shown = () => front('[data-month-panel]').getAttribute('data-month-panel');
+    await months();
+    check((await chips()).join() === '2026-11,2026-12,2027-01' && (await shown()) === '2026-12', 'the month going now is in the row; open — the newest with works', [await chips(), await shown()]);
+    check((await add.getAttribute('data-route')).includes('day=2026-12-31'), 'December open — into December');
+    await press(front('[data-work-month="2027-01"]'));
+    await front('[data-month-panel="2027-01"]').waitFor();
+    await wait(600);
+    await shot('18-empty-month');
+    check((await add.getAttribute('data-route')).includes('day=2027-01-05') && !(await add.isDisabled()), 'January picked — a job of today', await add.getAttribute('data-route'));
+    check((await front('[data-month-panel]').locator('.list-row').count()) === 0 && (await front('[data-debt-pay]').count()) === 0, 'nothing in it, nothing to pay');
+
+    // December closed: the row opens at the month going now; December itself takes no job, and its button looks so.
+    const looks = () => add.evaluate((e) => getComputedStyle(e).color);
+    const alive = await looks();
+    await page.evaluate(async (id) => (await import('/src/services/monthLock.ts')).setMonthLocked(id, '2026-12', true), firm);
+    await page.evaluate(() => { location.hash = '#/money?tab=debts'; });
+    await wait(700);
+    await months();
+    check((await shown()) === '2027-01' && !(await add.isDisabled()), 'December closed — a job of today in one tap', await shown());
+    await press(front('[data-work-month="2026-12"]'));
+    await front('[data-month-panel="2026-12"]').waitFor();
+    await wait(500);
+    await shot('19-closed-month');
+    check((await add.isDisabled()) && (await looks()) !== alive, 'December — no job into it, and the button looks so', [alive, await looks()]);
+    await press(front('[data-work-month="2027-01"]'));
+    await wait(500);
+    await press(add);
+    await page.waitForFunction(() => location.hash.includes('/orders/new'));
+    check(page.url().includes('day=2027-01-05'), 'the new job is of today', page.url());
+  } catch (e) {
+    await shot('error-05-01').catch(() => undefined);
+    check(false, `stopped: ${e.message.split('\n').slice(0, 3).join(' ')}`);
+  }
+  await ctx.close();
+}
+
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await launch();
   try {
     for (const S of SCREENS) await screen(browser, S);
+    for (const S of SCREENS) await newMonth(browser, S.name === '320' ? { ...S, lang: 'ru' } : S);
   } finally {
     await browser.close();
   }

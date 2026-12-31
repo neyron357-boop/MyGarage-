@@ -100,6 +100,9 @@ function NowCard({ x, busy, onStep }: { x: CardNow; busy: boolean; onStep: (x: C
   );
 }
 
+/** The visit is over: nothing to say of its status. */
+const isGone = (x: CardJob): boolean => x.status.kind === 'closed' || x.status.kind === 'owes';
+
 /** Nobody of theirs is here: the last visit in its place. */
 function LastCard({ x }: { x: CardJob }) {
   const navigate = useNavigate();
@@ -117,6 +120,12 @@ function LastCard({ x }: { x: CardJob }) {
           <What b={x.b} number={`№${order.number}`} />
           <span className="cust-now-day tnum">{formatDate(visitAt(order))}</span>
         </span>
+        {/* (one taken off the board before it closed says where it stands, as its row does) */}
+        {!isGone(x) && (
+          <span className="cust-now-line">
+            <StatusTag status={x.status} />
+          </span>
+        )}
       </UnstyledButton>
     </div>
   );
@@ -159,7 +168,6 @@ export function VisitRow({ x, plates, number }: { x: CardJob; /** The cars are t
   const navigate = useNavigate();
   const { order, vehicle: v } = x.b;
   const to = `/orders/${order.id}`;
-  const gone = x.status.kind === 'closed' || x.status.kind === 'owes';
   const driver = order.driver ? order.driver.name || formatPhone(order.driver.phone) : '';
   return (
     <ListRow
@@ -172,7 +180,7 @@ export function VisitRow({ x, plates, number }: { x: CardJob; /** The cars are t
         <span className="cust-visit-sub" data-visit={order.id}>
           {[number ? `№${order.number}` : '', formatDate(visitAt(order)), plates && v.plate?.number ? '' : v.model || v.make, driver].filter(Boolean).join(' · ')}
           {plates && v.plate?.number && <PlateText plate={v.plate} size="xs" />}
-          {!gone && <span className="cust-visit-state">{statusWords(t, x.status)}</span>}
+          {!isGone(x) && <span className="cust-visit-state">{statusWords(t, x.status)}</span>}
           {order.warrantyOfOrderId && (
             <Badge color="grape" size="sm">
               {t('flags.warranty')}
@@ -190,7 +198,7 @@ export function CustomerTop({ card }: { card: CustomerCard }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
-  const { c, cars, now, visits, line } = card;
+  const { c, cars, now, last, line } = card;
   const { run, busy } = useAction({ exclusive: true });
   const [send, setSend] = useState<SendRequest | null>(null);
   const [payFor, setPayFor] = useState<string | null>(null);
@@ -238,7 +246,8 @@ export function CustomerTop({ card }: { card: CustomerCard }) {
   const newJob = live.length === 1 ? `/orders/new?vehicleId=${live[0].id}` : `/orders/new?customerId=${c.id}`;
   const [first, ...rest] = now;
   const others = all || rest.length <= OTHERS + 1 ? rest : rest.slice(0, OTHERS);
-  // One month owed — its sum is in the sheet already, as a month taken in «Нам должны»; several — how much is asked.
+  // One month owed — its sum is in the sheet already and the month picked, as one taken in «Нам должны»: a job taken off it, and the sum
+  // goes with it (v1.154.1: the sum alone stayed the whole debt's when one job was picked). Several — how much is asked.
   const oneMonth = line.months.length === 1;
   const owes = line.owesFils > 0 && (
     <div className="surface cust-owes" data-customer-owes>
@@ -250,7 +259,7 @@ export function CustomerTop({ card }: { card: CustomerCard }) {
           {[monthsWord(line.months, lang, t), line.lateDays > 0 ? t('debt.lateDays', { n: line.lateDays }) : ''].filter(Boolean).join(' · ')}
         </span>
       </span>
-      <Button variant="default" className="cust-take" onClick={() => setDebt({ debt: { customerId: c.id }, amountFils: oneMonth ? line.owesFils : undefined })} data-take-debt>
+      <Button variant="default" className="cust-take" onClick={() => setDebt({ debt: { customerId: c.id, ...(oneMonth ? { months: line.months } : {}) }, amountFils: oneMonth ? line.owesFils : undefined })} data-take-debt>
         {t('customer.take')}
       </Button>
     </div>
@@ -295,7 +304,7 @@ export function CustomerTop({ card }: { card: CustomerCard }) {
       )}
       {/* Nobody here: what he owes and his last visit come first. */}
       {!first && owes}
-      {!first && visits[0] && <LastCard x={visits[0]} />}
+      {!first && last && <LastCard x={last} />}
       <ContactTiles phone={c.phone} whatsapp={c.whatsapp} telegram={c.telegram}>
         <button type="button" className="contact-tile" data-route={newJob} onClick={() => navigate(newJob)} data-new-job>
           <IconPlus size={24} stroke={1.8} aria-hidden />

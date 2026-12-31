@@ -3882,6 +3882,7 @@ export const en: typeof ru = {
       answer: '{{who}} is silent about the quote',
       answerCar: '{{car}}: no answer to the quote',
       answerSay: '{{car}}: the quote went {{when}}. Remind the customer.',
+      answerNew: '{{car}}: the quote went {{when}}, the job has something new since. Send a new quote.',
       collect: '{{car}} is ready, not picked up',
       collectSay: 'Standing here since {{date}}. Remind {{who}}.',
       returnBy: 'Return the part: {{part}}',

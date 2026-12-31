@@ -1,6 +1,7 @@
 import { db } from '../db/db';
 import { liveLines } from '../domain/flow';
-import { costCategories, firstOf, goneJob, heirsOf, jobOfCar, movedCosts, type CostCategories, type MovedCosts } from '../domain/profit';
+import { firstOf } from '../domain/jobCopy';
+import { costCategories, goneJob, heirsOf, jobOfCar, movedCosts, type CostCategories, type MovedCosts } from '../domain/profit';
 import { roundFils } from '../domain/money';
 import type { Expense, ShelfRole } from '../domain/types';
 import { boughtForJob } from './jobReceipts';

@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { formatDate } from '../../domain/dates';
-import { keepTogether, NBSP } from '../../domain/nbsp';
+import { keepNumbers, keepTogether, NBSP } from '../../domain/nbsp';
 import type { Plate } from '../../domain/types';
 import { ListRow, Money, PlateText } from '../../ui/components';
 
@@ -14,18 +14,19 @@ import { ListRow, Money, PlateText } from '../../ui/components';
  * the term in words, the sum with it, the buttons under it, a work in one short row: one look and one meaning of red in both places.
  */
 
-/** «просрочен 46 дн.» red, «до 15/01», «без срока»: never broken inside («46 д / н.»). */
+/** «просрочен 46 дн.» red, «до 15/01», «без срока»: one piece (`.debt-term`), and where a line is too narrow for it (320) the days go under the
+    word whole — «просрочен / 46 дн.», never «46 д / н.». */
 export function TermWords({ due, lateDays, none = true }: { due?: string; lateDays: number; /** With no day agreed — said, or nothing. */ none?: boolean }) {
   const { t } = useTranslation();
   if (!lateDays && !due && !none) return null;
   return (
-    <Text span inherit c={lateDays ? 'red' : undefined} data-debt-term={lateDays ? 'late' : due ? 'due' : 'none'}>
-      {termText(t, due, lateDays)}
+    <Text span inherit className="debt-term" c={lateDays ? 'red' : undefined} data-debt-term={lateDays ? 'late' : due ? 'due' : 'none'}>
+      {keepNumbers(termWords(t, due, lateDays))}
     </Text>
   );
 }
-export const termText = (t: TFunction, due: string | undefined, lateDays: number): string =>
-  keepTogether(lateDays ? t('debt.lateDays', { n: lateDays }) : due ? t('debt.until', { date: formatDate(due).slice(0, 5) }) : t('debt.noTerm'));
+const termWords = (t: TFunction, due: string | undefined, lateDays: number): string => (lateDays ? t('debt.lateDays', { n: lateDays }) : due ? t('debt.until', { date: formatDate(due).slice(0, 5) }) : t('debt.noTerm'));
+export const termText = (t: TFunction, due: string | undefined, lateDays: number): string => keepTogether(termWords(t, due, lateDays));
 
 /** The parts of a quiet line, «·» between them: a part never breaks inside, a line never ends with «·». */
 export function Dots({ parts }: { parts: ReactNode[] }) {

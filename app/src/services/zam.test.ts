@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { addDays, dubaiDate, nowIso, shiftDay } from '../domain/dates';
+import { addDays, dubaiDate, nowIso, runAt, shiftDay } from '../domain/dates';
 import { WORTH } from '../domain/zam';
 import { tFor } from '../i18n';
 import { setAiTransport } from './ai';
@@ -12,6 +12,7 @@ import { makePlan } from './notify';
 import { checkIn } from './orders';
 import { addReminder } from './reminders';
 import { ensureSeed } from './seed';
+import { quoteReminderOf } from '../features/job/jobDocs';
 import { askWords, digestOf, factsOf, markTold, ownWords, peopleOf, refreshZam, resetZam, untold, upNext, wordsOf, zamNow } from './zam';
 
 /*
@@ -139,6 +140,27 @@ describe('v1.82: its words', () => {
       const w = ownWords(s, day, tFor(lang), lang);
       expect(`${w.head} ${w.say}`).not.toMatch(/zam\.|undefined|\{\{/);
     }
+  });
+  it('v1.154.1: silent on a quote, and the job has something new since — a new quote is due, not a reminder of the old sum', async () => {
+    const o = await job();
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'BRAKE PADS', qty: 1, unitPriceFils: 10000 });
+    await runAt(at(-72 * 60), () => sendVersion(o.id, { via: 'whatsapp' }));
+    const said = async () => {
+      await refreshZam();
+      const day = zamNow().day!;
+      const s = zamNow().stories.find((x) => x.orderId === o.id)!;
+      return { words: ownWords(s, day, tFor('en'), 'en').say, facts: factsOf(s, day), ask: quoteReminderOf(day.byOrder.get(o.id)!) };
+    };
+    const before = await said();
+    expect(before.words).toMatch(/Remind the customer/);
+    expect(before.facts).not.toMatch(/new quote/);
+    expect(before.ask?.text).toMatch(/105\.00/);
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'BRAKE DISCS', qty: 1, unitPriceFils: 20000 });
+    const after = await said();
+    expect(after.words).toMatch(/Send a new quote/);
+    expect(after.words).not.toMatch(/Remind/);
+    expect(after.facts).toMatch(/a new quote is to be sent/);
+    expect(after.ask).toBeUndefined();
   });
 });
 

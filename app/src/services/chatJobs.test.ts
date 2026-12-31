@@ -116,6 +116,22 @@ describe('jobDocs (v0.80)', () => {
     expect(jobDocs((await loadOrderBundle(o.id))!).qtyAsk).toBe(true);
   });
 
+  it('v1.154.1: something new, priced, beside the estimate he has — the new one goes, the whole job; no price yet — the old one, named so', async () => {
+    const c = await customer();
+    const o = await job(c.id, '11111');
+    await priced(o.id);
+    await sendVersion(o.id, { via: 'whatsapp' });
+    const discs = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Rear brake discs', qty: 2, unitPriceFils: 0, vatRateBp: 500 });
+    expect(jobDocs((await loadOrderBundle(o.id))!).estimate).toMatchObject({ fresh: false, again: { number: 1 } });
+    await db.items.update(discs.id, { unitPriceFils: 10_000 });
+    const d = jobDocs((await loadOrderBundle(o.id))!);
+    expect(d.estimate?.fresh).toBe(true);
+    const req = await d.estimate!.make();
+    expect(req.text).toMatch(/682[.,]50/);
+    await req.onConfirm!();
+    expect(await db.versions.where('orderId').equals(o.id).count()).toBe(2);
+  });
+
   it('the estimate waiting for the answer goes again as it was; the invoice once it is out', async () => {
     const c = await customer();
     const o = await job(c.id, '11111');
