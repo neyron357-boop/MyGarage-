@@ -99,8 +99,9 @@ async function launch() {
 
     // Ф5 — the cash box
     await go('/money?tab=cash', 2000);
-    const cash = await page.locator('.kv-rows').first().innerText();
-    check(/Остаток при закрытии \d{2}\/\d{2}|Начальный остаток/.test(cash) && !/После закрытия/.test(cash), `Ф5: «${cash.split('\n')[0]}»`);
+    // (v1.153: the box asks in its card)
+    const cash = await page.locator('[data-cash-ask]:visible').first().innerText();
+    check(/В ящике столько\?|закрыт/.test(cash) && !/После закрытия/.test(cash), `Ф5: «${cash.split('\n')[0]}»`);
     await shot('03-cash');
 
     // Ф7 — the Money Tracker

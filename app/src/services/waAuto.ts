@@ -23,6 +23,7 @@ import { owedNames, sellerName } from './lenders';
 import { bundleAmountDue, loadOrderBundle } from './orders';
 import { getSettings, saveSettings } from './settings';
 import { buyStands, keepSentOwnerAsks } from './buyOk';
+import { keepSentOwnerChecks } from './ownerCheck';
 import { keepSentBuys } from './supplierOrder';
 import { keepSentStills } from './shopAnswers';
 import { keepSentToday } from './todayBatch';
@@ -248,6 +249,7 @@ export async function writeSentMarks(items: OutItem[]): Promise<void> {
   await rememberSent(items);
   await keepSentBuys(items);
   await keepSentOwnerAsks(items);
+  await keepSentOwnerChecks(items);
   await keepSentStills(items);
   await keepSentToday(items);
 }

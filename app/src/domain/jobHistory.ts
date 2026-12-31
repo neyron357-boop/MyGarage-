@@ -131,6 +131,7 @@ export type HistoryWhat =
   // v1.111 (№128): the purchase confirmed — the customer's screenshot, the owner asked, his yes, that taken back
   | 'buyClient'
   | 'buyAsked'
+  | 'ownerShown'
   | 'buyOk'
   | 'buyOkOff'
   // v1.113: an old price asked again of a shop; what a shop answered (the price holds, when it comes, how many days to return it)
@@ -359,6 +360,10 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
         one('hold', { word: str(p.reason) ?? 'off' });
         break;
       // v1.111 (№128): the customer → the owner → the shop (domain/buyOk.ts)
+      // v1.153 (№20): the job shown to the owner to check — with the profit he saw
+      case 'owner_shown':
+        one('ownerShown', { fils: num(p.profitFils), via: str(p.via) });
+        break;
       case 'buy_asked':
       case 'buy_ok': {
         const n = Array.isArray(p.lines) ? p.lines.length : undefined;

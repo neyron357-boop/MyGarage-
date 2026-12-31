@@ -1,4 +1,4 @@
-import { db } from '../db/db';
+import { db, uid } from '../db/db';
 import { formatDate, nowIso } from '../domain/dates';
 import { liveLines } from '../domain/flow';
 import { formatAed } from '../domain/money';
@@ -14,7 +14,9 @@ import { coverOf } from './cover';
 import type { PdfFile } from './documents';
 import { loadJobSpending } from './jobSpending';
 import { cardUrl, forgetMediaUrl } from './media';
-import { loadOrderBundle, type OrderBundle } from './orders';
+import { loadOrderBundle, logEvent, type OrderBundle } from './orders';
+import { forgetAsks, askToSend, waAsks } from './waConfirm';
+import { blobBase64, type OutItem, type OwnerShownNote } from './waOutbox';
 import { chatOfPhone, waCan, waPicture } from './whatsapp';
 import { expenseCatName } from '../domain/expenseCats';
 import { shelfCost } from '../domain/shelf';
@@ -156,6 +158,15 @@ export async function ownerCheckFile(orderId: string, appLang: Lang): Promise<Ow
   return { pdf: { blob, filename: `${name} - ${w('file')}.pdf` }, check, text: ownerText(check, { number: b.order.number, car, plate }, lang), lang };
 }
 
+const NAMED = 5;
+/** v1.153: the lines whose cost is not entered, by name — without it the profit over them reads as true. */
+function noCostWords(c: OwnerCheck, t: ReturnType<typeof tFor>): string {
+  const names = c.gaps.filter((g) => g.what !== 'price').map((g) => g.name);
+  if (!names.length) return '';
+  const said = names.length > NAMED ? `${names.slice(0, NAMED - 1).join(', ')} ${t('jobHistory.more', { n: names.length - NAMED + 1 })}` : names.join(', ');
+  return t(c.tooHigh && c.buy.gross ? 'ownerCheck.msg.noCostHigh' : 'ownerCheck.msg.noCost', { names: said });
+}
+
 /**
  * The short message with it (v0.82: «чаще это с просьбой спросить владельца, сколько ставить за оплату труда»): the car,
  * the customer's total and what the parts cost, the profit — and, when the job has no labour charge priced, the question.
@@ -170,8 +181,35 @@ export function ownerText(c: OwnerCheck, job: { number: number; car: string; pla
     c.buy.gross ? t('ownerCheck.msg.spent', { sum: money(c.buy.net), vat: money(c.buy.vat), total: money(c.buy.gross) }) : '',
     // v1.62: the profit with its VAT too.
     c.buy.gross ? (c.vat.due ? t('ownerCheck.msg.profitVat', { sum: money(c.profit.net), vat: money(c.vat.due), total: money(c.profit.net + c.vat.due) }) : t('ownerCheck.msg.profit', { sum: money(c.profit.net) })) : '',
+    noCostWords(c, t),
     c.askLabour ? `\n${t('ownerCheck.msg.labour')}` : `\n${t('ownerCheck.msg.check')}`,
   ]
     .filter(Boolean)
     .join('\n');
+}
+
+/** What of the job the owner is shown (v1.153): on the job's «История» once it went. */
+const shownNote = (orderId: string, c: OwnerCheck): OwnerShownNote => ({ orderId, id: uid(), saleFils: c.sale.net, buyFils: c.buy.net, profitFils: c.profit.net });
+
+/**
+ * To the owner's chat through «Проверить и отправить» (v1.153): the PDF with the words as its caption — put right there. The job's own
+ * one still waiting there gives its place to this one, newer.
+ */
+export async function askOwnerCheck(b: Pick<OrderBundle, 'order'>, file: OwnerCheckFile, to: { chat: string; name: string }): Promise<void> {
+  const note = shownNote(b.order.id, file.check);
+  const part = { data: await blobBase64(file.pdf.blob), name: file.pdf.filename, mime: 'application/pdf', doc: true, caption: file.text, remake: { kind: 'owner' as const, id: b.order.id } };
+  forgetAsks(waAsks().filter((a) => a.item.ownerCheck?.orderId === b.order.id).map((a) => a.id));
+  askToSend([{ key: `ownercheck:${b.order.id}:${note.id.slice(0, 8)}`, chat: to.chat, title: `№${b.order.number} · ${to.name}`, parts: [part], ownerCheck: note }]);
+}
+
+/** Shown to the owner: it really went to his chat (`writeSentMarks`), or was given to the phone's share sheet. */
+async function keepShown({ orderId, ...said }: OwnerShownNote, via?: 'share'): Promise<void> {
+  if (!(await db.orders.get(orderId))) return;
+  // (the same «sent» heard twice, on two devices — one record)
+  if ((await db.events.where('orderId').equals(orderId).toArray()).some((e) => e.type === 'owner_shown' && e.payload?.id === said.id)) return;
+  await logEvent(orderId, 'owner_shown', { ...said, ...(via ? { via } : {}) });
+}
+export const keepSharedOwnerCheck = (orderId: string, c: OwnerCheck) => keepShown(shownNote(orderId, c), 'share');
+export async function keepSentOwnerChecks(items: OutItem[]): Promise<void> {
+  for (const it of items) if (it.ownerCheck) await keepShown(it.ownerCheck);
 }

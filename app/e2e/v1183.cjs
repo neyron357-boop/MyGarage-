@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
  * - Д5: no category picked by itself — «Записать» says what is missing;
  * - Д6: a supplier's category — «Итого с VAT · в т. ч. VAT …», off by a tap;
  * - Д11 / Ж1: a sheet with a sum typed asks before it closes (Escape, a tap beside it);
- * - Д12: «Приход / расход» of the cash box — nothing picked, «Внести · 500.00 AED», «Отменить»;
+ * - Д12: «Внести / изъять» of the cash box — nothing picked, «Внести · 500.00 AED», «Отменить»;
  * - Д4: «Мы должны» — no sum by itself, «Наличные · …» on the button, the sheet closes, «Отменить».
  * Screenshots — test-results/v1183/.
  *
@@ -113,7 +113,7 @@ const count = (page, table) => page.evaluate(async (t) => (await (await import('
       // Д12 — the cash box
       await page.goto(BASE + '#/money?tab=cash');
       await page.reload();
-      const move = top('button').filter({ hasText: 'Приход / расход' }).first();
+      const move = top('[data-cash-move]').first();
       await move.waitFor({ timeout: 20000 });
       await tap(move);
       await sheet().waitFor();

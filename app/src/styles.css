@@ -3331,6 +3331,107 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   border-top: 0.5px solid var(--app-hairline);
 }
 
+/* ---------- «Касса»: the box asks — «В ящике столько?» (v1.153, №25) ---------- */
+.cash-ask {
+  position: relative;
+  padding: 18px 20px 20px;
+}
+/* The same card over «Отчёт дня» (CloseDaySheet): the sheet is its ground. */
+.cash-over > .cash-ask {
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.cash-corner {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: flex;
+  gap: 6px;
+}
+.cash-ask-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+/* (its words beside the signs in the corner, not under them) */
+.cash-corner + .cash-ask-head {
+  padding-right: 100px;
+}
+.cash-ask[data-cash-ask='closed'] .cash-ask-head {
+  padding-right: 50px;
+}
+.cash-ask-ok {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 15px;
+  background: var(--mantine-color-green-light);
+  color: var(--mantine-color-green-7);
+}
+.cash-ask-sum {
+  margin: 4px 0;
+  font-size: clamp(32px, 11.4vw, 44px);
+  line-height: 1.15;
+}
+html.desk .cash-ask-sum {
+  font-size: 40px;
+}
+.cash-ask-of {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 16px;
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+}
+.cash-ask-made {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+}
+.cash-ask-of [data-cash-diff] {
+  font-weight: 650;
+  color: var(--mantine-color-orange-7);
+}
+.cash-ask-of [data-cash-diff='short'] {
+  color: var(--cash-danger);
+}
+.cash-ask-why {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+/* Side by side; words that do not fit (a narrow phone, English) — one under another, never cut. */
+.cash-ask-go {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cash-ask-go > .mantine-Button-root {
+  --button-padding-x: 14px !important;
+  flex: 1 1 auto;
+  padding-inline: 14px;
+}
+/* The sum typed stands where the sum asked about stood: no box round it, the same size and place. */
+html .cash-ask .cash-ask-sum .money-big .mantine-Input-input {
+  height: 1.15em;
+  min-height: 1.15em;
+  padding-inline: 0 !important;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  text-align: left;
+  font-size: clamp(16px, calc(100cqi / (var(--amount-chars, 10) * 0.6)), clamp(32px, 11.4vw, 44px)) !important;
+}
+
 /* ---------- Tips (iOS TipKit) ---------- */
 .tip {
   padding: 14px 16px 0;
@@ -10212,7 +10313,50 @@ button.day-check {
 .owner-video-bar[data-slow] > i {
   transition: transform 45s cubic-bezier(0.2, 0.6, 0.3, 1);
 }
-/* The owner's check: its four figures. */
+/* «Владельцу на проверку» (v1.153, №20): one figure — the profit without VAT, its part, what it is made of. */
+.owner-one-label {
+  font-size: 15px;
+  color: var(--app-label-2);
+}
+.owner-one-sum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 12px;
+  font-size: clamp(32px, 11.4vw, 44px);
+  line-height: 1.15;
+  color: var(--mantine-color-green-7);
+}
+html.desk .owner-one-sum {
+  font-size: 40px;
+}
+.owner-one-sum[data-tone='bad'] {
+  color: var(--mantine-color-red-7);
+}
+.owner-one-part {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.owner-one-of {
+  font-size: 16px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+}
+.owner-one-of > span {
+  white-space: nowrap;
+}
+.owner-one-lacks {
+  color: var(--mantine-color-orange-7);
+}
+.owner-one-more {
+  width: 100%;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+/* The figures of a report (the day's, an old debt's paper), two in a row. */
 .owner-figures {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -10241,10 +10385,6 @@ button.day-check {
 .owner-figure-vat {
   font-size: 13px;
   color: var(--app-label-2);
-}
-.owner-figure-gross {
-  font-size: 13px;
-  font-weight: 600;
 }
 .owner-figure[data-tone='good'] .owner-figure-value {
   color: var(--mantine-color-green-7);

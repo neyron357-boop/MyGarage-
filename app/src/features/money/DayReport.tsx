@@ -321,15 +321,15 @@ function Remarks({ list, open, onOpen, onFix }: { list: DayCheck[]; open: boolea
   );
 }
 
-/** «Отчёт дня» — a button that opens the sheet: in «Учёт» as its «Приход»/«Расход»; in «Касса» (`plain`) as the buttons beside it. */
-export function DayReportButton({ plain }: { plain?: boolean }) {
+/** «Отчёт дня» — a button that opens the sheet: in «Учёт», as its «Приход»/«Расход». */
+export function DayReportButton() {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button
-        size={plain ? undefined : 'md'}
-        color={plain ? undefined : 'gray'}
+        size="md"
+        color="gray"
         variant="light"
         fullWidth
         leftSection={<IconReportMoney size={19} />}

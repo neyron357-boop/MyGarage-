@@ -1,64 +1,45 @@
-import { ActionIcon, Box, Button, Group, Modal, Skeleton, Stack, Text, Textarea } from '@mantine/core';
-import { IconBrandWhatsapp, IconFileTypePdf, IconSend, IconShare } from '@tabler/icons-react';
-import { useEffect, useRef, useState } from 'react';
+import { ActionIcon, Button, Group, Modal, Skeleton, Stack, Text } from '@mantine/core';
+import { IconAlertTriangle, IconBrandWhatsapp, IconFileTypePdf, IconSend, IconShare } from '@tabler/icons-react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { profitShare, type OwnerGap } from '../../domain/ownerCheck';
 import { waAutoOf, type WaTarget } from '../../domain/waAuto';
-import type { Expense, Lang } from '../../domain/types';
 import { openPdf } from '../../services/documents';
-import { formatAed } from '../../domain/money';
 import type { OrderBundle } from '../../services/orders';
-import { ownerCheckFile, type OwnerCheckFile } from '../../services/ownerCheck';
+import { askOwnerCheck, keepSharedOwnerCheck, ownerCheckFile, type OwnerCheckFile } from '../../services/ownerCheck';
 import { saveWaAuto } from '../../services/waAuto';
-import { sendWaFile, waReady } from '../../services/whatsapp';
-import { Money } from '../../ui/components';
+import { waReady } from '../../services/whatsapp';
+import { ListRow, Money } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang } from '../../ui/hooks';
 import { downloadFile } from '../../ui/share';
 import { useWaSel } from '../../ui/waSel';
 import { ChatPicker } from '../whatsapp/ChatPicker';
 
+/** How many of the lines that make the profit untrue stand by name; the rest — behind «Ещё N». */
+const SHOWN = 3;
+
 /**
- * The job for the owner to check (v0.29 a picture; v0.82 — the owner's note 24/11: «отправку владельцу для подтверждения
- * на PDF и более качественно и понятно… поставщика — в отдельную вкладку… распиши таксы… готовое короткое сообщение со
- * просьбой, сколько ставить за оплату труда»): the PDF (services/ownerCheck.ts: every line bought and sold for with its VAT,
- * the taxes laid out, the profit with VAT and without, the sellers on a page of their own with their WhatsApp pictures),
- * its four figures here, and the message with it — ready, asking what to charge for the labour when the job has none
- * priced, changed here if wanted. One tap — the PDF with the message to the owner's chat (picked here the first time); the
- * share sheet and the PDF itself beside it.
+ * The job for the owner to check (v0.82; v1.153, the owner 31/12: «Номер 20 вариант 1» — «Одна цифра»): the profit without VAT, large, and
+ * its part of what the customer pays; under it what it is made of. A line that makes it untrue — bought, its cost not entered; no price —
+ * stands by its name, a tap leads to its price. «Отправить» — the PDF with the message to the owner's chat (picked here the first time)
+ * through «Проверить и отправить», where the words are put right; the PDF and the share sheet — signs beside it. With VAT it is all in
+ * the PDF and in the message.
  */
-export function OwnerCheckSheet({
-  b,
-  opened,
-  onClose,
-}: {
-  b: OrderBundle;
-  /** (v0.82: read by the PDF itself.) */
-  expenses?: Expense[];
-  partsCategoryId?: string;
-  docLang?: Lang;
-  opened: boolean;
-  onClose: () => void;
-}) {
+export function OwnerCheckSheet({ b, opened, onClose, onLine }: { b: OrderBundle; opened: boolean; onClose: () => void; /** The line's price; none — the job is locked or done, the lines are only named. */ onLine?: (itemId: string) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const [made, setMade] = useState<OwnerCheckFile>();
-  const [text, setText] = useState('');
-  // Changed by hand: a PDF made again (the job changed meanwhile) keeps those words.
-  const edited = useRef(false);
   const ready = useWaSel(waReady);
   const owner = waAutoOf(b.settings.waAuto).boss.to;
   const [picking, setPicking] = useState(false);
+  const [all, setAll] = useState(false);
   const { run, busy } = useAction({ exclusive: true });
   useEffect(() => {
     if (!opened) return;
     let alive = true;
     setMade(undefined);
-    edited.current = false;
-    void ownerCheckFile(b.order.id, lang).then((m) => {
-      if (!alive) return;
-      setMade(m);
-      setText((cur) => (edited.current ? cur : m.text));
-    });
+    void ownerCheckFile(b.order.id, lang).then((m) => alive && setMade(m));
     return () => {
       alive = false;
     };
@@ -67,11 +48,11 @@ export function OwnerCheckSheet({
   const file = made ? new File([made.pdf.blob], made.pdf.filename, { type: 'application/pdf' }) : undefined;
   const toOwner = (to: WaTarget) =>
     run(async () => {
-      if (!file) return;
-      await sendWaFile(to.chat, file, { name: file.name, caption: text.trim(), doc: true });
-      haptic('success');
+      if (!made) return;
+      await askOwnerCheck(b, made, to);
+      haptic('light');
       onClose();
-    }, 'ownerCheck.sent');
+    });
   // The owner's chat picked here: the boss of the automation from now on — its reports stay as they were set.
   const pickOwner = (to: WaTarget) => {
     void saveWaAuto('boss', b.settings.waAuto?.boss?.on === undefined ? { to, on: false } : { to });
@@ -79,82 +60,93 @@ export function OwnerCheckSheet({
   };
   // The share sheet: the PDF and the words together (the phone's own WhatsApp); a PC — the PDF saved.
   const share = () => {
-    if (!file) return;
-    const data = { files: [file], text: text.trim() };
+    if (!file || !made) return;
+    const data = { files: [file], text: made.text };
     if (typeof navigator.canShare === 'function' && navigator.canShare(data))
-      void navigator.share(data).catch((e: unknown) => (e as Error)?.name !== 'AbortError' && downloadFile(file));
+      void navigator.share(data).then(
+        () => keepSharedOwnerCheck(b.order.id, made.check),
+        (e: unknown) => (e as Error)?.name !== 'AbortError' && downloadFile(file),
+      );
     else downloadFile(file);
   };
   const c = made?.check;
+  const part = c && profitShare(c);
+  const gaps = c ? (all || c.gaps.length <= SHOWN ? c.gaps : c.gaps.slice(0, SHOWN)) : [];
+  const lacks = (g: OwnerGap) => t(`ownerCheck.gap.${g.what === 'cost' && c?.tooHigh ? 'costHigh' : g.what}`);
   return (
     <Modal opened={opened} onClose={onClose} title={t('ownerCheck.title')} classNames={{ content: 'sheet-grouped' }}>
       <Stack gap="md">
         {c ? (
-          <div className="owner-figures" data-owner-check>
-            {/* v1.56.9: without VAT, its VAT quietly under it */}
-            <Figure label={t('ownerCheck.toClient')} fils={c.sale.net} vat={c.sale.vat} gross={c.sale.gross} />
-            <Figure label={t('ownerCheck.spent')} fils={c.buy.net} vat={c.buy.vat} gross={c.buy.gross} />
-            <Figure label={t('ownerCheck.profitNet')} fils={c.profit.net} tone={c.profit.net >= 0 ? 'good' : 'bad'} vat={c.vat.due || undefined} gross={c.vat.due ? c.profit.net + c.vat.due : undefined} />
-            <Figure label={t('ownerCheck.vatDue')} fils={c.vat.due} />
+          <div className="owner-one" data-owner-check>
+            <div className="owner-one-label">{t('ownerCheck.profitNet')}</div>
+            <div className="owner-one-sum" data-tone={c.profit.net >= 0 ? 'good' : 'bad'}>
+              <Money fils={c.profit.net} display bare />
+              {part !== undefined && (
+                <span className="owner-one-part" data-owner-share>
+                  {part}&nbsp;%
+                </span>
+              )}
+            </div>
+            <div className="owner-one-of">
+              <span>
+                <Money fils={c.sale.net} fw={400} bare /> {t('ownerCheck.ofClient')}
+              </span>{' '}
+              <span>
+                − <Money fils={c.buy.net} fw={400} bare /> {t('ownerCheck.ofSpent')}
+              </span>
+            </div>
           </div>
         ) : (
-          <Skeleton height={132} radius="lg" />
+          <Skeleton height={104} radius="lg" />
         )}
-        {c && (c.unpriced > 0 || c.noCost > 0) && (
-          <Text size="sm" c="orange.7">
-            {[c.unpriced ? t('ownerCheck.unpriced', { n: c.unpriced }) : '', c.noCost ? t('ownerCheck.noCostN', { n: c.noCost }) : ''].filter(Boolean).join(' · ')}
-          </Text>
+        {gaps.length > 0 && (
+          <div className="ios-group" data-owner-gaps>
+            {gaps.map((g) => (
+              <div key={g.itemId} data-owner-gap={g.what}>
+                <ListRow
+                  left={<IconAlertTriangle size={22} color="var(--mantine-color-orange-7)" />}
+                  title={g.name}
+                  subtitle={<span className="owner-one-lacks">{lacks(g)}</span>}
+                  chevron={!!onLine}
+                  onClick={onLine && (() => onLine(g.itemId))}
+                />
+              </div>
+            ))}
+            {c && c.gaps.length > gaps.length && (
+              <button type="button" className="owner-one-more" onClick={() => setAll(true)} data-owner-gaps-more>
+                {t('ownerCheck.moreGaps', { n: c.gaps.length - gaps.length })}
+              </button>
+            )}
+          </div>
         )}
-        <Textarea aria-label={t('ownerCheck.message')} label={t('ownerCheck.message')} autosize minRows={4} maxRows={9} value={text} onChange={(e) => ((edited.current = true), setText(e.currentTarget.value))} disabled={!made} data-owner-text />
-        <Button variant="light" leftSection={<IconFileTypePdf size={18} />} disabled={!made} onClick={() => made && void openPdf(made.pdf)} data-owner-pdf>
-          {t('ownerCheck.openPdf')}
-        </Button>
-        {ready ? (
-          <Stack gap={4}>
-            <Group gap={10} wrap="nowrap">
+        <Stack gap={4}>
+          <Group gap={10} wrap="nowrap">
+            {ready ? (
               <Button size="lg" color="green" style={{ flex: 1 }} leftSection={<IconBrandWhatsapp size={22} />} loading={busy} disabled={!file} onClick={() => (owner ? void toOwner(owner) : setPicking(true))} data-owner-wa>
-                {t('ownerCheck.toOwner')}
+                {t('ownerCheck.send')}
               </Button>
-              <ActionIcon size={50} radius="xl" variant="default" aria-label={t('ownerCheck.share')} disabled={!file} onClick={share}>
+            ) : (
+              <Button size="lg" style={{ flex: 1 }} leftSection={<IconSend size={20} />} disabled={!file} onClick={share} data-owner-send>
+                {t('ownerCheck.send')}
+              </Button>
+            )}
+            <ActionIcon size={50} radius="xl" variant="default" aria-label={t('ownerCheck.openPdf')} title={t('ownerCheck.openPdf')} disabled={!made} onClick={() => made && void openPdf(made.pdf)} data-owner-pdf>
+              <IconFileTypePdf size={22} />
+            </ActionIcon>
+            {ready && (
+              <ActionIcon size={50} radius="xl" variant="default" aria-label={t('ownerCheck.share')} title={t('ownerCheck.share')} disabled={!file} onClick={share} data-owner-share-sheet>
                 <IconShare size={22} />
               </ActionIcon>
-            </Group>
-            {owner && (
-              <Text size="xs" c="dimmed" ta="center" className="dt-clip">
-                {owner.name}
-              </Text>
             )}
-          </Stack>
-        ) : (
-          <Button size="lg" fullWidth leftSection={<IconSend size={20} />} disabled={!file} onClick={share}>
-            {t('ownerCheck.send')}
-          </Button>
-        )}
+          </Group>
+          {ready && owner && (
+            <Text size="xs" c="dimmed" ta="center" className="dt-clip">
+              {owner.name}
+            </Text>
+          )}
+        </Stack>
       </Stack>
       {ready && <ChatPicker opened={picking} onClose={() => setPicking(false)} onPick={pickOwner} kind="person" title={t('ownerCheck.pickOwner')} confirmLabel={t('wa.pickThis')} />}
     </Modal>
-  );
-}
-
-function Figure({ label, fils, tone, vat, gross }: { label: string; fils: number; tone?: 'good' | 'bad'; vat?: number; gross?: number }) {
-  const { t } = useTranslation();
-  const lang = useLang();
-  return (
-    <Box className="owner-figure" data-tone={tone}>
-      <span className="owner-figure-label">{label}</span>
-      <span className="owner-figure-value">
-        <Money fils={fils} />
-      </span>
-      {vat ? (
-        <span className="owner-figure-vat" data-plus-vat>
-          {t('ownerCheck.plusVat', { v: formatAed(vat, lang, false) })}
-        </span>
-      ) : null}
-      {vat && gross !== undefined ? (
-        <span className="owner-figure-gross" data-with-vat>
-          {t('ownerCheck.withVat', { v: formatAed(gross, lang, false) })}
-        </span>
-      ) : null}
-    </Box>
   );
 }

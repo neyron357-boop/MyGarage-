@@ -8,7 +8,7 @@ const { chromium } = require('playwright');
  *   taken, the next Enter opens its job; the plate typed whole and Enter at once — its job opens; a new number — a new job;
  * - З2: the chips of frequent work under the lines show no price and add a line without one;
  * - З3: «Отчёт» before «Готово» — «в работе», not «готов»;
- * - Ф1: «Приход / расход» of the cash box — the button says the comment is missing;
+ * - Ф1: «Внести / изъять» of the cash box — the button says the comment is missing;
  * - Р2: «Шаблоны» (once «Прайс») — no prices, no «Стартовый прайс…», the setup list without «Прайс работ».
  * Screenshots — test-results/v169/.
  *
@@ -165,7 +165,7 @@ const count = (page, table) => page.evaluate(async (t) => (await (await import('
       // Ф1 — the cash box: the button says what is missing
       await page.goto(BASE + '#/money?tab=cash');
       await page.reload();
-      const move = top('button').filter({ hasText: 'Приход / расход' }).first();
+      const move = top('[data-cash-move]').first();
       await move.waitFor({ timeout: 20000 });
       await tap(move);
       await sheet().waitFor();

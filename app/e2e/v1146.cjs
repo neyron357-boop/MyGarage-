@@ -186,10 +186,13 @@ async function screen(browser, S) {
     const count = page.locator('.mantine-Modal-content:has([data-close-day])');
     await count.waitFor();
     await wait(1000);
+    await press(count.locator('[data-cash-other]'));
+    await wait(300);
     const field = count.locator('input').first();
     check(await field.evaluate((x) => x === document.activeElement), 'the count: its field has the focus');
     await field.fill('1840');
     await wait(200);
+    await press(count.locator('[data-cash-close]'));
     check(await count.locator('[data-cash-close]').isDisabled(), 'the count: a difference asks why first');
     await press(count.locator('[data-diff-reasons] .chip').first());
     await wait(200);

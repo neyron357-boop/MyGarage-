@@ -33,3 +33,25 @@ export function cashLeft(boxFils: number, takesFils: number): { leftFils: number
   const left = boxFils - takesFils;
   return left < 0 ? { leftFils: 0, shortFils: -left } : { leftFils: left, shortFils: 0 };
 }
+
+/** What the cash box asks now (v1.153, №25 «Сошлось?»). */
+export interface BoxDay {
+  /** `closed` — counted, and no cash moved since: nothing to ask. */
+  state: 'ask' | 'closed';
+  /** The day the count is of (YYYY-MM-DD). */
+  day: string;
+  /** Whole days went by with cash moving and no count: when it was counted last. */
+  since?: string;
+}
+
+/**
+ * Which day a count made now closes. It is of the last day the cash moved: forgotten yesterday and counted this morning, before any cash
+ * of today, it is yesterday's (until v1.153 every count was written as today's). Cash moved today already — the count holds it too, so it is
+ * today's: what the box had last night nobody knows. Never before the last count. `days` — the days of the movements not counted yet.
+ */
+export function boxDay(days: readonly string[], last: { date: string } | undefined, today: string): BoxDay {
+  if (!days.length) return last ? { state: 'closed', day: last.date } : { state: 'ask', day: today };
+  const newest = days.reduce((a, b) => (b > a ? b : a));
+  const day = newest >= today ? today : last && last.date > newest ? last.date : newest;
+  return { state: 'ask', day, ...(last && days.some((d) => d > last.date && d < day) ? { since: last.date } : {}) };
+}

@@ -50,6 +50,13 @@ export interface OwnerSeller {
   total: number;
 }
 
+/** v1.153 (№20): a line that makes the profit untrue, by its name — what it lacks. */
+export interface OwnerGap {
+  itemId: string;
+  name: string;
+  what: 'cost' | 'price' | 'both';
+}
+
 export interface OwnerCheck {
   parts: OwnerLine[];
   work: OwnerLine[];
@@ -62,9 +69,13 @@ export interface OwnerCheck {
   buy: Amounts;
   vat: { out: number; in: number; due: number };
   profit: { gross: number; net: number };
-  /** Lines with no price for the customer; parts with no cost. */
+  /** Lines with no price for the customer; parts and work outside with no cost. */
   unpriced: number;
   noCost: number;
+  /** Those lines by name, in the job's order (v1.153). */
+  gaps: OwnerGap[];
+  /** Their cost not entered, the profit is shown too high. Not said when something is paid for the job's parts beyond its lines: it may be theirs. */
+  tooHigh: boolean;
   sellers: OwnerSeller[];
   /** Ask the owner what to charge for the labour: the job has no labour charge, or one without a price. */
   askLabour: boolean;
@@ -126,8 +137,9 @@ export function ownerCheckOf(input: {
       ...(input.shelf?.lines?.has(i.id) ? { shelf: true as const } : {}),
     };
   };
-  const parts = lines.filter((i) => i.kind === 'part').map(line);
-  const work = lines.filter((i) => i.kind !== 'part').map(line);
+  const byItem = new Map(lines.map((i) => [i.id, line(i)]));
+  const parts = lines.filter((i) => i.kind === 'part').map((i) => byItem.get(i.id)!);
+  const work = lines.filter((i) => i.kind !== 'part').map((i) => byItem.get(i.id)!);
   const extra: OwnerExtra[] = input.expenses
     .filter((e) => !e.voidedAt && !input.covered?.has(e.id) && !(input.partsCategoryId && e.categoryId === input.partsCategoryId))
     .map((e) => ({ name: [input.categoryName(e.categoryId), e.vendor || e.note].filter(Boolean).join(' · ') || '—', buy: { net: e.amountFils - e.vatFils, vat: e.vatFils, gross: e.amountFils } }));
@@ -148,6 +160,13 @@ export function ownerCheckOf(input: {
     s.total += l.buy?.gross ?? 0;
     sellers.set(l.supplierId, s);
   }
+  const gaps = lines.flatMap((i): OwnerGap[] => {
+    const l = byItem.get(i.id)!;
+    // (0 typed by hand is a price; the garage's own shelf is a cost)
+    const price = !l.own && l.sale.gross === 0 && !i.zeroByHand;
+    const cost = (l.kind === 'part' || !!l.outside) && !l.own && !l.buy && !l.shelf;
+    return price || cost ? [{ itemId: i.id, name: l.name, what: price && cost ? 'both' : cost ? 'cost' : 'price' }] : [];
+  });
   const labour = work.filter((l) => !l.outside && isLabourCharge(l.name));
   return {
     parts,
@@ -158,9 +177,16 @@ export function ownerCheckOf(input: {
     buy,
     vat: { out: sale.vat, in: buy.vat, due: sale.vat - buy.vat },
     profit: { gross: input.profit, net: sale.net - buy.net },
-    unpriced: [...parts, ...work].filter((l) => !l.own && l.sale.gross === 0).length,
-    noCost: parts.filter((l) => !l.own && !l.buy && !l.shelf).length,
+    unpriced: gaps.filter((g) => g.what !== 'cost').length,
+    noCost: gaps.filter((g) => g.what !== 'price').length,
+    gaps,
+    tooHigh: input.partsBeyond <= 0 && gaps.some((g) => g.what === 'cost'),
     sellers: [...sellers.values()].sort((a, b) => b.total - a.total),
     askLabour: !labour.length || labour.some((l) => l.sale.gross === 0),
   };
+}
+
+/** The profit's part of what the customer pays, in whole percents, both without VAT (v1.153); nothing asked of him — none. */
+export function profitShare(c: Pick<OwnerCheck, 'sale' | 'profit'>): number | undefined {
+  return c.sale.net > 0 ? Math.round((c.profit.net / c.sale.net) * 100) : undefined;
 }

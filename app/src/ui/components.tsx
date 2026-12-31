@@ -66,6 +66,21 @@ export function undoLast(): boolean {
   return true;
 }
 
+/**
+ * An action whose «Отменить» stands where it was done (the day closed — «Касса», v1.153): no toast says it a second time. It is the last
+ * action all the same — for Ctrl+Z, and an older toast's «Отменить» goes, as with a new toast.
+ */
+export function undoHere(onUndo: () => void) {
+  notifications.clean();
+  const id = `undo-${Date.now()}`;
+  const run = () => {
+    if (lastUndo?.id !== id) return;
+    lastUndo = null;
+    onUndo();
+  };
+  lastUndo = { id, until: Date.now() + UNDO_MS, run };
+}
+
 /** A toast with an "Undo" button (for deletions that can be reverted). */
 export function undoToast(message: ReactNode, undoLabel: string, onUndo: () => void, { replace = true, undo = true }: { replace?: boolean; /** `false` — an action, not an undo (Ctrl+Z does not take it). */ undo?: boolean } = {}) {
   // Only the last action can be undone, at once (v0.23): one toast at a time otherwise queues it behind the one before

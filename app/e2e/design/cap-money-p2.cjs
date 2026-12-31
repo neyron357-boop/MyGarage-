@@ -40,20 +40,20 @@ module.exports = {
     const G = 'Касса';
     const code = F + 'MoneyPage.tsx';
     await p.go('#/money?tab=cash', 1500);
-    await tag(p, { 'Закрыть день': 'close', 'Приход / расход': 'move' });
-    const K = [...TABS, ...HEAD, ['[data-mg="close"]', 'phone-money-cash-close'], ['[data-mg="move"]', 'phone-money-cash-move'], ['[data-day-report-open]', 'phone-money-day-report'], ['.list-row', 'phone-money-op-expense']];
+    const K = [...TABS, ...HEAD, ['[data-cash-other]', 'phone-money-cash-close'], ['[data-cash-move]', 'phone-money-cash-move'], ['[data-day-report-open]', 'phone-money-day-report'], ['.list-row', 'phone-money-op-expense']];
     await h.take('phone-money-cash', 'Касса', G, async () => ({ fit: true, links: K, code }));
     await h.take('phone-money-cash-close', 'Закрыть день · сошлось', G, async () => {
-      await p.sel('button').filter({ hasText: 'Закрыть день' }).first().click();
+      await p.sel('[data-cash-other]').first().click();
       await p.page.locator('[data-cash-close]').waitFor();
       const s = await p.page.evaluate(async () => (await (await import('/src/services/money.ts')).cashState()).expected);
       p.should = s;
-      await h.sum((s / 100).toFixed(2));
+      await p.page.locator('[data-cash-ask]:visible input').first().fill((s / 100).toFixed(2));
       await p.wait(700);
       return { links: [['[data-cash-close]', 'phone-money-cash']], code };
     });
     await h.take('phone-money-cash-short', 'Закрыть день · не хватает', G, async () => {
-      await h.sum(((p.should - 2500) / 100).toFixed(2));
+      await p.page.locator('[data-cash-ask]:visible input').first().fill(((p.should - 2500) / 100).toFixed(2));
+      await p.page.locator('[data-cash-close]').click();
       await p.page.locator('[data-diff-reasons] .chip').first().click();
       await p.wait(700);
       return { links: [['[data-cash-close]', 'phone-money-cash']], code };
@@ -62,7 +62,7 @@ module.exports = {
     await p.close();
     await p.go('#/money?tab=cash', 1100);
     await h.take('phone-money-cash-move', 'Внести / изъять', G, async () => {
-      await p.sel('button').filter({ hasText: 'Приход / расход' }).first().click();
+      await p.sel('[data-cash-move]').first().click();
       await p.page.locator('[data-cash-reasons]').waitFor();
       await p.page.locator('[data-cash-dir="out"]').click();
       await p.page.locator('[data-cash-reasons] .chip').first().click();

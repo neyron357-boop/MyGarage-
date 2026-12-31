@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ownerCheckOf } from './ownerCheck';
+import { ownerCheckOf, profitShare } from './ownerCheck';
 import type { OrderItem } from './types';
 
 const line = (over: Partial<OrderItem>): OrderItem =>
@@ -73,5 +73,35 @@ describe('the job for the owner to check (v0.82)', () => {
     ]);
     expect(c.sale.gross).toBe(10500 + 52500 - 1050);
     expect(c.sellers.map((s) => s.supplierId)).toEqual(['p1']);
+  });
+
+  it('v1.153 (№20): the line that makes the profit untrue stands by its name; the profit’s part of what is asked', () => {
+    const c = make([
+      line({ id: 'pads', titleEn: 'Pads', unitPriceFils: 10000, costPriceFils: 6000 }),
+      line({ id: 'plugs', titleEn: 'Spark plugs', unitPriceFils: 10000 }),
+      line({ id: 'paint', titleEn: 'Painting', kind: 'labor', unitPriceFils: 20000, outsource: { state: 'todo' } }),
+      line({ id: 'disc', titleEn: 'Disc', costPriceFils: 1000 }),
+      line({ id: 'belt', titleEn: 'Belt' }),
+      // no gap: our own work, the customer's part, a price of nothing typed by hand
+      line({ titleEn: 'Labour charge', kind: 'labor', unitPriceFils: 20000 }),
+      line({ titleEn: 'Own part', customerSupplied: true }),
+      line({ titleEn: 'Wash', kind: 'labor', zeroByHand: true } as Partial<OrderItem>),
+    ]);
+    expect(c.gaps).toEqual([
+      { itemId: 'plugs', name: 'SPARK PLUGS', what: 'cost' },
+      { itemId: 'paint', name: 'PAINTING', what: 'cost' },
+      { itemId: 'disc', name: 'DISC', what: 'price' },
+      { itemId: 'belt', name: 'BELT', what: 'both' },
+    ]);
+    expect(c.tooHigh).toBe(true);
+    // 600.00 asked, 70.00 spent
+    expect(profitShare(c)).toBe(88);
+  });
+
+  it('v1.153: something paid for the job’s parts beyond its lines may be that line’s cost — not said «too high»; nothing asked — no part', () => {
+    const c = make([line({ titleEn: 'Spark plugs', unitPriceFils: 10000 })], { partsBeyond: 2100 });
+    expect([c.gaps.length, c.tooHigh]).toEqual([1, false]);
+    expect(make([line({ titleEn: 'Pads', unitPriceFils: 10000, costPriceFils: 6000 })])).toMatchObject({ gaps: [], tooHigh: false });
+    expect(profitShare(make([line({ titleEn: 'Pads', costPriceFils: 6000 })]))).toBeUndefined();
   });
 });

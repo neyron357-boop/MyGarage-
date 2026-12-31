@@ -36,7 +36,7 @@ const view = (parts: number, work: number, more: Partial<OwnerCheck> = {}): Owne
   const sum = (list: { net: number; vat: number; gross: number }[]) => list.reduce((a, b) => ({ net: a.net + b.net, vat: a.vat + b.vat, gross: a.gross + b.gross }), { net: 0, vat: 0, gross: 0 });
   const sale = sum([...p, ...w].map((l) => l.sale));
   const buy = sum(p.map((l) => l.buy!));
-  const check: OwnerCheck = { parts: p, work: w, extra: [], discount: { net: 0, vat: 0, gross: 0 }, sale, buy, vat: { out: sale.vat, in: buy.vat, due: sale.vat - buy.vat }, profit: { gross: sale.gross - buy.gross, net: sale.net - buy.net }, unpriced: 0, noCost: 0, sellers: [], askLabour: false, ...more };
+  const check: OwnerCheck = { parts: p, work: w, extra: [], discount: { net: 0, vat: 0, gross: 0 }, sale, buy, vat: { out: sale.vat, in: buy.vat, due: sale.vat - buy.vat }, profit: { gross: sale.gross - buy.gross, net: sale.net - buy.net }, unpriced: 0, noCost: 0, gaps: [], tooHigh: false, sellers: [], askLabour: false, ...more };
   return {
     garage: 'TEST GARAGE LLC',
     number: '№501',

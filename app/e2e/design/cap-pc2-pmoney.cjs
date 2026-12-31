@@ -90,17 +90,16 @@ parts.cash = { seed: 'money', async run(c) {
   const { p, page, s, go, sh, sum, ids, tag } = c;
   let G = 'Касса и расходы'; const M = F + 'MoneyPage.tsx';
   await go('#/money?tab=cash', 1600);
-  await tag({ 'Закрыть день': 'close', 'Приход / расход': 'move' });
-  const K = [...HEAD, ['[data-mg="close"]', 'pc-money-cash-close'], ['[data-mg="move"]', 'pc-money-cash-move'], ['[data-day-report-open]', 'pc-money-day-report'], ['.list-row', 'pc-money-op-expense']];
+  const K = [...HEAD, ['[data-cash-other]', 'pc-money-cash-close'], ['[data-cash-move]', 'pc-money-cash-move'], ['[data-day-report-open]', 'pc-money-day-report'], ['.list-row', 'pc-money-op-expense']];
   await s('pc-money-cash', 'Касса', G, { fit: true, links: K, code: M });
   await s('pc-money-cash-close', 'Закрыть день · не хватает', G, { links: [...X('pc-money-cash'), ['[data-cash-close]', 'pc-money-cash']], code: M }, async () => {
-    await page.locator('button').filter({ hasText: 'Закрыть день' }).locator('visible=true').first().click(); await page.locator('[data-cash-close]').waitFor();
+    await page.locator('[data-cash-other]:visible').first().click(); await page.locator('[data-cash-close]').waitFor();
     const e = await c.ev(async () => (await (await import('/src/services/money.ts')).cashState()).expected);
-    await sum(((e - 2500) / 100).toFixed(2)); await page.locator('[data-diff-reasons] .chip').first().click(); await p.wait(700);
+    await page.locator('[data-cash-ask]:visible input').first().fill(((e - 2500) / 100).toFixed(2)); await page.locator('[data-cash-close]').click(); await page.locator('[data-diff-reasons] .chip').first().click(); await p.wait(700);
   });
   await go('#/money?tab=cash', 1100);
   await s('pc-money-cash-move', 'Внести / изъять', G, { links: [...X('pc-money-cash'), ['[data-cash-move-save]', 'pc-money-cash']], code: M }, async () => {
-    await page.locator('button').filter({ hasText: 'Приход / расход' }).locator('visible=true').first().click(); await page.locator('[data-cash-reasons]').waitFor();
+    await page.locator('[data-cash-move]:visible').first().click(); await page.locator('[data-cash-reasons]').waitFor();
     await page.locator('[data-cash-dir="out"]').click(); await page.locator('[data-cash-reasons] .chip').first().click(); await sum(1500); await sh('input').nth(1).fill('Omar').catch(() => 0); await p.wait(500);
   });
   await go('#/money?tab=expenses', 1700); await tag({ 'Добавить расход': 'add' });

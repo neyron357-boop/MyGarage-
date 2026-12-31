@@ -777,20 +777,28 @@ let current = null;
   await settle(400);
   check(!(await page.evaluate((n) => window.__wa.asked.slice(n).some((a) => a.path === 'send' || a.path === 'file'), before3)), 'v1.18.7: a chat picked for the owner — nothing sent before «Выбрать»');
   await page.locator('[data-chat-confirm]').click();
-  await page.getByText('Отправлено владельцу').first().waitFor({ timeout: 20000 });
-  const went3 = await page.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'file'), before3);
-  check(went3.length === 1 && went3[0].file.type === 'application/pdf' && went3[0].query.doc === '1' && /(Клиенту|Customer):/.test(went3[0].query.caption ?? ''), 'v0.82: the owner’s check went to the chosen chat as a PDF with its message');
+  // v1.153: through «Проверить и отправить» (its words are put right there).
+  const ownerGo = async (from) => {
+    const go1 = page.locator('[data-wa-ask^="ownercheck:"] button.mantine-Button-root').first();
+    await go1.waitFor({ timeout: 20000 });
+    await settle(500);
+    check(!(await page.evaluate((n) => window.__wa.asked.slice(n).some((a) => a.path === 'outbox' && a.body?.items), from)), 'v1.153: the owner’s check waits for «Отправить»');
+    await go1.click();
+    await page.waitForFunction((n) => window.__wa.asked.slice(n).some((a) => a.path === 'outbox' && a.body?.items), from);
+    return page.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'outbox' && a.body?.items).flatMap((a) => a.body.items), from);
+  };
+  const went3 = await ownerGo(before3);
+  check(went3.length === 1 && went3[0].parts[0].mime === 'application/pdf' && went3[0].parts[0].doc && /(Клиенту|Customer):/.test(went3[0].parts[0].caption ?? ''), 'v0.82: the owner’s check went to the chosen chat as a PDF with its message');
   const boss = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.settings.get('main')).waAuto?.boss);
   check(!!boss?.to?.chat && boss.on === false, 'v0.80: the chat picked is the owner’s from now on — its automatic reports not turned on by it');
-  check(went3[0].query.chat === boss.to.chat, 'v0.80: … and the picture went to it');
+  check(went3[0].chat === boss.to.chat, 'v0.80: … and the picture went to it');
   await settle(900);
   await ownerCheck();
   await settle(400);
   const before4 = await page.evaluate(() => window.__wa.asked.length);
   await page.locator('[data-owner-wa]').click();
-  await page.getByText('Отправлено владельцу').first().waitFor({ timeout: 20000 });
-  const went4 = await page.evaluate((n) => window.__wa.asked.slice(n).filter((a) => a.path === 'file'), before4);
-  check(went4.length === 1 && went4[0].query.chat === boss.to.chat, 'v0.80: the second time one tap sends it to the owner');
+  const went4 = await ownerGo(before4);
+  check(went4.length === 1 && went4[0].chat === boss.to.chat, 'v0.80: the second time — his chat at once, no picking');
 
   // v0.80.3: «Сначала боссу» in the sheet to the customer — the boss gets the words (whose they are) and the PDF; the
   // customer is not sent anything, the sheet stays.

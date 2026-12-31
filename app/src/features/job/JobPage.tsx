@@ -1616,10 +1616,7 @@ export function JobPage() {
   const [batch, setBatch] = useState<OrderItem[] | null>(null);
   // A scanner report (PDF) read into the job: codes, odometer, what the car card is missing.
   const obd = useObdImport(id ?? '');
-  const expenses = useScreenLiveQuery(() => (id ? db.expenses.where('orderId').equals(id).toArray() : []), [id]);
   const spending = useScreenLiveQuery(() => (id ? loadJobSpending(id) : undefined), [id]);
-  // «Запчасти» in the money book: the job's expenses there bought its parts — counted once with them (v0.31).
-  const partsCat = useScreenLiveQuery(async () => (await db.expenseCategories.where('code').equals('parts').first())?.id ?? '', []);
   // v1.05.1 → v1.06: a part with no cost yet — what the garage paid (a supplier's invoice) or was told for it for this car before,
   // up to three prices under the line, a tap — its cost (read calmly: the price book grows as invoices are read).
   const partsKey = (b?.items ?? [])
@@ -3697,7 +3694,22 @@ export function JobPage() {
         <Text size="sm">{t('lg.askBody', { from: groupLabel(lgOn), n: ((s) => s.back.length + s.revise.length)(switchOf(b.order, b.items)) })}</Text>
       </ConfirmModal>
       <LazySheet opened={ownerOpen}>
-        {(o) => <OwnerCheckSheet b={b} expenses={expenses ?? []} partsCategoryId={partsCat || undefined} docLang={docLang} opened={o} onClose={() => setOwnerOpen(false)} />}
+        {(o) => (
+          <OwnerCheckSheet
+            b={b}
+            opened={o}
+            onClose={() => setOwnerOpen(false)}
+            onLine={
+              editable
+                ? (id) => {
+                    const i = b.items.find((x) => x.id === id);
+                    setOwnerOpen(false);
+                    if (i) openPrice(i);
+                  }
+                : undefined
+            }
+          />
+        )}
       </LazySheet>
       <LazySheet opened={complaintOpen}>
         {(o) => (

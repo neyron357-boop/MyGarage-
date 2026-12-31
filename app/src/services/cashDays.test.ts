@@ -1,8 +1,10 @@
 import 'fake-indexeddb/auto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
+import { dubaiDate } from '../domain/dates';
 import type { CashClosing } from '../domain/types';
 import { countedBy } from './cashDays';
+import { dayChecks, loadDay } from './dayReport';
 import { removeEntry, restoreEntry, updateEntry } from './entries';
 import { addItem } from './estimate';
 import { approveAll } from './flow';
@@ -52,7 +54,7 @@ const dayOf = (n: number) => new Date(Date.UTC(2027, 1, day + n)).toISOString().
 
 describe('which closing counted an operation', () => {
   it('the rule itself', () => {
-    const c = (id: string, closedAt: string) => ({ id, closedAt }) as CashClosing;
+    const c = (id: string, closedAt: string) => ({ id, date: dubaiDate(closedAt), closedAt }) as CashClosing;
     const list = [c('a', '2027-01-05T08:00:00.000Z'), c('b', '2027-01-05T15:00:00.000Z'), c('c', '2027-01-08T15:00:00.000Z')];
     const now = '2027-01-09T06:00:00.000Z';
     // Typed on its day: the first count after it (12:00 Dubai of the 5th — between the two counts of that day).
@@ -113,5 +115,55 @@ describe('which closing counted an operation', () => {
     expect((await db.cashMovements.toArray()).map((m) => m.closingId)).toEqual([undefined]);
     expect(await db.cashClosings.get(c.id)).toMatchObject({ cashInFils: 0, diffFils: 16_500 });
     expect(await cash()).toBe(133_000);
+  });
+
+  it('v1.153: forgotten yesterday, counted this morning — yesterday’s count; a sum of today after it is today’s', async () => {
+    at(t(0, '19:00'));
+    await closeCashDay(100_000);
+    at(t(1, '15:00'));
+    await addIncome({ category: 'sales', amountFils: 20_000, method: 'cash' });
+    at(t(2, '09:00'));
+    const c = await closeCashDay(120_000);
+    expect(c.date).toBe(dayOf(1));
+    const line = (await loadLedger()).entries.find((e) => e.id === c.id)!;
+    expect([line.date, line.cashAfter]).toEqual([dayOf(1), 120_000]);
+    // typed after it: today's, not in yesterday's count — and yesterday's forgotten expense in it
+    at(t(2, '12:00'));
+    await addIncome({ category: 'sales', amountFils: 5_000, method: 'cash' });
+    await addExpense({ date: dayOf(1), categoryId: await cat('parts'), amountFils: 3_000, vatFils: 0, method: 'cash' });
+    expect(await db.cashClosings.get(c.id)).toMatchObject({ cashInFils: 20_000, cashOutFils: 3_000, diffFils: 3_000 });
+    expect(await cash()).toBe(125_000);
+    expect((await closeCashDay(125_000)).date).toBe(dayOf(2));
+  });
+
+  it('v1.153: cash moved today already — the count is today’s', async () => {
+    at(t(0, '19:00'));
+    await closeCashDay(100_000);
+    at(t(1, '15:00'));
+    await addIncome({ category: 'sales', amountFils: 20_000, method: 'cash' });
+    at(t(2, '09:00'));
+    await addIncome({ category: 'sales', amountFils: 1_000, method: 'cash' });
+    expect((await closeCashDay(121_000)).date).toBe(dayOf(2));
+  });
+
+  it('v1.153: one day is not closed twice with nothing in between; undone or cash moved — it is', async () => {
+    at(t(0, '19:00'));
+    const c = await closeCashDay(100_000);
+    await expect(closeCashDay(100_000)).rejects.toMatchObject({ code: 'err.dayClosed' });
+    expect(await db.cashClosings.count()).toBe(1);
+    // the next day’s report: no cash moved since the count of this one — that count stands, nothing to count
+    at(t(1, '10:00'));
+    const next = await loadDay(dayOf(1));
+    expect(next.r.cash).toMatchObject({ closings: 0, still: dayOf(0) });
+    expect((await dayChecks(next, 'en')).map((x) => x.key)).not.toContain('count');
+    at(t(0, '19:30'));
+    const gone = await removeEntry({ source: 'closing', id: c.id });
+    await restoreEntry(gone);
+    await addIncome({ category: 'sales', amountFils: 1_000, method: 'cash' });
+    at(t(0, '20:00'));
+    expect((await closeCashDay(101_000)).date).toBe(dayOf(0));
+    // the next day, nothing moved — counted by hand all the same
+    at(t(1, '20:00'));
+    expect((await closeCashDay(101_000)).date).toBe(dayOf(1));
   });
 });

@@ -99,7 +99,7 @@ export interface DayReport {
   late: DayEntry[];
   money: { in: Record<DayWay, number>; out: Record<DayWay, number>; inFils: number; outFils: number; creditFils: number };
   /** The cash box: start + in − out ± the count's difference = end (the book's own running cash). */
-  cash: { start: number; inFils: number; outFils: number; handedFils: number; diffFils: number; end: number; closing?: CashClosing; closings: number; /** Not counted that day, counted since: the day of that count (its money is in it — v1.146). */ countedLater?: string };
+  cash: { start: number; inFils: number; outFils: number; handedFils: number; diffFils: number; end: number; closing?: CashClosing; closings: number; /** Not counted that day, counted since: the day of that count (its money is in it — v1.146). */ countedLater?: string; /** v1.153: not counted this day, and no cash moved since the count of this day: that one stands. */ still?: string };
   jobs: DayJob[];
   /**
    * As they stand now and what today did. v1.93: what was taken on credit today and paid off today is said as both (`takenPaidFils`,
@@ -191,6 +191,8 @@ export function dayReport(input: DayInput): DayReport {
   }
   const dayCash = today.filter((e) => e.purse === 'cash');
   const closings = input.closings.filter((c) => c.date === day).sort((a, b) => a.closedAt.localeCompare(b.closedAt));
+  const box = input.entries.filter((e) => e.purse === 'cash' && e.date <= day);
+  const still = !closings.length && box.at(-1)?.source === 'closing' ? box.at(-1)!.date : undefined;
   const cash = {
     start,
     inFils: dayCash.filter((e) => e.source !== 'closing' && e.kind === 'in').reduce((s, e) => s + e.amountFils, 0),
@@ -201,6 +203,7 @@ export function dayReport(input: DayInput): DayReport {
     closing: closings.at(-1),
     closings: closings.length,
     ...(closings.length ? {} : { countedLater: input.closings.map((c) => c.date).filter((d) => d > day).sort()[0] }),
+    ...(still ? { still } : {}),
   };
 
   // ---- the jobs of the day: invoiced (or a credit note), the car left, or let go today ----

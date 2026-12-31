@@ -1879,7 +1879,7 @@ async function launchBrowser() {
     await front('.tab-panel').first().waitFor();
     await pageSwipe(-1);
     await page.waitForFunction(() => location.hash.includes('tab=cash'));
-    await page.getByRole('button', { name: 'Закрыть день' }).first().waitFor();
+    await page.locator('[data-cash-ask]:visible').first().waitFor();
     await pageSwipe(1);
     await page.waitForFunction(() => location.hash.includes('tab=book'));
   });
@@ -1892,11 +1892,17 @@ async function launchBrowser() {
   });
   await step('money, reports, parts, settings', async () => {
     await page.goto(BASE + '#/money?tab=cash');
-    await page.getByRole('button', { name: 'Закрыть день' }).first().click();
-    await page.getByRole('dialog').getByLabel('Фактически в кассе').fill('0');
-    const comment = page.getByRole('dialog').getByLabel('Комментарий');
-    if (await comment.count()) await comment.fill('тест');
-    await page.getByRole('dialog').getByRole('button', { name: 'Закрыть день' }).click();
+    // v1.153: the box asks in its card — another amount there, its reason, the day closed.
+    const cashAsk = page.locator('[data-cash-ask]:visible').first();
+    await cashAsk.locator('[data-cash-other]').click();
+    await cashAsk.locator('input').first().fill('0');
+    await cashAsk.locator('[data-cash-close]').click();
+    const comment = cashAsk.getByLabel('Комментарий');
+    if (await comment.count()) {
+      await comment.fill('тест');
+      await cashAsk.locator('[data-cash-close]').click();
+    }
+    await page.locator('[data-cash-ask="closed"]:visible').first().waitFor();
     await page.waitForTimeout(500);
     await shot('24-cash', true);
     // (an expense taken on credit from a person: the first part's «on credit» step leaves one — made here for a part run on its own)
@@ -3065,10 +3071,9 @@ async function launchBrowser() {
     // its lines only, not again in «…».
     await page.waitForTimeout(400);
     await front('.add-extra').filter({ hasText: 'Владельцу' }).first().click();
-    // v0.82 (#23): its four figures, the message ready (a job with no labour charge priced asks about it), the PDF.
     await page.locator('[data-owner-check]').waitFor({ timeout: 20000 });
-    const words = await page.locator('[data-owner-text]').inputValue();
-    if (!/(Клиенту|Customer):/.test(words)) throw new Error('the owner’s message: ' + words);
+    // v1.153: the profit alone, large; the words are put right in «Проверить и отправить».
+    if (!/\d\.\d\d/.test(await page.locator('[data-owner-check] .owner-one-sum').innerText())) throw new Error('the owner’s figure');
     await shot('41c-owner-check');
     const pdfMade = await page.evaluate(async (orderId) => {
       const { ownerCheckFile } = await import('/src/services/ownerCheck.ts');

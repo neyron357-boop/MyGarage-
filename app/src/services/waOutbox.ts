@@ -35,7 +35,7 @@ export interface OutPart {
   /** #83: a circle as WhatsApp's own round video message (no caption; its frames on a steady beat — server/whatsapp/mp4.mjs). */
   round?: boolean;
   /** v1.18.7 (Е14): how the app makes this PDF again — kept without its bytes when room is short (services/waRemake.ts). */
-  remake?: { kind: 'invoice' | 'version' | 'quote' | 'statement' | 'expense' | 'day' | 'book'; id: string };
+  remake?: { kind: 'invoice' | 'version' | 'quote' | 'statement' | 'expense' | 'day' | 'book' | 'owner'; id: string };
   /** v1.18.7 (Е14): its bytes were not kept and cannot be made again — said on the card, not sent without it. */
   lost?: boolean;
 }
@@ -47,6 +47,16 @@ export interface WaNote {
   trigger?: string;
   /** v1.18.7 (Е10): the agreed lines the work group is told of — on the job (`waSentItems`) once it went. */
   items?: string[];
+}
+
+/** v1.153: the job shown to the owner to check — `owner_shown` in its journal once it went (`keepSentOwnerChecks`), never sent to the server. */
+export interface OwnerShownNote {
+  orderId: string;
+  id: string;
+  /** Without VAT: what the customer pays, what is spent, the profit — as the owner saw them. */
+  saleFils: number;
+  buyFils: number;
+  profitFils: number;
 }
 
 export interface OutItem {
@@ -67,6 +77,7 @@ export interface OutItem {
    * (`keepSentOwnerAsks`), never sent to the server.
    */
   ownerBuy?: OwnerBuyNote;
+  ownerCheck?: OwnerShownNote;
   /** v1.113: an old price asked again of a shop — `shop_asked` in the job's journal once it went (`keepSentStills`), never sent to the server. */
   still?: StillNote;
   /** A customer's message of «Сегодня» (audit 27/11): the thing leaves the list once it really went (`keepSentToday`), never sent to the server. */
@@ -134,7 +145,7 @@ export async function queueWa(raw: OutItem[], { confirmed = false, auto = false,
     askToSend(raw, { auto });
     return raw.map((it) => ({ key: it.key, state: 'confirm' as const }));
   }
-  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ownerBuy: _ownerBuy, still: _still, told: _told, self: _self, ...item }) => item);
+  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ownerBuy: _ownerBuy, ownerCheck: _ownerCheck, still: _still, told: _told, self: _self, ...item }) => item);
   try {
     // One of these keys taken back with no connection: that copy off the server first — else this one is taken off instead (v1.122).
     const stop = readStop().filter((k) => items.some((it) => it.key === k));

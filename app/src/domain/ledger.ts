@@ -336,12 +336,12 @@ export function buildLedger(input: LedgerInput): LedgerResult {
     raw.push({ ...movementEntry(m), ...linkOf(m.orderId) });
   }
   for (const c of input.closings) {
-    const date = dubaiDate(c.closedAt);
     raw.push({
       id: c.id,
       source: 'closing',
-      at: sortKey(date, c.closedAt),
-      date,
+      // (yesterday's box counted this morning — v1.153: the last thing of its own day)
+      at: dubaiDate(c.closedAt) === c.date ? sortKey(c.date, c.closedAt) : `${c.date}T23:59:59.999`,
+      date: c.date,
       kind: c.diffFils < 0 ? 'out' : 'in',
       purse: 'cash',
       amountFils: Math.abs(c.diffFils),

@@ -370,7 +370,7 @@ function tiles(r: DayReport, k: Words): DayTile[] {
   const list: DayTile[] = [];
   const cashSub = [w('tile.start', { sum: signedMoney(r.cash.start) }), w('tile.inOut', { in: plus(r.cash.inFils), out: minus(r.cash.outFils) })];
   if (r.cash.closing && r.cash.diffFils) cashSub.push(w(r.cash.diffFils < 0 ? 'tile.short' : 'tile.over', { sum: money(Math.abs(r.cash.diffFils)) }));
-  else if (!r.cash.closing) cashSub.push(w('tile.notCounted'));
+  else if (!r.cash.closing) cashSub.push(r.cash.still ? w('still', { day: formatDate(r.cash.still).slice(0, 5) }) : w('tile.notCounted'));
   list.push({ way: 'cash', label: w('tile.cash'), value: signedMoney(r.cash.end), tone: r.cash.end < 0 ? 'bad' : 'ink', sub: cashSub });
   for (const x of DAY_WAYS.filter((x): x is Exclude<DayWay, 'cash'> => x !== 'cash')) {
     const inF = r.money.in[x];
@@ -391,7 +391,8 @@ export function dayView(d: DayData, lang: Lang, made = nowIso(), pics: ReadonlyM
   const { w } = k;
   const album = new Album(pics);
   const closing = r.cash.closing;
-  const time = (iso: string) => formatDateTime(iso).slice(11);
+  // (counted the next morning — v1.153: its day is said too)
+  const time = (iso: string) => (dubaiDate(iso) === r.day ? formatDateTime(iso).slice(11) : formatDateTime(iso).replace(/\/\d{4}/, ''));
 
   // The day as it went: the cash at its start, every money, the cash at its end.
   const rows: DayMoveRow[] = [
@@ -403,7 +404,7 @@ export function dayView(d: DayData, lang: Lang, made = nowIso(), pics: ReadonlyM
     time: '',
     title: w('end'),
     sub: [
-      closing ? (r.cash.closings > 1 ? w('countedTimes', { n: r.cash.closings, time: time(closing.closedAt) }) : w('counted', { time: time(closing.closedAt) })) : w('notCounted'),
+      closing ? (r.cash.closings > 1 ? w('countedTimes', { n: r.cash.closings, time: time(closing.closedAt) }) : w('counted', { time: time(closing.closedAt) })) : r.cash.still ? w('still', { day: formatDate(r.cash.still).slice(0, 5) }) : w('notCounted'),
     ],
     tone: 'ink',
     cash: signedMoney(r.cash.end),
@@ -484,7 +485,9 @@ export function dayText(d: DayData): string {
     ? [m('counted'), r.cash.diffFils < 0 ? m('short', { sum: money(-r.cash.diffFils) }) : r.cash.diffFils > 0 ? m('over', { sum: money(r.cash.diffFils) }) : '']
         .filter(Boolean)
         .join(', ') + (why ? ` (${why})` : '')
-    : m('notCounted');
+    : r.cash.still
+      ? m('still', { day: formatDate(r.cash.still).slice(0, 5) })
+      : m('notCounted');
   const lines = [m('title', { date: formatDate(r.day) }), `${m('cash', { sum: signedMoney(r.cash.end) })} — ${box}`];
   for (const x of DAY_WAYS.filter((x) => x !== 'cash')) {
     const inF = r.money.in[x];
@@ -561,7 +564,8 @@ export async function dayChecks(d: DayData, lang: Lang): Promise<DayCheck[]> {
   for (const x of d.r.moves) if (x.e.salary && x.e.method === 'cash' && !x.signed) line('sign', x);
   const { cash } = d.r;
   if (!cash.closing) {
-    if (!cash.countedLater) out.push({ key: 'count', kind: 'count', what: c('cash'), sum: signedMoney(cash.end), say: c('count') });
+    // (no cash moved since the last count: nothing to count — «Касса» does not ask either, v1.153)
+    if (!cash.countedLater && !cash.still) out.push({ key: 'count', kind: 'count', what: c('cash'), sum: signedMoney(cash.end), say: c('count') });
   } else if (cash.diffFils && !cash.closing.comment?.trim())
     out.push({ key: 'reason', kind: 'reason', what: c(cash.diffFils < 0 ? 'short' : 'over'), sum: money(Math.abs(cash.diffFils)), say: c('reason'), closingId: cash.closing.id });
   for (const j of d.r.jobs.filter((j) => j.how === 'waived')) {

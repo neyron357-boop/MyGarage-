@@ -22,11 +22,12 @@ const byTime = (a: CashClosing, b: CashClosing) => a.closedAt.localeCompare(b.cl
 
 /** The closing (id) that counted an operation of `day` typed at `typedAt`; `sorted` by the time they were made. */
 export function countedBy(day: string, typedAt: string, sorted: CashClosing[], now = nowIso()): string | undefined {
-  if (dubaiDate(typedAt) === day) return sorted.find((c) => c.closedAt > typedAt)?.id;
+  // (a count made this morning of yesterday's box — v1.153 — does not take today's card payment typed before it)
+  if (dubaiDate(typedAt) === day) return sorted.find((c) => c.closedAt > typedAt && c.date >= day)?.id;
   if (day >= dubaiDate(now)) return sorted.find((c) => c.closedAt > now)?.id;
   let last: CashClosing | undefined;
   for (const c of sorted) {
-    const d = dubaiDate(c.closedAt);
+    const d = c.date;
     if (d === day) last = c;
     else if (d > day) return (last ?? c).id;
   }

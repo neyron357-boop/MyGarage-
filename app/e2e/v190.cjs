@@ -143,7 +143,7 @@ async function seed(p) {
     await d.goto(BASE + '#/money?tab=cash');
     await d.waitForTimeout(1500);
     const cashOpen = d.locator('[data-day-report-open]:visible').first();
-    check((await cashOpen.count()) === 1, 'Касса: «Отчёт дня» beside «Закрыть день»');
+    check((await cashOpen.count()) === 1, 'Касса: «Отчёт дня» in the card’s corner');
     await d.screenshot({ path: path.join(OUT, 'pc-1-cash.png') });
     await cashOpen.click();
     await d.locator('[data-day-share]:not([disabled])').waitFor({ timeout: 30000 });

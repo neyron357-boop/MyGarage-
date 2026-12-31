@@ -2,7 +2,7 @@ import { outShelf } from './shelf';
 import { isToSend } from '../domain/flow';
 import { sectionsOf } from '../domain/lineGroups';
 import { db, nextNumber, rewriteInvoice, uid } from '../db/db';
-import { cashTotals } from '../domain/cash';
+import { boxDay, cashTotals } from '../domain/cash';
 import { dubaiDate, monthKey, nowIso, onDubaiDay } from '../domain/dates';
 import { partsFit, shareVat, type ExpensePart } from '../domain/expenseParts';
 import type { OwedPick } from '../domain/lenders';
@@ -427,12 +427,16 @@ export async function cashBoxFor(day: string): Promise<number | undefined> {
 
 export async function closeCashDay(actualFils: number, comment?: string): Promise<CashClosing> {
   const st = await cashState();
+  const today = dubaiDate();
+  const box = boxDay(st.lines.map((l) => l.date), st.lastClosing, today);
+  // (v1.153: one day closed twice with nothing in between — a second tap, another device: the first one stands)
+  if (box.state === 'closed' && box.day >= today) throw new AppError('err.dayClosed');
   const diff = actualFils - st.expected;
   if (diff !== 0 && !comment?.trim()) throw new AppError('err.diffCommentRequired');
-  const today = dubaiDate();
   const closing: CashClosing = {
     id: uid(),
-    date: today,
+    // (the day whose money it counts — yesterday's, when it was forgotten and nothing moved since)
+    date: box.state === 'closed' ? today : box.day,
     openingFils: st.opening,
     cashInFils: st.inFils,
     cashOutFils: st.outFils,

@@ -1,12 +1,11 @@
 import { moveWords } from './closingWords';
-import { ActionIcon, Alert, Badge, Box, Button, Group, Modal, Progress, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, Group, Modal, Progress, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
 import {
   IconArrowDownLeft,
   IconArrowUpRight,
   IconCashRegister,
   IconChartBar,
   IconFiles,
-  IconLock,
   IconPaperclip,
   IconPlus,
   IconReceipt2,
@@ -19,7 +18,7 @@ import { MoreButton } from '../../ui/MoreButton';
 import type { TFunction } from 'i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
-import { dayShort, dubaiTime, formatDate, formatDateTime, monthKey } from '../../domain/dates';
+import { dayShort, dubaiDate, dubaiTime, formatDate, formatDateTime, monthKey } from '../../domain/dates';
 import { expenseEntry, withEntries } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { keepGrade, keepTogether, NBSP } from '../../domain/nbsp';
@@ -28,7 +27,7 @@ import { expenseNoteLine } from '../../domain/paperLines';
 import { loadCredits } from '../../services/debts';
 import { loadLedger } from '../../services/ledger';
 import { owedNames } from '../../services/lenders';
-import { addCashMovement, cashState, closeCashDay } from '../../services/money';
+import { addCashMovement, cashState } from '../../services/money';
 import { proofIndex } from '../../services/proofs';
 import { removeEntry } from '../../services/entries';
 import { EmptyState, List, ListRow, MediaImage, Money, MoneyInput, PageHeader, PageSkeleton, PlateText, ScrollTabs, Section, SelectCard, undoToast } from '../../ui/components';
@@ -37,13 +36,12 @@ import { useKeepTyped } from '../../ui/keepTyped';
 import { useMoreRows } from '../../ui/moreRows';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
-import { useKeyboardOnOpen } from '../../ui/keyboard';
 import { stepMainTab } from '../../ui/mainSwipe';
 import { hintNavigation } from '../../ui/stack';
 import { useTabSwipe } from '../../ui/tabSwipe';
 import { useTabScroll } from '../../ui/tabScroll';
 import { DebtsOverview } from './Debts';
-import { DayReportButton } from './DayReport';
+import { CashCount } from './CashCount';
 import { EntryDetails, LedgerTab, useCategoryLabel } from './LedgerTab';
 import { haptic } from '../../ui/haptics';
 import { SimpleGrid } from '../../ui/SimpleGrid';
@@ -96,21 +94,14 @@ function CashTab() {
   };
   const [amount, setAmount] = useState<number>();
   const [note, setNote] = useState('');
-  const [closeOpen, setCloseOpen] = useState(false);
-  // The counted cash takes the keyboard as «Закрыть день» opens (ui/keyboard.ts, v1.40.5).
-  useKeyboardOnOpen(closeOpen);
-  const [actual, setActual] = useState<number>();
-  const [comment, setComment] = useState('');
   // Typed and not saved — not lost to a stray tap (v1.18.3, audit Д11).
   const keepMove = useKeepTyped(moveOpen && (!!amount || !!note.trim()), () => setMoveOpen(false));
-  const keepClose = useKeepTyped(closeOpen && actual !== undefined, () => setCloseOpen(false));
   // On a PC (v0.41): the box and its closings in a column, the movements beside them.
   const phone = usePhone();
   if (!data) return <PageSkeleton />;
   const { st } = data;
   // The sheet follows its entry as it changes; when the day is closed, the line is gone and the sheet with it.
   const open = opened ? data.lines.find((l) => l.m.id === opened)?.entry : undefined;
-  const diff = actual !== undefined ? actual - st.expected : 0;
   // The button says what is still missing, as the expense sheet's does (v1.69, PC audit Ф1: every reason needs a comment, and
   // without one the sheet answered «Укажите причину» with a reason chosen).
   const moveMissing = !dir ? t('cash.pickDir') : !reason ? t('cash.pickReason') : !amount ? t('ledger.missing.amount') : !note.trim() ? t('cash.needComment') : undefined;
@@ -126,132 +117,89 @@ function CashTab() {
       undoToast(moveLabel, t('common.undo'), () => void removeEntry({ source: 'movement', id }));
     });
   };
-  // The day's close says what it records (v1.18.3, audit Д15) and can be taken back.
-  const closeLabel = actual === undefined ? t('cash.close') : `${t('cash.close')} · ${formatAed(actual)}${diff ? ` (${t('cash.diffShort', { sum: `${diff > 0 ? '+' : '−'}${formatAed(Math.abs(diff))}` })})` : ''}`;
-  const saveClose = () =>
-    run(async () => {
-      const c = await closeCashDay(actual ?? 0, comment);
-      setCloseOpen(false);
-      setActual(undefined);
-      setComment('');
-      undoToast(t('cash.closed'), t('common.undo'), () => void removeEntry({ source: 'closing', id: c.id }));
-    });
   return (
     <Stack gap="lg" className={phone ? undefined : 'desk-cash'}>
-      <Box p="lg" className="surface">
-        <div className="eyebrow">{t('cash.expected')}</div>
-        <Text fz={40} lh={1.1} mt={4}>
-          <Money fils={st.expected} display />
-        </Text>
-        {/* How the figure is made up: rows of "label — amount", as on an iPhone receipt. */}
-        <div className="kv-rows">
-          <div className="kv-row">
-            {/* «После закрытия» read as what comes after the close (v1.69, PC audit Ф5): the balance the last close left. */}
-            <span>{st.lastClosing ? t('cash.openingAt', { date: formatDate(st.lastClosing.closedAt).slice(0, 5) }) : t('cash.opening')}</span>
-            <Money fils={st.opening} />
-          </div>
-          <div className="kv-row">
-            <span>{t('cash.in')}</span>
-            <Money fils={st.inFils} c="green.7" />
-          </div>
-          <div className="kv-row">
-            <span>{t('cash.out')}</span>
-            <Money fils={st.outFils} c="var(--cash-danger)" />
-          </div>
-        </div>
-        <Stack mt="lg" gap="xs">
-          <Button fullWidth leftSection={<IconLock size={18} />} onClick={() => setCloseOpen(true)}>
-            {t('cash.closeDay')}
-          </Button>
-          <Button fullWidth variant="light" onClick={openMove}>
-            {t('cash.addMovement')}
-          </Button>
-          {/* v1.90: after the count — the day's money for the owner. */}
-          <DayReportButton plain />
-        </Stack>
-        {st.lastClosing && (
-          <Text size="xs" c="dimmed" mt="sm">
-            {t('cash.lastClosed', { date: formatDateTime(st.lastClosing.closedAt) })}
-          </Text>
-        )}
-      </Box>
-      <Section title={t('cash.movements')} mt={0}>
-        {data.lines.length === 0 ? (
-          <EmptyState icon={IconCashRegister}>{t('cash.noMovements')}</EmptyState>
-        ) : (
-          <List>
-            {/* The newest first, each on its operation's own day (a sheet's row on its day, not the import's) and
-                with what was in the box after it — as the money sheet's "Cash Balance". A tap opens it; one with
-                photos has a paperclip, as in the book. */}
-            {data.lines.map(({ m, date, timed, after, entry }) => (
-              <ListRow
-                key={m.id}
-                onClick={() => setOpened(m.id)}
-                left={
-                  <ThemeIcon variant="light" color={m.direction === 'in' ? 'green' : 'red'} size={38} radius="md">
-                    {m.direction === 'in' ? <IconArrowDownLeft size={19} /> : <IconArrowUpRight size={19} />}
-                  </ThemeIcon>
-                }
-                title={
-                  phone ? (
-                    <Text span fz={16} fw={600} lineClamp={1}>
-                      {t(`cashReason.${m.reason}`)}
-                    </Text>
-                  ) : (
-                    t(`cashReason.${m.reason}`)
-                  )
-                }
-                subtitle={
-                  phone ? (
-                    // As its line of the book (v1.123): whom, what, then when — no «·» hanging at an end.
-                    <Stack gap={3} mt={1}>
+      <CashCount st={st} onMove={openMove} />
+      {/* (nothing moved: the card says it all — on a PC the column beside it keeps its place) */}
+      {(!phone || data.lines.length > 0) && (
+        <Section title={t('cash.movements')} mt={0}>
+          {data.lines.length === 0 ? (
+            <EmptyState icon={IconCashRegister}>{t('cash.noMovements')}</EmptyState>
+          ) : (
+            <List>
+              {/* The newest first, each on its operation's own day (a sheet's row on its day, not the import's) and
+                  with what was in the box after it — as the money sheet's "Cash Balance". A tap opens it; one with
+                  photos has a paperclip, as in the book. */}
+              {data.lines.map(({ m, date, timed, after, entry }) => (
+                <ListRow
+                  key={m.id}
+                  onClick={() => setOpened(m.id)}
+                  left={
+                    <ThemeIcon variant="light" color={m.direction === 'in' ? 'green' : 'red'} size={38} radius="md">
+                      {m.direction === 'in' ? <IconArrowDownLeft size={19} /> : <IconArrowUpRight size={19} />}
+                    </ThemeIcon>
+                  }
+                  title={
+                    phone ? (
+                      <Text span fz={16} fw={600} lineClamp={1}>
+                        {t(`cashReason.${m.reason}`)}
+                      </Text>
+                    ) : (
+                      t(`cashReason.${m.reason}`)
+                    )
+                  }
+                  subtitle={
+                    phone ? (
+                      // As its line of the book (v1.123): whom, what, then when — no «·» hanging at an end.
+                      <Stack gap={3} mt={1}>
+                        {entry.owedTo && (
+                          <Text span size="sm" lh={1.3} style={{ display: 'flex', minWidth: 0 }}>
+                            <OwedName name={entry.owedTo} />
+                          </Text>
+                        )}
+                        {m.note && m.note !== entry.owedTo && (
+                          <Text span size="sm" c="var(--mantine-color-text)" lineClamp={2} lh={1.3}>
+                            {keepGrade(m.note.replace(/ · /g, ` ·${NBSP}`))}
+                          </Text>
+                        )}
+                        <Text span size="xs" c="dimmed">
+                          {data.photos.has(entry.id) && <IconPaperclip size={13} className="inline-icon" aria-label={t('ledger.proof')} />}
+                          {timed ? whenSaid(t, m.at) : daySaid(t, date)}
+                        </Text>
+                      </Stack>
+                    ) : (
+                    <>
+                      {data.photos.has(entry.id) && <IconPaperclip size={13} className="inline-icon" aria-label={t('ledger.proof')} />}
+                      {/* A credit paid: to whom (v0.61). */}
                       {entry.owedTo && (
-                        <Text span size="sm" lh={1.3} style={{ display: 'flex', minWidth: 0 }}>
+                        <>
                           <OwedName name={entry.owedTo} />
-                        </Text>
+                          {' · '}
+                        </>
                       )}
-                      {m.note && m.note !== entry.owedTo && (
-                        <Text span size="sm" c="var(--mantine-color-text)" lineClamp={2} lh={1.3}>
-                          {keepGrade(m.note.replace(/ · /g, ` ·${NBSP}`))}
-                        </Text>
+                      {/* The note when it says more than whom (Ф4: «Al Futtaim Parts · Сегодня 21:34 · Al Futtaim Parts»). */}
+                      {`${timed ? whenSaid(t, m.at) : formatDate(date)}${m.note && m.note !== entry.owedTo ? ` · ${m.note}` : ''}`}
+                    </>
+                    )
+                  }
+                  right={
+                    <Stack gap={0} align="flex-end">
+                      {phone ? (
+                        <Money fils={m.direction === 'in' ? m.amountFils : -m.amountFils} c={m.direction === 'in' ? 'green.7' : undefined} fw={600} signed size="sm" />
+                      ) : (
+                        <Money fils={m.direction === 'in' ? m.amountFils : -m.amountFils} c={m.direction === 'in' ? 'green' : 'red'} size="sm" />
                       )}
-                      <Text span size="xs" c="dimmed">
-                        {data.photos.has(entry.id) && <IconPaperclip size={13} className="inline-icon" aria-label={t('ledger.proof')} />}
-                        {timed ? whenSaid(t, m.at) : daySaid(t, date)}
+                      <Text size="xs" c="dimmed" className="tnum" style={{ whiteSpace: 'nowrap' }}>
+                        {t('ledger.cashShort')} {formatAed(after, undefined, !phone).replace(/^-/, '−')}
                       </Text>
                     </Stack>
-                  ) : (
-                  <>
-                    {data.photos.has(entry.id) && <IconPaperclip size={13} className="inline-icon" aria-label={t('ledger.proof')} />}
-                    {/* A credit paid: to whom (v0.61). */}
-                    {entry.owedTo && (
-                      <>
-                        <OwedName name={entry.owedTo} />
-                        {' · '}
-                      </>
-                    )}
-                    {/* The note when it says more than whom (Ф4: «Al Futtaim Parts · Сегодня 21:34 · Al Futtaim Parts»). */}
-                    {`${timed ? whenSaid(t, m.at) : formatDate(date)}${m.note && m.note !== entry.owedTo ? ` · ${m.note}` : ''}`}
-                  </>
-                  )
-                }
-                right={
-                  <Stack gap={0} align="flex-end">
-                    {phone ? (
-                      <Money fils={m.direction === 'in' ? m.amountFils : -m.amountFils} c={m.direction === 'in' ? 'green.7' : undefined} fw={600} signed size="sm" />
-                    ) : (
-                      <Money fils={m.direction === 'in' ? m.amountFils : -m.amountFils} c={m.direction === 'in' ? 'green' : 'red'} size="sm" />
-                    )}
-                    <Text size="xs" c="dimmed" className="tnum" style={{ whiteSpace: 'nowrap' }}>
-                      {t('ledger.cashShort')} {formatAed(after, undefined, !phone).replace(/^-/, '−')}
-                    </Text>
-                  </Stack>
-                }
-              />
-            ))}
-          </List>
-        )}
-      </Section>
+                  }
+                />
+              ))}
+            </List>
+          )}
+        </Section>
+      )}
       <SheetFor value={open}>{(e, o) => <EntryDetails opened={o} entry={e} label={label(e)} cats={data.cats} onClose={() => setOpened(null)} />}</SheetFor>
       {!!closings?.length && (
         <Section title={t('cash.history')} mt={0}>
@@ -259,8 +207,8 @@ function CashTab() {
             {closings.map((c) => (
               <ListRow
                 key={c.id}
-                title={closings.filter((x) => x.date === c.date).length > 1 ? formatDateTime(c.closedAt) : formatDate(c.date)}
-                subtitle={`${t('cash.expected')} ${formatAed(c.expectedFils)} · ${t('cash.actual')} ${formatAed(c.actualFils)} · ${t('payment.method.card')} ${formatAed(c.cardTotalFils)}${c.comment ? ` · ${c.comment}` : ''}${moveWords(t, c.moved).map((w) => ` · ${w}`).join('')}`}
+                title={closings.filter((x) => x.date === c.date).length > 1 && dubaiDate(c.closedAt) === c.date ? formatDateTime(c.closedAt) : formatDate(c.date)}
+                subtitle={`${dubaiDate(c.closedAt) !== c.date ? `${t('cash.countedOn', { at: formatDateTime(c.closedAt).replace(/\/\d{4}/, '') })} · ` : ''}${t('cash.expected')} ${formatAed(c.expectedFils)} · ${t('cash.actual')} ${formatAed(c.actualFils)} · ${t('payment.method.card')} ${formatAed(c.cardTotalFils)}${c.comment ? ` · ${c.comment}` : ''}${moveWords(t, c.moved).map((w) => ` · ${w}`).join('')}`}
                 right={c.diffFils !== 0 ? <Badge color={c.diffFils < 0 ? 'red' : 'orange'}>{`${c.diffFils > 0 ? '+' : '−'}${formatAed(Math.abs(c.diffFils))}`}</Badge> : <Badge color="green">{t('cash.matched')}</Badge>}
               />
             ))}
@@ -276,7 +224,7 @@ function CashTab() {
                 <Group gap={6}>
                   {d === 'in' ? <IconArrowDownLeft size={18} color="var(--mantine-color-green-6)" /> : <IconArrowUpRight size={18} color="var(--mantine-color-red-6)" />}
                   <Text fw={600} size="sm">
-                    {t(`cash.${d}`)}
+                    {t(d === 'in' ? 'cash.putIn' : 'cash.takeOut')}
                   </Text>
                 </Group>
               </SelectCard>
@@ -293,35 +241,6 @@ function CashTab() {
           <TextInput label={t('common.comment')} value={note} onChange={(e) => setNote(e.currentTarget.value)} description={t('cash.commentHint')} />
           <Button loading={busy} color={dir === 'in' ? 'green' : dir === 'out' ? 'red' : undefined} onClick={saveMove} data-cash-move-save>
             {moveLabel}
-          </Button>
-        </Stack>
-      </Modal>
-      <Modal opened={closeOpen} onClose={keepClose.close} closeOnClickOutside={keepClose.outside} title={t('cash.closeDay')}>
-        {keepClose.ask}
-        <Stack>
-          <Box className="surface-soft" p="md">
-            <div className="eyebrow">{t('cash.shouldBe')}</div>
-            <Text fz={28}>
-              <Money fils={st.expected} display />
-            </Text>
-          </Box>
-          <MoneyInput label={t('cash.counted')} value={actual} onChange={setActual} autoFocus />
-          {actual !== undefined && diff === 0 && <Alert color="green">{t('cash.match')}</Alert>}
-          {actual !== undefined && diff !== 0 && (
-            <>
-              <Alert color={diff < 0 ? 'red' : 'orange'} title={t(diff < 0 ? 'cash.short' : 'cash.over', { sum: formatAed(Math.abs(diff)) })} data-cash-diff={diff < 0 ? 'short' : 'over'} />
-              <div className="chip-row wrap" data-diff-reasons>
-                {(['change', 'unwritten', 'owner'] as const).map((r) => (
-                  <button key={r} type="button" className="chip" data-active={comment === t(`cash.why.${r}`)} onClick={() => setComment(t(`cash.why.${r}`))}>
-                    {t(`cash.why.${r}`)}
-                  </button>
-                ))}
-              </div>
-              <TextInput label={t('common.comment')} required value={comment} onChange={(e) => setComment(e.currentTarget.value)} />
-            </>
-          )}
-          <Button loading={busy} disabled={actual === undefined} leftSection={<IconLock size={18} />} onClick={saveClose} data-cash-close>
-            {closeLabel}
           </Button>
         </Stack>
       </Modal>

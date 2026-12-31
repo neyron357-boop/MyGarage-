@@ -505,19 +505,21 @@ describe('the second review (v0.23.1)', () => {
     const a = await closeCashDay(101_000);
     await addIncome({ category: 'sales', amountFils: 500, method: 'cash' });
     const b = await closeCashDay(101_500);
-    const c = await closeCashDay(101_500);
+    // (v1.153: a day is not counted twice with no cash moved in between)
+    await addIncome({ category: 'sales', amountFils: 200, method: 'cash' });
+    const c = await closeCashDay(101_700);
     const rc = await removeEntry({ source: 'closing', id: c.id });
     await removeEntry({ source: 'closing', id: b.id });
     await restoreEntry(rc);
     expect(await db.cashClosings.get(c.id)).toBeUndefined();
     expect((await db.cashClosings.toArray()).map((x) => x.id)).toEqual([a.id]);
-    expect(await cash()).toBe(101_500);
+    expect(await cash()).toBe(101_700);
     // The first one deleted and «Отменить»: back as it was.
     const rb2 = await removeEntry({ source: 'closing', id: a.id });
-    expect(await cash()).toBe(101_500);
+    expect(await cash()).toBe(101_700);
     await restoreEntry(rb2);
     expect(await db.cashClosings.get(a.id)).toBeTruthy();
-    expect(await cash()).toBe(101_500);
+    expect(await cash()).toBe(101_700);
   });
 
   it('«Отменить» does not bring back a payment of a credit its debt no longer takes', async () => {

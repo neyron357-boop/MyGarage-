@@ -105,6 +105,7 @@ const ICON: Record<HistoryWhat, Icon> = {
   hold: IconPlayerPause,
   buyClient: IconThumbUp,
   buyAsked: IconSend,
+  ownerShown: IconSend,
   buyOk: IconShieldCheck,
   buyOkOff: IconShieldOff,
   shopAsked: IconSend,
@@ -267,6 +268,8 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
     // v1.111 (№128): the purchase confirmed — his yes on a screenshot, the owner asked, his yes and how, that taken back
     case 'buyClient':
       return { main: names ? t('jobHistory.agreed', { names }) : t('jobHistory.agreedAll'), more: t('jobHistory.buyHow.shot') };
+    case 'ownerShown':
+      return { main: t('jobHistory.ownerShown'), more: [t('jobHistory.ownerProfit', { sum: aed(e.fils) }), via].filter(Boolean).join(' · ') };
     case 'buyAsked':
     case 'buyOk':
       return { main: t(`jobHistory.${e.what}`), more: [buyMore(e, t), e.fils ? aed(e.fils) : ''].filter(Boolean).join(' · ') || undefined };
@@ -336,6 +339,8 @@ export function feedWords(e: HistoryEntry, t: TFunction, lang: Lang, suppliers?:
       return { main: t('jobHistory.declinedAll'), more: [via, names].filter(Boolean).join(' · ') || undefined };
     case 'buyClient':
       return { main: t('jobHistory.agreedAll'), more: [t('jobHistory.buyHow.shot'), names].filter(Boolean).join(' · ') };
+    case 'ownerShown':
+      return { main: t('jobHistory.ownerShown'), more: [t('jobHistory.ownerProfit', { sum: formatAed(e.fils ?? 0, lang) }), via].filter(Boolean).join(' · ') };
     case 'buyAsked':
     case 'buyOk':
       return { main: t(`jobHistory.${e.what}`), more: buyMore(e, t) || undefined, fils: e.fils };
