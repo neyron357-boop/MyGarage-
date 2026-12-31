@@ -1,7 +1,7 @@
 // node clips.cjs <сеанс…> — сеансы: main (заявка → цены → смета → согласие), oil, undo. Кадры — build/clips/<сцена>.
 const path = require('path');
 process.env.PROMO_BUILD = path.join(__dirname, '..', 'build');
-const { open, seed, recorder, BASE, CSS } = require('../../reel-1/capture/rec.cjs');
+const { open, seed, recorder, snap, BASE, CSS } = require('../../reel-1/capture/rec.cjs');
 const { play, REQUEST } = require('./world.cjs');
 const PHOTOS = path.join(__dirname, '..', 'assets', 'photos');
 const top = (p) => p.locator('.screen[data-role="top"]');
@@ -32,7 +32,7 @@ async function stand(clock) {
   o.goto = async (h, ms = 1500) => { await page.evaluate((x) => { location.hash = x; }, h); await page.waitForTimeout(ms); };
   o.say = (id, over) => page.evaluate(([i, x]) => window.__wa.say(i, x), [id, over]);
   o.boxes = {};
-  o.snap = (n) => page.screenshot({ path: path.join(process.env.PROMO_BUILD, n + '.png') });
+  o.snap = (n) => snap(o, path.join(process.env.PROMO_BUILD, n + '.png'));
   return o;
 }
 const K = 7;

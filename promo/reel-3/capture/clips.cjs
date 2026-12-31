@@ -2,7 +2,7 @@
 const fs = require('fs'), path = require('path');
 process.env.PROMO_BUILD = path.join(__dirname, '..', 'build');
 const { garage, SHIFT } = require('./world.cjs');
-const { recorder, shim } = require('../../reel-1/capture/rec.cjs');
+const { recorder, snap, shim } = require('../../reel-1/capture/rec.cjs');
 const { chromium } = require('playwright');
 const EDIT = path.join(__dirname, '..', 'edit'), BUILD = process.env.PROMO_BUILD, K = 7;
 const UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1';
@@ -20,7 +20,7 @@ async function phone(g) {
   const top = (s) => page.locator('.place:not([data-off]) > .page >> nth=-1').locator(s);
   const o = { browser, page, cdp, top, errors, tab: async (id) => { await page.locator(`[data-place="${id}"]`).click(); await page.waitForTimeout(700); },
     box: async (name, loc, pad = 0) => { const b = await loc.boundingBox(); if (!b) return console.log('нет рамки', name); BOX[name] = [b.x - pad, b.y - pad, b.width + 2 * pad, b.height + 2 * pad].map(Math.round); },
-    snap: (n) => page.screenshot({ path: path.join(BUILD, n + '.png') }) };
+    snap: (n) => snap(o, path.join(BUILD, n + '.png')) };
   return o;
 }
 const SESS = {
