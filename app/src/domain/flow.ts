@@ -44,9 +44,13 @@ export const isAside = (i: Pick<OrderItem, 'approvalState' | 'unconfirmed'>): bo
 /** A draft that goes to the customer with the next quote (not an unconfirmed one). */
 export const isToSend = (i: Pick<OrderItem, 'approvalState' | 'unconfirmed'>): boolean => i.approvalState === 'draft' && !i.unconfirmed;
 
-/** Lines that still count: not declined and not cancelled — and not unconfirmed (v0.88). */
+/**
+ * Lines that still count: not declined and not cancelled — and not unconfirmed (v0.88). Every line gone — none: the discount kept for
+ * them (v1.154.1, it is back with the first of them) is off nothing, no «−50.00» of an empty job.
+ */
 export function liveLines(items: OrderItem[]): OrderItem[] {
-  return items.filter((i) => isToSend(i) || i.approvalState === 'pending' || i.approvalState === 'approved');
+  const live = items.filter((i) => isToSend(i) || i.approvalState === 'pending' || i.approvalState === 'approved');
+  return live.some(billable) ? live : [];
 }
 
 /** The lines a job's screen lists (v0.88): those that count, and the unconfirmed ones among them, in their order. */
@@ -71,9 +75,9 @@ export function jobPhase(f: FlowFacts): Phase {
   return 'look';
 }
 
-/** Nothing to charge for: no line that still counts has an amount. */
+/** Nothing to charge for: no line that still counts has an amount (a discount is of the lines, none by itself). */
 export function nothingToBill(items: OrderItem[]): boolean {
-  return !liveLines(items).some((i) => itemAmounts(i).gross !== 0);
+  return !liveLines(items).some((i) => billable(i) && itemAmounts(i).gross !== 0);
 }
 
 const WALK: Stage[] = ['intake', 'diagnostics', 'awaiting_approval', 'awaiting_parts', 'in_progress'];

@@ -145,6 +145,21 @@ const seed = async () => {
   await setDiscount(d.id, { pctBp: 1000 });
   await sendVersion(d.id, { via: 'whatsapp' });
   await syncStage(d.id);
+  // …two lines, the dear one refused; one agreed line, taken off and put back.
+  const e = await job('41963', 'Toyota', 'Avalon');
+  await db.orders.update(e.id, { labourOff: true });
+  const cheap = await labour(e, 'BATTERY CHECK', 10000);
+  const dear = await labour(e, 'GEARBOX OVERHAUL', 200000);
+  await setDiscount(e.id, { pctBp: 1000 });
+  await sendVersion(e.id, { via: 'whatsapp' });
+  await syncStage(e.id);
+  const f = await job('41964', 'Toyota', 'Prado');
+  await db.orders.update(f.id, { labourOff: true });
+  const brake = await labour(f, 'BRAKE SERVICE', 30000);
+  await setDiscount(f.id, { pctBp: 1000 });
+  await sendVersion(f.id, { via: 'whatsapp' });
+  await answerLines([brake.id], 'approve');
+  await syncStage(f.id);
   const k = await job('41962', 'Toyota', 'Corolla');
   await db.orders.update(k.id, { labourOff: true });
   for (const n of ['A', 'B']) await countShelf((await addShelfProduct({ name: `SAMPLELUBE ${n} 5W-30 4L`, role: 'engineOil', brand: `SAMPLELUBE ${n}` })).id, 20);
@@ -152,7 +167,7 @@ const seed = async () => {
   const change = await labour(k, 'ENGINE OIL CHANGE', 0);
   const gear = await labour(k, 'GEAR OIL CHANGE', 0);
   await syncStage(k.id);
-  return { u: u.id, more: more.id, d: d.id, disk: disk.id, k: k.id, change: change.id, gear: gear.id, r: r.id, a: a.id, fresh: fresh.id, p: p.id, pads: pads.id, disc: disc.id, belt: belt.id, wash: wash.id, g: g.id, oil: oil.id, align: align.id, skim: skim.id, clean: clean.id, filter: filter.id };
+  return { e: e.id, cheap: cheap.id, dear: dear.id, f: f.id, brake: brake.id, u: u.id, more: more.id, d: d.id, disk: disk.id, k: k.id, change: change.id, gear: gear.id, r: r.id, a: a.id, fresh: fresh.id, p: p.id, pads: pads.id, disc: disc.id, belt: belt.id, wash: wash.id, g: g.id, oil: oil.id, align: align.id, skim: skim.id, clean: clean.id, filter: filter.id };
 };
 
 async function screen(browser, S) {
@@ -334,6 +349,65 @@ async function screen(browser, S) {
     await shot('1h-discount');
     await press(page.getByRole('button', { name: w.undo }).last());
     check(await until(async () => (await states()) === 'draft,draft'), '«Отменить» — both drafts again', await states());
+
+    // …the first agreed, the dear one refused in its card: 10 % of what is left, not of both — and the invoice so.
+    await open(s.e);
+    const live = (id) => page.evaluate(async (x) => {
+      const { itemAmounts } = await import('/src/domain/items.ts');
+      const { liveLines } = await import('/src/domain/flow.ts');
+      return liveLines(await (await import('/src/db/db.ts')).db.items.where('orderId').equals(x).toArray()).reduce((n, i) => n + itemAmounts(i).gross, 0);
+    }, id);
+    const card = page.locator('.mantine-Modal-content:visible').last();
+    const inCard = async (id, name) => {
+      const title = row(id).locator('.title').first();
+      // (at its first letters: under the mouse the buttons stand over the middle of the row)
+      await (S.desk ? title.click({ position: { x: 24, y: 8 } }) : title.tap());
+      await card.waitFor();
+      await wait(600);
+      await press(card.getByRole('button', { name, exact: true }));
+      await card.waitFor({ state: 'hidden' });
+      await wait(500);
+    };
+    const L = S.lang === 'ru' ? { yes: 'Согласен', no: 'Отказ', drop: 'Убрать', make: 'Выписать инвойс' } : { yes: 'Agreed', no: 'Refused', drop: 'Remove', make: 'Issue invoice' };
+    await inCard(s.cheap, L.yes);
+    await inCard(s.dear, L.no);
+    check(await until(async () => (await live(s.e)) === 9450), 'the gearbox refused: 10 % of the battery check only', await live(s.e));
+    const doneBtn = page.locator('[data-done]:visible');
+    check(await until(async () => (await doneBtn.count()) === 1 && (await doneBtn.innerText()).includes('94.50')), 'the button — «Готово · 94.50»', await doneBtn.allInnerTexts());
+    await shot('1j-refused');
+    await press(page.getByRole('button', { name: w.undo }).last());
+    check(await until(async () => (await live(s.e)) === 198450), '«Отменить» — the gearbox and 10 % of both', await live(s.e));
+    await wait(500);
+    await shot('1k-refused-undo');
+    // (refused again, as a line of a second quote)
+    await page.evaluate(async (id) => {
+      const { db } = await import('/src/db/db.ts');
+      const { sendVersion } = await import('/src/services/estimate.ts');
+      const { answerLines } = await import('/src/services/flow.ts');
+      const back = (await db.items.where('orderId').equals(id).toArray()).find((i) => i.approvalState === 'draft' && i.kind !== 'discount');
+      await sendVersion(id, { via: 'whatsapp' });
+      await answerLines([back.id], 'decline');
+    }, s.e);
+    await until(async () => (await doneBtn.count()) === 1 && (await doneBtn.innerText()).includes('94.50'));
+    await press(doneBtn);
+    await card.waitFor();
+    await wait(600);
+    await shot('1l-invoice');
+    await press(card.getByRole('button', { name: L.make }).last());
+    const billed = () => page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.invoices.where('orderId').equals(id).toArray()).map((i) => i.totalFils), s.e);
+    check(await until(async () => (await billed()).length === 1) && (await billed())[0] === 9450, 'the invoice — 94.50', await billed());
+    await wait(800);
+
+    // …the only agreed line taken off and put back: its 10 % is back with it.
+    await open(s.f);
+    check((await live(s.f)) === 28350, 'agreed at 283.50');
+    await inCard(s.brake, L.drop);
+    check(await until(async () => (await live(s.f)) === 0), 'taken off — nothing on the job, no discount of nothing', await live(s.f));
+    await shot('1m-dropped');
+    await press(page.getByRole('button', { name: w.undo }).last());
+    check(await until(async () => (await live(s.f)) === 28350), '«Отменить» — 283.50 again', await live(s.f));
+    await wait(500);
+    await shot('1n-back');
 
     // v1.154.1: nothing picked for the oil — what to do is read whole, 44 pt under the finger, each use its own.
     await open(s.k);

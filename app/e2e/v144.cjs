@@ -249,7 +249,7 @@ async function makeJob(page) {
     await page.goto(BASE + `#/orders/${job.id}`);
     await page.locator('.list-row').filter({ hasText: 'FRONT BRAKE PADS' }).first().waitFor({ timeout: 30000 });
     await page.waitForTimeout(800);
-    await page.locator('.list-row').filter({ hasText: 'FRONT BRAKE PADS' }).first().locator('.body, .title').first().click();
+    await page.locator('.list-row').filter({ hasText: 'FRONT BRAKE PADS' }).first().locator('.body, .title').first().click({ position: { x: 24, y: 8 } });
     await page.locator('.mantine-Modal-content.line-sheet').waitFor({ timeout: 10000 });
     await page.waitForTimeout(800);
     const pc = await page.evaluate(() => {

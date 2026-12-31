@@ -140,6 +140,24 @@ describe('the mechanic’s word on the job’s line', () => {
     expect(await db.items.get(item.id)).toMatchObject({ titleEn: 'MAIN SEAL', qty: 1 });
   });
 
+  it('…of a line agreed at 10 % off with another: the discount follows the line, and is agreed as it was once taken back', async () => {
+    const { id, item } = await job();
+    await db.items.update(item.id, { unitPriceFils: 20000, unitGrossFils: undefined });
+    await addItem(id, { kind: 'fee', block: 'A', titleEn: 'Check', unitPriceFils: 10000 });
+    const { setDiscount, syncDiscount } = await import('./discount');
+    await setDiscount(id, { pctBp: 1000 });
+    const { approveAll } = await import('./flow');
+    await approveAll(id);
+    const off = async () => (await db.items.where('orderId').equals(id).toArray()).filter((i) => i.kind === 'discount').map((i) => [i.approvalState, i.unitGrossFils]);
+    expect(await off()).toEqual([['approved', 3150]]);
+    const p = await copy(id, item.id, (x) => x);
+    const back = await takeWords({ ...p, spec: { ...p.spec, name: 'REAR MAIN SEAL', qty: 2 } });
+    await syncDiscount(id);
+    expect(await off()).toEqual([['draft', 5250]]);
+    await back();
+    expect(await off()).toEqual([['approved', 3150]]);
+  });
+
   it('both sides and one piece: put as he confirmed it, not made two by the name', async () => {
     const { id, item } = await job('SHOCK ABSORBER');
     const p = await copy(id, item.id, (x) => x);

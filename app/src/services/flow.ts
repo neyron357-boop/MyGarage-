@@ -3,7 +3,7 @@ import { binOf, draftLike, withoutRemoved, withRemoved } from '../domain/bin';
 import { nowIso } from '../domain/dates';
 import { flowStage, isToSend, jobPhase, nothingToBill, stepToward, type Phase } from '../domain/flow';
 import { consentOf, jobStatus, type HoldReason, type JobStatus } from '../domain/jobStatus';
-import { discountBase, discountLines, grossOf } from '../domain/discount';
+import { discountOutgrows } from '../domain/discount';
 import { activeInvoice, amendingInvoice, canAmendInvoice, invoiceLines, paidNet } from '../domain/invoice';
 import { isApart, isDraftGroup } from '../domain/lineGroups';
 import { followOfLine } from '../domain/followUps';
@@ -15,7 +15,7 @@ import { syncLabourNames } from './labourName';
 import { isCharge } from './labourLine';
 import { AppError } from './errors';
 import { assertJobOpen } from './monthLock';
-import { agreeDrafts, agreeNewPrice, ensureFollowUps, freeAgreedDiscounts, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
+import { agreeDrafts, agreeNewPrice, ensureFollowUps, followDiscounts, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
 import { noteFollowOff } from './followUps';
 import { settleGroups } from './groupFlags';
 import { createDebt, issueCreditNote, settleIfPaid } from './money';
@@ -266,9 +266,13 @@ export async function refuseAll(orderId: string): Promise<'closed' | 'open'> {
     const r = await removeItem(i.id);
     if (r) drafts.push(r);
   }
-  for (const i of items) if (i.approvalState === 'draft' && i.kind === 'discount') await db.items.delete(i.id);
   if (drafts.length && order) await db.orders.update(orderId, { removedLines: withRemoved(order, drafts, nowIso()) });
-  const left = await db.items.where('orderId').equals(orderId).toArray();
+  let left = await db.items.where('orderId').equals(orderId).toArray();
+  // (a draft discount goes with them — but not from the lines agreed before, v1.154.1: 10 % of what is left is theirs, unless it is more than they come to)
+  if (nothingToBill(left) || discountOutgrows(left)) {
+    for (const i of left) if (i.approvalState === 'draft' && i.kind === 'discount') await db.items.delete(i.id);
+    left = await db.items.where('orderId').equals(orderId).toArray();
+  }
   if (!nothingToBill(left)) {
     await syncDiscount(orderId);
     await syncStage(orderId);
@@ -351,7 +355,7 @@ export async function repriceLine(itemId: string, unitGrossFils: number, how: 'i
   const waiting = item.approvalState === 'pending' || how === 'send';
   // A discount given as an amount stays as it is: the lines must still be worth more than it.
   const next = items.map((i): OrderItem => (i.id === itemId ? { ...i, ...price, approvalState: waiting ? 'draft' : i.approvalState } : i));
-  if (grossOf(discountBase(next)) + grossOf(discountLines(next)) < 0) throw new AppError('err.discountTooBig');
+  if (discountOutgrows(next)) throw new AppError('err.discountTooBig');
   if (waiting) {
     if (item.approvalState === 'pending') await withdrawItems([itemId]);
     else await reviseLine(itemId);
@@ -377,6 +381,7 @@ export async function setLineQty(itemId: string, qty: number): Promise<void> {
   if (!(qty > 0)) throw new AppError('err.amountRequired');
   if (qty === item.qty) return;
   if (activeInvoice(await db.invoices.where('orderId').equals(item.orderId).toArray())) throw new AppError('err.invoiceExists');
+  if (qty < item.qty && discountOutgrows((await db.items.where('orderId').equals(item.orderId).toArray()).map((i) => (i.id === itemId ? { ...i, qty } : i)))) throw new AppError('err.discountTooBig');
   if (item.approvalState === 'draft') await updateItem(itemId, { qty }, { log: false });
   else if (item.approvalState === 'pending') {
     await withdrawItems([itemId]);
@@ -400,9 +405,9 @@ export async function dropLine(itemId: string): Promise<void> {
   if (!item) throw new AppError('err.notFound');
   if (item.approvalState !== 'approved') throw new AppError('err.itemSent');
   if (activeInvoice(await db.invoices.where('orderId').equals(item.orderId).toArray())) throw new AppError('err.invoiceExists');
-  await db.transaction('rw', db.items, db.decisions, db.events, async () => {
+  await db.transaction('rw', db.items, db.versions, db.decisions, db.events, async () => {
     await db.items.update(itemId, { approvalState: 'cancelled', done: false, doneAt: undefined });
-    await freeAgreedDiscounts(item.orderId, [itemId]);
+    await followDiscounts(item.orderId, [itemId]);
     await logEvent(item.orderId, 'items_removed', { count: 1, titles: item.titleRu || item.titleEn });
   });
   await syncDiscount(item.orderId);
@@ -620,9 +625,9 @@ export async function reviseLine(itemId: string): Promise<void> {
   if (!item) throw new AppError('err.notFound');
   if (item.approvalState !== 'approved' || item.kind === 'discount') throw new AppError('err.itemSent');
   if (activeInvoice(await db.invoices.where('orderId').equals(item.orderId).toArray())) throw new AppError('err.invoiceExists');
-  await db.transaction('rw', db.items, db.decisions, db.events, async () => {
+  await db.transaction('rw', db.items, db.versions, db.decisions, db.events, async () => {
     await db.items.update(itemId, { approvalState: 'draft', done: false, doneAt: undefined });
-    await freeAgreedDiscounts(item.orderId, [itemId]);
+    await followDiscounts(item.orderId, [itemId]);
     await logEvent(item.orderId, 'item_revised', { itemId, title: item.titleRu || item.titleEn });
   });
   await syncStage(item.orderId);

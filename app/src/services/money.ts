@@ -157,7 +157,8 @@ async function issueQuick(orderId: string, day: string | undefined, shelf?: bool
   let b = await loadOrderBundle(orderId);
   if (!b) throw new AppError('err.notFound');
   // (Not the unconfirmed lines — v0.88: they stay on the job, out of the invoice.)
-  invoiceCheck(b, day, b.items.map((i) => (isToSend(i) ? { ...i, approvalState: 'approved' as const } : i)));
+  // (nor a draft percentage as it stands: it is counted anew on the lines that go on the invoice — `sendVersion`)
+  invoiceCheck(b, day, b.items.filter((i) => !(isToSend(i) && i.discountPctBp)).map((i) => (isToSend(i) ? { ...i, approvalState: 'approved' as const } : i)));
   // v1.138: rounded in the window — the discount only now, with nothing left to stop the invoice.
   const round = total === undefined ? undefined : discountTo(billedOnly(b.items), total);
   if (round) {
@@ -202,7 +203,10 @@ function invoiceCheck(b: NonNullable<Awaited<ReturnType<typeof loadOrderBundle>>
   // Not on a day of the customer's closed month (v0.69).
   assertDayOpen(b.customer, dubaiDate(issuedAt));
   if (activeInvoice(b.invoices)) throw new AppError('err.invoiceExists');
-  if (invoiceLines(items, 'en').length === 0) throw new AppError('err.nothingToInvoice');
+  const billed = items.filter((i) => i.approvalState === 'approved');
+  if (!billed.some((i) => i.kind !== 'discount')) throw new AppError('err.nothingToInvoice');
+  // v1.154.1: an amount off that outgrew the lines (the dear one refused or taken off) — no invoice below nothing.
+  if (grossOf(billed) < 0) throw new AppError('err.discountTooBig');
   return issuedAt;
 }
 
