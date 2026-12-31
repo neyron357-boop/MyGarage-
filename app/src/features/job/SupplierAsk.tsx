@@ -292,7 +292,12 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false }: { b: Ord
         queueOrder.map((supplierId) => ({ supplierId, again: fullIds.has(supplierId) || undefined })),
         { items: asked, sheets: [], usedFiles: [], photos: withPhotos, after, seen: true, turns },
       );
-      haptic('success');
+      haptic(r.asked ? 'success' : 'light');
+      // v1.151: nothing went to them — not «отправлено», nobody is «спрошен»; the sheet stays, each row its chat to write in
+      if (r.notSent) {
+        notifications.show({ color: 'orange', message: t(r.asked ? 'ask.notSentTo' : 'ask.notSentAll', { names: r.notSent.map(shortSupplier).join(', ') }), autoClose: 8000 });
+        if (!r.asked) return setLater(false);
+      }
       if (r.noNumber.length) notifications.show({ color: 'orange', message: t('ask.noNumber', { names: r.noNumber.join(', ') }) });
       // v1.08: none of their numbers on WhatsApp — not sent to them, said by name
       if (r.noWa.length) notifications.show({ color: 'orange', message: t('ask.noWaFor', { names: r.noWa.map(shortSupplier).join(', ') }), autoClose: 8000 });

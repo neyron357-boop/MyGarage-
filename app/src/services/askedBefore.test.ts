@@ -21,6 +21,8 @@ import { keepOutbox, refreshWa, setWaTransport, type OutboxFace, type WaCallInit
 
 let out: OutItem[] = [];
 let faces: Record<string, OutboxFace['state']> = {};
+/** The number the server does not take. */
+let refused = '';
 
 beforeEach(async () => {
   db.close();
@@ -28,6 +30,7 @@ beforeEach(async () => {
   await ensureSeed();
   out = [];
   faces = {};
+  refused = '';
   forgetAsks(waAsks().map((a) => a.id));
   setWaTransport(async (path: string, init: WaCallInit) => {
     if (path === 'status') return { available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 0, unread: 0 };
@@ -40,7 +43,7 @@ beforeEach(async () => {
     if (path === 'outbox') {
       const items = (init.body as { items: OutItem[] }).items;
       out.push(...items);
-      return { items: items.map((x) => ({ key: x.key, state: 'queued' })) };
+      return { items: items.map((x) => ({ key: x.key, state: x.phone === refused ? 'failed' : 'queued' })) };
     }
     throw new Error(`not played: ${path}`);
   });
@@ -134,5 +137,29 @@ describe('v1.09: a request does not go twice to one supplier', () => {
     keepOutbox([{ key, state: 'failed', error: 'the number is not on WhatsApp' }]);
     const r2 = await askSuppliers(o.id, [{ supplierId: b.id }], { items: [pads], sheets: [], usedFiles: [], seen: true });
     expect(r2.asked).toBe(1);
+  });
+  // v1.151: without the garage's WhatsApp nothing went, and the job said «спрошен · ждём ответа» of every shop.
+  it('no garage WhatsApp on this device — nobody is asked, said back by name; in turn — no queue; asked again once there is one', async () => {
+    const { o, pads } = await job();
+    const a = await saveSupplier({ name: 'Desert Star Auto Parts', phone: '050 111 2233' });
+    const b = await saveSupplier({ name: 'Blue Gulf Spare Parts', phone: '050 222 3344' });
+    setWaTransport(undefined);
+    const picks = [{ supplierId: a.id }, { supplierId: b.id }];
+    for (const seen of [true, false]) {
+      const r = await askSuppliers(o.id, picks, { items: [pads], sheets: [], usedFiles: [], seen });
+      expect([r.asked, r.queued, r.notSent]).toEqual([0, false, ['Desert Star Auto Parts', 'Blue Gulf Spare Parts']]);
+    }
+    const now = (await db.orders.get(o.id))!;
+    expect([now.asks ?? [], now.askTurns ?? [], waAsks(), out]).toEqual([[], [], [], []]);
+    expect(askedOnJob(now.asks ?? [])).toEqual([]);
+  });
+  it('taken by the server for one shop and not for another — only the first is asked', async () => {
+    const { o, pads } = await job();
+    const a = await saveSupplier({ name: 'Desert Star Auto Parts', phone: '050 111 2233' });
+    const b = await saveSupplier({ name: 'Blue Gulf Spare Parts', phone: '050 222 3344' });
+    refused = '971502223344';
+    const r = await askSuppliers(o.id, [{ supplierId: a.id }, { supplierId: b.id }], { items: [pads], sheets: [], usedFiles: [], seen: true });
+    expect([r.asked, r.notSent]).toEqual([1, ['Blue Gulf Spare Parts']]);
+    expect((await db.orders.get(o.id))!.asks!.map((x) => x.supplierId)).toEqual([a.id]);
   });
 });

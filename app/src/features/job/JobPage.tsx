@@ -3111,7 +3111,7 @@ export function JobPage() {
             {/* v1.133: what the mechanic has not confirmed yet, or what is out of step — a tap: the parts. */}
             {onChosen && phase !== 'out' && <PartsRow b={b} jp={jp} onOpen={() => setPartsOpen({})} />}
             {/* v0.98: a request's autopilot — its one next step (ask the suppliers, the quote ready). */}
-            {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && hasAutopilot(b.order) && <AutopilotRow b={b} rough={roughSum} />}
+            {onChosen && (phase === 'booked' || phase === 'look' || phase === 'price') && hasAutopilot(b.order) && <AutopilotRow b={b} rough={roughSum} onSheet={() => setAskOpen('job')} />}
             {/* v1.10: suppliers asked in turn — whom it waits for, the next one and when, «Следующему сейчас» / «Стоп». */}
             {(onChosen || onDraft) && !!b.order.askTurns?.length && <AskTurnsRow b={b} draft={onDraft} />}
             {/* v1.06 (the owner's dream): every part priced from what the garage paid for it for this car — the quote without waiting. */}

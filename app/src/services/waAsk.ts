@@ -121,7 +121,7 @@ export async function askSuppliers(
      */
     seen?: boolean;
   },
-): Promise<{ asked: number; noNumber: string[]; noWa: string[]; queued: boolean; already: string[]; onlyNew: number; next?: number }> {
+): Promise<{ asked: number; noNumber: string[]; noWa: string[]; queued: boolean; already: string[]; onlyNew: number; next?: number; /** v1.151: nothing went to them — this device has no way to the garage's WhatsApp, or the server did not take it. */ notSent?: string[] }> {
   const settings = await getSettings();
   const s = waAutoOf(settings.waAuto);
   const later = x.after && x.after > Date.now() + 30_000 ? x.after : undefined;
@@ -218,16 +218,21 @@ export async function askSuppliers(
   // Kept on the job only once it went (audit 27/11): a request dropped in «Проверить и отправить» is not «asked» —
   // `keepSentAsks` keeps it at «Отправить». Handed over already (seen in the sheet, or no review on this device) — kept now.
   // (A request handed over is «спрошен» — one the server then failed or dropped is not: `askedOnJob` reads its state, v1.09.)
-  await keepSentAsks(items.filter((_, k) => went[k]?.state !== 'confirm'));
-  if (turn) {
+  // v1.151: one that went nowhere (`none` — no garage WhatsApp on this device) is not «спрошен · ждём ответа»: not kept, said back.
+  const gone = items.filter((it) => !NOWHERE.has(went.find((w) => w.key === it.key)?.state ?? ''));
+  const lost = suppliers.filter((s) => items.some((it) => !gone.includes(it) && it.ask?.ask.supplierId === s.id)).map((s) => s.name);
+  await keepSentAsks(gone.filter((it) => went.find((w) => w.key === it.key)?.state !== 'confirm'));
+  if (turn && gone.length) {
     const t = turn;
     await db.transaction('rw', db.orders, async () => {
       const o = await db.orders.get(orderId);
       if (o) await db.orders.update(orderId, { askTurns: [...(o.askTurns ?? []), t].slice(-6) });
     });
   }
-  return { asked: turn ? 1 : asks.length, noNumber, noWa, queued: went.some((w) => w.state === 'confirm'), already, onlyNew, ...(turn ? { next: items[1].after } : {}) };
+  return { asked: turn ? Math.min(1, gone.length) : gone.length, noNumber, noWa, queued: went.some((w) => w.state === 'confirm'), already, onlyNew, ...(turn && gone.length ? { next: items[1].after } : {}), ...(lost.length ? { notSent: lost } : {}) };
 }
+/** Where a message is when it went nowhere. */
+const NOWHERE: ReadonlySet<string> = new Set(['none', 'failed', 'dropped']);
 
 /** The supplier requests among what really went (audit 27/11): each kept on its job, its answer looked for after it. */
 export async function keepSentAsks(items: OutItem[]): Promise<void> {

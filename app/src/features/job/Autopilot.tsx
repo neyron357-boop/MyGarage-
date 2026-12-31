@@ -20,7 +20,7 @@ import { useAction, useLang } from '../../ui/hooks';
  * «Осталось назвать цену» (which lines); «Смета готова · 1 250 AED» — sent by «Клиенту» at the bottom (v1.139: one button for it, the owner:
  * «Нижнюю»). Read again as the job changes (a reply priced it, a line added).
  */
-export function AutopilotRow({ b, rough }: { b: OrderBundle; /** About what the whole quote will be, while a part waits for its price (v1.134). */ rough?: number }) {
+export function AutopilotRow({ b, rough, onSheet }: { b: OrderBundle; /** v1.151: nothing could be sent from this device — «Поставщики», each with his chat (wa.me). */ onSheet: () => void; /** About what the whole quote will be, while a part waits for its price (v1.134). */ rough?: number }) {
   const { t } = useTranslation();
   const lang = useLang();
   const { run, busy } = useAction({ exclusive: true });
@@ -44,6 +44,11 @@ export function AutopilotRow({ b, rough }: { b: OrderBundle; /** About what the 
     };
   }, [b, tick, waiting]);
   if (!v || v.step === 'none') return null;
+  /** Not sent, and nobody is «спрошен»: said, and the sheet with the ways out by hand. */
+  const nowhere = () => {
+    notifications.show({ color: 'orange', message: t('ask.notSentAll') });
+    onSheet();
+  };
   const docLang = b.order.docLanguage ?? 'en';
   const names = (list: { titleEn?: string; titleRu?: string }[]) =>
     list
@@ -75,7 +80,7 @@ export function AutopilotRow({ b, rough }: { b: OrderBundle; /** About what the 
           data-autopilot-ask
           onClick={() =>
             run(async () => {
-              await askForPrices(b.order.id);
+              if ((await askForPrices(b.order.id)).notSent) return nowhere();
               haptic('light');
             })
           }
@@ -97,6 +102,7 @@ export function AutopilotRow({ b, rough }: { b: OrderBundle; /** About what the 
           onClick={() =>
             run(async () => {
               const r = await askMore(b.order.id);
+              if (r.notSent) return nowhere();
               haptic('light');
               const off = [...r.noNumber, ...r.noWa];
               if (off.length) notifications.show({ color: 'orange', message: t('ask.noWaFor', { names: off.map(shortSupplier).join(', ') }) });

@@ -113,7 +113,7 @@ export async function autopilotOf(orderId: string): Promise<AutopilotView | unde
 }
 
 /** «Спросить цены»: the request to the ranked suppliers — through «Проверить и отправить», as every message (v0.84.4). */
-export async function askForPrices(orderId: string): Promise<{ asked: number; noNumber: string[] }> {
+export async function askForPrices(orderId: string): Promise<{ asked: number; noNumber: string[]; notSent?: string[] }> {
   const v = await autopilotOf(orderId);
   if (!v || v.step !== 'ask' || !v.parts.length) throw new AppError('autopilot.nothingToAsk');
   if (!v.suppliers.length) throw new AppError('autopilot.noSuppliers');
@@ -125,7 +125,7 @@ export async function askForPrices(orderId: string): Promise<{ asked: number; no
 }
 
 /** v1.138: «Спросить ещё 3» — the parts nobody named a price of, asked of the next best shops; the same way out. */
-export async function askMore(orderId: string): Promise<{ asked: number; noNumber: string[]; noWa: string[] }> {
+export async function askMore(orderId: string): Promise<{ asked: number; noNumber: string[]; noWa: string[]; notSent?: string[] }> {
   const v = await autopilotOf(orderId);
   if (!v?.silent.length) throw new AppError('autopilot.nothingToAsk');
   if (!v.more.length) throw new AppError('autopilot.noSuppliers');
