@@ -312,7 +312,9 @@ async function seed(page) {
         const row = top('.odo-chip').first();
         await row.waitFor();
         await page.waitForTimeout(400);
-        check(/64\s639.*(сканер|scanner)/.test(await row.innerText()), `${name} №133: on the job — said to be the scanner's`, await row.innerText());
+        // (v1.148: on the phone — a mark on the car: its number with the scanner's symbol, the words for a screen reader)
+        const said = `${await row.innerText()} ${await row.getAttribute('aria-label')}`;
+        check(/64\s639.*(сканер|scanner)/s.test(said), `${name} №133: on the job — said to be the scanner's`, said);
         await shot('133-job');
       },
       /* ---------- the net profit ---------- */

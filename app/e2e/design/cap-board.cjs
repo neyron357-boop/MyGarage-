@@ -864,6 +864,8 @@ const parts = {
       await p.go('#/orders/' + ids.tucson, 2200);
       await chip(p, 'Машина');
       await p.sel('.odo-chip').click();
+      // (v1.148: the empty mark is the camera; closed without a photo — the sheet)
+      await p.sel('.car-stage input[data-camera-input]').nth(1).evaluate((el) => el.dispatchEvent(new Event('cancel')));
       await p.sheet().waitFor();
       await p.wait(900);
       await h.blur();

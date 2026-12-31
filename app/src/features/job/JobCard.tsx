@@ -1,12 +1,14 @@
 import { ActionIcon, Button, Loader, SegmentedControl, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { IconCameraPlus, IconCarCrash, IconCheck, IconChevronDown, IconCopy, IconFileTypePdf, IconLock, IconTrash, IconX } from '@tabler/icons-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
-import { BODY_SHAPES, bodyShapeOf, damagedParts, orderMarks, partLabelKey, partOfMark, partsOf, type BodyShape } from '../../domain/carBody';
+import { BODY_SHAPES, bodyShapeOf, damagedParts, orderMarks, partLabelKey, partOfMark, type BodyShape } from '../../domain/carBody';
 import { PAINT_KEYS, PAINTS, type PaintKey } from '../../domain/carColor';
+import { marksOnStill } from '../../domain/carStill';
+import { nextKind, partsNear } from '../../domain/damage3d';
 import { formatPlate } from '../../domain/plates';
 import type { DamageMark, DamageType, DamageView, Inspection, Order, Vehicle } from '../../domain/types';
 import { tFor } from '../../i18n';
@@ -14,26 +16,27 @@ import { AppError } from '../../services/errors';
 import { carPaint, colorFromCoverLater, setCarColor } from '../../services/carPhoto';
 import { updateVehicle } from '../../services/customers';
 import { jobCardPdf, openPdf, viewPdf } from '../../services/documents';
-import { addDamageMark, addMarkPhoto, getOrCreateInspection, markPhotos, restoreDamageMark, restoreMarkPhoto, setMarkPart, takeDamageMark, takeMarkPhoto, updateDamageMark } from '../../services/inspections';
+import { addDamageMark, addMarkPhoto, getOrCreateInspection, markPhotos, putMarkBack, restoreDamageMark, restoreMarkPhoto, setMarkPart, takeDamageMark, takeMarkPhoto, updateDamageMark } from '../../services/inspections';
 import { Car3D, type Car3DHandle, type CarTap, type CarView } from '../../ui/Car3D';
 import { copyText } from '../../ui/clipboard';
 import { haptic } from '../../ui/haptics';
-import { MediaImage, undoToast } from '../../ui/components';
+import { ListRow, MediaImage, undoToast } from '../../ui/components';
 import { DAMAGE_COLORS, DamageDiagram } from '../../ui/DamageDiagram';
 import { useHistoryLayer, useLockScroll } from '../../ui/historyLayer';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { usePhotoPick } from '../../ui/photoPick';
 import { PaperFace } from './CarCover';
+import { CarSpot, type SpotAt } from './CarStage';
 
 /*
  * The job card (v0.17.3; v1.31 — the owner: «при нажатии на Job card она должна раскрываться на полный экран, отделять
  * части деталей авто чётко, и при отметке к какой-либо части авто приложение должно понимать это и вписывать в Job
  * card… добавь кнопку PDF Job card для клиента»): the whole screen — the car in 3D as its body is (a sedan, an SUV, a
  * pickup… — the car's type; a pill over the car changes it), turned by the finger or straight to a side; a tap where it
- * is damaged puts a numbered point on the part under the finger, and the card writes it: «Капот — вмятина». The point's
- * kind in one tap, its part chosen again if the car guessed wrong, its photos (sharp, as many as needed) with the camera
- * (a hold: from the phone's photos); taken off with «Отменить». The points are the check-in act's damage marks (the act
+ * is damaged puts a numbered point on the part under the finger, and the card writes it: «Капот — вмятина» — a row of the
+ * list (v1.148): its kind, its part if the car guessed wrong, its photos (sharp, as many as needed) with the camera (a hold:
+ * from the phone's photos); swiped off with «Отменить». The points are the check-in act's damage marks (the act
  * is made on the first point): its PDF shows them as they are; a signed act's card is only looked at. «PDF» — the job
  * card for the customer (pdf/jobCard.tsx): the car from its sides with the points, each part and its damage, the photos.
  */
@@ -64,8 +67,17 @@ function useMarkWords(shape: BodyShape) {
   return (m: DamageMark) => ({ part: t(partLabelKey(partOfMark(shape, m))), kind: t(`damage.type.${m.type}`) });
 }
 
-/** A point's photos: each a tile (a tap — the photos at full size, with «Убрать фото»), and one more by the camera. */
-function MarkPhotos({ mark, n, words, locked }: { mark: DamageMark; n: number; words: { part: string; kind: string }; locked: boolean }) {
+/** A tap on a thing inside a row is that thing's, not the row's. */
+const own = (fn: () => void) => (e: ReactMouseEvent) => {
+  e.stopPropagation();
+  fn();
+};
+
+/**
+ * A point's photos at the end of its row (v1.148): its photo as it is — a tap, all of them at full size with «Убрать фото»; none — the
+ * camera (a hold — the phone's photos). The picked point with a photo keeps the camera beside it: one more.
+ */
+function MarkShots({ mark, n, words, locked, picked }: { mark: DamageMark; n: number; words: { part: string; kind: string }; locked: boolean; picked: boolean }) {
   const { t } = useTranslation();
   const { run } = useAction();
   const [busy, setBusy] = useState(0);
@@ -88,21 +100,16 @@ function MarkPhotos({ mark, n, words, locked }: { mark: DamageMark; n: number; w
       undoToast(t('jobCard.photoRemoved'), t('common.undo'), () => void run(() => restoreMarkPhoto(mark.id, id, gone.index)));
     });
   return (
-    <div className="jc-photos">
-      {photos.map((id, i) => (
-        <button key={id} type="button" className="action-tile strip-tile jc-photo" aria-label={`${t('damage.closeup')} ${i + 1}`} onClick={() => setViewing(i)}>
-          <MediaImage id={id} h="100%" w="100%" radius="0" />
+    <span className="jc-shots" onClick={(e) => e.stopPropagation()}>
+      {photos[0] && (
+        <button type="button" className="jc-shot" aria-label={`${t('damage.closeup')} · ${photos.length}`} onClick={() => setViewing(0)}>
+          <MediaImage id={photos[0]} h={44} w={44} radius="0" />
+          {photos.length > 1 && <span className="jc-shot-n tnum">{photos.length}</span>}
         </button>
-      ))}
-      {Array.from({ length: busy }, (_, i) => (
-        <div key={`busy${i}`} className="action-tile strip-tile jc-photo" data-busy aria-label={t('jobCard.saving')}>
-          <Loader size="sm" color="gray" />
-        </div>
-      ))}
-      {!locked && (
-        <button type="button" className="action-tile strip-tile" data-empty="true" aria-label={t('damage.closeup')} {...pick.handlers} onClick={() => !pick.consumeClick() && pick.camera()}>
-          <IconCameraPlus size={24} stroke={1.7} aria-hidden />
-          <span>{t('jobCard.photo')}</span>
+      )}
+      {!locked && (busy > 0 || !photos.length || picked) && (
+        <button type="button" className="jc-cam" data-ink={(picked && !photos.length) || undefined} data-busy={busy > 0 || undefined} aria-busy={busy > 0 || undefined} aria-label={t(busy > 0 ? 'jobCard.saving' : 'damage.closeup')} {...pick.handlers} onClick={() => !pick.consumeClick() && pick.camera()}>
+          {busy > 0 ? <Loader size={18} color="currentColor" /> : <IconCameraPlus size={22} stroke={1.8} aria-hidden />}
         </button>
       )}
       {pick.inputs}
@@ -123,86 +130,101 @@ function MarkPhotos({ mark, n, words, locked }: { mark: DamageMark; n: number; w
           }
         />
       )}
-    </div>
+    </span>
   );
 }
 
-/** The point picked: its number and part (another part — a tap), its kind as chips, its photos, off the card. */
-function MarkEditor({ mark, n, shape, locked, onGone }: { mark: DamageMark; n: number; shape: BodyShape; locked: boolean; onGone: () => void }) {
+/**
+ * A point is a row (v1.148, the owner's №21 option 4 «Одной строкой»: «карточки нет вовсе. Точка — это строка списка: деталь, вид,
+ * камера. Убрать точку — смахнуть строку»): its number, its part (the picked row's name — a tap, another part: the neighbours first), its
+ * kind (a tap — the six), its photo or the camera. Swiped to the left (a PC: the button under the mouse) it is off, with «Отменить».
+ */
+function MarkRow({ mark, n, shape, locked, picked, onPick, onKind, onMoved, onGone }: { mark: DamageMark; n: number; shape: BodyShape; locked: boolean; picked: boolean; onPick: () => void; onKind: (kind: DamageType) => void; onMoved: (at: DamageMark) => void; onGone: () => void }) {
   const { t } = useTranslation();
   const { run } = useAction();
-  const [choosing, setChoosing] = useState(false);
+  const phone = usePhone();
+  const row = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState<'part' | 'kind' | null>(null);
+  const shown = picked && !locked ? open : null;
   const words = useMarkWords(shape)(mark);
   const part = partOfMark(shape, mark);
-  const parts = useMemo(() => partsOf(shape), [shape]);
+  const parts = useMemo(() => (shown === 'part' ? partsNear(shape, mark) : []), [shown === 'part', shape, mark.view, mark.x, mark.y, mark.part]);
+  // The row picked — on the car, or put just now — and what it opened is on the screen.
+  useEffect(() => {
+    if (picked) row.current?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    else setOpen(null);
+  }, [picked, shown]);
+  const toggle = (what: 'part' | 'kind') => {
+    if (!picked) onPick();
+    setOpen((v) => (picked && v === what ? null : what));
+  };
+  const toPart = (k: string) => {
+    setOpen(null);
+    if (k === part) return;
+    void run(async () => {
+      const was = await setMarkPart(mark.id, k, shape);
+      const now = await db.damageMarks.get(mark.id);
+      if (!was || !now) return;
+      onMoved(now);
+      undoToast(`${n} · ${t(partLabelKey(k))}`, t('common.undo'), () => void run(async () => (await putMarkBack(mark.id, was), onMoved({ ...now, ...was }))));
+    });
+  };
+  const remove = () =>
+    void run(async () => {
+      const gone = await takeDamageMark(mark.id);
+      onGone();
+      if (gone) undoToast(t('jobCard.removed'), t('common.undo'), () => void run(() => restoreDamageMark(gone)));
+    });
   return (
-    <div className="jc-mark rise-enter" data-mark={mark.id}>
-      <div className="jc-mark-head">
-        <span className="jc-dot" style={{ background: DAMAGE_COLORS[mark.type] }}>
-          {n}
-        </span>
-        <div className="jc-mark-name">
-          <div className="jc-part" data-part={part}>
-            {words.part}
-          </div>
-          <div className="jc-kind">{words.kind}</div>
-        </div>
-        {!locked && (
-          <button type="button" className="jc-other" data-open={choosing || undefined} onClick={() => setChoosing((v) => !v)}>
-            {t('jobCard.otherPart')}
-            <IconChevronDown size={16} stroke={2.2} aria-hidden />
-          </button>
-        )}
-      </div>
-      {choosing && !locked && (
-        <div className="chip-row wrap jc-parts fade-enter" aria-label={t('jobCard.part')}>
-          {parts.map((k) => (
-            <button
-              key={k}
-              type="button"
-              className="chip"
-              data-active={k === part}
-              onClick={() => {
-                setChoosing(false);
-                if (k !== part) void run(() => setMarkPart(mark.id, k));
-              }}
-            >
-              {t(partLabelKey(k))}
+    <div ref={row} className="jc-row" data-mark={mark.id} data-active={picked || undefined} role="listitem">
+      <ListRow
+        left={
+          <span className="jc-dot" style={{ background: DAMAGE_COLORS[mark.type] }}>
+            {n}
+          </span>
+        }
+        title={
+          locked || !picked ? (
+            <span className="jc-part" data-part={part}>
+              {words.part}
+            </span>
+          ) : (
+            <button type="button" className="jc-part" data-part={part} aria-expanded={shown === 'part'} aria-label={`${t('jobCard.part')}: ${words.part}`} onClick={own(() => toggle('part'))}>
+              {words.part}
             </button>
-          ))}
-        </div>
-      )}
-      {!locked && (
-        <div className="chip-row wrap" aria-label={t('damage.mark')}>
-          {TYPES.map((d) => (
-            <button key={d} type="button" className="chip" data-active={mark.type === d} onClick={() => void run(() => updateDamageMark(mark.id, { type: d }))}>
-              {t(`damage.type.${d}`)}
+          )
+        }
+        subtitle={
+          locked ? (
+            words.kind
+          ) : (
+            <button type="button" className="jc-kind" aria-expanded={shown === 'kind'} aria-label={`${t('damage.mark')}: ${words.kind}`} onClick={own(() => toggle('kind'))}>
+              {words.kind}
+              <IconChevronDown size={16} stroke={2.2} aria-hidden />
             </button>
-          ))}
-        </div>
-      )}
-      <div className="jc-mark-foot">
-        <MarkPhotos mark={mark} n={n} words={words} locked={locked} />
-        {!locked && (
-          <ActionIcon
-            size={44}
-            radius="xl"
-            variant="light"
-            color="red"
-            className="jc-remove"
-            aria-label={t('common.delete')}
-            onClick={() =>
-              void run(async () => {
-                const gone = await takeDamageMark(mark.id);
-                onGone();
-                if (gone) undoToast(t('jobCard.removed'), t('common.undo'), () => void run(() => restoreDamageMark(gone)));
-              })
-            }
-          >
-            <IconTrash size={20} />
-          </ActionIcon>
-        )}
-      </div>
+          )
+        }
+        right={<MarkShots mark={mark} n={n} words={words} locked={locked} picked={picked} />}
+        onClick={onPick}
+        trailing={locked ? undefined : { label: t('common.delete'), icon: IconTrash, color: 'red', onCommit: remove, full: phone }}
+        below={
+          shown && (
+            <div className="chip-row wrap jc-choose fade-enter" data-choose={shown} aria-label={t(shown === 'part' ? 'jobCard.part' : 'damage.mark')} onClick={(e) => e.stopPropagation()}>
+              {shown === 'part'
+                ? parts.map((k) => (
+                    <button key={k} type="button" className="chip" data-active={k === part} onClick={() => toPart(k)}>
+                      {t(partLabelKey(k))}
+                    </button>
+                  ))
+                : TYPES.map((d) => (
+                    <button key={d} type="button" className="chip" data-active={mark.type === d} onClick={() => (setOpen(null), onKind(d))}>
+                      {t(`damage.type.${d}`)}
+                    </button>
+                  ))}
+            </div>
+          )
+        }
+      />
     </div>
   );
 }
@@ -299,8 +321,9 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
   useEffect(() => {
     if (vehicleId) colorFromCoverLater(vehicleId);
   }, [vehicleId]);
-  const words = useMarkWords(shape);
-  const mark = marks.find((m) => m.id === picked);
+  // The kind chosen last on this card: the next point comes with it (v1.148).
+  const [kind, setKind] = useState<DamageType>();
+  const next = nextKind(marks, kind);
   useLockScroll();
   const release = useHistoryLayer('mgJobCard', onClose);
   const close = () => {
@@ -319,11 +342,11 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  // A tap on the car: the point on the part under the finger, then its kind and photos right under it.
+  // A tap on the car: the point on the part under the finger, of the kind chosen last — its row under the car.
   const add = (at: { view: DamageView; x: number; y: number; part?: string }) =>
     void run(async () => {
       const insp = card.insp ?? (await getOrCreateInspection(orderId, 'intake'));
-      const m = await addDamageMark(insp.id, { view: at.view, x: at.x, y: at.y, type: 'scratch', ...(at.part ? { part: at.part } : {}) });
+      const m = await addDamageMark(insp.id, { view: at.view, x: at.x, y: at.y, type: next, ...(at.part ? { part: at.part } : {}) });
       setPicked(m.id);
     });
   const pickMark = (m: DamageMark) => {
@@ -365,6 +388,11 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
           <div className="jc-title-main">{t('jobCard.title')}</div>
           <div className="jc-title-sub">{[card.order ? `№${card.order.number}` : '', carName, plate].filter(Boolean).join(' · ')}</div>
         </div>
+        {marks.length > 0 && (
+          <ActionIcon size={40} radius="xl" variant="subtle" color="gray" className="jc-copy" aria-label={t('jobCard.copyPlaces')} onClick={() => void copyPlaces()} data-copy-places>
+            <IconCopy size={20} stroke={1.9} />
+          </ActionIcon>
+        )}
         <Button size="sm" radius="xl" variant="default" className="jc-pdf" leftSection={<IconFileTypePdf size={18} stroke={1.8} />} loading={making} onClick={() => void run(pdf)}>
           {phone ? 'PDF' : t('jobCard.pdf')}
         </Button>
@@ -409,55 +437,41 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
               {t('jobCard.signed')}
             </Text>
           )}
-          {mark ? (
-            <MarkEditor key={mark.id} mark={mark} n={marks.indexOf(mark) + 1} shape={shape} locked={locked} onGone={() => setPicked(null)} />
-          ) : (
-            !locked && (
-              <Text c="dimmed" ta="center" fz={15} className="jc-hint">
-                {/* v1.70 (PC audit Г7): a PC clicks, drags and scrolls — its own words. */}
-                {marks.length ? t(phone ? 'jobCard.tapCar' : 'jobCard.tapCarDesk') : t(phone ? 'jobCard.hint' : 'jobCard.hintDesk')}
-              </Text>
-            )
-          )}
-          {/* Every point at once (all sides): a tap picks it, its side comes up. */}
-          <div className="jc-list-head">
-            <span>{t('jobCard.marks')}</span>
-            {marks.length > 0 && <span className="count">{marks.length}</span>}
-            {marks.length > 0 && (
-              <Button size="compact-sm" radius="xl" variant="light" color="gray" className="jc-copy" leftSection={<IconCopy size={16} stroke={2} />} aria-label={t('jobCard.copyPlaces')} onClick={() => void copyPlaces()} data-copy-places>
-                {t('common.copy')}
-              </Button>
+          {/* Every point at once (all sides): a tap picks it, its side comes up. The last row says what the next one will be. */}
+          <div className="jc-list" role="list" aria-label={t('jobCard.marks')}>
+            {marks.map((m, i) => (
+              <MarkRow
+                key={m.id}
+                mark={m}
+                n={i + 1}
+                shape={shape}
+                locked={locked}
+                picked={m.id === picked}
+                onPick={() => pickMark(m)}
+                onKind={(d) => {
+                  setKind(d);
+                  if (d !== m.type) void run(() => updateDamageMark(m.id, { type: d }));
+                }}
+                onMoved={(at) => {
+                  setView(at.view);
+                  car.current?.face(at);
+                }}
+                onGone={() => setPicked((p) => (p === m.id ? null : p))}
+              />
+            ))}
+            {!locked ? (
+              <div className="jc-next" role="listitem" data-next={next}>
+                <span className="jc-dot">{marks.length + 1}</span>
+                <span>
+                  {/* v1.70 (PC audit Г7): a PC clicks — its own word. */}
+                  <span className="jc-next-do">{t(phone ? 'jobCard.next' : 'jobCard.nextDesk')}</span>
+                  <span className="jc-next-kind">{marks.length ? t('jobCard.same', { kind: t(`damage.type.${next}`).toLowerCase() }) : t(`damage.type.${next}`)}</span>
+                </span>
+              </div>
+            ) : (
+              !marks.length && <div className="jc-empty">{t('jobCard.empty')}</div>
             )}
           </div>
-          {marks.length ? (
-            <div className="jc-list" role="list" aria-label={t('jobCard.marks')}>
-              {marks.map((m, i) => {
-                const w = words(m);
-                const photo = markPhotos(m)[0];
-                return (
-                  <button key={m.id} type="button" role="listitem" className="jc-row jc-chip" data-active={m.id === picked || undefined} onClick={() => pickMark(m)}>
-                    <span className="jc-dot sm" style={{ background: DAMAGE_COLORS[m.type] }}>
-                      {i + 1}
-                    </span>
-                    <span className="jc-row-words">
-                      <span className="jc-row-part">{w.part}</span>
-                      <span className="jc-row-kind">
-                        {w.kind}
-                        {markPhotos(m).length > 1 ? ` · ${markPhotos(m).length} ${t('jobCard.photo').toLowerCase()}` : ''}
-                      </span>
-                    </span>
-                    {photo && (
-                      <span className="jc-row-photo">
-                        <MediaImage id={photo} h={44} w={44} radius="0" />
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ) : (
-            <div className="jc-empty">{t('jobCard.empty')}</div>
-          )}
         </div>
       </div>
       <footer className="jc-foot">
@@ -471,20 +485,43 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
 }
 
 /**
- * The job card on the job's card, a chip beside the Mulkiya: "Job card" — with the number of points once there
- * are some. A closed job shows it only when it has points.
+ * The job card on the job's card, a row beside the Mulkiya: "Job card" — with the number of points once there are some. On the
+ * «Машина» tab (`spot`, v1.148) — «Кузов» on the car itself: the points of the side seen are where they are, with a photo of one.
+ * A closed job shows it only when it has points.
  */
-export function JobCardChip({ orderId, open }: { orderId: string; open: boolean }) {
+export function JobCardChip({ orderId, open, spot }: { orderId: string; open: boolean; spot?: SpotAt }) {
   const { t } = useTranslation();
   const card = useScreenLiveQuery(() => jobCardOf(orderId), [orderId]);
   const [shown, setShown] = useState(false);
   const n = card?.marks.length ?? 0;
+  const seen = useMemo(() => (spot && card ? marksOnStill(bodyShapeOf(card.vehicle), card.marks) : []), [!!spot, card]);
   if (!card || (!open && !n)) return null;
+  const button = { 'data-empty': !n || undefined, 'aria-label': t('jobCard.title'), onClick: () => setShown(true) };
+  // The one with a photo (where it has room), else the nearest to its mark (the picture's left foot) — the line goes to it.
+  const shot = seen.find((s) => markPhotos(s.mark)[0] && spot?.clear(s.at));
+  const main = shot ?? [...seen].sort((a, b) => a.at.x - a.at.y - (b.at.x - b.at.y))[0];
   return (
     <>
-      <button type="button" className="chip vin-chip paper-row" data-empty={!n || undefined} aria-label={t('jobCard.title')} onClick={() => setShown(true)}>
-        <PaperFace color="orange" icon={<IconCarCrash size={18} stroke={2} aria-hidden />} label={t('jobCard.title')} value={n > 0 ? n : undefined} />
-      </button>
+      {spot ? (
+        <>
+          {seen.map((s) => (
+            <span key={s.mark.id} className="car-spot-hurt" style={{ ...spot.on(s.at), background: DAMAGE_COLORS[s.mark.type] }} data-hurt={s.mark.id} aria-hidden />
+          ))}
+          <CarSpot
+            spot={main ? { ...spot, at: main.at } : spot}
+            button={button}
+            icon={IconCarCrash}
+            label={n ? `${t('jobCard.body')} · ${n}` : t('jobCard.body')}
+            done={n > 0}
+            photo={shot ? <MediaImage id={markPhotos(shot.mark)[0]} h="100%" w="100%" radius="0" /> : undefined}
+            bare={!!main}
+          />
+        </>
+      ) : (
+        <button type="button" className="chip vin-chip paper-row" {...button}>
+          <PaperFace color="orange" icon={<IconCarCrash size={18} stroke={2} aria-hidden />} label={t('jobCard.title')} value={n > 0 ? n : undefined} />
+        </button>
+      )}
       {shown && <JobCardScreen orderId={orderId} card={card} onClose={() => setShown(false)} />}
     </>
   );

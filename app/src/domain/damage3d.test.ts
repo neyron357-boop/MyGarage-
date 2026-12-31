@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CAR, rayOfMark, toDrawing, viewOfNormal, type P3 } from './damage3d';
+import { BODY_SHAPES, partOfMark, partsOf, pointOfMark } from './carBody';
+import { CAR, nextKind, partsNear, placeOnPart, rayOfMark, toDrawing, viewOfNormal, type P3 } from './damage3d';
 import type { DamageView } from './types';
 
 describe('a point on the 3D car', () => {
@@ -52,5 +53,45 @@ describe('a kept mark on the 3D car', () => {
       const off = Math.hypot(from.x + dir.x * t - p.x, from.y + dir.y * t - p.y, from.z + dir.z * t - p.z);
       expect(off).toBeLessThan(1e-9);
     }
+  });
+});
+
+describe('a point moved to another part (v1.148)', () => {
+  it('has a place on every part a body offers, and that place is of that part', () => {
+    for (const shape of BODY_SHAPES)
+      for (const part of partsOf(shape)) {
+        const place = placeOnPart(shape, part);
+        expect(place, `${shape} ${part}`).toBeDefined();
+        expect(place!.x >= 0 && place!.x <= 1 && place!.y >= 0 && place!.y <= 1).toBe(true);
+        // (The grille is a frame over the nose — the ray finds the nose under it; a truck's wing is all under its lamps and bumper.)
+        if (part !== 'grille' && !(shape === 'truck' && part.startsWith('fender'))) expect(partOfMark(shape, place!), `${shape} ${part}`).toBe(part);
+      }
+  });
+  it('is on its own side: the left wing to the left of the car, the right one to the right', () => {
+    expect(pointOfMark('sedan', placeOnPart('sedan', 'fender.l')!)!.x).toBeGreaterThan(0.3);
+    expect(pointOfMark('sedan', placeOnPart('sedan', 'fender.r')!)!.x).toBeLessThan(-0.3);
+  });
+  it('stands aside of a point already there', () => {
+    const first = placeOnPart('sedan', 'bonnet')!;
+    const second = placeOnPart('sedan', 'bonnet', [first])!;
+    const [a, b] = [pointOfMark('sedan', first)!, pointOfMark('sedan', second)!];
+    expect(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)).toBeGreaterThan(0.18);
+    expect(partOfMark('sedan', second)).toBe('bonnet');
+  });
+  it('a part the body does not have moves nothing', () => {
+    expect(placeOnPart('sedan', 'bed')).toBeUndefined();
+  });
+  it('offers the point’s own part first, then its neighbours — all of them', () => {
+    const on = placeOnPart('sedan', 'fender.l')!;
+    const near = partsNear('sedan', on);
+    expect(near[0]).toBe('fender.l');
+    expect(near.slice(1, 7)).toContain('bonnet');
+    expect(near.slice(0, 8)).not.toContain('doorRear.r');
+    expect([...near].sort()).toEqual([...partsOf('sedan')].sort());
+  });
+  it('the next point’s kind: chosen last, else the last point’s, else a scratch', () => {
+    expect(nextKind([])).toBe('scratch');
+    expect(nextKind([{ type: 'chip' }, { type: 'dent' }])).toBe('dent');
+    expect(nextKind([{ type: 'chip' }, { type: 'dent' }], 'rust')).toBe('rust');
   });
 });

@@ -105,7 +105,7 @@ const PARTS = {
   /* ---- «Машина», «Расходы», «Действия», what the head and the bar open */
   async tabs({ p, page, j, job, line, more, tile, ev, hold, s }) {
     const G = 'Вкладки заказа';
-    await s('phone-job-car', 'Вкладка «Машина»', G, { code: ['CarTab.tsx', 'Mulkiya'].slice(0, 1), links: [...HEAD, ['[data-car-row="car"]', 'phone-job-vehicle'], ['[data-car-row="plate"]', 'phone-job-vehicle'], ['[data-car-row="history"]', 'phone-vehicle'], ['[data-car-row="page"]', 'phone-customer'], ['[data-car-row="driver"]', 'phone-job-driver'], ['[data-car-row="docs"]', 'phone-job-customer-docs'], ['[data-car-row="day"]', 'phone-job-day'], ['[data-car-row="due"]', 'phone-job-due'], ['[data-car-row="complaint"]', 'phone-job-complaint'], ['.odo-chip', 'phone-odometer'], ['.mechanic-chip', 'phone-job-mechanic']], fit: true }, async () => {
+    await s('phone-job-car', 'Вкладка «Машина»', G, { code: ['CarTab.tsx', 'Mulkiya'].slice(0, 1), links: [...HEAD, ['[data-car-row="history"]', 'phone-vehicle'], ['[data-car-row="page"]', 'phone-customer'], ['[data-car-row="driver"]', 'phone-job-driver'], ['[data-car-row="docs"]', 'phone-job-customer-docs'], ['[data-car-row="day"]', 'phone-job-day'], ['[data-car-row="due"]', 'phone-job-due'], ['[data-car-row="complaint"]', 'phone-job-complaint'], ['.odo-chip', 'phone-odometer'], ['.mechanic-chip', 'phone-job-mechanic']], fit: true }, async () => {
       await ev(async (o) => { const { db } = await import('/src/db/db.ts'); const { shiftDay, dubaiDate } = await import('/src/domain/dates.ts'); await db.orders.update(o, { promisedReadyAt: shiftDay(dubaiDate(), 1) + 'T18:00:00+04:00' }); }, j.work);
       await job(j.work, 'car', 1600);
     });
@@ -301,7 +301,7 @@ const PARTS = {
   async sheets({ p, page, j, job, line, more, tile, ev, hold, s }) {
     const G = 'Листы заказа';
     const back = [['.mantine-Modal-close', 'phone-job']];
-    const car = async (row, id = j.work) => { await job(id, 'car'); await p.sel(`[data-car-row="${row}"]`).click(); await p.wait(1000); };
+    const car = async (row, id = j.work) => { await job(id, 'car'); if (row === 'car') await p.sel('[data-car-row="more"]').click(); await p.sel(`[data-car-row="${row}"]`).click(); await p.wait(1000); };
     await s('phone-job-due', 'Срок готовности', G, { code: 'Due.tsx', links: [['.mantine-Modal-close', 'phone-job-car']] }, () => car('due'));
     await s('phone-job-day', 'День работы', G, { code: 'JobDay.tsx', links: [['.mantine-Modal-close', 'phone-job-car']] }, () => car('day'));
     await s('phone-job-driver', 'Водитель', G, { code: 'Driver.tsx', links: [['.mantine-Modal-close', 'phone-job-car']] }, async () => { await car('driver', j.debt); const f = page.locator('.mantine-Modal-content input'); await f.nth(0).fill('052 700 1144'); await f.nth(1).fill('Bilal Aslam'); await p.wait(500); });
@@ -317,7 +317,7 @@ const PARTS = {
       await p.wait(500);
     });
     await s('phone-job-mechanic', 'Задание механику', G, { h: 980, code: 'MechanicSheet.tsx', links: [['.mantine-Modal-close', 'phone-job-car']] }, async () => { await job(j.work, 'car'); await p.sel('.mechanic-chip').first().scrollIntoViewIfNeeded(); await hold(p.sel('.mechanic-chip').last()); await p.wait(1000); });
-    await s('phone-job-vin', 'Снять VIN', G, { code: 'CarCover.tsx', links: [['.mantine-Modal-close', 'phone-job-car']] }, async () => { await job(j.look, 'car'); await p.sel('.vin-chip').first().click(); await p.wait(1000); });
+    await s('phone-job-vin', 'Снять VIN', G, { code: 'CarCover.tsx', links: [['.mantine-Modal-close', 'phone-job-car']] }, async () => { await job(j.look, 'car'); await p.sel('.vin-chip').first().click(); await page.locator('.car-stage input[data-camera-input]').first().evaluate((el) => el.dispatchEvent(new Event('cancel'))); await p.wait(1000); });
     await s('phone-job-vehicle', 'Правка машины', G, { code: 'src/features/customers/', links: [['.mantine-Modal-close', 'phone-job-car']], h: 1000 }, () => car('car'));
     await s('phone-job-remind', 'Напомнить себе', G, { code: 'src/features/notify/ReminderSheet.tsx', links: back }, async () => { await job(j.work); await tile('remind'); await page.locator('.mantine-Modal-content textarea, .mantine-Modal-content input[type="text"], .mantine-Modal-content input:not([type])').first().fill('Call the customer: car is ready').catch(() => 0); await p.wait(500); });
     await s('phone-job-customer-docs', 'Документы клиента', G, { code: 'src/features/docs/ClientDocs.tsx', links: [['.mantine-Modal-close', 'phone-job-car']] }, async () => {

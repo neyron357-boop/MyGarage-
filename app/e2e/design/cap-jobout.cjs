@@ -589,11 +589,11 @@ const PARTS = {
     await s('phone-jobcard', 'Job card — повреждения машины', G, { code, links: [...L, ['.jc-row', 'phone-jobcard-point']] }, openCard);
     await s('phone-jobcard-point', 'Точка повреждения', G, { code, links: L }, async () => {
       await openCard();
-      await page.locator('.jc-row.jc-chip').first().click();
+      await page.locator('.jc-row').first().click();
       await p.wait(1800);
     });
     await s('phone-jobcard-parts', 'Другая деталь', G, { code, keep: true, links: L }, async () => {
-      await page.locator('.jc-other').first().click();
+      await page.locator('.jc-row[data-active] .jc-part').first().click();
       await p.wait(900);
     });
     await s('phone-jobcard-color', 'Цвет и кузов', G, { code, links: L }, async () => {

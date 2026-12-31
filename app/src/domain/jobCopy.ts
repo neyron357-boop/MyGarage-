@@ -107,3 +107,21 @@ export function lineCopy(i: OrderItem, to: { orderId: string; id: string; at: st
 export function sameVisit(a: Pick<Order, 'id' | 'copyOf'>, b: Pick<Order, 'id' | 'copyOf'>): boolean {
   return a.copyOf?.id === b.id || b.copyOf?.id === a.id || (!!a.copyOf && a.copyOf.id === b.copyOf?.id);
 }
+
+type VisitOf = Pick<Order, 'id' | 'copyOf' | 'stage' | 'arrivedAt' | 'createdAt'>;
+
+/**
+ * The car's jobs of its visits before this one (the day the car came — v0.88; not a copy of this visit, not cancelled, not only
+ * booked). v1.148: one rule for the last visit's line, what was declined then, and how many there were.
+ */
+export function earlierVisits<O extends VisitOf>(all: O[], order: Pick<VisitOf, 'id' | 'copyOf' | 'arrivedAt' | 'createdAt'>): O[] {
+  const day = order.arrivedAt ?? order.createdAt;
+  return all.filter((o) => o.id !== order.id && !sameVisit(o, order) && o.stage !== 'cancelled' && o.stage !== 'booked' && (o.arrivedAt ?? o.createdAt) <= day);
+}
+
+/** How many times the car was here before this visit: a job and its copies — once. */
+export function visitsBefore(all: VisitOf[], order: Pick<VisitOf, 'id' | 'copyOf' | 'arrivedAt' | 'createdAt'>): number {
+  const counted: VisitOf[] = [];
+  for (const o of earlierVisits(all, order)) if (!counted.some((c) => sameVisit(c, o))) counted.push(o);
+  return counted.length;
+}

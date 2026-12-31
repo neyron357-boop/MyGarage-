@@ -2639,6 +2639,14 @@ html.desk .list-row[data-below] > .row-hover {
   bottom: auto;
   height: 56px;
 }
+/* v1.148: a point of the Job card has its camera and its photo at the right — «Удалить» ends before them. */
+html.desk .list-row:has(> .jc-shots) > .row-hover {
+  right: 64px;
+  padding-right: 4px;
+}
+html.desk .list-row:has(> .jc-shots > .jc-shot + .jc-cam) > .row-hover {
+  right: 116px;
+}
 /* v1.06.2: a PC has room — the usual jobs' names whole, the row not faded (it wraps). */
 html.desk .chip.quick-chip {
   max-width: none;

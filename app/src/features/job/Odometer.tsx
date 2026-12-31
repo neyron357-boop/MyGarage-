@@ -1,13 +1,14 @@
 import { Box, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
-import { IconCamera, IconGauge, IconPhoto } from '@tabler/icons-react';
+import { IconCamera, IconEngine, IconGauge, IconPhoto } from '@tabler/icons-react';
 import { PaperFace } from './CarCover';
+import { CarSpot, type SpotAt } from './CarStage';
 import { useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { formatDate } from '../../domain/dates';
 import { fitsPrevious, formatKm, parseKm } from '../../domain/odometer';
 import type { Order } from '../../domain/types';
-import { odometerPhotoOf, previousMileage, readJobOdometer, setJobMileage, setOdometerPhoto } from '../../services/mileage';
+import { mileageOfJob, odometerPhotoOf, previousMileage, readJobOdometer, setJobMileage, setOdometerPhoto } from '../../services/mileage';
 import { MediaImage, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
@@ -23,7 +24,7 @@ import { useKeyboardOnOpen } from '../../ui/keyboard';
  * to pick in one tap), and the mileage of the car's last visit with how far it has gone since.
  */
 
-type JobFor = Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt' | 'mileageKm' | 'mileageOffered'>;
+type JobFor = Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt' | 'mileageKm' | 'mileageOffered' | 'obdScans'>;
 type T = (key: string, opts?: Record<string, unknown>) => string;
 
 /** The jobs whose odometer photo is being read now (the chip's band of light runs while it is). */
@@ -71,8 +72,11 @@ function readIt(orderId: string, t: T) {
 /**
  * The «Пробег» chip: empty — a camera (tap) and the phone's photos (a long press); with a mileage — its number (and
  * the photo's thumbnail); a reading waiting to be looked at — an orange dot. A tap then opens its sheet.
+ * v1.148: the visit's mileage said wherever it was written — the check-in act's, the scanner's report's too (the row asked to take it
+ * again while the act had it: `mileageOfJob`). `spot` — the mark on the car itself (the phone's «Машина» tab): empty, its tap is the
+ * camera at once; closed without a photo — the sheet, where the number is typed.
  */
-export function OdometerChip({ order, open }: { order: JobFor; open: boolean }) {
+export function OdometerChip({ order, open, spot }: { order: JobFor; open: boolean; spot?: SpotAt }) {
   const { t } = useTranslation();
   // v1.70 (PC audit Г7): «Добавить» on a PC, «Снять» on a phone.
   const phone = usePhone();
@@ -85,55 +89,74 @@ export function OdometerChip({ order, open }: { order: JobFor; open: boolean }) 
       await setOdometerPhoto(order.id, files[0]);
       return true;
     }).then((ok) => ok && readIt(order.id, t));
-  const pick = usePhotoPick((files) => files[0] && take(files));
-  const km = order.mileageKm;
+  const pick = usePhotoPick((files) => files[0] && take(files), { onClosed: () => spot && !photo?.id && setSheet(true) });
+  const written = useScreenLiveQuery(async () => ({ km: mileageOfJob(order, await db.inspections.where('orderId').equals(order.id).toArray()) }), [order.id, order.mileageKm, order.obdScans]);
+  const km = order.mileageKm ?? written?.km;
   const offered = order.mileageOffered;
   // Written there by the scanner (v1.115) — said, as every figure the app set itself; typed over — not.
   const scanned = useScreenLiveQuery(async () => (await db.scanLinks.where('orderId').equals(order.id).toArray()).some((l) => l.mileageTaken !== undefined && l.mileageTaken === km), [order.id, km]);
   // A closed job shows the mileage it has — not an empty chip asking for one.
   if (!open && km === undefined && !photo?.id) return null;
+  // (On the car a mark comes as it is — not empty for a moment and then full.)
+  if (spot && (!photo || !written)) return null;
   const label = km !== undefined ? `${formatKm(km)} ${t('unit.km')}` : offered?.length ? `${formatKm(offered[0])}?` : t('odo.chip');
+  const empty = km === undefined && !photo?.id;
+  const button = {
+    'data-empty': empty || undefined,
+    'data-reading': busy || undefined,
+    'data-check': (!!offered && !busy) || undefined,
+    'aria-busy': busy || undefined,
+    'aria-label': t('odo.title'),
+    ...pick.handlers,
+    onClick: () => {
+      if (pick.consumeClick()) return;
+      // Not read yet whether there is a photo: no camera over one there may be.
+      if (!photo || !written) return;
+      // v0.99 (audit П22): the sheet — the number typed or the camera; a long press stays the phone's photos.
+      if (spot && empty && !offered) pick.camera();
+      else setSheet(true);
+    },
+  };
   return (
     <>
-      <button
-        type="button"
-        className="chip vin-chip odo-chip paper-row"
-        data-empty={(km === undefined && !photo?.id) || undefined}
-        data-reading={busy || undefined}
-        data-check={(!!offered && !busy) || undefined}
-        aria-busy={busy || undefined}
-        aria-label={t('odo.title')}
-        {...pick.handlers}
-        onClick={() => {
-          if (pick.consumeClick()) return;
-          // Not read yet whether there is a photo: no camera over one there may be.
-          if (!photo) return;
-          // v0.99 (audit П22): the sheet — the number typed or the camera; a long press stays the phone's photos.
-          setSheet(true);
-        }}
-      >
-        <PaperFace
-          color="teal"
-          icon={<IconGauge size={18} stroke={2} aria-hidden />}
-          photo={
-            photo?.id && (
-              <span className="vin-thumb">
-                <MediaImage id={photo.id} h={30} w={30} radius="0" />
-              </span>
-            )
-          }
-          label={t('odo.title')}
-          value={km !== undefined && scanned ? `${label} · ${t('scan.fromScanner')}` : km !== undefined || offered?.length ? label : t(phone ? 'job.paperTake' : 'job.paperAdd')}
+      {spot ? (
+        <CarSpot
+          spot={spot}
+          button={{ ...button, className: 'odo-chip', ...(km !== undefined ? { 'aria-label': `${t('odo.title')} ${label}${scanned ? ` · ${t('scan.fromScanner')}` : ''}` } : {}) }}
+          icon={IconGauge}
+          // Written there by the scanner — its symbol, not the tick.
+          doneIcon={scanned ? IconEngine : undefined}
+          label={km !== undefined ? formatKm(km) : label}
+          done={!empty || !!offered}
+          look={km === undefined}
+          busy={busy}
+          photo={photo?.id && <MediaImage id={photo.id} h="100%" w="100%" radius="0" />}
         />
-      </button>
+      ) : (
+        <button type="button" className="chip vin-chip odo-chip paper-row" {...button}>
+          <PaperFace
+            color="teal"
+            icon={<IconGauge size={18} stroke={2} aria-hidden />}
+            photo={
+              photo?.id && (
+                <span className="vin-thumb">
+                  <MediaImage id={photo.id} h={30} w={30} radius="0" />
+                </span>
+              )
+            }
+            label={t('odo.title')}
+            value={km !== undefined && scanned ? `${label} · ${t('scan.fromScanner')}` : km !== undefined || offered?.length ? label : t(phone ? 'job.paperTake' : 'job.paperAdd')}
+          />
+        </button>
+      )}
       {pick.inputs}
-      <OdometerSheet order={order} photoId={photo?.id} opened={sheet} onClose={() => setSheet(false)} onPhoto={take} reading={busy} />
+      <OdometerSheet order={order} known={km} photoId={photo?.id} opened={sheet} onClose={() => setSheet(false)} onPhoto={take} reading={busy} />
     </>
   );
 }
 
 /** The mileage's sheet: made anew each time it opens (what was typed last time is not there). */
-function OdometerSheet({ order, photoId, opened, onClose, onPhoto, reading: busy }: { order: JobFor; photoId?: string; opened: boolean; onClose: () => void; onPhoto: (files: File[]) => void; reading: boolean }) {
+function OdometerSheet({ order, known, photoId, opened, onClose, onPhoto, reading: busy }: { order: JobFor; known?: number; photoId?: string; opened: boolean; onClose: () => void; onPhoto: (files: File[]) => void; reading: boolean }) {
   const { t } = useTranslation();
   // Without a photo the kilometres take the keyboard as it opens (ui/keyboard.ts, v1.40.5).
   useKeyboardOnOpen(opened && !photoId);
@@ -147,17 +170,17 @@ function OdometerSheet({ order, photoId, opened, onClose, onPhoto, reading: busy
     <LazySheet opened={opened}>
       {(o) => (
         <Modal opened={o} onClose={onClose} title={t('odo.title')}>
-          <OdometerPanel key={n} order={order} photoId={photoId} onDone={onClose} onPhoto={onPhoto} reading={busy} />
+          <OdometerPanel key={n} order={order} known={known} photoId={photoId} onDone={onClose} onPhoto={onPhoto} reading={busy} />
         </Modal>
       )}
     </LazySheet>
   );
 }
 
-function OdometerPanel({ order, photoId, onDone, onPhoto, reading: busy }: { order: JobFor; photoId?: string; onDone: () => void; onPhoto: (files: File[]) => void; reading: boolean }) {
+function OdometerPanel({ order, known, photoId, onDone, onPhoto, reading: busy }: { order: JobFor; /** The visit's mileage as written — on the job, else in its act or the scanner's report. */ known?: number; photoId?: string; onDone: () => void; onPhoto: (files: File[]) => void; reading: boolean }) {
   const { t } = useTranslation();
   const { run, busy: saving } = useAction();
-  const first = order.mileageKm ?? order.mileageOffered?.[0];
+  const first = order.mileageKm ?? order.mileageOffered?.[0] ?? known;
   const [typed, setTyped] = useState(first !== undefined ? formatKm(first) : '');
   const [viewing, setViewing] = useState(false);
   const prev = useScreenLiveQuery(() => previousMileage(order), [order.id, order.vehicleId]);
@@ -242,7 +265,7 @@ function OdometerPanel({ order, photoId, onDone, onPhoto, reading: busy }: { ord
           )}
         </Box>
       )}
-      <Button fullWidth loading={saving} disabled={km === undefined || (km === order.mileageKm && !order.mileageOffered)} onClick={() => void save()}>
+      <Button fullWidth loading={saving} disabled={km === undefined || (km === known && !order.mileageOffered)} onClick={() => void save()}>
         {t('common.save')}
       </Button>
       {order.mileageKm !== undefined && (

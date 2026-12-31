@@ -18,6 +18,7 @@ import { batched, useBatched } from '../../ui/batched';
 import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { PhotoViewer } from '../../ui/PhotoViewer';
 import { usePhotoPick } from '../../ui/photoPick';
+import { CarSpot, type SpotAt } from './CarStage';
 import { readPlateOff } from './PlateRead';
 import { readVin, TypeVinButton, useVinState, VinButton, VinCheckSheet, VinTypeIn } from './VinRead';
 
@@ -259,8 +260,10 @@ function VinCaption({ vehicleId, onLook, onType }: { vehicleId: string; onLook: 
  * photos. A photo taken is read at once (./VinRead.tsx): the chip scans while it reads; a read VIN waiting to be
  * looked at puts an orange dot on it, and its full view has "Check VIN" (v0.21: the tap still shows the photo;
  * with no VIN photo the dot is on the Mulkiya the VIN was read off).
+ * v1.148 (`spot`, the phone's «Машина» tab): the mark on the car itself — while there is nothing, its tap is the camera at once, as every
+ * empty mark's (the owner's №15: «одно слово — одно действие: камера»); closed without a photo — the sheet, where the VIN is typed.
  */
-export function VinTile({ vehicleId, vin, year, hideEmpty, full }: { vehicleId: string; vin?: string; year?: number; hideEmpty?: boolean; /** v1.108 (the car's own tab): the VIN itself in the row. */ full?: boolean }) {
+export function VinTile({ vehicleId, vin, year, hideEmpty, full, spot }: { vehicleId: string; vin?: string; year?: number; hideEmpty?: boolean; /** The VIN itself in the row (the PC's side of the job beside the board). */ full?: boolean; spot?: SpotAt }) {
   const { t } = useTranslation();
   // v1.70 (PC audit Г7): a PC adds a photo from a file — «Добавить», not «Снять».
   const phone = usePhone();
@@ -277,6 +280,7 @@ export function VinTile({ vehicleId, vin, year, hideEmpty, full }: { vehicleId: 
         await setVinPhoto(vehicleId, file);
         return true;
       }).then((ok) => ok && readVin(vehicleId, t)),
+    { onClosed: () => spot && !photo?.id && setStart(true) },
   );
   const edits = useCarPhotoEdits(vehicleId);
   const vinState = useVinState(vehicleId);
@@ -284,43 +288,59 @@ export function VinTile({ vehicleId, vin, year, hideEmpty, full }: { vehicleId: 
   const aiReading = useAiWorking(`car:${vehicleId}`);
   const sheet = <VinCheckSheet vehicleId={vehicleId} current={{ vin, year }} />;
   // A closed job shows the VIN photo if there is one — not an empty tile asking for it.
-  if (hideEmpty && !photo?.id && !(full && vin)) return sheet;
+  if (hideEmpty && !photo?.id && !((full || spot) && vin)) return sheet;
+  // (On the car a mark comes as it is — not empty for a moment and then full.)
+  if (spot && !photo) return sheet;
+  const button = {
+    'data-ai-busy': aiReading || undefined,
+    'data-empty': !photo?.id || undefined,
+    'data-reading': vinState.reading || undefined,
+    'data-check': (vinState.check && !vinState.reading && !!photo?.id) || undefined,
+    'aria-busy': vinState.reading || undefined,
+    'aria-label': photo?.id ? t('job.vinPhoto') : t(phone ? 'job.vinTake' : 'job.vinAdd'),
+    ...pick.handlers,
+    onClick: () => {
+      if (pick.consumeClick()) return;
+      // Not read yet whether there is a photo: no camera over one there may be.
+      if (!photo) return;
+      if (photo.id) setViewing(true);
+      else if (spot && !vin) pick.camera();
+      else setStart(true);
+    },
+  };
   return (
     <>
       {/* A chip among the card's chips: a camera while there is no photo, its round thumbnail once there is. */}
-      <button
-        type="button"
-        className="chip vin-chip paper-row ai-ring"
-        data-ai-busy={aiReading || undefined}
-        data-empty={!photo?.id || undefined}
-        data-reading={vinState.reading || undefined}
-        data-check={(vinState.check && !vinState.reading && !!photo?.id) || undefined}
-        aria-busy={vinState.reading || undefined}
-        aria-label={photo?.id ? t('job.vinPhoto') : t(phone ? 'job.vinTake' : 'job.vinAdd')}
-        {...pick.handlers}
-        onClick={() => {
-          if (pick.consumeClick()) return;
-          // Not read yet whether there is a photo: no camera over one there may be.
-          if (!photo) return;
-          if (photo.id) setViewing(true);
-          else setStart(true);
-        }}
-      >
-        <PaperFace
-          color="indigo"
-          icon={<IconScan size={18} stroke={2} aria-hidden />}
-          photo={
-            photo?.id && (
-              <span className="vin-thumb">
-                <MediaImage id={photo.id} h={30} w={30} radius="0" />
-              </span>
-            )
-          }
-          label="VIN"
-          // The whole VIN is under the car's name already (with its copy button): here only what a tap does while there is none.
-          value={full && vin ? vin : !vin && !photo?.id ? t(phone ? 'job.paperTake' : 'job.paperAdd') : undefined}
+      {spot ? (
+        <CarSpot
+          spot={spot}
+          button={{ ...button, className: 'ai-ring' }}
+          icon={IconScan}
+          // Its end is what tells one car from another (the whole of it is in the job's head, with its copy).
+          label={vin ? `VIN ${vin.slice(-6)}` : 'VIN'}
+          done={!!vin || !!photo?.id}
+          look={!vin}
+          busy={vinState.reading}
+          photo={photo?.id && <MediaImage id={photo.id} h="100%" w="100%" radius="0" />}
         />
-      </button>
+      ) : (
+        <button type="button" className="chip vin-chip paper-row ai-ring" {...button}>
+          <PaperFace
+            color="indigo"
+            icon={<IconScan size={18} stroke={2} aria-hidden />}
+            photo={
+              photo?.id && (
+                <span className="vin-thumb">
+                  <MediaImage id={photo.id} h={30} w={30} radius="0" />
+                </span>
+              )
+            }
+            label="VIN"
+            // The whole VIN is under the car's name already (with its copy button): here only what a tap does while there is none.
+            value={full && vin ? vin : !vin && !photo?.id ? t(phone ? 'job.paperTake' : 'job.paperAdd') : undefined}
+          />
+        </button>
+      )}
       {pick.inputs}
       {sheet}
       <LazySheet opened={start}>
@@ -418,7 +438,7 @@ function AddSide({ side, onFiles }: { side: MulkiyaSide; onFiles: (files: File[]
  * a long press chooses again from the photos (the missing side first). A read VIN waiting to be looked at puts an
  * orange dot here when the VIN has no photo of its own (the full view has "Check VIN").
  */
-export function MulkiyaTile({ vehicleId, hideEmpty }: { vehicleId: string; hideEmpty?: boolean }) {
+export function MulkiyaTile({ vehicleId, hideEmpty, spot }: { vehicleId: string; hideEmpty?: boolean; /** v1.148: the mark on the car itself (the phone's «Машина» tab). */ spot?: SpotAt }) {
   const { t } = useTranslation();
   const phone = usePhone();
   const { run } = useAction();
@@ -459,6 +479,7 @@ export function MulkiyaTile({ vehicleId, hideEmpty }: { vehicleId: string; hideE
   const sidePick = usePhotoPick((files) => store([shown.current])(files));
   const vinState = useVinState(vehicleId);
   if (hideEmpty && !present.length) return null;
+  if (spot && !found) return null;
   const caption = typing ? (
     <VinTypeIn vehicleId={vehicleId} current={{ vin: car?.v?.vin, year: car?.v?.year }} onDone={() => setTyping(false)} />
   ) : (
@@ -474,56 +495,62 @@ export function MulkiyaTile({ vehicleId, hideEmpty }: { vehicleId: string; hideE
   );
   const items = present.map((s) => ({ id: photos![s]!, title: t(`slot.${s}`), side: s, caption: withExpiry }));
   const due = expiryState(found?.expires, dubaiDate());
+  const button = {
+    'data-empty': !present.length || undefined,
+    'data-reading': (vinState.reading && present.length > 0) || undefined,
+    'data-check': (vinState.check && !vinState.reading && present.length > 0 && found && !found.vin) || undefined,
+    'aria-busy': vinState.reading || undefined,
+    'aria-label': present.length ? t('intake.mulkiya') : t(phone ? 'job.mulkiyaTake' : 'job.mulkiyaAdd'),
+    ...pick.handlers,
+    onClick: () => {
+      if (pick.consumeClick()) return;
+      // Not read yet what is there: no camera over a side there may be.
+      if (!found) return;
+      if (present.length) setViewing(0);
+      else pick.camera();
+    },
+  };
+  const dueSaid = due === 'soon' || due === 'past' ? due : undefined;
+  // Audit 27/11: the registration runs out within a month (orange) or has (red); one side of two — «1/2».
+  const until = found?.expires && dueSaid ? <span data-mulkiya-due>{formatDate(found.expires)}</span> : present.length === 1 ? '1/2' : found?.expires ? formatDate(found.expires) : undefined;
   return (
     <>
-      <button
-        type="button"
-        className="chip vin-chip paper-row"
-        data-empty={!present.length || undefined}
-        data-reading={(vinState.reading && present.length > 0) || undefined}
-        data-check={(vinState.check && !vinState.reading && present.length > 0 && found && !found.vin) || undefined}
-        aria-busy={vinState.reading || undefined}
-        aria-label={present.length ? t('intake.mulkiya') : t(phone ? 'job.mulkiyaTake' : 'job.mulkiyaAdd')}
-        {...pick.handlers}
-        onClick={() => {
-          if (pick.consumeClick()) return;
-          // Not read yet what is there: no camera over a side there may be.
-          if (!found) return;
-          if (present.length) setViewing(0);
-          else pick.camera();
-        }}
-      >
-        <PaperFace
-          color="green"
-          icon={<IconId size={18} stroke={2} aria-hidden />}
-          photo={
-            // Both sides: the back tucked in the front's corner (it was two round thumbnails on the chip).
-            present.length > 0 && (
-              <span className="mulkiya-thumbs">
-                {items.map((x) => (
-                  <span key={x.side} className="vin-thumb">
-                    <MediaImage id={x.id} h={30} w={30} radius="0" />
-                  </span>
-                ))}
-              </span>
-            )
-          }
-          label={t('intake.mulkiya')}
-          // Audit 27/11: the registration runs out within a month (orange) or has (red); one side of two — «1/2».
-          value={
-            !present.length ? (
-              t(phone ? 'job.paperTake' : 'job.paperAdd')
-            ) : found?.expires && (due === 'soon' || due === 'past') ? (
-              <span data-mulkiya-due>{formatDate(found.expires)}</span>
-            ) : present.length === 1 ? (
-              '1/2'
-            ) : found?.expires ? (
-              formatDate(found.expires)
-            ) : undefined
-          }
-          due={due === 'soon' || due === 'past' ? due : undefined}
+      {spot ? (
+        <CarSpot
+          spot={spot}
+          button={button}
+          icon={IconId}
+          label={!present.length || !until ? t('intake.mulkiya') : until === '1/2' ? `${t('intake.mulkiya')} 1/2` : until}
+          done={present.length > 0}
+          // (Its date alone: the paper's own symbol says whose.)
+          look={!!dueSaid || until === '1/2'}
+          due={dueSaid}
+          busy={vinState.reading && present.length > 0 && !found?.vin}
+          photo={present.length > 0 && <MediaImage id={photos![present[0]]!} h="100%" w="100%" radius="0" />}
         />
-      </button>
+      ) : (
+        <button type="button" className="chip vin-chip paper-row" {...button}>
+          <PaperFace
+            color="green"
+            icon={<IconId size={18} stroke={2} aria-hidden />}
+            photo={
+              // Both sides: the back tucked in the front's corner (it was two round thumbnails on the chip).
+              present.length > 0 && (
+                <span className="mulkiya-thumbs">
+                  {items.map((x) => (
+                    <span key={x.side} className="vin-thumb">
+                      <MediaImage id={x.id} h={30} w={30} radius="0" />
+                    </span>
+                  ))}
+                </span>
+              )
+            }
+            label={t('intake.mulkiya')}
+            value={present.length ? until : t(phone ? 'job.paperTake' : 'job.paperAdd')}
+            due={dueSaid}
+          />
+        </button>
+      )}
       {pick.inputs}
       {sidePick.inputs}
       {viewing !== null && items.length > 0 && (

@@ -12,7 +12,7 @@ const patch = {
     ["await s('phone-warranty-empty', 'Гарантия — снять карточку', G, { code, links:", "await s('phone-warranty-empty', 'Гарантия — снять карточку', G, { code, h: 960, links:"],
     ["await s('phone-jobcard-point', 'Точка повреждения', G, { code, links: L }", "await s('phone-jobcard-point', 'Точка повреждения', G, { code, h: 1240, also: ['phone-jobcard-parts'], links: L }"],
     ["await s('phone-jobcard-parts', 'Другая деталь', G, { code, keep: true, links: L }", "await s('phone-jobcard-parts', 'Другая деталь', G, { code, h: 1340, keep: true, links: L }"],
-    ["await page.locator('.jc-other').first().click();\n      await p.wait(900);", "await page.locator('.jc-other').first().click();\n      await p.wait(900);\n      await ev(() => { const x = document.querySelector('.jc-parts'); x.style.position = 'relative'; x.style.zIndex = '0'; });"],
+    ["await page.locator('.jc-row[data-active] .jc-part').first().click();\n      await p.wait(900);", "await page.locator('.jc-row[data-active] .jc-part').first().click();\n      await p.wait(900);\n      await ev(() => { const x = document.querySelector('.jc-choose'); x.style.position = 'relative'; x.style.zIndex = '0'; });"],
   ],
   board: [
     ["const c = new OffscreenCanvas(700, 940);", "const c = new OffscreenCanvas(700, 800);"],

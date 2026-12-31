@@ -5869,16 +5869,226 @@ html.desk .dpart-list {
   border-top: 0.5px solid var(--app-hairline);
   pointer-events: none;
 }
-.car-rows .paper-value .plate {
-  display: inline-flex;
-  vertical-align: middle;
-}
 /* A row that only says something (a booking's time, a day that cannot be changed): no chevron, nothing under the finger. */
 .car-rows > .paper-row[data-still] {
   pointer-events: none;
 }
 .car-rows > .paper-row[data-still] > .paper-chev {
   display: none;
+}
+/* v1.148 (№15, option 10 «Машина вместо списка», CarStage.tsx): the job's car with a mark in each corner and a line to its place. The
+   marks hold their 44 pt while the picture narrows with the phone. */
+.car-first {
+  padding: 0;
+}
+.car-stage {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  margin: 0 auto;
+  aspect-ratio: 358 / 290;
+}
+.car-stage-pic {
+  position: absolute;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  /* (A white car on the white card, a black one on the dark: its edge.) */
+  filter: drop-shadow(0 0 0.6px color-mix(in srgb, var(--mantine-color-text) 60%, transparent));
+  animation: mg-fade-in var(--dur-2) ease both;
+}
+/* The picture could not be made: the drawn car, its marks as they are — with no lines to places it does not have. */
+.car-stage[data-car-stage='plain'] > .car-spot-line {
+  display: none;
+}
+.car-stage-plain {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  color: var(--app-label-3);
+}
+.car-stage-plain > svg {
+  width: 62%;
+  height: 100%;
+}
+.car-spot-line {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.car-spot-line > path {
+  stroke: var(--mantine-color-text);
+  stroke-width: 1.4;
+}
+/* (A light edge: over a black car the line is still seen.) */
+.car-spot-line > path[data-under] {
+  stroke: var(--app-card);
+  stroke-width: 3.2;
+  opacity: 0.75;
+}
+.car-spot-line > circle {
+  fill: var(--mantine-color-text);
+  stroke: var(--app-card);
+  stroke-width: 2;
+}
+/* The place on the car: the same button for the finger; what was photographed stands there. */
+.car-spot-on {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.car-spot-on > .vin-thumb {
+  width: 36px;
+  height: 36px;
+  box-shadow: 0 0 0 2px var(--app-card), 0 2px 8px rgb(0 0 0 / 0.35);
+}
+.car-spot-hurt {
+  position: absolute;
+  z-index: 1;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border: 2px solid #ffffff;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+  pointer-events: none;
+}
+.chip.vin-chip.car-spot {
+  position: absolute;
+  z-index: 2;
+  justify-content: center;
+  width: 37.5%;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 22px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.car-spot[data-corner^='t'] {
+  top: 14px;
+}
+.car-spot[data-corner^='b'] {
+  bottom: 14px;
+}
+.car-spot[data-corner$='l'] {
+  left: 14px;
+}
+.car-spot[data-corner$='r'] {
+  right: 14px;
+}
+.chip.vin-chip.car-spot:not([data-done]) {
+  border: 1.2px dashed var(--app-label-3);
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+}
+.chip.vin-chip.car-spot[data-done] {
+  background: var(--mantine-color-cobalt-6);
+  color: var(--app-card);
+}
+/* The registration runs out, or has: the mark says it in its colour. */
+.chip.vin-chip.car-spot[data-due='soon'] {
+  background: var(--mantine-color-orange-7);
+  color: #ffffff;
+}
+.chip.vin-chip.car-spot[data-due='past'] {
+  background: var(--mantine-color-red-7);
+  color: #ffffff;
+}
+.chip.vin-chip.car-spot > svg {
+  flex: none;
+  color: inherit;
+}
+.car-spot-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 359.98px) {
+  .chip.vin-chip.car-spot {
+    width: 42%;
+    padding: 0 6px;
+    font-size: 14px;
+  }
+  .car-spot[data-corner$='l'] {
+    left: 10px;
+  }
+  .car-spot[data-corner$='r'] {
+    right: 10px;
+  }
+  .car-spot-on > .vin-thumb {
+    width: 30px;
+    height: 30px;
+  }
+}
+.car-lines {
+  padding: 0 16px;
+}
+.car-line {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 8px 0;
+  color: var(--mantine-color-text);
+  font-size: 16px;
+  text-align: left;
+}
+.car-line:active {
+  background: var(--app-press);
+}
+.car-line-word {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.car-line-value {
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--app-label-2);
+  font-size: 15px;
+  text-align: right;
+}
+.car-line-sub {
+  display: block;
+  color: var(--app-label-2);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.car-line[aria-expanded] > .paper-chev {
+  transition: transform var(--dur-2) var(--ease-ios);
+}
+.car-line[aria-expanded='true'] > .paper-chev {
+  transform: rotate(180deg);
+}
+.car-lines .car-line::before,
+.car-rows.car-lines > :is(.paper-row, .job-line)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: -16px;
+  left: 0;
+  border-top: 0.5px solid var(--app-hairline);
+  pointer-events: none;
+}
+/* (Under the car — across the card.) */
+.car-lines > .car-line:first-child::before {
+  left: -16px;
 }
 /* What is said in words (the complaint, the last visit, the battery's warranty, the scanner's codes): the same column as the rows. */
 .car-rows > .job-line {
@@ -6183,10 +6393,6 @@ html.desk .dpart-list {
 .car-rows > .chip.paper-row,
 .car-rows .paper-value {
   font-weight: 400;
-}
-/* The car itself: a long model gives way, its year and colour stay whole. */
-.car-rows [data-car-row='car'] .paper-value {
-  flex-shrink: 0;
 }
 .car-rows > .job-line {
   color: var(--mantine-color-text);

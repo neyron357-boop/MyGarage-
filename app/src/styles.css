@@ -2424,19 +2424,6 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   right: 10px;
   z-index: 2;
 }
-/* The job card's sheet keeps its height: a point's editor coming or going under the car does not move the car
-   under the finger (the next point would land elsewhere). On a phone it is the tall sheet, the car larger in it. */
-.jc-sheet {
-  min-height: min(780px, 92vh);
-}
-@media (max-width: 48em) {
-  .mg-sheet .mantine-Modal-content.jc-sheet {
-    height: calc(100dvh - env(safe-area-inset-top, 0px) - 20px);
-  }
-  .jc-sheet .car3d {
-    height: clamp(270px, 44dvh, 400px);
-  }
-}
 .jc-pin {
   position: absolute;
   top: 0;
@@ -2461,23 +2448,7 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 .jc-pin[data-picked] {
   box-shadow: 0 0 0 3px var(--mantine-color-cobalt-5), 0 3px 10px rgba(0, 0, 0, 0.4);
 }
-/* The point picked: its number in its colour, its kind as chips; its photo, the camera, off the card. */
-.jc-mark {
-  display: grid;
-  gap: 12px;
-  padding: 12px;
-  border-radius: 20px;
-  background: var(--app-soft);
-}
-.jc-mark-head {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-}
-.jc-mark-head > .chip-row {
-  flex: 1;
-  min-width: 0;
-}
+/* A point's number in its kind's colour. */
 .jc-dot {
   flex-shrink: 0;
   display: grid;
@@ -2490,25 +2461,6 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.jc-dot.sm {
-  width: 22px;
-  height: 22px;
-  font-size: 12px;
-}
-.jc-mark-foot {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.jc-mark-foot .jc-remove {
-  margin-inline-start: auto;
-}
-.chip.jc-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding-left: 8px;
-}
 /* ---------- The job card on the whole screen (v1.31, features/job/JobCard.tsx) ----------
    A layer over the job (Back and Escape close it): a compact header — ×, «Job card» and the car, «PDF»; the car in 3D as
    large as the screen leaves it, its body's pill over it and the sides under it; the point picked and every point as rows
@@ -2519,6 +2471,8 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   inset: 0;
   z-index: 300;
   display: grid;
+  /* (Never wider than the screen: a long name on the header is cut instead.) */
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
   background: var(--app-card);
@@ -2555,6 +2509,7 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 }
 .jc-main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
 }
@@ -2652,133 +2607,157 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   overscroll-behavior: contain;
   padding: 2px 16px 16px;
 }
-.jc-hint {
-  padding: 6px 0 2px;
-}
 .jc-full .jc-signed {
   padding: 6px 0;
 }
-.jc-full .jc-mark {
-  margin-top: 4px;
-  border-radius: 18px;
-}
-.jc-mark-head {
-  align-items: center;
-}
-.jc-mark-name {
-  flex: 1;
-  min-width: 0;
-}
-.jc-part {
-  font-size: 17px;
-  font-weight: 700;
-  line-height: 22px;
-  overflow-wrap: anywhere;
-}
-.jc-kind {
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--app-label-2);
-}
-.jc-other {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 2px;
-  height: 32px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 16px;
-  background: var(--app-fill);
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.jc-other[data-open] svg {
-  transform: rotate(180deg);
-}
-.jc-parts {
-  max-height: 220px;
-  overflow-y: auto;
-}
-.jc-full .jc-mark-foot {
-  align-items: flex-start;
-}
-.jc-photos {
-  display: flex;
-  flex: 1;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-.jc-photo[data-busy] {
-  display: grid;
-  place-items: center;
-  background: var(--app-card);
-}
-.jc-list-head {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin: 16px 0 2px;
-  font-size: 17px;
-  font-weight: 700;
-}
-.jc-list-head .count {
-  font-weight: 600;
-  color: var(--app-label-2);
-}
-/* v1.33: «Копировать» — the damaged places alone, at the list's edge. */
-.jc-list-head .jc-copy {
-  margin-left: auto;
-  align-self: center;
-}
+/* v1.148 (№21, option 4 «Одной строкой»): the points are the rows of a list, the screen's width; the picked one on grey, its camera
+   filled; what it opened (the parts, the six kinds) under it. The last row — the next point: a dashed ring, its kind. */
 .jc-list {
-  display: grid;
+  margin-inline: -16px;
 }
 .jc-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 60px;
-  padding: 8px 4px;
+  position: relative;
+  overflow: hidden;
+  scroll-margin-block: 8px;
+}
+.jc-row .list-row {
+  min-height: 68px;
+  background: var(--app-card);
+}
+.jc-row[data-active] .list-row {
+  background: color-mix(in srgb, var(--app-fill) 55%, var(--app-card));
+}
+.jc-row + :is(.jc-row, .jc-next)::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  left: 60px;
+  border-top: 0.5px solid var(--app-hairline);
+  pointer-events: none;
+}
+.jc-row .list-row > .body {
+  padding: 8px 0;
+}
+.jc-row .list-row[data-below] > .row-below {
+  padding: 0 0 12px;
+}
+.jc-row :is(button.jc-part, .jc-kind) {
+  position: relative;
+  max-width: 100%;
+  padding: 0;
   border: 0;
-  border-bottom: 0.5px solid var(--app-hairline);
   background: none;
   color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
 }
-.jc-row[data-active] {
-  border-radius: 12px;
-  background: var(--app-fill);
+/* The whole upper half of the picked row is its part, the whole lower half — its kind. */
+.jc-row button.jc-part::after {
+  content: '';
+  position: absolute;
+  inset: -12px -14px 0 -8px;
 }
-.jc-row-words {
-  display: grid;
-  flex: 1;
-  min-width: 0;
+.jc-row button.jc-kind::after {
+  content: '';
+  position: absolute;
+  inset: 0 -16px -14px -8px;
 }
-.jc-row-part {
-  font-size: 16px;
+.jc-part {
   font-weight: 600;
-  line-height: 21px;
   overflow-wrap: anywhere;
 }
-.jc-row-kind {
-  font-size: 13px;
-  line-height: 18px;
-  color: var(--app-label-2);
+.jc-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
-.jc-row-photo {
-  flex-shrink: 0;
+.jc-kind > svg {
+  flex: none;
+  color: var(--app-label-3);
+}
+.jc-kind[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+.jc-choose {
+  cursor: default;
+}
+.jc-shots {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+.jc-shot {
+  position: relative;
   width: 44px;
   height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
   overflow: hidden;
-  border-radius: 8px;
+  background: var(--app-fill);
+  cursor: pointer;
+}
+.jc-shot-n {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: rgb(0 0 0 / 0.62);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+}
+.jc-cam {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.jc-cam[data-ink] {
+  background: var(--mantine-color-cobalt-6);
+  color: var(--app-card);
+}
+.jc-next {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 8px 16px;
+  color: var(--app-label-2);
+}
+.jc-next > .jc-dot {
+  border: 1.5px dashed var(--app-label-3);
+  color: var(--app-label-2);
+}
+.jc-next-do,
+.jc-next-kind {
+  display: block;
+}
+.jc-next-do {
+  font-size: 17px;
+  line-height: 1.3;
+}
+.jc-next-kind {
+  font-size: 13px;
+  line-height: 18px;
 }
 .jc-empty {
   padding: 10px 0;
@@ -2786,6 +2765,7 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   color: var(--app-label-2);
 }
 .jc-foot {
+  z-index: 1;
   display: flex;
   justify-content: flex-end;
   padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
@@ -7503,10 +7483,6 @@ html.desk .wa-pending {
   justify-content: center;
   gap: 6px;
   width: 100%;
-}
-/* The job card's photo tiles stand out of their grey group. */
-.jc-mark .strip-tile {
-  background: var(--app-card);
 }
 
 /* The job's picture for the owner (v0.29): shown as it will go, on a quiet ground. */

@@ -280,7 +280,7 @@ async function launchBrowser() {
     await front('button.vin-chip[aria-label="Job card"]').click();
     const old = page.getByRole('dialog', { name: 'Job card' });
     await old.getByText('Акт приёмки подписан').waitFor({ timeout: 20000 });
-    if ((await old.locator('.jc-chip').count()) !== signed.marks) throw new Error('the signed act\'s points are not all on the job card');
+    if ((await old.locator('.jc-row').count()) !== signed.marks) throw new Error('the signed act\'s points are not all on the job card');
     await shot('03d-job-card-signed');
     await old.getByRole('button', { name: 'Готово' }).click();
     await old.waitFor({ state: 'detached' });
@@ -679,11 +679,10 @@ async function launchBrowser() {
     const emptyMulkiya = await holdOn(page.getByRole('button', { name: 'Снять Mulkiya' }));
     if ((await emptyMulkiya.element().getAttribute('multiple')) === null) throw new Error('the Mulkiya from the photos takes both sides at once');
     await emptyMulkiya.setFiles([]);
-    // v0.99 (audit П24): the empty VIN chip opens its sheet — «Камера», «Из фото» or the VIN typed.
-    await page.getByRole('button', { name: 'Снять VIN' }).click();
-    const [vinChooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-vin-camera]').click()]);
+    // v1.148: the empty mark on the car — the camera at once (closed without a photo — the sheet, where the VIN is typed).
+    const [vinChooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Снять VIN' }).click()]);
     await vinChooser.setFiles({ name: 'vin.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
-    await page.getByRole('button', { name: 'Фото VIN' }).locator('img').waitFor();
+    await page.locator('.car-spot-on[data-corner="tl"][data-photo] img').waitFor();
     // A tap took it with the camera; a long press (a right click here) chooses one from the phone's photos.
     if (!(await vinChooser.element().getAttribute('capture'))) throw new Error('a tap on VIN must open the camera');
     const [fromPhotos] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Фото VIN' }).click({ button: 'right' })]);
@@ -724,7 +723,7 @@ async function launchBrowser() {
     await page.locator('.viewer').waitFor({ state: 'detached' });
     await page.getByRole('button', { name: 'Снять VIN' }).waitFor();
     await page.getByRole('button', { name: 'Отменить' }).last().click();
-    await page.getByRole('button', { name: 'Фото VIN' }).locator('img').waitFor();
+    await page.locator('.car-spot-on[data-corner="tl"][data-photo] img').waitFor();
     // The Mulkiya beside VIN: a tap takes the front with the camera, "1/2" until the back is taken too.
     const [mulkiya] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Снять Mulkiya' }).click()]);
     if (!(await mulkiya.element().getAttribute('capture'))) throw new Error('a tap on Mulkiya must open the camera');
@@ -740,7 +739,8 @@ async function launchBrowser() {
     await mulkiyaView.getByRole('button', { name: 'Переснять' }).waitFor();
     const back = await holdOn(mulkiyaView.getByRole('button', { name: 'Mulkiya, оборот' }));
     await back.setFiles(FIXTURE);
-    await page.getByRole('button', { name: 'Mulkiya', exact: true }).locator('.vin-thumb').nth(1).waitFor();
+    await page.locator('.car-spot-on[data-corner="br"][data-photo] img').waitFor();
+    await page.waitForFunction(() => !/1\/2/.test(document.querySelector('.car-spot[data-corner="br"]').textContent));
     if (await page.getByRole('button', { name: 'Mulkiya', exact: true }).getByText('1/2').count()) throw new Error('both Mulkiya sides expected');
     await mulkiyaView.getByText('2 из 2').or(mulkiyaView.getByText('1 из 2')).first().waitFor();
     await shot('30a2b-mulkiya-sides');
@@ -756,8 +756,9 @@ async function launchBrowser() {
         return { vin: !!(await vinPhotoOf(v.id)), front: !!m.mulkiya, back: !!m.mulkiya_back };
       });
     await page.reload();
-    await page.getByRole('button', { name: 'Фото VIN' }).locator('img').waitFor();
-    await page.getByRole('button', { name: 'Mulkiya', exact: true }).locator('.vin-thumb').nth(1).waitFor();
+    await page.locator('.car-spot-on[data-corner="tl"][data-photo] img').waitFor();
+    await page.locator('.car-spot-on[data-corner="br"][data-photo] img').waitFor();
+    await page.waitForFunction(() => !/1\/2/.test(document.querySelector('.car-spot[data-corner="br"]').textContent));
     if (JSON.stringify(await docs()) !== JSON.stringify({ vin: true, front: true, back: true })) throw new Error('the documents\' photos after reopening: ' + JSON.stringify(await docs()));
     // The job card (v0.17.3): the car's outline — a tap where it is damaged, its kind, its photo; the chip counts.
     await page.getByRole('button', { name: 'Job card', exact: true }).click();
@@ -777,12 +778,14 @@ async function launchBrowser() {
       const outline = await flat.boundingBox();
       await page.mouse.click(outline.x + outline.width * 0.3, outline.y + outline.height * 0.3);
     }
-    await card.getByRole('button', { name: 'Вмятина', exact: true }).click();
-    await card.getByRole('button', { name: 'Вмятина', exact: true }).and(page.locator('[data-active="true"]')).waitFor();
-    const [damage] = await Promise.all([page.waitForEvent('filechooser'), card.locator('.jc-mark .strip-tile[data-empty]').click()]);
-    if (!(await damage.element().getAttribute('capture'))) throw new Error('the damage photo tile must open the camera');
+    // (v1.148: the point is a row; its kind — a tap on it, the six.)
+    await card.locator('.jc-kind').click();
+    await card.locator('[data-choose="kind"]').getByRole('button', { name: 'Вмятина', exact: true }).click();
+    await card.locator('.jc-kind', { hasText: 'Вмятина' }).waitFor();
+    const [damage] = await Promise.all([page.waitForEvent('filechooser'), card.locator('.jc-row .jc-cam').click()]);
+    if (!(await damage.element().getAttribute('capture'))) throw new Error('the point’s camera must open the camera');
     await damage.setFiles(FIXTURE);
-    await card.locator('.jc-mark .strip-tile img').first().waitFor();
+    await card.locator('.jc-row .jc-shot img').first().waitFor();
     // A hold on the same tile (v0.20): the phone's photos, and only them — no camera after it; the photo picked
     // is one more photo of the point (v1.31: a point keeps several).
     const photoOf = () =>
@@ -794,7 +797,7 @@ async function launchBrowser() {
         return [m.mediaId, ...(m.more ?? [])].filter(Boolean).length;
       });
     const firstPhoto = await photoOf();
-    const tb = await card.locator('.jc-mark .strip-tile[data-empty]').boundingBox();
+    const tb = await card.locator('.jc-row .jc-cam').boundingBox();
     const [damagePhotos] = await Promise.all([
       page.waitForEvent('filechooser'),
       (async () => {
@@ -809,7 +812,7 @@ async function launchBrowser() {
     await damagePhotos.setFiles(FIXTURE);
     for (let i = 0; i < 50 && (await photoOf()) === firstPhoto; i++) await page.waitForTimeout(100);
     if ((await photoOf()) !== firstPhoto + 1) throw new Error('the photo from the phone did not go to the point');
-    await card.locator('.jc-mark .jc-photo').nth(1).locator('img').first().waitFor();
+    await card.locator('.jc-shot-n', { hasText: '2' }).waitFor();
     if (await car3d.count()) {
       // Close up (v0.20): a wheel over the car brings it nearer and puts no point; the round button — the whole car.
       // Right on the point just put: a wheel over its pin brings the car closer too (v0.33 — it scrolled the sheet).
@@ -827,7 +830,7 @@ async function launchBrowser() {
     }
     await shot('30a3-job-card');
     await card.getByRole('button', { name: 'Готово' }).click();
-    await page.getByRole('button', { name: 'Job card', exact: true }).getByText('1', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Job card', exact: true }).filter({ hasText: '· 1' }).waitFor();
     const marks = await page.evaluate(async () => {
       const { db } = await import('/src/db/db.ts');
       const o = (await db.orders.toArray()).find((x) => x.id === location.hash.match(/orders\/([^/?]+)/)[1]);
@@ -1031,8 +1034,9 @@ async function launchBrowser() {
       [24, 355, 'P0700-00'], [107, 367, 'Transmission Control Module'], [107, 355, 'Requested Malfunction Indicator'], [107, 343, 'Lamp (MIL) Illumination'], [302, 355, 'Passed And Failed'], [413, 355, 'Engine Control Module (ECM)'],
       [24, 189, 'U0073-00'], [107, 195, 'Control Module Communication'], [107, 183, 'High Speed CAN Bus Off'], [302, 189, 'History'], [413, 195, 'Rear Differential Clutch'], [413, 183, 'Control Module (RDCCM)'],
     ]);
-    // (v1.108: a row of «Машина»; it was a tile of «…»)
+    // (v1.108: a row of «Машина»; v1.148 — under its «Ещё»)
     await jobTab('Машина');
+    await front('[data-car-row="more"]').click();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), front('[data-car-row="scanner"]').click()]);
     await chooser.setFiles({ name: 'report.pdf', mimeType: 'application/pdf', buffer: pdf });
     await page.getByText('Отчёт сканера · ошибок: 3').first().waitFor({ timeout: 30000 });
@@ -1209,9 +1213,8 @@ async function launchBrowser() {
     const label = await picture({ w: 1400, h: 900, ground: '#24403f', ink: '#e9f2f0', dust: 1500, tilt: 3, adds: true, vin: 'JN1TANY6?G0123456', lines: [['{VIN}', 330, 470, 64]] });
     await page.goto(BASE + '#/orders/' + one.id);
     await jobTab('Машина');
-    // v0.99 (audit П24): the empty chip — its sheet, its «Камера».
-    await front('button[aria-label="Снять VIN"]').click();
-    const [plate] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-vin-camera]').click()]);
+    // v1.148: the empty mark on the car — the camera at once.
+    const [plate] = await Promise.all([page.waitForEvent('filechooser'), front('button[aria-label="Снять VIN"]').click()]);
     await plate.setFiles({ name: 'vin.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(label.jpeg, 'base64') });
     await front('.vin-chip[data-reading]').first().waitFor({ timeout: 15000 });
     await page.getByText(`Записано: ${label.vin} · 2016`).first().waitFor({ timeout: 90000 });
@@ -3407,10 +3410,10 @@ async function launchBrowser() {
     // The job's «Машина»: the same line.
     await page.waitForURL(/#\/orders\/(?!new)[\w-]+$/);
     await jobTab('Машина');
-    await front('.job-papers').first().waitFor(); // design/calm: the car's papers are rows of their own
+    await front('.car-stage').first().waitFor(); // v1.148: the car itself, its papers are marks on it
     await front('.job-line').filter({ hasText: '118 200 км' }).first().waitFor();
     // The chip: a tap — the camera; the dashboard's photo read on the phone, the sure mileage in by itself.
-    const chip = front('.job-papers').getByRole('button', { name: 'Пробег' });
+    const chip = front('.car-stage').getByRole('button', { name: 'Пробег' });
     await chip.scrollIntoViewIfNeeded();
     const dashboard = await page.evaluate(() => {
       const c = document.createElement('canvas');
@@ -3437,18 +3440,15 @@ async function launchBrowser() {
     });
     // (The chip knows whether the job has a photo a moment after the card shows: no camera before.)
     await page.waitForTimeout(300);
-    // v0.99 (audit П22): a tap — the mileage's sheet (the number typed, or the camera there).
-    await chip.click();
-    const odoSheet = page.getByRole('dialog');
-    await odoSheet.getByLabel('Пробег, км').waitFor();
-    const [odo] = await Promise.all([page.waitForEvent('filechooser'), odoSheet.getByRole('button', { name: 'Фото пробега' }).click()]);
-    if (!(await odo.element().getAttribute('capture'))) throw new Error('«Фото пробега» must open the camera');
+    // v1.148: the empty mark — the camera at once (closed without a photo — the sheet, where the number is typed).
+    const [odo] = await Promise.all([page.waitForEvent('filechooser'), chip.click()]);
+    if (!(await odo.element().getAttribute('capture'))) throw new Error('the empty mileage must open the camera');
     await odo.setFiles({ name: 'odometer.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(dashboard, 'base64') });
-    await front('.job-papers').getByRole('button', { name: 'Пробег' }).filter({ hasText: '123 456 км' }).waitFor({ timeout: 60000 });
+    await front('.car-stage').getByRole('button', { name: 'Пробег' }).filter({ hasText: '123 456' }).waitFor({ timeout: 60000 });
     await page.getByText('Пробег с фото: 123 456 км').first().waitFor();
     await shot('46b-mileage-read');
     // Its sheet: the photo, the number, the last visit and how far since.
-    await front('.job-papers').getByRole('button', { name: 'Пробег' }).click();
+    await front('.car-stage').getByRole('button', { name: 'Пробег' }).click();
     const dlg = page.getByRole('dialog');
     await dlg.getByText('118 200 км').first().waitFor();
     await dlg.getByText('+5 256 км').first().waitFor();
@@ -3459,7 +3459,7 @@ async function launchBrowser() {
     await dlg.getByLabel('Пробег, км').fill('123 460');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await dlg.waitFor({ state: 'detached' });
-    await front('.job-papers').getByRole('button', { name: 'Пробег' }).filter({ hasText: '123 460 км' }).waitFor();
+    await front('.car-stage').getByRole('button', { name: 'Пробег' }).filter({ hasText: '123 460' }).waitFor();
     // The car's page: its last mileage, and its mileage by visit.
     await page.goto(BASE + '#/vehicles/' + ids.v);
     await page.getByText('123 460 км').first().waitFor();

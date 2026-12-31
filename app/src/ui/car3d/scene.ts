@@ -35,6 +35,7 @@ import {
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { PAINTS, paintLight, type PaintKey } from '../../domain/carColor';
+import { LIGHT_PAINT } from '../../domain/carStill';
 import type { Plate } from '../../domain/types';
 import { plateCanvas } from './plate';
 import { BODIES, bodyMath, dimsOf, partOfMark, partOnSurface, pillarAt, regionsOf, wheelsOf, type BodyShape, type PartKey, type Region, type Surface } from '../../domain/carBody';
@@ -1211,6 +1212,108 @@ export async function carPictures(shape: BodyShape, marks: DamageMark[], views: 
     s.renderer.forceContextLoss();
   }
   return out;
+}
+
+/** A body's still for the job's «Машина» tab (v1.148): the car painted white and painted black, cut out, and how a point of it lands there. */
+export interface CarLayers {
+  w: number;
+  h: number;
+  light: HTMLCanvasElement;
+  dark: HTMLCanvasElement;
+  /** Rows (x, y, w) of the picture's projection: a point of the car → its place, 0–1 of the picture. */
+  m: number[];
+  /** Where the camera stands. */
+  eye: [number, number, number];
+}
+
+/**
+ * The still of a body (scripts/car-stills.cjs keeps it in public/bodies — the app itself never calls this): the three-quarters front
+ * left without its plate, painted white and painted black. What is lit is the paint's share of it, so any paint is made of the two
+ * (domain/carStill.ts `paintStill`) — no 3D on the tab.
+ */
+export async function carLayers(shape: BodyShape, width: number): Promise<CarLayers> {
+  const canvas = document.createElement('canvas');
+  const s = stage(canvas, shape, { keep: true, detailed: true });
+  try {
+    const [W, H] = [1560, 1032];
+    s.renderer.setPixelRatio(1);
+    s.renderer.setClearColor(0x000000, 0);
+    s.renderer.setSize(W, H, false);
+    s.camera.aspect = W / H;
+    s.camera.updateProjectionMatrix();
+    s.place(SHOTS.front3.turn, 24, 1, s.center, 0.97);
+    // (Asked with a number and then without: its blank plates go — the tab draws the car's own on the picture.)
+    await s.built.look({ paint: 'white', plate: { emirate: 'DXB', code: '', number: '1' } });
+    await s.built.look({ paint: 'white' });
+    const white = new Color(PAINTS.white.hex);
+    const painted: MeshStandardMaterial[] = [];
+    const seams: MeshBasicMaterial[] = [];
+    s.scene.traverse((o) => {
+      const m = (o as Mesh).material as Material | undefined;
+      if (m instanceof MeshStandardMaterial && m.color.equals(white)) painted.push(m);
+      if (m instanceof MeshBasicMaterial && !m.map) seams.push(m);
+    });
+    const shoot = (paint: number, seam: number) => {
+      for (const m of painted) {
+        m.color.setRGB(paint, paint, paint);
+        m.metalness = 0.32;
+        m.roughness = 0.33;
+      }
+      for (const m of seams) m.color.setRGB(seam, seam, seam);
+      s.renderer.render(s.scene, s.camera);
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      c.getContext('2d', { willReadFrequently: true })!.drawImage(canvas, 0, 0);
+      return c;
+    };
+    const all = [shoot(LIGHT_PAINT, 0.2), shoot(0, 0.1)];
+    // Cut to the car and a little of its shadow, which fades out to the picture's edge.
+    const px = all[0].getContext('2d')!.getImageData(0, 0, W, H).data;
+    let [x0, y0, x1, y1] = [W, H, 0, 0];
+    for (let y = 0; y < H; y++)
+      for (let x = 0; x < W; x++)
+        if (px[(y * W + x) * 4 + 3] > 250) {
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x);
+          y0 = Math.min(y0, y);
+          y1 = Math.max(y1, y);
+        }
+    const pad = 36;
+    x0 = Math.max(0, x0 - pad);
+    y0 = Math.max(0, y0 - 6);
+    const cw = Math.min(W, x1 + pad) - x0;
+    const ch = Math.min(H, y1 + pad) - y0;
+    const h = Math.round((width * ch) / cw);
+    const [light, dark] = all.map((c) => {
+      const o = document.createElement('canvas');
+      o.width = width;
+      o.height = h;
+      const g = o.getContext('2d')!;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(c, x0, y0, cw, ch, 0, 0, width, h);
+      const im = g.getImageData(0, 0, width, h);
+      const far = (pad * width) / cw;
+      for (let y = 0; y < h; y++)
+        for (let x = 0; x < width; x++) im.data[(y * width + x) * 4 + 3] *= Math.min(1, x / far, (width - 1 - x) / far, (h - 1 - y) / far);
+      g.putImageData(im, 0, 0);
+      return o;
+    });
+    const e = s.camera.projectionMatrix.clone().multiply(s.camera.matrixWorldInverse).elements;
+    const row = (i: number) => [e[i], e[4 + i], e[8 + i], e[12 + i]];
+    const [rx, ry, rw] = [row(0), row(1), row(3)];
+    const m = [
+      ...rx.map((v, i) => (((v + rw[i]) / 2) * W - x0 * rw[i]) / cw),
+      ...ry.map((v, i) => (((rw[i] - v) / 2) * H - y0 * rw[i]) / ch),
+      ...rw,
+    ];
+    return { w: width, h, light, dark, m, eye: s.camera.position.toArray() };
+  } finally {
+    s.built.dispose();
+    s.free();
+    s.renderer.dispose();
+    s.renderer.forceContextLoss();
+  }
 }
 
 /** The car of the job card closed last: its renderer with its shaders made, its car built, the steps it has still to lay on. */

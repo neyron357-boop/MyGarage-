@@ -99,7 +99,7 @@ export default defineConfig(({ mode }) => {
           importScripts: ['push-sw.js'],
           // Everything the app needs offline, including the fonts embedded into PDF documents.
           // (.woff duplicates of .woff2 are skipped: every supported browser reads woff2.)
-          globPatterns: ['**/*.{js,mjs,css,html,woff2,ttf,png,svg,webmanifest}'],
+          globPatterns: ['**/*.{js,mjs,css,html,woff2,ttf,png,webp,svg,webmanifest}'],
           // The VIN reader's engine and model (~16 MB, public/ocr) are not part of the install: they are kept the
           // first time a VIN is read, and from then on read offline.
           // The models' reference photos (v1.23, public/cars, ~600) neither: each is kept the first time a card shows it.

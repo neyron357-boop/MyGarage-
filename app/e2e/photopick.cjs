@@ -117,12 +117,13 @@ async function launch() {
   await vin.waitFor();
   await page.waitForTimeout(800);
 
-  await step('empty VIN: a tap opens its sheet — its «Камера» the camera (v0.99, audit П24: the VIN typed there too)', async () => {
-    expectOpened(await gesture(() => tap(vin)), [], 'tap');
+  await step('empty VIN: a tap — the camera (v1.148: every empty mark on the car); closed without a photo — the sheet, the VIN typed there', async () => {
+    expectOpened(await gesture(() => tap(vin)), ['camera'], 'tap');
+    await waiting[0].element().evaluate((el) => el.dispatchEvent(new Event('cancel')));
     await page.locator('[data-vin-start]').waitFor();
-    expectOpened(await gesture(() => tap(page.locator('[data-vin-camera]'))), ['camera'], 'its camera');
-    await waiting[0].setFiles([]);
+    await page.keyboard.press('Escape');
     await page.locator('[data-vin-start]').waitFor({ state: 'detached' });
+    await page.waitForTimeout(500);
   });
   await step('empty VIN: a still hold opens the photos, and only them', async () => {
     const got = await gesture(() => hold(vin));
@@ -154,10 +155,10 @@ async function launch() {
   await step('photos from the phone go to the chip pressed: VIN to VIN, Mulkiya to its front', async () => {
     await gesture(() => hold(vin));
     await waiting[0].setFiles(FIXTURE);
-    await front('button.vin-chip[aria-label="Фото VIN"] img').waitFor({ timeout: 15000 });
+    await front('.car-spot-on[data-corner="tl"][data-photo] img').waitFor({ timeout: 15000 });
     await gesture(() => hold(mulkiya));
     await waiting[0].setFiles(FIXTURE);
-    await front('button.vin-chip[aria-label="Mulkiya"] .vin-thumb').first().waitFor({ timeout: 15000 });
+    await front('.car-spot-on[data-corner="br"][data-photo] img').waitFor({ timeout: 15000 });
     const d = await docs();
     if (!d.vin || !d.front || d.back) throw new Error('documents: ' + JSON.stringify(d));
     if (d.vin === d.front) throw new Error('the VIN and the Mulkiya share one photo');
@@ -175,7 +176,7 @@ async function launch() {
         await waiting[0].setFiles([]);
         expectOpened(await gesture(() => hold(addBack)), ['photos'], 'hold on "back"');
         await waiting[0].setFiles(FIXTURE);
-        await front('button.vin-chip[aria-label="Mulkiya"] .vin-thumb').nth(1).waitFor({ timeout: 15000 });
+        await front('.car-spot[data-corner="br"][data-done]').filter({ hasNotText: '1/2' }).waitFor({ timeout: 15000 });
         // The side just added is the one shown.
         await view.getByText('Mulkiya, оборот', { exact: true }).waitFor({ timeout: 5000 });
       }
@@ -190,8 +191,8 @@ async function launch() {
   await step('opened again: both documents\' photos are where they were put', async () => {
     const before = await docs();
     await page.reload();
-    await front('button.vin-chip[aria-label="Фото VIN"] img').waitFor({ timeout: 15000 });
-    await front('button.vin-chip[aria-label="Mulkiya"] .vin-thumb').nth(1).waitFor({ timeout: 15000 });
+    await front('.car-spot-on[data-corner="tl"][data-photo] img').waitFor({ timeout: 15000 });
+    await front('.car-spot[data-corner="br"][data-done]').filter({ hasNotText: '1/2' }).waitFor({ timeout: 15000 });
     const after = await docs();
     if (JSON.stringify(after) !== JSON.stringify(before) || !after.vin || !after.front || !after.back) throw new Error(JSON.stringify({ before, after }));
   });
@@ -249,7 +250,7 @@ async function launch() {
     const before = await sizes();
     expectOpened(await gesture(() => hold(one)), ['photos'], 'hold on "1/2"');
     await waiting[0].setFiles([{ name: 'car.jpg', mimeType: 'image/jpeg', buffer: require('fs').readFileSync(FIXTURE) }, { name: 'second.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') }]);
-    await one.locator('.vin-thumb').nth(1).waitFor({ timeout: 15000 });
+    await one.filter({ hasNotText: '1/2' }).waitFor({ timeout: 15000 });
     const after = await sizes();
     // Both sides replaced in order: the front by the first photo picked, the back by the second.
     if (!after.front || !after.back || after.front === before.front) throw new Error('two photos: ' + JSON.stringify({ before, after }));

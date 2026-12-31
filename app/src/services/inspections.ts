@@ -1,4 +1,6 @@
 import { db, uid } from '../db/db';
+import { partOfMark, type BodyShape } from '../domain/carBody';
+import { placeOnPart } from '../domain/damage3d';
 import { nowIso } from '../domain/dates';
 import { validateInspection } from '../domain/inspection';
 import { quickList } from '../domain/quickLists';
@@ -183,9 +185,26 @@ export async function restoreMarkPhoto(markId: string, mediaId: string, index: n
   await db.damageMarks.update(markId, { mediaId: photos[0], more: photos.length > 1 ? photos.slice(1) : undefined });
 }
 
-/** The part a point is on, chosen by hand (the 3D car's guess put right). */
-export async function setMarkPart(markId: string, part: string): Promise<void> {
-  await updateDamageMark(markId, { part });
+/** What a point says of where it is. */
+export type MarkWhere = Pick<DamageMark, 'view' | 'x' | 'y' | 'part'>;
+
+/**
+ * The part a point is on, chosen by hand (the 3D car's guess put right). v1.148: the point goes there too — on the 3D car, the act and
+ * the PDF it stands on the part it names (it stayed on the wing while the words said «Капот»). Where it was — for «Отменить».
+ */
+export async function setMarkPart(markId: string, part: string, shape: BodyShape): Promise<MarkWhere | undefined> {
+  const m = await db.damageMarks.get(markId);
+  if (!m) return undefined;
+  const others = (await db.damageMarks.where('inspectionId').equals(m.inspectionId).toArray()).filter((x) => x.id !== m.id);
+  // Its place is on that part already (only the word was another's): it stays where the finger put it.
+  const stays = partOfMark(shape, { view: m.view, x: m.x, y: m.y }) === part;
+  await updateDamageMark(markId, { part, ...(stays ? {} : placeOnPart(shape, part, others)) });
+  return { view: m.view, x: m.x, y: m.y, part: m.part };
+}
+
+/** «Отменить» of another part: the point back where it was. */
+export async function putMarkBack(markId: string, was: MarkWhere): Promise<void> {
+  await updateDamageMark(markId, was);
 }
 
 export async function inspectionState(id: string) {

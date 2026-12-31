@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from 'react';
+import { useCallback, useRef, type ReactNode } from 'react';
 import { haptic, isApple } from './haptics';
 
 /*
@@ -31,7 +31,7 @@ const SWALLOW_MS = 1000;
 /** A press with no release for this long is forgotten: a later click without a press (VoiceOver, a key) is a tap. */
 const STALE_MS = 8000;
 
-export function usePhotoPick(onFiles: (files: File[]) => void, opts: { /** Several at once from the photos (both sides of a card). */ multiple?: boolean } = {}): {
+export function usePhotoPick(onFiles: (files: File[]) => void, opts: { /** Several at once from the photos (both sides of a card). */ multiple?: boolean; /** The camera was closed without a photo (v1.148: the car's marks — then what can be typed instead). */ onClosed?: () => void } = {}): {
   /** Handlers for the tile: the press, its moves, its end, and the right click. */
   handlers: {
     onPointerDown: (e: React.PointerEvent<HTMLElement>) => void;
@@ -53,7 +53,7 @@ export function usePhotoPick(onFiles: (files: File[]) => void, opts: { /** Sever
   /** The two hidden pickers to render. */
   inputs: ReactNode;
 } {
-  const cameraRef = useRef<HTMLInputElement>(null);
+  const cameraRef = useRef<HTMLInputElement | null>(null);
   const galleryRef = useRef<HTMLInputElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const fade = useRef<number | undefined>(undefined);
@@ -76,6 +76,13 @@ export function usePhotoPick(onFiles: (files: File[]) => void, opts: { /** Sever
   const fingerUpAt = useRef(0);
   const pick = useRef(onFiles);
   pick.current = onFiles;
+  const closed = useRef(opts.onClosed);
+  closed.current = opts.onClosed;
+  // (`cancel` of a file input: React has no handler of it there.)
+  const cameraEl = useCallback((el: HTMLInputElement | null) => {
+    cameraRef.current = el;
+    el?.addEventListener('cancel', () => closed.current?.());
+  }, []);
 
   const unswell = () => {
     window.clearTimeout(fade.current);
@@ -225,7 +232,7 @@ export function usePhotoPick(onFiles: (files: File[]) => void, opts: { /** Sever
     gallery,
     inputs: (
       <>
-        <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden data-camera-input onChange={take} />
+        <input ref={cameraEl} type="file" accept="image/*" capture="environment" hidden data-camera-input onChange={take} />
         <input ref={galleryRef} type="file" accept="image/*" multiple={opts.multiple} hidden data-gallery-input onChange={take} />
       </>
     ),

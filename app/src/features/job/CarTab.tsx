@@ -3,12 +3,10 @@ import {
   IconBrandWhatsapp,
   IconCalendar,
   IconCalendarTime,
-  IconCar,
   IconClock,
-  IconEngine,
   IconFolder,
-  IconHash,
-  IconHistory,
+  IconChevronDown,
+  IconChevronRight,
   IconMessage2,
   IconPhone,
   IconSteeringWheel,
@@ -17,24 +15,29 @@ import {
   IconUserPlus,
   type Icon,
 } from '@tabler/icons-react';
-import { paintOf } from '../../domain/carColor';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { warrantyState } from '../../domain/batteryWarranty';
+import { bodyShapeOf } from '../../domain/carBody';
+import { paintOf } from '../../domain/carColor';
 import { dubaiDate, dueShort, formatDate, nowIso, shiftDay } from '../../domain/dates';
+import { visitsBefore } from '../../domain/jobCopy';
 import { expiryState } from '../../domain/mulkiya';
 import type { Employee, Lang } from '../../domain/types';
 import { formatPhone } from '../../domain/phone';
+import { db } from '../../db/db';
+import { carPaint } from '../../services/carPhoto';
 import { whatsappUrl } from '../../services/messages';
 import type { OrderBundle } from '../../services/orders';
 import { carWarranties } from '../../services/warranties';
-import { PersonAvatar, PlateText } from '../../ui/components';
+import { PersonAvatar } from '../../ui/components';
 import { useScreenLiveQuery } from '../../ui/hooks';
 import { useLongPress } from '../../ui/longPress';
 import { CustomerLineOf } from '../customers/CustomerLine';
 import { CarWarrantyRow } from '../warranty/WarrantyMarks';
 import { MulkiyaTile, PaperFace, VinTile } from './CarCover';
+import { CarStage } from './CarStage';
 import { useDueLabel } from './Due';
 import { JobCardChip } from './JobCard';
 import { customerName } from './JobHead';
@@ -48,6 +51,8 @@ import { useVinState } from './VinRead';
  * и качественно, там будут все детали авто и клиента; во вкладке заказа оставить только позиции»): three white groups of rows, as the
  * iPhone's Settings — the car and its papers, whose it is, this visit. Every row is one thing and one tap. (Its photo is right above,
  * in the job's head — not a second time here.) A phone's: a PC keeps the car beside the lines.
+ * v1.148 (his №15, option 10 «Машина вместо списка»): the first group is the car itself (CarStage.tsx) — its VIN, mileage, body and
+ * Mulkiya are marks on it; under it its history (how many visits), what the scanner and the battery's warranty say, and «Ещё».
  */
 
 /**
@@ -130,6 +135,85 @@ function PersonRow({ face, name, sub, phone, whatsapp, label, onOpen, data }: { 
   );
 }
 
+/** A plain line under the car: the words, what they say in grey, a chevron (no square of colour — the car above is the picture). */
+function CarLine({ label, value, icon: I = IconChevronRight, open, onClick, route, data }: { label: ReactNode; value?: ReactNode; icon?: Icon; /** A line that unfolds others. */ open?: boolean; onClick: () => void; route?: string; data: string }) {
+  return (
+    <UnstyledButton className="car-line" onClick={onClick} aria-expanded={open} data-route={route} data-car-row={data}>
+      <span className="car-line-word">{label}</span>
+      {value != null && <span className="car-line-value tnum">{value}</span>}
+      <I size={18} stroke={2.2} className="paper-chev" aria-hidden />
+    </UnstyledButton>
+  );
+}
+
+/**
+ * The car and what is asked of it (v1.148): the marks on it, then its lines. «Ещё» — what is rarely wanted: the car's card (its make,
+ * year, colour, plate — one place to change them, not two rows of one sheet) and the scanner's report. A report that is here is said
+ * above, not hidden.
+ */
+function CarGroup({ b, open, made, scan, acts }: { b: OrderBundle; open: boolean; made?: string; scan?: string; acts: CarTabActs }) {
+  const { t } = useTranslation();
+  const navigate = useNavigate();
+  const { order, vehicle: v } = b;
+  const [more, setMore] = useState(false);
+  const visits = useScreenLiveQuery(async () => visitsBefore(await db.orders.where('vehicleId').equals(v.id).toArray(), order), [v.id, order.id, order.arrivedAt]);
+  const paint = paintOf(v.color);
+  const colour = paint ? t(`carColor.${paint}`) : v.color;
+  const card = <CarLine label={t('job.carTab.carPlate')} value={[v.year, colour].filter(Boolean).join(' · ') || undefined} onClick={acts.car} data="car" />;
+  return (
+    <section className="car-group">
+      <div className="surface car-group-card car-first">
+        <CarStage shape={bodyShapeOf(v)} paint={carPaint(v)} plate={v.plate}>
+          {(at) => (
+            <>
+              <VinTile vehicleId={v.id} vin={v.vin} year={v.year} hideEmpty={!open} spot={at.vin} />
+              <OdometerChip order={order} open={open} spot={at.odo} />
+              <JobCardChip orderId={order.id} open={open} spot={at.body} />
+              <MulkiyaTile vehicleId={v.id} hideEmpty={!open} spot={at.papers} />
+            </>
+          )}
+        </CarStage>
+        <div className="car-lines car-rows">
+          <CarLine
+            label={
+              <>
+                {t('job.carTab.history')}
+                {/* Where it was built, as its VIN says (v1.11). */}
+                {made && (
+                  <span className="car-line-sub" data-vin-made={made}>
+                    {t('made.line', { country: t(`country.${made}`) })}
+                  </span>
+                )}
+              </>
+            }
+            // How many times it was here before this visit.
+            value={visits ? t('job.carTab.visits', { count: visits }) : undefined}
+            onClick={() => navigate(`/vehicles/${v.id}`)} route={`/vehicles/${v.id}`}
+            data="history"
+          />
+          {scan && <CarRow icon={IconStethoscope} color="red" label={t('job.more.diag')} onClick={() => navigate(`/diagnostics/${scan}`)} route={`/diagnostics/${scan}`} data="diag" />}
+          <ObdLine orderId={order.id} scans={order.obdScans ?? []} open={open} />
+          <CarWarrantyRow vehicleId={v.id} orderId={order.id} onOpen={acts.warranty} />
+          {/* (A closed job has nothing else there: its one line, not behind «Ещё».) */}
+          {!acts.scanner ? (
+            card
+          ) : (
+            <>
+              <CarLine label={t('common.more')} icon={IconChevronDown} open={more} onClick={() => setMore((x) => !x)} data="more" />
+              {more && (
+                <div className="car-more fade-enter">
+                  {card}
+                  <CarLine label={t('job.carTab.scanner')} value={t('job.paperAdd')} onClick={acts.scanner} data="scanner" />
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function Group({ title, children }: { title?: ReactNode; children: ReactNode }) {
   return (
     <section className="car-group">
@@ -183,26 +267,14 @@ export function CarTab({
   const { t } = useTranslation();
   const navigate = useNavigate();
   const dueLabel = useDueLabel();
-  const { order, vehicle: v, customer: c } = b;
+  const { order, customer: c } = b;
   const docLang = order.docLanguage;
   const who = customerName(c);
   const due = order.promisedReadyAt;
   const named = !!(c.name || (c.type === 'company' && c.companyName));
   return (
     <div className="car-tab" data-car-tab>
-      <Group>
-        <CarRow icon={IconCar} color="cobalt" label={[v.make, v.model].filter(Boolean).join(' ') || t('job.carTab.car')} value={[v.year, paintOf(v.color) ? t(`carColor.${paintOf(v.color)}`) : v.color].filter(Boolean).join(' · ') || undefined} onClick={acts.car} data="car" />
-        <CarRow icon={IconHash} color="gray" label={t('job.carTab.plate')} value={<PlateText plate={v.plate} size="xs" />} onClick={acts.car} data="plate" />
-        <VinTile vehicleId={v.id} vin={v.vin} year={v.year} hideEmpty={!open} full />
-        <MulkiyaTile vehicleId={v.id} hideEmpty={!open} />
-        <OdometerChip order={order} open={open} />
-        <JobCardChip orderId={order.id} open={open} />
-        {scan && <CarRow icon={IconStethoscope} color="red" label={t('job.more.diag')} onClick={() => navigate(`/diagnostics/${scan}`)} route={`/diagnostics/${scan}`} data="diag" />}
-        {acts.scanner && <CarRow icon={IconEngine} color="cyan" label={t('job.carTab.scanner')} value={t('job.paperAdd')} onClick={acts.scanner} data="scanner" />}
-        <ObdLine orderId={order.id} scans={order.obdScans ?? []} open={open} />
-        <CarWarrantyRow vehicleId={v.id} orderId={order.id} onOpen={acts.warranty} />
-        <CarRow icon={IconHistory} color="indigo" label={t('job.carTab.history')} value={made ? <span data-vin-made={made}>{t('made.line', { country: t(`country.${made}`) })}</span> : undefined} onClick={() => navigate(`/vehicles/${v.id}`)} route={`/vehicles/${v.id}`} data="history" />
-      </Group>
+      <CarGroup b={b} open={open} made={made} scan={scan} acts={acts} />
 
       <Group title={t('job.carTab.customer')}>
         {who ? (

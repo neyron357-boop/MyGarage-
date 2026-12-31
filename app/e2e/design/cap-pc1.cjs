@@ -564,7 +564,7 @@ PARTS.film = { async run({ p, page, j, ev, job, line, tile, sh, s, shut, away })
   };
   const L = [['.jc-close', 'pc-job'], ['.jc-pdf', 'pc-jobcard-pdf']];
   await s('pc-jobcard', 'Job card — повреждения', G, { code, links: [...L, ['.jc-row', 'pc-jobcard-point']] }, openCard);
-  await s('pc-jobcard-point', 'Точка повреждения', G, { code, links: L }, async () => { await openCard(); await page.locator('.jc-row.jc-chip').first().click(); await p.wait(2000); });
+  await s('pc-jobcard-point', 'Точка повреждения', G, { code, links: L }, async () => { await openCard(); await page.locator('.jc-row').first().click(); await p.wait(2000); });
   await s('pc-jobcard-pdf', 'Job card — PDF', G, { paper: true, code: ['src/pdf/JobCardPdf.tsx', 'src/ui/PdfViewer.tsx'], links: [['[data-pdf-close]', 'pc-jobcard']] }, async () => { await openCard(); await page.locator('.jc-pdf').click(); await page.locator('.pdfv-page canvas').first().waitFor({ timeout: 45000 }); await p.wait(1800); });
 } };
 

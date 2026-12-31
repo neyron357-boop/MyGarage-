@@ -24,6 +24,28 @@ async function launch() {
   throw new Error('no browser');
 }
 
+/** v1.148: a point is swiped off (a PC: the row's button under the mouse, pressed twice). */
+async function takeOff(page, row, phone) {
+  await row.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(400);
+  if (!phone) {
+    await row.hover();
+    await row.locator('.row-hover-btn').click();
+    await page.waitForTimeout(700); // (a second click at once is the guard's — ui/tapGuard.ts)
+    await row.locator('.row-hover-btn').click();
+    return;
+  }
+  const b = await row.boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type, x) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y: b.y + b.height / 2 }] });
+  await send('touchStart', b.x + b.width * 0.85);
+  for (let i = 1; i <= 10; i++) {
+    await send('touchMove', b.x + b.width * (0.85 - 0.075 * i));
+    await page.waitForTimeout(16);
+  }
+  await send('touchEnd');
+}
+
 const fail = (m) => {
   throw new Error(m);
 };
@@ -65,23 +87,26 @@ async function run(browser, size, tag) {
   const b = await canvas.boundingBox();
   // From above the front is up: a little below the top of the car.
   await page.mouse.click(b.x + b.width * 0.5, b.y + b.height * 0.3);
-  const part = card.locator('.jc-mark .jc-part');
+  // (v1.148: the point picked is its row of the list.)
+  const part = card.locator('.jc-row[data-active] .jc-part');
   await part.waitFor({ timeout: 8000 });
   const named = await part.textContent();
   if (named !== 'Капот') fail('the point on the bonnet is named «' + named + '»');
-  await card.getByRole('button', { name: 'Вмятина', exact: true }).click();
-  await card.getByRole('button', { name: 'Вмятина', exact: true }).and(page.locator('[data-active="true"]')).waitFor();
+  await card.locator('.jc-row[data-active] .jc-kind').click();
+  await card.locator('[data-choose="kind"]').getByRole('button', { name: 'Вмятина', exact: true }).click();
+  await card.locator('.jc-row[data-active] .jc-kind', { hasText: 'Вмятина' }).waitFor();
   await page.waitForTimeout(500);
   await shot('02-bonnet-dent');
   // The list says it: «Капот — Вмятина».
   const row = await card.locator('.jc-row').first().textContent();
   if (!/Капот/.test(row) || !/Вмятина/.test(row)) fail('the list row: ' + row);
   // Another part by hand.
-  await card.getByRole('button', { name: /Другая деталь/ }).click();
-  await card.locator('.jc-parts').waitFor();
+  await part.click();
+  await card.locator('[data-choose="part"]').waitFor();
+  await page.waitForTimeout(450);
   await shot('03-parts');
-  await card.locator('.jc-parts').getByRole('button', { name: 'Решётка радиатора', exact: true }).click();
-  await card.locator('.jc-mark .jc-part', { hasText: 'Решётка радиатора' }).waitFor();
+  await card.locator('[data-choose="part"]').getByRole('button', { name: 'Решётка радиатора', exact: true }).click();
+  await card.locator('.jc-row[data-active] .jc-part', { hasText: 'Решётка радиатора' }).waitFor();
   // From the left: a tap on the front door.
   await card.getByText('Слева', { exact: true }).click();
   await page.waitForTimeout(900);
@@ -90,15 +115,15 @@ async function run(browser, size, tag) {
     await shot('04-door-missed');
     fail('the tap on the left side put no point');
   });
-  const door = await card.locator('.jc-mark .jc-part').textContent();
+  const door = await card.locator('.jc-row[data-active] .jc-part').textContent();
   console.log(tag, 'left side tap:', door);
   if (!/левая дверь/.test(door)) fail('the tap on the left front door is named «' + door + '»');
   // Two photos of the point: the camera (a tap) and the phone's photos (a hold) — both kept, sharp.
-  const tile = card.locator('.jc-mark .strip-tile[data-empty]');
+  const tile = card.locator('.jc-row[data-active] .jc-cam');
   const [cam] = await Promise.all([page.waitForEvent('filechooser'), tile.click()]);
   if (!(await cam.element().getAttribute('capture'))) fail('the photo tile must open the camera');
   await cam.setFiles(FIXTURE);
-  await card.locator('.jc-mark .jc-photo img').first().waitFor({ timeout: 15000 });
+  await card.locator('.jc-row[data-active] .jc-shot img').waitFor({ timeout: 15000 });
   const tb = await tile.boundingBox();
   const [gal] = await Promise.all([
     page.waitForEvent('filechooser'),
@@ -110,7 +135,7 @@ async function run(browser, size, tag) {
     })(),
   ]);
   await gal.setFiles(FIXTURE);
-  await page.waitForFunction(() => [...document.querySelectorAll('.jc-mark .jc-photo:not([data-busy])')].filter((t) => t.querySelector('img')).length === 2, null, { timeout: 15000 });
+  await card.locator('.jc-row[data-active] .jc-shot-n', { hasText: '2' }).waitFor({ timeout: 15000 });
   const kept = await page.evaluate(async () => {
     const { db } = await import('/src/db/db.ts');
     const m = (await db.damageMarks.toArray()).find((x) => /door/.test(x.part ?? ''));
@@ -160,8 +185,8 @@ async function run(browser, size, tag) {
   await page.waitForTimeout(900);
   await shot('05-suv');
   // Taken off, then back with «Отменить».
-  await card.locator('.jc-row').nth(1).click();
-  await card.locator('.jc-mark .jc-remove').click();
+  await card.locator('.jc-row').nth(1).locator('.jc-dot').click();
+  await takeOff(page, card.locator('.jc-row').nth(1), tag === 'phone');
   await page.waitForFunction(() => document.querySelectorAll('.jc-row').length === 1);
   await page.getByRole('button', { name: 'Отменить' }).click();
   await page.waitForFunction(() => document.querySelectorAll('.jc-row').length === 2);
@@ -185,7 +210,7 @@ async function run(browser, size, tag) {
   await card.waitFor();
   await card.getByRole('button', { name: 'Готово' }).click();
   await card.waitFor({ state: 'detached' });
-  await page.locator('button.vin-chip[aria-label="Job card"]').first().getByText('2', { exact: true }).waitFor();
+  await page.locator('button.vin-chip[aria-label="Job card"]').first().filter({ hasText: '2' }).waitFor();
   if (errors.length) fail('console errors: ' + errors.join(' | '));
   // The PDF itself, for a look.
   const pdfB64 = await page.evaluate(async (id) => {

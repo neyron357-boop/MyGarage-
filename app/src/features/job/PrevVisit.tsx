@@ -7,7 +7,7 @@ import { hoursBetween, nowIso } from '../../domain/dates';
 import { itemAmounts, itemTitle } from '../../domain/items';
 import { formatAed } from '../../domain/money';
 import { declinedBefore } from '../../domain/together';
-import { sameVisit } from '../../domain/jobCopy';
+import { earlierVisits } from '../../domain/jobCopy';
 import { formatKm } from '../../domain/odometer';
 import type { Order, Settings } from '../../domain/types';
 import { addDeclinedBack } from '../../services/estimate';
@@ -26,9 +26,7 @@ const visitDay = (o: Pick<Order, 'arrivedAt' | 'createdAt'>): string => o.arrive
 /** The car's visit before this one, and whether its work is still under the garage's warranty. */
 async function previousVisit(order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt' | 'copyOf'>, lang: 'ru' | 'en') {
   const all = await db.orders.where('vehicleId').equals(order.vehicleId).toArray();
-  const prev = all
-    .filter((o) => o.id !== order.id && !sameVisit(o, order) && o.stage !== 'cancelled' && o.stage !== 'booked' && visitDay(o) <= visitDay(order))
-    .sort((a, b) => visitDay(b).localeCompare(visitDay(a)))[0];
+  const prev = earlierVisits(all, order).sort((a, b) => visitDay(b).localeCompare(visitDay(a)))[0];
   if (!prev) return null;
   const [items, acts] = await Promise.all([db.items.where('orderId').equals(prev.id).toArray(), db.inspections.where('orderId').equals(prev.id).toArray()]);
   const done = items.filter((i) => i.kind !== 'discount' && i.kind !== 'fee' && (i.approvalState === 'approved' || i.done));
@@ -69,7 +67,7 @@ export function PrevVisit({ order, settings, lang }: { order: Pick<Order, 'id' |
 /** The car's earlier visits with their lines — what the customer declined then (audit 27/11). */
 async function declinedOnCar(order: Pick<Order, 'id' | 'vehicleId' | 'createdAt' | 'arrivedAt' | 'copyOf'>, onJob: string[], lang: 'ru' | 'en') {
   const all = await db.orders.where('vehicleId').equals(order.vehicleId).toArray();
-  const earlier = all.filter((o) => o.id !== order.id && !sameVisit(o, order) && o.stage !== 'cancelled' && o.stage !== 'booked' && visitDay(o) <= visitDay(order));
+  const earlier = earlierVisits(all, order);
   if (!earlier.length) return [];
   const items = await db.items.where('orderId').anyOf(earlier.map((o) => o.id)).toArray();
   const byJob = new Map<string, typeof items>();

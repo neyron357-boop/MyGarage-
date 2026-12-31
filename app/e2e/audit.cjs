@@ -397,7 +397,7 @@ async function launch() {
     await openJobTab(page, 'car');
     const due = top('[data-mulkiya-due]');
     await due.waitFor({ timeout: 15000 });
-    check((await top('.paper-value[data-due="soon"]').count()) === 1, 'the Mulkiya chip: its day in orange — ' + (await due.innerText()));
+    check((await top('.car-spot[data-due="soon"]').count()) === 1, 'the Mulkiya chip: its day in orange — ' + (await due.innerText()));
     await settle(500);
     await top('.vin-chip').filter({ has: page.locator('[data-mulkiya-due]') }).click();
     const pill = page.locator('.day-pill').filter({ hasText: 'До' }).first();

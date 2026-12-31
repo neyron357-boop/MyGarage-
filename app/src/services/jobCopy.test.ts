@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { dubaiDate } from '../domain/dates';
 import { itemAmounts } from '../domain/items';
-import { copyableLines, lineCopy, sameVisit } from '../domain/jobCopy';
+import { copyableLines, earlierVisits, lineCopy, sameVisit, visitsBefore } from '../domain/jobCopy';
 import { invoiceDayFor } from '../domain/jobDay';
 import type { OrderItem } from '../domain/types';
 import { setDiscount } from './discount';
@@ -159,4 +159,15 @@ describe('v1.18.5 — the stress audit of 30/11, block В', () => {
     const c = await duplicateJob(o.id, [pads.id]);
     expect(c.copyOf?.itemIds).toEqual([pads.id]);
   });
+});
+
+describe('the car’s visits before this one (v1.148)', () => {
+  const o = (id: string, day: string, more: Partial<Parameters<typeof visitsBefore>[0][number]> = {}) => ({ id, stage: 'closed' as const, arrivedAt: `${day}T08:00:00Z`, createdAt: `${day}T08:00:00Z`, ...more });
+  const now = o('now', '2026-12-20', { stage: 'diagnostics' });
+  it('counts a job and its copies once; not this visit, not a cancelled, a booked or a later one', () => {
+    const all = [now, o('a', '2026-03-01'), o('a2', '2026-03-01', { copyOf: { id: 'a', number: 1 } }), o('b', '2026-08-01'), o('x', '2026-09-01', { stage: 'cancelled' }), o('y', '2026-10-01', { stage: 'booked' }), o('later', '2027-01-04'), o('copy', '2026-12-20', { copyOf: { id: 'now', number: 9 } })];
+    expect(visitsBefore(all, now)).toBe(2);
+    expect(earlierVisits(all, now).map((x) => x.id)).toEqual(['a', 'a2', 'b']);
+  });
+  it('a car here for the first time: none', () => expect(visitsBefore([now], now)).toBe(0));
 });
