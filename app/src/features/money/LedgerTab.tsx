@@ -254,7 +254,8 @@ export function EntryDetails({
   suggest,
   onReport,
 }: {
-  /** What «В отчёте» closes, when it is more than this sheet (v1.118): the sheet it was opened from too. */
+  /** What «В отчёте» closes — and «Отправить владельцу» put into the review (v1.143.6) — when it is more than this sheet (v1.118): the
+   *  sheet it was opened from too. */
   onReport?: () => void;
   entry: LedgerEntry;
   label: string;
@@ -491,7 +492,8 @@ export function EntryDetails({
           noteBesides(entry) && <Text size="sm">{noteBesides(entry)}</Text>
         )}
         {/* To the boss's WhatsApp by hand (v0.81): an expense on a job — a scanned one only so. */}
-        {live && entry.source === 'expense' && <BossSend expenseId={entry.id} />}
+        {/* (over another sheet — the day's report, «Чеки без заказа» — both go: `onReport`, v1.143.6) */}
+        {live && entry.source === 'expense' && <BossSend expenseId={entry.id} onAsk={onReport ?? onClose} />}
         {/* To the owner (v0.68): what it was, its photos and — money for a job — the job's invoice. */}
         {/* A job's payment — its receipt beside it (v1.67, note №50: «добавить кнопку скачивания квитанции платежа (receipt)»): the
             PDF in the app's viewer — share, save, print. A debt payment too (v1.91, note №79: «печать пдф квитанции, для подтверждения
