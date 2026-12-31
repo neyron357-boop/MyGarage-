@@ -21,9 +21,10 @@ import { ChatPicker } from '../whatsapp/ChatPicker';
  * expense and that job to the boss's chat (the first time the chat is picked here and kept as the boss's; the boss's own
  * reports stay as they were set). Sent — it says when; corrected since, or another job picked (v1.110) — «Отправить изменение»,
  * and he gets it as a change. v1.122: on its way by itself («Авто» of the expenses) — when it goes, and a tap sends that same message
- * now. Only with the garage's WhatsApp.
+ * now. Only with the garage's WhatsApp. v1.143.6: put into the review — `onAsk` (the sheet it stands in goes: «Проверить и отправить»
+ * comes in its place, opened from here it would lie under it); gone at once, known already or failed — the sheet stays, the button says it.
  */
-export function BossSend({ expenseId }: { expenseId: string }) {
+export function BossSend({ expenseId, onAsk }: { expenseId: string; onAsk: () => void }) {
   const { t } = useTranslation();
   const settings = useSettings();
   const e = useLiveQuery(() => db.expenses.get(expenseId), [expenseId]);
@@ -45,6 +46,7 @@ export function BossSend({ expenseId }: { expenseId: string }) {
       const did = await sendExpenseToBoss(expenseId, to);
       haptic('success');
       if (did !== 'told') notifications.show({ color: 'green', message: t(did === 'now' ? 'wa.confirm.sent' : 'wa.boss.sent'), icon: <IconCheck size={18} stroke={2.6} /> });
+      if (did === 'ask') onAsk();
     });
   const sent = !goes && told === 'told' && !!toldAt;
   return (

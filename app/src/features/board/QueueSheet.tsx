@@ -51,6 +51,8 @@ export function QueueSheet({ jobs, opened, onClose }: { jobs: QueueJob[]; opened
       haptic('light');
       undoToast(t('queue.out', { car: facts(j).name }), t('common.undo'), () => void undoQueue(undo));
     });
+  // This sheet goes: «Проверить и отправить» comes in its place (v1.143.4) — opened from here, it would lie under it. Not prepared — it stays.
+  const toWork = () => void run(async () => (await sendQueueToWork(ids), onClose()));
   return (
     <Modal opened={opened} onClose={onClose} title={t('queue.title')}>
       <Stack gap="lg" data-queue-sheet>
@@ -115,7 +117,7 @@ export function QueueSheet({ jobs, opened, onClose }: { jobs: QueueJob[]; opened
           </div>
         )}
         {queued.length > 0 && waLinked && work && (
-          <Button variant="light" color="green" leftSection={<IconBrandWhatsapp size={18} />} loading={busy} onClick={() => void run(() => sendQueueToWork(ids))} data-queue-to-work>
+          <Button variant="light" color="green" leftSection={<IconBrandWhatsapp size={18} />} loading={busy} onClick={toWork} data-queue-to-work>
             {t('queue.toWork')}
           </Button>
         )}

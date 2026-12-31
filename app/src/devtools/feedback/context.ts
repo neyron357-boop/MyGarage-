@@ -1,5 +1,5 @@
 import type { FbStrings } from './strings';
-import type { FbElement, FbPage, FbRect, FbViewport } from './types';
+import type { FbArea, FbElement, FbPage, FbRect, FbViewport } from './types';
 
 /*
  * What a note says about where it was made: the screen (its route, its title, the sheet open over it), the element
@@ -26,6 +26,12 @@ const ROUTES: [RegExp, keyof FbStrings['pages']][] = [
   [/^\/more$/, 'more'],
   [/^\/notes$/, 'notes'],
 ];
+
+/** The screen's name for a count: never an id of a job or a customer. */
+export function pageKey(path: string): string {
+  const known = ROUTES.find(([re]) => re.test(path))?.[1];
+  return known ?? (/^\/[a-z-]{2,24}(?=\/|$)/.exec(path)?.[0].slice(1) || 'other');
+}
 
 export const clean = (s: string | null | undefined, max = 200): string => {
   const t = (s ?? '').replace(/\s+/g, ' ').trim();
@@ -82,7 +88,7 @@ export const rectOf = (el: Element): FbRect => {
 };
 
 /** What a tap means: a control, a row, a card, a picture — not the word or the icon inside it. */
-const MEANINGFUL =
+export const MEANINGFUL =
   'button, a[href], input, textarea, select, summary, label, [role="button"], [role="tab"], [role="link"], [role="switch"], [role="checkbox"], [role="radio"], [role="option"], [role="menuitem"], [role="slider"], .chip, .list-row, .job-row, .kpi, .action-tile, img, video, canvas, h1, h2, h3, th, td';
 
 /** The element under a point, the tool's own interface and the app's touch labels looked through. */
@@ -135,6 +141,35 @@ export function chainOf(el: Element): Element[] {
   }
   return out.length ? out : [el];
 }
+
+/**
+ * What stands in an area drawn round (v1.144): looked at through a grid of points — once, when the finger is lifted, however long the
+ * list under it — each thing at least half inside; and the smallest element that holds them all.
+ */
+export function thingsIn(area: FbRect): { list: Element[]; holder: Element | null } {
+  const found = new Set<Element>();
+  const nx = Math.min(8, Math.max(2, Math.ceil(area.width / 28)));
+  const ny = Math.min(24, Math.max(2, Math.ceil(area.height / 24)));
+  for (let j = 0; j < ny; j++)
+    for (let i = 0; i < nx; i++) {
+      const hit = elementAt(area.x + ((i + 0.5) * area.width) / nx, area.y + ((j + 0.5) * area.height) / ny);
+      if (hit) found.add(meaningful(hit));
+    }
+  const inside = [...found].filter((el) => {
+    const r = el.getBoundingClientRect();
+    const w = Math.min(r.right, area.x + area.width) - Math.max(r.left, area.x);
+    const h = Math.min(r.bottom, area.y + area.height) - Math.max(r.top, area.y);
+    return w > 0 && h > 0 && w * h >= 0.5 * r.width * r.height;
+  });
+  // The gap between things hits their wrapper, which is nothing by itself; a card and the button in it: the card says both.
+  const things = inside.filter((el) => el.matches(MEANINGFUL) || !inside.some((x) => x !== el && el.contains(x)));
+  const list = things.filter((el) => !things.some((x) => x !== el && x.contains(el))).slice(0, 20);
+  let holder = (list[0] ?? [...found][0] ?? null) as Element | null;
+  while (holder && holder !== document.body && !list.every((el) => holder!.contains(el))) holder = holder.parentElement;
+  return { list, holder: holder === document.body ? frontScreen() : holder };
+}
+
+export const areaInfo = (rect: FbRect, list: Element[], s: FbStrings): FbArea => ({ rect, inside: list.map((el) => ({ description: describe(el, s), selector: selectorOf(el) })) });
 
 function typeOf(el: Element, s: FbStrings): string {
   const t = s.types;

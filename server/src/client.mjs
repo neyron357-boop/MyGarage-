@@ -104,6 +104,27 @@ export function createClientPages({ store, ai, log = () => {}, now = () => Date.
     todayAll++;
   }
 
+  /*
+   * v1.143.5 (the audit Б-07): a link turned off in the app is off here — by its own record too (`clientLinks`, `offAt`), when the
+   * device that turned it off could not say it. Only a change of the record says anything: off — the page is off; on again — it is on.
+   * A page left by a device that has not heard yet never turns a link on.
+   */
+  const switched = new Map();
+  function follow() {
+    for (const l of store.rowsOf('clientLinks')) {
+      const off = !!l.offAt;
+      const was = switched.get(l.id) ?? false;
+      switched.set(l.id, off);
+      if (off === was) continue;
+      store.pageOff(l.id, off);
+      log(`client pages: a link turned ${off ? 'off' : 'on'} by its record`);
+    }
+  }
+  follow();
+  store.onWrite((tables) => {
+    if (!tables || tables.has('clientLinks')) follow();
+  });
+
   const live = (id, who = '') => {
     if (who && guessing(who)) throw httpError(429, 'too many tries');
     const p = ID.test(String(id ?? '')) ? store.pageGet(id) : undefined;
@@ -130,8 +151,10 @@ export function createClientPages({ store, ai, log = () => {}, now = () => Date.
       const media = new Set((Array.isArray(body.media) ? body.media : []).map(String).filter((m) => MEDIA_ID.test(m)).slice(0, MAX_MEDIA));
       const hash = crypto.createHash('sha256').update(json).update(JSON.stringify([...media].sort())).digest('hex');
       const had = store.pageGet(id);
-      if (had && had.hash === hash && !had.off) return { ok: true, same: true };
+      if (had && had.hash === hash) return { ok: true, same: true };
       store.pagePut(id, page, hash, media);
+      // (its first page, left after its record said off)
+      if (!had && switched.get(id)) store.pageOff(id, true);
       return { ok: true, same: false };
     },
     /** The link turned off (or on again): the page says only that, and whom to ask. */

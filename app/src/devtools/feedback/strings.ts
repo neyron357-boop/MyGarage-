@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import type { FbFeel } from './types';
 
 /*
  * The tool's own words, Russian and English (the app's language picks them). Kept here, not in the app's
@@ -6,8 +7,23 @@ import { useTranslation } from 'react-i18next';
  */
 const ru = {
   fab: 'Замечание',
-  hint: 'Нажмите на элемент',
+  modes: { note: 'Замечание', variants: 'Варианты' } as Record<'note' | 'variants', string>,
+  variants: '10 вариантов',
+  asked: (n: number) => `№${n} · 10 вариантов`,
+  feel: 'Ощущение',
+  feels: {
+    tight: 'Тесно',
+    much: 'Много всего',
+    dull: 'Скучно',
+    far: 'Далеко тянуться',
+    slow: 'Долго',
+    unclear: 'Непонятно',
+    loud: 'Кричит',
+    lost: 'Теряется',
+  } as Record<FbFeel, string>,
+  send: (n: number) => `Отправить · ${n}`,
   whole: 'Весь экран',
+  area: 'Область',
   mine: 'Мои замечания',
   exit: 'Выйти',
   moveBar: 'Переставить панель',
@@ -117,6 +133,7 @@ const ru = {
     marks: 'Отметки на скриншоте',
     shot: 'Скриншот',
     where: 'Где искать',
+    inside: 'В области',
     requirement: 'Требование',
     requirementText: 'Проверить причину по комментарию и скриншоту и исправить, не нарушая остальную функциональность.',
     noElement: '— (весь экран, см. отметки)',
@@ -125,6 +142,14 @@ const ru = {
     picked: 'выбранный элемент',
     when: 'Когда',
     status: 'Статус',
+    variantsRule:
+      '**«10 вариантов»** — владелец выбрал место и ничего не объясняет: чувствует, что его надо менять, но не знает как. Не спрашивай, что не так, и код приложения не меняй. Сначала исследуй место: логика (что нелогично, повторяется, лишнее), как сделать минималистичнее, и «Касания» — как часто владелец чем пользуется; найденное — страницей в том же PDF. Потом сделай 10 по-настоящему разных вариантов этого места — расположение, вид, поведение, и в каждом — новая идея, функция или улучшение от себя, — снятых в самом приложении на демо-данных, и отдай в PDF — на каждое место свой, с номером задачи («Область» — всё, что обведено, вместе): порядок и сборщик — `.claude/skills/variants/SKILL.md`. Он ответит номером («№12 — 4», «4 и 7», «ещё») — тогда и делать.',
+    taps: 'Касания',
+    noTaps: 'ещё не посчитаны (счётчик работает с v1.144). Частоту не выдумывать — так и сказать в PDF.',
+    tapsScreen: (since: string, n: number, days: number) => `считаются с ${since}; на этом экране — ${n}, дней ${days} (одинаковые элементы экрана — вместе)`,
+    tapsOf: (n: number, days: number, last: string) => `${n} · дней ${days} · последнее ${last}`,
+    noFeel: '— (не объясняет)',
+    askText: '10 вариантов расположения, вида и поведения этого места, в каждом — своя новая идея или функция. Код не менять, пока владелец не назвал номер.',
   },
 };
 
@@ -132,8 +157,23 @@ export type FbStrings = typeof ru;
 
 const en: FbStrings = {
   fab: 'Feedback',
-  hint: 'Tap an element',
+  modes: { note: 'Note', variants: 'Options' },
+  variants: '10 options',
+  asked: (n: number) => `#${n} · 10 options`,
+  feel: 'Feels',
+  feels: {
+    tight: 'Cramped',
+    much: 'Too much',
+    dull: 'Dull',
+    far: 'Far to reach',
+    slow: 'Slow',
+    unclear: 'Unclear',
+    loud: 'Loud',
+    lost: 'Gets lost',
+  },
+  send: (n: number) => `Send · ${n}`,
   whole: 'Whole screen',
+  area: 'Area',
   mine: 'My notes',
   exit: 'Exit',
   moveBar: 'Move the bar',
@@ -243,6 +283,7 @@ const en: FbStrings = {
     marks: 'Marks on the screenshot',
     shot: 'Screenshot',
     where: 'Where to look',
+    inside: 'In the area',
     requirement: 'Requirement',
     requirementText: 'Find the cause from the comment and the screenshot and fix it without breaking anything else.',
     noElement: '— (the whole screen, see the marks)',
@@ -251,6 +292,14 @@ const en: FbStrings = {
     picked: 'the picked element',
     when: 'When',
     status: 'Status',
+    variantsRule:
+      '**“10 options”** — the owner picked a place and explains nothing: it feels wrong, he cannot say how. Do not ask what is wrong and do not change the app’s code. First study the place: its logic (what is illogical, said twice, needless), what could be simpler, and “Taps” — how often the owner uses what; the findings are a page of the same PDF. Then make 10 genuinely different options of that place — where it stands, how it looks, how it behaves, and in every one a new idea, function or improvement of your own — shot in the app itself on the demo data, and hand them over in PDF — one for every place, by its task number (an “Area” is all that is drawn round, together): the way and the builder are in `.claude/skills/variants/SKILL.md`. He answers with a number (“#12 — 4”, “4 and 7”, “more”): build it then.',
+    taps: 'Taps',
+    noTaps: 'not counted yet (the counter works since v1.144). Do not make a frequency up — say so in the PDF.',
+    tapsScreen: (since: string, n: number, days: number) => `counted since ${since}; on this screen — ${n}, on ${days} days (alike elements of a screen — together)`,
+    tapsOf: (n: number, days: number, last: string) => `${n} · ${days} days · last ${last}`,
+    noFeel: '— (not explained)',
+    askText: '10 options of this place: where it stands, how it looks, how it behaves, and in every one a new idea or function of your own. No code changed until the owner names a number.',
   },
 };
 

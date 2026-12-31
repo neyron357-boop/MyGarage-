@@ -384,7 +384,8 @@ export async function openPdf(file: PdfFile): Promise<void> {
     }
   }
   if (isIosDevice() || isAndroid()) return downloadBlob(file.blob, file.filename);
-  const url = URL.createObjectURL(file.blob);
+  // (v1.143.5: a file that says it is a PDF, never the type it came with — a page would run as the app itself)
+  const url = URL.createObjectURL(pdfFile ?? new Blob([file.blob], { type: 'application/pdf' }));
   const w = window.open(url, '_blank');
   if (!w) {
     URL.revokeObjectURL(url);

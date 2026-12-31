@@ -4919,7 +4919,7 @@ html.kb .screen-bottom > .sticky-bar {
   width: 34px;
   height: 34px;
 }
-.pdfv-zoom .cam-icon:disabled {
+.pdfv .cam-icon:disabled {
   opacity: 0.4;
   cursor: default;
 }

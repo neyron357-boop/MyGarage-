@@ -64,6 +64,41 @@ describe('the export for an agent (v0.39 feedback tool)', () => {
   });
 });
 
+describe('«10 вариантов» (v1.144): a place picked, nothing explained', () => {
+  it('asks for ten options in one PDF and no change of the code; what it feels like — only what was tapped', () => {
+    const items = [
+      { note: note(20, { ask: 'variants', comment: '', feel: ['tight', 'dull'] }), shot: { file: shotFile(20), width: 585, height: 1266 } },
+      { note: note(21, { ask: 'variants', comment: '', kind: 'screen', element: undefined, marks: [] }) },
+    ];
+    const md = tasksMarkdown(items, meta, ru);
+    expect(md).toContain('## Задача №20 — 10 вариантов');
+    expect(md).toContain('- **Ощущение:** Тесно, Скучно');
+    expect(md).toContain('- **Ощущение:** — (не объясняет)');
+    expect(md).toContain('- **Элемент:** Весь экран');
+    expect(md).toContain('.claude/skills/variants/SKILL.md');
+    // Nobody is told to «fix» a place that only feels wrong, and no words are put in the owner's mouth.
+    expect(md).not.toContain('**Проблема:**');
+    expect(md).not.toContain(ru.md.requirementText);
+    expect(annotationsJson(items, meta).tasks[0]).toMatchObject({ ask: 'variants', feel: ['tight', 'dull'] });
+  });
+
+  it('an area: everything drawn round is the place, thing by thing', () => {
+    const area = { rect: { x: 10, y: 170, width: 370, height: 280 }, inside: [{ description: 'Кнопка «Приход»', selector: 'button.a' }, { description: 'Кнопка «Расход»', selector: 'button.b' }] };
+    const items = [{ note: note(22, { kind: 'area', ask: 'variants', comment: '', area }) }];
+    const md = tasksMarkdown(items, meta, ru);
+    expect(md).toContain('- **Элемент:** Область');
+    expect(md).toContain('- **В области:**\n  - Кнопка «Приход» — `button.a`\n  - Кнопка «Расход» — `button.b`');
+    expect(annotationsJson(items, meta).tasks[0].area).toEqual(area);
+  });
+
+  it('a plain note says nothing of options', () => {
+    const md = tasksMarkdown([{ note: note(3) }], meta, ru);
+    expect(md).not.toContain('10 вариантов');
+    expect(md).toContain('- **Проблема:** Не работает');
+    expect(annotationsJson([{ note: note(3) }], meta).tasks[0]).toMatchObject({ ask: null, feel: [] });
+  });
+});
+
 describe('marks', () => {
   it('the picked element’s frame: its rectangle (a few px round it) in fractions of the screenshot', () => {
     const m = frameMark({ x: 100, y: 200, width: 50, height: 20 }, 2, 780, 1688);

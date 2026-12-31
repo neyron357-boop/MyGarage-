@@ -39,6 +39,7 @@ import {
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayHeading, dubaiTime } from '../../domain/dates';
+import { isPictureType } from '../../domain/fileKind';
 import { albumRows, canForward, clock, emojiOnly, firstUnread, groupDays, kindOf, msgKey, plainWords, sendKind, type WaMessage, type Who } from '../../domain/whatsapp';
 import {
   canRetryWa,
@@ -2044,7 +2045,7 @@ export function ChatThread({
         return;
       }
       const src = waFileSrc(m.id);
-      if (desk && src && /^image\//.test(m.file?.mime ?? '')) {
+      if (desk && src && isPictureType(m.file?.mime)) {
         window.open(src, '_blank', 'noopener');
         return;
       }

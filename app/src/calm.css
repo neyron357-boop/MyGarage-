@@ -7294,7 +7294,16 @@ button.hf-round-title::after {
   gap: 5px;
   font-weight: 500;
 }
+/* A part's long name gives way («…»), the «×» after it never (v1.143.3: it was pushed over the sheet's edge). */
+.pc-head {
+  flex: 1;
+  min-width: 0;
+}
+.pc-head + .mantine-Modal-close {
+  flex: none;
+}
 .pc-title {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

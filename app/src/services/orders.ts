@@ -40,7 +40,7 @@ import type {
   SupplierReturn,
   Vehicle,
 } from '../domain/types';
-import { createCustomer, createVehicle, findCustomerByPhone, updateCustomer, updateVehicle } from './customers';
+import { createCustomer, createVehicle, findCustomerByPhone, isNobody, settleLinks, updateCustomer, updateVehicle } from './customers';
 import { restoreEntry, takeJobPayments, type RemovedEntry } from './entries';
 import { AppError } from './errors';
 import { assertDayOpen, assertJobOpen } from './monthLock';
@@ -198,7 +198,7 @@ export async function setJobCustomer(orderId: string, customerId: string): Promi
   await assertJobOpen(orderId);
   const [job, to, invoices] = await Promise.all([db.orders.get(orderId), db.customers.get(customerId), db.invoices.where('orderId').equals(orderId).toArray()]);
   if (job && to && job.customerId !== customerId && lockedMonthOf(job, invoices, to)) throw new AppError('err.monthLocked');
-  await db.transaction('rw', [db.orders, db.vehicles, db.ownerships, db.customers, db.messages, db.claims, db.payments, db.debts, db.expenses, db.incomes, db.events], async () => {
+  await db.transaction('rw', [db.orders, db.vehicles, db.ownerships, db.customers, db.messages, db.claims, db.payments, db.debts, db.expenses, db.incomes, db.events, db.clientLinks], async () => {
     const [order, next] = await Promise.all([db.orders.get(orderId), db.customers.get(customerId)]);
     if (!order || !next || next.archivedAt) throw new AppError('err.notFound');
     const prevId = order.customerId;
@@ -206,7 +206,8 @@ export async function setJobCustomer(orderId: string, customerId: string): Promi
     const now = nowIso();
     await db.orders.update(orderId, { customerId, docLanguage: next.docLanguage, updatedAt: now });
     const vehicle = await db.vehicles.get(order.vehicleId);
-    if (vehicle && vehicle.customerId === prevId) {
+    const moved = !!vehicle && vehicle.customerId === prevId;
+    if (moved) {
       for (const o of await db.ownerships.where('vehicleId').equals(vehicle.id).filter((o) => !o.to).toArray()) await db.ownerships.update(o.id, { to: now });
       await db.ownerships.add({ id: uid(), vehicleId: vehicle.id, customerId, from: now });
       await db.vehicles.update(vehicle.id, { customerId });
@@ -214,7 +215,7 @@ export async function setJobCustomer(orderId: string, customerId: string): Promi
     await db.messages.where('orderId').equals(orderId).modify({ customerId });
     await db.claims.where('orderId').equals(orderId).modify({ customerId });
     const prev = await db.customers.get(prevId);
-    if (prev && !prev.name.trim() && !prev.phone && !prev.companyName) {
+    if (prev && isNobody(prev)) {
       const still = await Promise.all([
         db.orders.where('customerId').equals(prevId).count(),
         db.vehicles.where('customerId').equals(prevId).count(),
@@ -230,6 +231,8 @@ export async function setJobCustomer(orderId: string, customerId: string): Promi
         await db.customers.delete(prevId);
       }
     }
+    // v1.143.5 (the audit Б-06): the car is another's now — the link given before is turned off (nobody's before — stays theirs).
+    if (moved) await settleLinks(vehicle.id, now, isNobody(prev) ? prevId : undefined);
     await logEvent(orderId, 'customer_changed', { from: prevId, to: customerId });
   });
 }

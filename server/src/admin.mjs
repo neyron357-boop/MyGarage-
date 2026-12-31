@@ -114,11 +114,13 @@ function copiesHtml(m, day) {
     '<div class="row"><span>База — каждый день</span><span>' + esc(day || '—') + '</span></div>';
   for (const t of m.targets) h += '<div class="row"><span>' + esc(names[t.kind] || t.kind) + '<br><span class="dim mono">' + esc(t.dir) + '</span></span><span>' + (t.error ? '<span class="bad">не вышло: ' + esc(t.error) + '</span>' : '<span class="ok">● ' + esc(when(t.okAt)) + '</span>' + (t.copied > 1 ? ' · новых файлов ' + (t.copied - 1) : '')) + '</span></div>';
   if (!m.targets.length) h += '<div class="row"><span>Вторая копия</span><span class="bad">нет — всё только на этом диске</span></div>';
-  h += '<p class="dim" style="margin:8px 0 12px">Вторая копия (база, фото, видео, документы — без служебного) обновляется сама каждый час: на флешке или внешнем диске — создайте на нём папку <span class="mono">' + esc(m.folder) + '</span>; в OneDrive — кнопкой ниже (копия в облаке Microsoft, бесплатно до 5 ГБ).</p>';
+  h += '<p class="dim" style="margin:8px 0 12px">Вторая копия (база, фото, видео, документы — без WhatsApp и ключа ИИ) обновляется сама каждый час: на флешке или внешнем диске — создайте на нём папку <span class="mono">' + esc(m.folder) + '</span>; в OneDrive — кнопкой ниже (копия в облаке Microsoft, бесплатно до 5 ГБ).</p>';
   if (m.oneDrive) h += m.oneDriveOn ? '<button class="ghost" onclick="setCopies(0)">Выключить копию в OneDrive</button>' : '<button onclick="setCopies(1)">Включить копию в OneDrive</button>';
   return h;
 }
-async function setCopies(on) { await fetch('mirror?onedrive=' + on, { method: 'POST' }); load(); }
+// v1.143.5: a command carries the page's own mark — another site open on this computer cannot send it.
+const post = (path, body) => fetch(path, { method: 'POST', headers: { 'X-MyGarage-Page': '1', 'Content-Type': 'application/json' }, body });
+async function setCopies(on) { await post('mirror?onedrive=' + on); load(); }
 // Notifications on the phones (v0.74, push.mjs): who takes them, what is planned, when the last one went.
 function pushHtml(p) {
   if (!p) return '<span class="dim">—</span>';
@@ -150,7 +152,7 @@ function waHtml(w) {
 function waAsk(v) { waAsking = v; waQr = -1; load(); }
 async function wa(what) {
   waAsking = false; waBusy = true; waQr = -1;
-  try { await fetch('wa/' + what, { method: 'POST' }); } catch {}
+  try { await post('wa/' + what); } catch {}
   waBusy = false;
   load();
 }
@@ -222,7 +224,7 @@ function modelsHtml(m, cool) {
 async function saveKey() {
   const v = document.getElementById('aikey').value.trim();
   if (!v) return;
-  await fetch('ai-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: v }) });
+  await post('ai-key', JSON.stringify({ key: v }));
   aiTyping = false;
   load();
 }
@@ -230,16 +232,16 @@ function askTunnel(v) { asking = v; load(); }
 function askRevoke(id) { revoking = id; load(); }
 async function setTunnel(on) {
   asking = false;
-  await fetch('tunnel?on=' + on, { method: 'POST' });
+  await post('tunnel?on=' + on);
   load();
 }
 async function partsPin(b) {
   if (!confirm('Сбросить PIN статистики деталей? Руководитель придумает новый.')) return;
-  await fetch('parts-pin', { method: 'POST' });
+  await post('parts-pin');
   b.textContent = 'PIN сброшен'; b.disabled = true;
 }
-async function newCode() { await fetch('code', { method: 'POST' }); load(); }
-async function revoke(id) { revoking = ''; await fetch('revoke?id=' + encodeURIComponent(id), { method: 'POST' }); load(); }
+async function newCode() { await post('code'); load(); }
+async function revoke(id) { revoking = ''; await post('revoke?id=' + encodeURIComponent(id)); load(); }
 async function copyLink() {
   const t = document.getElementById('link').textContent, note = document.getElementById('copied');
   if (!t) { note.textContent = 'Сначала нужен адрес (доступ из интернета) и код.'; return; }
@@ -255,9 +257,45 @@ async function copyLink() {
 load(); setInterval(load, 3000);
 </script></body></html>`;
 
-export function createAdmin({ store, config, pairing, publicUrl, tunnel, events, relay, ai, push, wa, mirror, mechanics }) {
+/*
+ * v1.143.5 (the audit Б-09): this page answers this computer only — and any site open in a browser here is on this computer too. Its
+ * form could write records, change the AI's key, unlink WhatsApp; a site that calls itself 127.0.0.1 (DNS rebinding) could read the
+ * pairing code. So:
+ *  - the name asked for is this computer's own (localhost, 127.0.0.1, [::1], or the address given in ADMIN_HOST);
+ *  - a command (POST) from a browser comes from this very page: its Origin, and a header or a JSON body — neither of which a
+ *    foreign page can send without leave (it is not given: there is no CORS here). A script on this computer sends JSON, as before.
+ */
+export function adminRefusal(req, adminHost = '') {
+  const host = String(req.headers.host || '').toLowerCase();
+  const name = host.replace(/:\d+$/, '');
+  const own = ['localhost', '127.0.0.1', '[::1]'];
+  if (adminHost && adminHost !== '0.0.0.0' && adminHost !== '::') own.push(String(adminHost).toLowerCase());
+  if (!own.includes(name)) return 'this page is for this computer only';
+  if (req.method === 'GET' || req.method === 'HEAD') return '';
+  const origin = req.headers.origin;
+  if (origin !== undefined && String(origin).toLowerCase() !== `http://${host}`) return 'a command from another page';
+  const site = req.headers['sec-fetch-site'];
+  if (site !== undefined && site !== 'same-origin') return 'a command from another page';
+  const json = /^application\/json\b/i.test(String(req.headers['content-type'] || ''));
+  if (req.headers['x-mygarage-page'] !== '1' && !json) return 'a command without the mark of this page';
+  return '';
+}
+
+export function createAdmin({ store, config, pairing, publicUrl, tunnel, events, relay, ai, push, wa, mirror, mechanics, log = () => {} }) {
   return async function admin(req, res) {
+    // (never inside another site's frame)
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    const refused = adminRefusal(req, config?.adminHost);
     const url = new URL(req.url, 'http://local');
+    if (refused) {
+      if (req.method !== 'GET' && req.method !== 'HEAD') log(`this computer's page: refused ${req.method} ${url.pathname} — ${refused}`);
+      res.writeHead(403, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(JSON.stringify({ ok: false, error: refused }));
+    }
+    // What was done here is in the journal (the command only — never a key, a code, a record).
+    if (req.method === 'POST') log(`this computer's page: ${url.pathname}${/^\/(tunnel|mirror|revoke)$/.test(url.pathname) ? url.search.slice(0, 60) : ''}`);
     const json = (body) => {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(JSON.stringify(body));

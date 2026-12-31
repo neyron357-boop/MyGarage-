@@ -1,7 +1,7 @@
 {
   "name": "mygarage",
   "private": true,
-  "version": "1.143.0",
+  "version": "1.144.0",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/ocr-assets.cjs",
@@ -28,6 +28,7 @@
     "e2e:diag": "node e2e/diag.cjs",
     "shots": "node e2e/shots.cjs",
     "moves": "node e2e/moves.cjs dist 4",
+    "variants": "node scripts/variants.cjs",
     "history:check": "vite-node scripts/history-check.ts --"
   },
   "dependencies": {

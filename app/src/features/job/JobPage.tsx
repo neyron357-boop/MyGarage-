@@ -2339,7 +2339,8 @@ export function JobPage() {
   if (phone || inPanel) tiles.push(jobLocked ? { key: 'unlock', icon: IconLockOpen, color: 'orange', onClick: () => setUnlockAsk(true) } : { key: 'lock', icon: IconLock, color: 'gray', onClick: () => lockJob() });
   tiles.push({ key: 'show', icon: IconEye, color: 'gray', onClick: () => (haptic('light'), inPanel?.open(), lockForClient(b.order.id)) });
   if (phone || inPanel) tiles.push({ key: 'share', icon: IconShare2, onClick: share });
-  if (pagesOn()) tiles.push({ key: 'carPage', icon: IconWorldShare, color: 'teal', onClick: () => setCarPageOpen(true) });
+  // v1.143.5: the page is of the car's owner — not in a job of another person («Другой клиент», the car sold since): it would be sent to them.
+  if (pagesOn() && b.order.customerId === b.vehicle.customerId) tiles.push({ key: 'carPage', icon: IconWorldShare, color: 'teal', onClick: () => setCarPageOpen(true) });
   if (!lockedMonth && !jobLocked) tiles.push({ key: 'remove', icon: IconTrash, color: 'red', onClick: () => setRemove(true) });
 
   // This job's «＋» (v0.85; v1.108, the owner's notes №116–№117): a tap adds a line — with the invoice out, once it is opened for
@@ -3592,7 +3593,7 @@ export function JobPage() {
       <LazySheet opened={copyOpen}>{(o) => <DuplicateSheet b={b} opened={o} onClose={() => setCopyOpen(false)} onMake={makeCopy} busy={busy} draftFirst={onDraft} />}</LazySheet>
       <ClientLinkSheet
         vehicleId={b.vehicle.id}
-        opened={carPageOpen}
+        opened={carPageOpen && b.order.customerId === b.vehicle.customerId}
         onClose={() => setCarPageOpen(false)}
         onSend={(text, lang, onConfirm) => {
           setCarPageOpen(false);

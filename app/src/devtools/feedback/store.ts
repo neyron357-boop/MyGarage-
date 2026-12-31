@@ -3,6 +3,15 @@ import { uid } from '../../db/db';
 import { nowIso } from '../../domain/dates';
 import type { FbNote, FbShot, Shot } from './types';
 
+/** How often one control of one screen was tapped on one day (usage.ts). */
+export interface FbUseRow {
+  id: string;
+  day: string;
+  page: string;
+  sig: string;
+  n: number;
+}
+
 /*
  * The tool's own database, apart from the app's ('mygarage'): its notes and screenshots never touch the garage's data,
  * are not in its backups, and go with the tool. Opened only when the tool is first used (or counts its notes).
@@ -11,9 +20,12 @@ class FeedbackDB extends Dexie {
   notes!: Table<FbNote, string>;
   shots!: Table<FbShot, string>;
   meta!: Table<{ id: string; value: number }, string>;
+  uses!: Table<FbUseRow, string>;
   constructor() {
     super('mygarage-feedback');
     this.version(1).stores({ notes: 'id, n, status', shots: 'id', meta: 'id' });
+    // v1.144: the tap counts.
+    this.version(2).stores({ uses: 'id, day, page' });
   }
 }
 
@@ -21,6 +33,9 @@ let instance: FeedbackDB | undefined;
 export function fbDb(): FeedbackDB {
   return (instance ??= new FeedbackDB());
 }
+
+/** Ten options asked for and not gone out yet. */
+export const toSend = (n: FbNote) => n.ask === 'variants' && n.status === 'new' && !n.exportedAt;
 
 export type NewNote = Omit<FbNote, 'id' | 'n' | 'createdAt' | 'updatedAt' | 'status' | 'shotId'>;
 
@@ -39,7 +54,7 @@ export async function addNote(note: NewNote, shot?: Shot, thumb?: Blob): Promise
   });
 }
 
-export async function updateNote(id: string, patch: Partial<Pick<FbNote, 'comment' | 'status' | 'marks' | 'exportedAt'>>, thumb?: Blob): Promise<void> {
+export async function updateNote(id: string, patch: Partial<Pick<FbNote, 'comment' | 'status' | 'marks' | 'exportedAt' | 'feel'>>, thumb?: Blob): Promise<void> {
   const db = fbDb();
   await db.transaction('rw', db.notes, db.shots, async () => {
     const note = await db.notes.get(id);

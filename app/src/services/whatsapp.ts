@@ -30,6 +30,7 @@ import {
 } from '../domain/whatsapp';
 import { AI_ROLES_V } from '../domain/chatStudy';
 import { dubaiDate, nowIso } from '../domain/dates';
+import { safeType, UNKNOWN_TYPE } from '../domain/fileKind';
 import { waAutoOf } from '../domain/waAuto';
 import { AppError } from './errors';
 import { getSettings, saveSettings } from './settings';
@@ -1528,15 +1529,17 @@ export const waFileSrc = (messageId: string): string | undefined => (messageId.s
 /** A chat's picture — none said until the server is asked (the element falls back to initials). */
 export const waAvatarSrc = (chatId: string): string | undefined => fileAddress('avatar', chatId);
 
-/** A message's file itself (to share, to save). */
+/** A message's file itself (to share, to save) — of a type from the list (domain/fileKind.ts), never just what its sender called it. */
 export async function waFileBlob(m: WaMessage): Promise<File | undefined> {
   const src = m.local ?? waFileSrc(m.id);
   if (!src) return undefined;
   const res = await fetch(src);
   if (!res.ok) return undefined;
   const blob = await res.blob();
-  const ext = (blob.type.split('/')[1] ?? 'bin').replace('jpeg', 'jpg').split(';')[0];
-  return new File([blob], m.file?.name || `whatsapp-${new Date(m.t).toISOString().slice(0, 10)}.${ext}`, { type: blob.type || m.file?.mime || 'application/octet-stream' });
+  // (a server of v1.143.5 names no type for what a browser could run: then the message's own word, by the same list)
+  const type = safeType(blob.type) === UNKNOWN_TYPE ? safeType(m.file?.mime) : safeType(blob.type);
+  const ext = type === UNKNOWN_TYPE ? 'bin' : type.split('/')[1].replace('jpeg', 'jpg').split(';')[0];
+  return new File([blob], m.file?.name || `whatsapp-${new Date(m.t).toISOString().slice(0, 10)}.${ext}`, { type });
 }
 
 /* ---------- The garage's people ---------- */

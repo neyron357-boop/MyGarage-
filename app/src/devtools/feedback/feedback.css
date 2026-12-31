@@ -5,6 +5,8 @@
 [data-fb-ui] {
   --fb-red: var(--mantine-color-red-filled, rgb(255, 59, 48));
   --fb-accent: var(--mantine-color-cobalt-filled, rgb(0, 122, 255));
+  /* The word on the accent: in the dark theme the accent is light, and white on it was not read (v1.144). */
+  --fb-on: var(--app-pill-text, #fff);
   --fb-card: var(--app-card, #fff);
   --fb-soft: var(--app-soft, #f2f2f7);
   --fb-fill: var(--app-fill, rgba(118, 118, 128, 0.12));
@@ -29,7 +31,7 @@
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: #fff;
+  color: var(--fb-on);
   /* Solid, no blur: it stays over the app's scrolling lists, and a blur under it is redrawn with every frame of them
      on an iPhone (v0.40.1). */
   background: var(--fb-accent);
@@ -123,7 +125,7 @@ body[data-sheet-up] .fb-fab .fb-badge {
 }
 .fb-btn[data-primary] {
   background: var(--fb-accent);
-  color: #fff;
+  color: var(--fb-on);
 }
 .fb-btn[data-danger] {
   color: var(--fb-red);
@@ -145,7 +147,10 @@ body[data-sheet-up] .fb-fab .fb-badge {
 }
 .fb-btn[data-on] {
   background: var(--fb-accent);
-  color: #fff;
+  color: var(--fb-on);
+}
+.fb-btn > svg {
+  flex-shrink: 0;
 }
 .fb-btn > .haptic-hit {
   border-radius: inherit;
@@ -227,15 +232,27 @@ body[data-sheet-up] .fb-fab .fb-badge {
     transform: translateX(-50%);
   }
 }
-.fb-bar-hint {
-  flex: 1;
-  min-width: 0;
-  text-align: center;
-  font: 600 15px/1.2 -apple-system, system-ui, sans-serif;
-  color: var(--fb-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+/* «Область»: a drag draws a box — nothing scrolls under it, and the bar steps out of its way. */
+.fb-draw {
+  position: fixed;
+  inset: 0;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+  background: rgba(0, 0, 0, 0.06);
+}
+.fb-draw-box {
+  position: fixed;
+  border: 2px solid var(--fb-red);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--fb-red) 10%, transparent);
+  box-shadow: 0 0 0 2px #fff;
+}
+.fb-bar[data-away] {
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* The note's sheet: from below, above the keyboard. */
@@ -336,6 +353,18 @@ body[data-sheet-up] .fb-fab .fb-badge {
   content: '';
   position: absolute;
   inset: -4px 0;
+}
+.fb-chip[data-on] {
+  background: var(--app-pill, #1c1c1e);
+  color: var(--app-pill-text, #fff);
+}
+/* «Варианты»: what it feels like — all of them seen at once, nothing to scroll for. */
+.fb-scroll-row[data-wrap] {
+  flex-wrap: wrap;
+  overflow: visible;
+}
+.fb-text[hidden] {
+  display: none;
 }
 .fb-text {
   display: block;
@@ -586,7 +615,7 @@ body[data-sheet-up] .fb-fab .fb-badge {
   box-shadow: inset 0 0 0 2px var(--fb-line);
   display: grid;
   place-items: center;
-  color: #fff;
+  color: var(--fb-on);
 }
 .fb-check[data-on] i {
   background: var(--fb-accent);
@@ -650,7 +679,9 @@ body[data-sheet-up] .fb-fab .fb-badge {
 }
 .fb-item-meta {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  white-space: nowrap;
   align-items: center;
   font: 400 13px/1.2 -apple-system, system-ui, sans-serif;
   color: var(--fb-dim);
@@ -664,6 +695,10 @@ body[data-sheet-up] .fb-fab .fb-badge {
   font: 600 12px/1 -apple-system, system-ui, sans-serif;
   color: #fff;
   background: var(--mantine-color-orange-filled, rgb(255, 149, 0));
+}
+.fb-pill[data-ask] {
+  color: var(--mantine-color-text, #000);
+  background: var(--fb-fill);
 }
 .fb-pill[data-fixed] {
   background: var(--mantine-color-green-filled, rgb(52, 199, 89));

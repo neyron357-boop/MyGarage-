@@ -125,9 +125,37 @@ describe('a customer’s page of their car (v1.46)', () => {
     assert.equal(r.status, 410);
     assert.deepEqual(await r.json(), { ok: false, off: true, garage: page.garage });
     assert.equal((await fetch(`${base}/api/c/${ID}/f/photo-shown/blob`)).status, 404);
-    // Left again (the manager turned it on): it reads again.
+    // v1.143.5: left again by a device that has not heard of it — still off; on only when asked for.
+    await device('/api/client/page', { id: ID, page: { ...page, brief: 'newer' }, media: ['photo-shown'] });
+    assert.equal((await fetch(`${base}/api/c/${ID}`)).status, 410);
     await device('/api/client/page', { id: ID, page, media: ['photo-shown'] });
+    await device('/api/client/off', { id: ID, off: false });
     assert.equal((await fetch(`${base}/api/c/${ID}`)).status, 200);
+  });
+
+  it('v1.143.5: a link’s own record turns its page off and on — the device that did it had no connection to say it', async () => {
+    const L = 'Rec7Qm2XaB';
+    const link = (d) => store.push(null, [{ t: 'clientLinks', k: L, d: { id: L, vehicleId: 'v1', customerId: 'c1', createdAt: '2026-12-01T00:00:00Z', ...d } }], { server: true });
+    const status = async () => (await fetch(`${base}/api/c/${L}`)).status;
+    link({});
+    await device('/api/client/page', { id: L, page, media: [] });
+    assert.equal(await status(), 200);
+    link({ offAt: '2026-12-31T10:00:00Z' });
+    assert.equal(await status(), 410);
+    // another change of the record, a page from another device — still off
+    link({ offAt: '2026-12-31T10:00:00Z', sentAt: '2026-12-30T10:00:00Z' });
+    await device('/api/client/page', { id: L, page: { ...page, brief: 'x' }, media: [] });
+    assert.equal(await status(), 410);
+    link({});
+    assert.equal(await status(), 200);
+    // turned off by the device itself, its record not here yet: another link's change does not turn it on
+    await device('/api/client/off', { id: L });
+    store.push(null, [{ t: 'clientLinks', k: 'Other7Qm2X', d: { id: 'Other7Qm2X', vehicleId: 'v2', customerId: 'c2', createdAt: '2026-12-01T00:00:00Z' } }], { server: true });
+    assert.equal(await status(), 410);
+    // a record that says off before its first page
+    store.push(null, [{ t: 'clientLinks', k: 'Late7Qm2Xa', d: { id: 'Late7Qm2Xa', vehicleId: 'v3', customerId: 'c3', createdAt: '2026-12-01T00:00:00Z', offAt: '2026-12-31T10:00:00Z' } }], { server: true });
+    await device('/api/client/page', { id: 'Late7Qm2Xa', page, media: [] });
+    assert.equal((await fetch(`${base}/api/c/Late7Qm2Xa`)).status, 410);
   });
 
   it('a big page goes packed (gzip) to a page that takes it', async () => {
