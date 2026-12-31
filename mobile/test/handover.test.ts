@@ -62,11 +62,12 @@ const ios: Ios = {
   hidden: () => hidden,
   left: () => left,
   onFront: (fn) => (front.push(fn), () => void (front = front.filter((f) => f !== fn))),
-  upload(bytes, url, headers) {
+  upload(bytes, url, headers, moved) {
     const ctl = new AbortController();
     const gone = new Promise<never>((_, no) => ctl.signal.addEventListener('abort', () => no(new Error('cancelled'))));
     const go = async () => {
       await leisure;
+      moved();
       const r = await fetch(url, { method: 'PUT', headers: { ...headers, 'x-by': 'ios' }, body: bodyOf(bytes), signal: ctl.signal });
       return { status: r.status, body: await r.text() };
     };
@@ -165,6 +166,14 @@ it('in front again, what iOS puts off is taken back and goes at once', async () 
   front[0]();
   expect(await (await going).json()).toEqual({ ok: true, size: b.size });
   expect(asked.map((a) => a.by)).toEqual(['app']);
+});
+
+it('iOS does not take it: the parts of the syncing, by the app itself', async () => {
+  const f = carrying(plain, { ...ios, upload: () => ({ done: Promise.reject(new Error('its service is down')), cancel: () => undefined }) });
+  const b = file(7 * MB);
+  expect(await (await go(f, b)).json()).toEqual({ ok: true, size: b.size });
+  expect(new Set(asked.map((a) => a.by))).toEqual(new Set(['app']));
+  expect(sha(done!)).toBe(sha(b.bytesNow()));
 });
 
 it('by the server’s one address the part’s place is in `X-Path`; an address the check does not let out is not given to iOS', async () => {

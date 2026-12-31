@@ -19,6 +19,8 @@ failed() {
   cat "$docs/error.json" "$docs/check.json" "$docs/server.json" "$docs/server-after.json" 2>/dev/null || true
   xcrun simctl io "$udid" screenshot "$out/failed.png" || true
   xcrun simctl spawn "$udid" log show --last 12m --style compact --predicate 'process == "MyGarage"' 2>/dev/null | grep -iE "error|fault|exception|javascript" | tail -60 || true
+  xcrun simctl spawn "$udid" log show --last 12m --style compact --predicate 'process == "nsurlsessiond"' 2>/dev/null | grep -iE "mygarage|fatal|exception|entitle|crash" | head -15 | cut -c1-500 || true
+  find ~/Library/Logs/DiagnosticReports -name 'nsurlsessiond*' -mmin -30 2>/dev/null | head -1 | xargs -I{} head -c 5000 {} || true
   find ~/Library/Logs/DiagnosticReports -name 'MyGarage*' -mmin -15 -exec head -c 6000 {} \; 2>/dev/null || true
   exit 1
 }

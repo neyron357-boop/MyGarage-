@@ -35,7 +35,7 @@ export interface Ios {
   upload(bytes: AppBlob, url: string, headers: Record<string, string>, moved: () => void): Upload;
 }
 /** A check lets nothing out of this computer (check/onlyLocal.ts); iOS's uploads do not go through `fetch`. And how many were given to it. */
-export const gate = { ok: (_url: string): boolean => true, given: 0, bytes: 0 };
+export const gate = { ok: (_url: string): boolean => true, given: 0, refused: 0, bytes: 0 };
 
 interface Put {
   id: string;
@@ -76,15 +76,24 @@ function readPut(to: unknown, init: RequestInit): Put | undefined {
 export function carrying(plain: typeof fetch, ios: Ios): typeof fetch {
   const late = () => ios.hidden() && ios.left() < LATE;
 
+  /** iOS's own sending does not work now (its service is down): until then big files go as every other, by their parts. */
+  let without = 0;
+
   /** By iOS. `null` — taken back: begun behind the screen it would go at iOS's leisure, and the app is in front again. */
   async function byIos(url: string, headers: Record<string, string>, bytes: AppBlob): Promise<Said | null> {
     if (!gate.ok(url)) throw offline();
     let at = Date.now();
     let tick = at;
     let back = false;
+    const from = at;
+    let went = false;
+    let given = true;
     gate.given++;
     gate.bytes += bytes.size;
-    const up = ios.upload(bytes, url, headers, () => (at = Date.now()));
+    const up = ios.upload(bytes, url, headers, () => {
+      at = Date.now();
+      went = true;
+    });
     const off = ios.hidden()
       ? ios.onFront(() => {
           back = true;
@@ -96,12 +105,19 @@ export function carrying(plain: typeof fetch, ios: Ios): typeof fetch {
       const now = Date.now();
       if (ios.hidden() || now - tick > 15_000) at = now;
       tick = now;
-      if (now - at > STALLED) up.cancel();
+      if (now - at > STALLED) {
+        given = false;
+        up.cancel();
+      }
     }, 5000);
     try {
       return await up.done;
     } catch {
       if (back) return null;
+      if (given && !went && Date.now() - from < 5000) {
+        gate.refused++;
+        without = Date.now() + STALLED;
+      }
       throw offline();
     } finally {
       off?.();
@@ -138,7 +154,7 @@ export function carrying(plain: typeof fetch, ios: Ios): typeof fetch {
     const bytes = p.whole.slice(at, at + size, p.whole.type);
     if (how === 'ios') return byIos(url, headers, bytes);
     const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), STALLED);
+    const timer = setTimeout(() => ctl.abort(), Math.max(STALLED, size / 50));
     try {
       const res = await short(url, { method: 'PUT', headers, body: bytes as unknown as BodyInit, signal: ctl.signal, cache: 'no-store' }, bytes);
       return { status: res.status, body: await res.text() };
@@ -174,7 +190,14 @@ export function carrying(plain: typeof fetch, ios: Ios): typeof fetch {
         }
         if (r.status === 409 || r.status === 200) begun.add(p.id);
       } else {
-        r = at ? await part(p, at, MOST, 'ios') : await part(p, 0, FIRST, 'short');
+        const own = () => part(p, at, p.at === undefined ? BIG : p.size, 'short');
+        if (!at) r = await part(p, 0, FIRST, 'short');
+        else if (Date.now() < without) r = await own();
+        else
+          r = await part(p, at, MOST, 'ios').catch((e) => {
+            if (Date.now() < without) return own();
+            throw e;
+          });
         r ??= await ask(p);
       }
       const { size, have } = read(r);

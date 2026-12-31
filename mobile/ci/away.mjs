@@ -109,6 +109,7 @@ try {
 } catch (e) {
   must(String(e?.message ?? e), false);
 }
+out.last = existsSync(file('awake.json')) && read('awake.json');
 console.log(JSON.stringify(out, null, 1));
 writeFileSync(file('away-result.json'), JSON.stringify(out, null, 1));
 process.exit(out.ok ? 0 : 1);

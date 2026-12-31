@@ -24,7 +24,7 @@ export async function awayCheck({ step, port, order }: { step: string; port: num
     const now = Date.now();
     if (now - last > 4000) naps.push({ at: Math.round((last - began) / 1000), s: Math.round((now - last) / 1000), hidden: hidden() });
     last = now;
-    report('awake.json', { step, s: Math.round((now - began) / 1000), hidden: hidden(), left: Math.round(ios.left()), naps, given: gate.given, givenBytes: gate.bytes, pending: syncState().pending, settles, refused });
+    report('awake.json', { step, s: Math.round((now - began) / 1000), hidden: hidden(), left: Math.round(ios.left()), naps, given: gate.given, refused: gate.refused, givenBytes: gate.bytes, pending: syncState().pending, settles, asked: refused });
   }, 1000);
 
   await changeServerAddress(`http://localhost:${port + 4}`);

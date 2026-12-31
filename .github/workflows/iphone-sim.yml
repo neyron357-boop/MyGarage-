@@ -43,15 +43,21 @@ jobs:
         run: |
           npx expo prebuild --platform ios --no-install
           cd ios && pod install
-      - name: Build for the simulator, unsigned
+          # iOS's own uploads ask who the app is: the simulator's build says it, signed by nobody ("-").
+          e=MyGarage/MyGarage.entitlements
+          /usr/libexec/PlistBuddy -c 'Add :application-identifier string SIMULATOR0.app.mygarage.iphone' "$e"
+          grep -c "$e" MyGarage.xcodeproj/project.pbxproj
+      - name: Build for the simulator, signed by nobody
         run: |
           set -o pipefail
           xcodebuild -version
           xcodebuild -workspace ios/MyGarage.xcworkspace -scheme MyGarage -configuration Release -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' -derivedDataPath build ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-            CODE_SIGNING_ALLOWED=NO COMPILER_INDEX_STORE_ENABLE=NO build > build.log 2>&1 \
+            CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO COMPILER_INDEX_STORE_ENABLE=NO build > build.log 2>&1 \
             || { grep -nE "error:|fatal|❌" build.log | head -40; tail -60 build.log; exit 1; }
           tail -3 build.log
+          codesign -d --entitlements - build/Build/Products/Release-iphonesimulator/MyGarage.app 2>&1 | head -12
+          otool -X -s __TEXT __entitlements build/Build/Products/Release-iphonesimulator/MyGarage.app/MyGarage | head -3
       - name: Start in the simulator, check the database, take the pictures
         run: bash ci/simulator.sh build/Build/Products/Release-iphonesimulator/MyGarage.app shots
       - uses: actions/upload-artifact@v4
