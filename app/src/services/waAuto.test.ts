@@ -29,7 +29,7 @@ import type { WaMessage } from '../domain/whatsapp';
 import { setNewsTransport, type NewsItem } from './news';
 import { tFor } from '../i18n';
 import { pricesNews } from './newsWatch';
-import { askForPrices, autopilotOf, quoteOut } from './autopilot';
+import { askAbout, autopilotOf, lineAsks, quoteOut } from './autopilot';
 import { waAutoOf } from '../domain/waAuto';
 import { getSettings, saveSettings } from './settings';
 import { notifyOf } from '../domain/notify';
@@ -701,19 +701,22 @@ describe('suppliers', () => {
     setAiTransport(undefined);
   });
 
-  it('v0.98: a request’s autopilot — «Спросить цены» to the ranked supplier, its answer prices the part with the markup, «Смета готова» told', async () => {
+  it('v0.98: a request’s autopilot — «Спросить» to the ranked supplier, its answer prices the part with the markup, «Смета готова» told', async () => {
     const told: NewsItem[] = [];
     setNewsTransport(async (n) => void told.push(n));
     const { o } = await job();
     await db.orders.update(o.id, { fromChat: { chat: BOSS.chat, msg: 'false_boss_1' } });
     const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Front brake pads', unitPriceFils: 0 });
     await db.suppliers.add({ id: uid(), name: 'Noor Parts', phone: '+971507776655', makes: ['Toyota'] } as never);
-    const first = (await autopilotOf(o.id))!;
-    expect([first.step, first.parts.map((i) => i.id), first.suppliers.map((s) => s.name)]).toEqual(['ask', [pads.id], ['Noor Parts']]);
+    expect((await autopilotOf(o.id))!.step).toBe('ask');
+    expect((await lineAsks(o.id)).who.get(pads.id)!.map((s) => s.name)).toEqual(['Noor Parts']);
     // One tap: the request — seen in «Проверить и отправить» and sent there (nothing goes by itself).
     tapping = false;
-    await askForPrices(o.id);
+    await askAbout(o.id, pads.id);
     expect(waAsks()).toHaveLength(1);
+    // (its line waits already; a second tap asks nobody again)
+    expect((await lineAsks(o.id)).busy.has(pads.id)).toBe(true);
+    await expect(askAbout(o.id, pads.id)).rejects.toMatchObject({ code: 'autopilot.nothingToAsk' });
     expect((await autopilotOf(o.id))!.step).toBe('ask');
     await tap();
     expect((await autopilotOf(o.id))!.step).toBe('wait');

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { discountTo, roundChoices } from '../domain/discount';
 import type { PartAsk, Supplier } from '../domain/types';
-import { askMore, autopilotOf } from './autopilot';
+import { askAbout, askedTogether, autopilotOf, lineAsks } from './autopilot';
 import { removeEntry } from './entries';
 import { addItem, updateItem } from './estimate';
 import { handOver, leaveOnDebt, reopenJob, undoLeave } from './flow';
@@ -144,25 +144,45 @@ describe('silent shops — whom else to ask', () => {
     for (const n of [1, 2, 3, 4, 5]) shops.push(await saveSupplier({ name: `Shop ${n}`, phone: `050 111 000${n}` }));
     const ask: PartAsk = { id: 'a', supplierId: shops[0].id, phone: '971501110001', at: new Date(Date.now() - 3 * 86_400_000).toISOString(), items: [i.id], text: '', via: 'link' };
     await db.orders.update(o.id, { asks: [ask] });
-    const v = (await autopilotOf(o.id))!;
-    expect(v.step).toBe('wait');
-    expect(v.silent.map((x) => x.id)).toEqual([i.id]);
-    expect(v.more).toHaveLength(3);
-    expect(v.more.map((x) => x.id)).not.toContain(shops[0].id);
+    expect((await autopilotOf(o.id))!.step).toBe('wait');
+    const v = (await lineAsks(o.id)).who.get(i.id)!;
+    expect(v).toHaveLength(3);
+    expect(v.map((x) => x.id)).not.toContain(shops[0].id);
     const turn = (at: number) => ({ asks: [ask, { ...ask, id: 'b', key: 'kb', supplierId: shops[1].id, phone: '971501110002', at: new Date(at).toISOString() }], askTurns: [{ id: 't', at: ask.at, min: 20, parts: [i.id], steps: [{ supplierId: shops[1].id, ask: 'b', key: 'kb', phone: '971501110002' }], seen: [] }] });
     await db.orders.update(o.id, turn(Date.now() + 600_000));
-    expect((await autopilotOf(o.id))!.silent).toEqual([]);
+    const going = await lineAsks(o.id);
+    expect([going.busy.has(i.id), going.who.size]).toEqual([true, 0]);
     // the queue has asked everyone, nobody named a price — whom else (not the two of the queue)
     await db.orders.update(o.id, turn(Date.now() - 2 * 86_400_000));
-    const q = (await autopilotOf(o.id))!;
-    expect(q.silent.map((x) => x.id)).toEqual([i.id]);
-    expect(q.more.map((x) => x.id).sort()).toEqual(shops.slice(2).map((s) => s.id).sort());
+    const q = await lineAsks(o.id);
+    expect(q.busy.has(i.id)).toBe(false);
+    expect(q.who.get(i.id)!.map((x) => x.id).sort()).toEqual(shops.slice(2).map((s) => s.id).sort());
     // asked a minute ago — waited for
     await db.orders.update(o.id, { askTurns: [], asks: [{ ...ask, at: new Date().toISOString() }] });
-    const w = (await autopilotOf(o.id))!;
-    expect(w.silent).toEqual([]);
-    expect(w.silentAt).toBeGreaterThan(Date.now());
-    await expect(askMore(o.id)).rejects.toMatchObject({ code: 'autopilot.nothingToAsk' });
+    const w = await lineAsks(o.id);
+    expect(w.who.size).toBe(0);
+    expect(w.next).toBeGreaterThan(Date.now());
+    await expect(askAbout(o.id, i.id)).rejects.toMatchObject({ code: 'autopilot.nothingToAsk' });
+  });
+
+  it('v1.152: by the part itself — a silent one offers its shops, one just asked waits, a new one is asked with the silent one', async () => {
+    const o = await newJob();
+    const add = (titleEn: string) => addItem(o.id, { kind: 'part', block: 'A', titleEn, unitPriceFils: 0 });
+    const [pads, disc, belt, wash] = [await add('FRONT BRAKE PADS'), await add('BRAKE DISC'), await add('FAN BELT'), await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'CAR WASH', unitPriceFils: 0 })];
+    const shops: Supplier[] = [];
+    for (const n of [1, 2]) shops.push(await saveSupplier({ name: `Shop ${n}`, phone: `050 222 000${n}` }));
+    // nobody asked, not a request's job: nothing is offered
+    expect((await lineAsks(o.id)).who.size).toBe(0);
+    const ask = (id: string, ago: number, items: string[]): PartAsk => ({ id, supplierId: shops[0].id, phone: '971502220001', at: new Date(Date.now() - ago).toISOString(), items, text: '', via: 'link' });
+    await db.orders.update(o.id, { asks: [ask('a', 3 * 86_400_000, [pads.id]), ask('b', 60_000, [disc.id])] });
+    const l = await lineAsks(o.id);
+    expect([...l.who.keys()].sort()).toEqual([pads.id, belt.id].sort());
+    // the silent one — not of the shop that was asked; the new one — of both
+    expect(l.who.get(pads.id)!.map((x) => x.id)).toEqual([shops[1].id]);
+    expect(l.who.get(belt.id)).toHaveLength(2);
+    const items = await db.items.where('orderId').equals(o.id).toArray();
+    expect(askedTogether(l, items, pads.id).map((i) => i.id)).toEqual([pads.id, belt.id]);
+    expect(askedTogether(l, items, wash.id).map((i) => i.id)).not.toContain(disc.id);
   });
 });
 

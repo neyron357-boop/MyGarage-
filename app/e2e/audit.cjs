@@ -240,9 +240,9 @@ async function launch() {
       return { jobId: o.id, itemId: pads.id, cheap: b };
     });
     await page.goto(BASE + `#/orders/${buy.jobId}`);
-    await top('button.add-extra[aria-label="Заказать"]').waitFor({ timeout: 15000 });
+    await top(':is(button.add-extra[aria-label="Заказать"], [data-part-act="buy"])').waitFor({ timeout: 15000 });
     await settle(400);
-    await top('button.add-extra[aria-label="Заказать"]').click();
+    await top(':is(button.add-extra[aria-label="Заказать"], [data-part-act="buy"])').click();
     const sheet = page.locator('.mantine-Modal-content.buy-sheet');
     await sheet.waitFor({ timeout: 8000 });
     // (v1.108, the owner's note №118: the sheet made anew — the part's row says whom it is taken from and for how much)
@@ -418,19 +418,23 @@ async function launch() {
       return made.orderId;
     });
     await page.goto(BASE + `#/orders/${req}`);
-    const auto = top('.list-row').filter({ has: page.locator('[data-autopilot]') });
+    // (v1.152: the part's own pill — «Спросить», its menu — whom)
+    const auto = top('[data-pill="ask"]').first();
     await auto.waitFor({ timeout: 15000 });
-    check((await auto.locator('[data-autopilot]').getAttribute('data-autopilot')) === 'ask' && /Fast Toyota Parts|Desert Spares/.test(await auto.innerText()), 'the request’s job: «Спросить цены» — to: ' + (await auto.innerText()).replace(/\s+/g, ' '));
+    await auto.click();
+    const ways = page.locator('.pill-menu:visible');
+    await ways.waitFor();
+    check(/Fast Toyota|Desert/.test(await ways.innerText()), 'the request’s job: «Спросить» — to: ' + (await ways.innerText()).replace(/\s+/g, ' '));
     await settle(500);
     await shot('phone-19-autopilot-ask');
-    await auto.locator('[data-autopilot-ask]').click();
+    await ways.locator('[data-pill-ask]').click();
     const askReview = page.locator('.mantine-Modal-content').filter({ has: page.locator('[data-wa-confirm]') });
     await askReview.waitFor({ timeout: 10000 });
     check(((await askReview.textContent()) ?? '').includes('FRONT BRAKE PADS'), 'the request to the suppliers — seen in «Проверить и отправить» first');
     await settle(400);
     await shot('phone-20-autopilot-review');
     await askReview.getByRole('button', { name: /^Отправить все/ }).click();
-    await top('[data-autopilot="wait"]').waitFor({ timeout: 10000 });
+    await top('[data-pill="wait"]').first().waitFor({ timeout: 10000 });
     check(true, 'sent — «Ждём цены»');
     // The suppliers answered (their reading is the services' tests): the part priced, the labour priced.
     await page.evaluate(async (id) => {
@@ -440,9 +444,8 @@ async function launch() {
         else await db.items.update(i.id, { unitPriceFils: 10000 });
       }
     }, req);
-    const ready = top('[data-autopilot="quote"]');
-    await ready.waitFor({ timeout: 10000 });
-    check(/Смета готова/.test(await top('.list-row').filter({ has: page.locator('[data-autopilot="quote"]') }).innerText()), '«Смета готова» with its sum');
+    await top('[data-to-client]').waitFor({ timeout: 10000 });
+    check((await top('[data-pill="wait"], [data-pill="ask"]').count()) === 0, 'priced — «Клиенту · сумма» at the bottom, no pill waits (v1.152)');
     await settle(500);
     await shot('phone-21-autopilot-quote');
     await top('[data-to-client]').click();

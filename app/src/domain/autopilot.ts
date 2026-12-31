@@ -39,24 +39,15 @@ function refused(i: Line, asks: AskSaid[]): boolean {
 }
 
 /**
- * The parts asked about that nobody named a price of (the audit of 30/12, №2: seven requests of ten stay unanswered, and the job stood
- * on «Ждём цены»): the newest request for it is two open hours old, or every shop asked said it has none. `next` — when the first
- * of the others becomes so.
+ * When a part asked about becomes a silent one — nobody named a price of it (the audit of 30/12, №2: seven requests of ten stay
+ * unanswered, and the job stood on «Ждём цены»): two open hours after the newest request for it, or at once when every shop asked said
+ * it has none. None — it was not asked about.
  */
-export function silentParts<T extends Line>(items: T[], asks: AskSaid[], now: number): { parts: T[]; next?: number } {
-  const parts: T[] = [];
-  let next: number | undefined;
-  for (const i of partsToPrice(items)) {
-    const mine = asks.filter((a) => a.items.includes(i.id));
-    if (!mine.length) continue;
-    const last = Math.max(...mine.map((a) => Date.parse(a.at)));
-    if (last <= now && (openAfter(last, SILENT_MS) <= now || refused(i, mine))) parts.push(i);
-    else {
-      const at = openAfter(last, SILENT_MS);
-      next = next === undefined ? at : Math.min(next, at);
-    }
-  }
-  return { parts, ...(next === undefined ? {} : { next }) };
+export function silentFrom(i: Line, asks: AskSaid[]): number | undefined {
+  const mine = asks.filter((a) => a.items.includes(i.id));
+  if (!mine.length) return undefined;
+  const last = Math.max(...mine.map((a) => Date.parse(a.at)));
+  return refused(i, mine) ? last : openAfter(last, SILENT_MS);
 }
 
 export function autopilotStep(items: Line[], asks: Pick<PartAsk, 'items' | 'at'>[] = []): AutopilotStep {

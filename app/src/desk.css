@@ -2790,9 +2790,6 @@ html.desk .ledger-filters > .chip {
 html.desk .job-lines .list-row[data-below] > .row-below {
   padding-left: 54px;
 }
-html.desk .job-lines.job-lines-marked .list-row[data-below] > .row-below {
-  padding-left: 82px;
-}
 /* v1.22.2: a job's line a breath taller than its 44 pt square — two lines' squares touched. */
 html.desk .job-lines > .list-row:has([data-line]) {
   min-height: 52px;
@@ -4460,9 +4457,7 @@ html.desk .jp-scroll .job-panel .list > .list-row + .list-row::before {
   border-top: 0.5px solid var(--app-hairline);
   pointer-events: none;
 }
-html.desk .jp-scroll .job-lines:not(:has(.part-thumb:not([data-empty]))) :is(.part-thumb, .kind-thumb),
-html.desk .jp-scroll .job-lines:not(:has(.line-mark:not([data-line-state='untold']))) :is(.line-mark, .line-mark-none),
-html.desk .jp-scroll .job-lines:not(:has(.part-thumb:not([data-empty]), .line-mark:not([data-line-state='untold']))) > .list-row > .mantine-Group-root:first-of-type {
+html.desk .jp-scroll .job-lines:not(:has(.part-thumb:not([data-empty]))) :is(.part-thumb, .kind-thumb) {
   display: none;
 }
 /* What a click does with a line, under the mouse: between its words and its sum — the grip takes no place at the right here; in a
@@ -4486,8 +4481,7 @@ html.desk .jp-scroll .job-lines .list-row > :is(.money, .price-add, .price-tap-r
   }
 }
 /* What the lines wait for («Смета не отправлена»): its sign small, at the lines' edge. */
-html.desk .jp-scroll .line-state-left,
-html.desk .jp-scroll .line-state-left[data-marked] {
+html.desk .jp-scroll .line-state-left {
   flex-basis: auto;
   width: auto;
   padding: 0;
@@ -4855,8 +4849,8 @@ html.desk .job-sums-sum {
 }
 
 /* v1.129: the labour charge's place as tall as the lines above it. */
-html.desk .labour-pin-left {
-  padding: 4px 0;
+html.desk .job-lines > .list-row:has([data-labour-pin]) {
+  min-height: 52px;
 }
 
 /* ---------- «Диагностика» — the list (v1.135, the owner's note №159: «уродливый список, переделай») ----------

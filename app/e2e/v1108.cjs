@@ -234,7 +234,7 @@ fs.mkdirSync(OUT, { recursive: true });
         return o.id;
       });
       await go(`#/orders/${buy}`, 1400);
-      await top('button.add-extra[aria-label="Заказать"]').tap();
+      await top(':is(button.add-extra[aria-label="Заказать"], [data-part-act="buy"])').tap();
       await sheet().locator('[data-buy-part]').first().waitFor();
       await wait(600);
       check((await sheet().locator('[data-buy-part]').count()) === 3, '№118: every part of the job is in the order — with an offer and without');

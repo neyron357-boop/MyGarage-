@@ -97,7 +97,7 @@ async function launch() {
     }, { id: a.id, item: a.item, sup: s.sup });
     check(yes, 'the customer and the owner agreed');
     await page.goto(BASE + `#/orders/${a.id}`);
-    await page.getByRole('button', { name: EN ? /^Order$/ : /^Заказать$/ }).first().tap();
+    await page.getByRole('button', { name: EN ? /^(Order|Purchase)$/ : /^(Заказать|Закупка)$/ }).first().tap(); // (v1.152: on «Согласовано» — «Закупка»)
     await page.locator('[data-buy-go]').waitFor();
     await wait(600);
     await page.evaluate(() => window.addEventListener('click', (e) => e.target.closest?.('a[target="_blank"]') && e.preventDefault(), true));

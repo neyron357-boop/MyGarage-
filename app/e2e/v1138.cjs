@@ -99,10 +99,16 @@ async function launch() {
     check(/125|126/.test(await text(take)), 'its sum — the cost, the step, VAT', await text(take));
     check((await page.locator('[data-line-cost]:visible').count()) === 0, 'the cost is not said while the profit is closed');
     // 2. silent shops
-    const more = page.locator('[data-autopilot-more]:visible');
-    check(await until(async () => (await more.count()) === 1), 'parts without a price — «Спросить ещё»');
-    check(/2 /.test(await text(page.locator('[data-autopilot]:visible'))) && /3/.test(await text(more)), 'two parts, three shops', [await text(page.locator('[data-autopilot]:visible')), await text(more)]);
-    check(!(await text(page.locator('.list-row:visible').filter({ has: page.locator('[data-autopilot]') }))).includes('SHOP 1'), 'not the shop asked already');
+    // (v1.152: on the parts themselves — the pill «Спросить», its menu says whom)
+    const more = page.locator('[data-pill="ask"]:visible');
+    check(await until(async () => (await more.count()) === 2), 'two parts without a price — «Спросить»', await more.count());
+    await press(more.first());
+    const ways = page.locator('.pill-menu:visible');
+    await ways.waitFor();
+    check(/2 /.test(await text(ways)) && /3/.test(await text(ways)), 'two parts, three shops', await text(ways));
+    check(!(await text(ways)).includes('SHOP 1'), 'not the shop asked already');
+    await page.keyboard.press('Escape');
+    await wait(400);
     check((await wide()) <= 0, 'no wider than the screen');
     await wait(900);
     await shot('1-job');

@@ -122,7 +122,7 @@ async function seed(page) {
       const pill = top('[data-job-status]');
       await pill.waitFor();
       check(/Сказать цену · 2/.test(await pill.innerText()), `${view}: the head says «Сказать цену · 2»`);
-      check((await top('[data-line-state="untold"]').count()) === 2, `${view}: ○ on both lines not told`);
+      check((await top('.line-mark, .part-head').count()) === 0, `${view}: nothing sent — no marks, no headings (v1.152)`);
       await shot('job-tell');
       // «Стоит» by hand.
       await tap(pill);
@@ -142,7 +142,7 @@ async function seed(page) {
       await page.goto(`${BASE}#/orders/${ids.fleet}`);
       await top('[data-job-status]').waitFor();
       check(/В работе/.test(await top('[data-job-status]').innerText()), `${view}: a company’s priced lines — «В работе»`);
-      check((await top('[data-line-state]').count()) === 0, `${view}: a company — no marks on its lines`);
+      check((await top('.part-head').count()) === 0, `${view}: a company — no headings over its lines (v1.152)`);
       // (the screen on top only — the job before stays under it on a phone)
       await page.waitForTimeout(700);
       check((await top('button').filter({ hasText: /^Готово/ }).count()) > 0 && (await top('button:not(.action-tile)').filter({ hasText: /^Клиенту/ }).count()) === 0, `${view}: a company — «Готово», no «Клиенту»`); // (the tile «Клиенту» — «Показать клиенту», v1.93 — is not it)
@@ -151,7 +151,7 @@ async function seed(page) {
       // A quote sent: ⧗.
       await page.goto(`${BASE}#/orders/${ids.wait}`);
       await top('[data-job-status]').waitFor();
-      check((await top('[data-line-state="pending"]').count()) === 1, `${view}: ⧗ on the line waiting for the answer`);
+      check((await top('.part-head[data-part="waiting"]').count()) === 1, `${view}: the quote sent — «Ждёт клиента» over what waits (v1.152)`);
 
       // «Готово» on lines never told — the history says so.
       if (phone) {

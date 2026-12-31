@@ -4,7 +4,6 @@ paths:
   - "app/src/domain/autopilot.ts"
   - "app/src/domain/mulkiya.ts"
   - "app/src/domain/waRequest.ts"
-  - "app/src/features/job/Autopilot.tsx"
   - "app/src/features/whatsapp/ChatThread.tsx"
   - "app/src/services/autopilot.ts"
   - "app/src/services/lanes.ts"

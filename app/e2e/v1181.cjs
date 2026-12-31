@@ -159,9 +159,9 @@ const dueOf = (page, id) =>
       await page.goto(BASE + `#/orders/${s.wait.id}`);
       await page.reload();
       await top('.list-row').first().waitFor({ timeout: 30000 });
-      const fresh = top('[data-quote-state="new-unsent"]');
+      const fresh = top('.part-head[data-part="new"]');
       await fresh.scrollIntoViewIfNeeded();
-      check((await fresh.count()) === 1 && /Не отправлены клиенту · 1/.test(await fresh.innerText()), `${view} В1: «Не отправлены клиенту · 1» on «Ждём»`);
+      check((await fresh.count()) === 1 && /Новое/.test(await fresh.innerText()) && /1.строка/.test(await fresh.innerText()), `${view} В1: «Новое · 1 строка» on «Ждём» (v1.152)`);
       await shot('04-wait-new-line');
       await page.locator('[data-agree-waiting]').click();
       await page.waitForTimeout(1200);

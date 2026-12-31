@@ -155,7 +155,7 @@ const until = async (what, fn, ms = 15000) => {
       return { left: r.left, right: r.right, w: r.width, sheet: sheet.right, screen: innerWidth, touch: hit(-21.5, 0) && hit(21.5, 0) && hit(0, -21.5) && hit(0, 21.5), title: title && { right: title.getBoundingClientRect().right, cut: title.scrollWidth > title.clientWidth, h: title.getBoundingClientRect().height }, back: back && { left: back.left, w: back.width } };
     });
     for (const [n, x, name] of [['1-card-long', seal, LONG], ['2-card-longer', longer, LONGER]]) {
-      await press(page.locator(`button.add-extra[aria-label="${L === 'ru' ? 'Заказать' : 'Order'}"]:visible`).first());
+      await press(page.locator(`:is(button.add-extra[aria-label="${L === 'ru' ? 'Заказать' : 'Order'}"], [data-part-act="buy"]):visible`).first());
       await press(page.locator('[data-buy-step="mechanic"]'));
       await page.locator('[data-parts-check]').waitFor();
       await press(page.locator(`[data-pc-part="${x}"]`));
@@ -172,7 +172,7 @@ const until = async (what, fn, ms = 15000) => {
     }
 
     // 1 — «Заказать» → «Запросить подтверждение» → «Сообщение»
-    await press(page.locator(`button.add-extra[aria-label="${L === 'ru' ? 'Заказать' : 'Order'}"]:visible`).first());
+    await press(page.locator(`:is(button.add-extra[aria-label="${L === 'ru' ? 'Заказать' : 'Order'}"], [data-part-act="buy"]):visible`).first());
     await press(page.locator('[data-buy-step="mechanic"]'));
     await press(page.locator('[data-pc-ask]'));
     const make = page.locator('[data-pc-send]');

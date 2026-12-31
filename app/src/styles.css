@@ -2188,6 +2188,20 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+/* A job's line to the left (v1.152, №22): graphite, lighter and lighter; the last — its words dark. */
+:root {
+  --swipe-1: #1c1c1e;
+  --swipe-2: #636366;
+  --swipe-3: #aeaeb2;
+}
+[data-mantine-color-scheme='dark'] {
+  --swipe-1: #48484a;
+  --swipe-2: #636366;
+  --swipe-3: #aeaeb2;
+}
+.job-lines .swipe-action.many:not(.lead) > .swipe-btn:nth-child(3) {
+  color: #1c1c1e;
+}
 /* Several actions side by side (v1.145): 76 px each, their words small. */
 .swipe-action.many > .swipe-btn {
   width: 76px;
@@ -7465,14 +7479,6 @@ html.desk .wa-pending {
 .price-tap-row[data-off] {
   color: var(--app-label-3);
 }
-/* A line's state symbol (JobPage LineMark): its own box, so it can pop when the state changes. One width whatever the symbol (16, 18,
-   20): the names of a job with mixed answers start on one edge (v1.123). */
-.line-mark {
-  display: inline-flex;
-  flex: 0 0 20px;
-  justify-content: center;
-  width: 20px;
-}
 .list-row .title {
   transition: color var(--dur-3) ease;
 }
@@ -9753,6 +9759,38 @@ html:not(.desk) .ios-group > .wa-steps {
   background: var(--mantine-color-default-hover);
   color: var(--app-label-2);
 }
+/* v1.152: asked and waited for — nothing to do, grey. */
+.price-wait {
+  background: var(--mantine-color-default-hover);
+  color: var(--app-label-2);
+}
+/* «Спросить» — its two ways under the pill: whom, or the price by hand; a row for a thumb. */
+.pill-menu {
+  padding: 6px;
+  border-radius: 22px;
+}
+.pill-menu .mantine-Menu-item {
+  min-height: 60px;
+  padding: 8px 12px;
+  border-radius: 16px;
+}
+.pill-menu .mantine-Menu-itemSection {
+  color: var(--app-label-2);
+}
+.pill-menu-word,
+.pill-menu-note {
+  display: block;
+}
+.pill-menu-word {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.pill-menu-note {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+}
 .price-tap-row {
   margin-right: -12px;
   background: transparent;
@@ -11504,25 +11542,13 @@ button.supplier-papers .supplier-stats {
 }
 
 /* ---------- v1.06.2 — the design audit of the job's lines and the part's card (calm, even, one accent) ---------- */
-/* A draft's mark says nothing: its room kept, the lines' words in one column. */
-.line-mark-none {
-  display: inline-block;
-  width: 20px;
-  height: 20px;
-}
-/* A state row under the lines (v1.20.2, design audit 01/12, З4: «Смета не отправлена» began its own third left edge): its
-   symbol over the squares' column, its words where the lines' words begin — with the marks' column or without it. */
+/* What waits for a word over the lines (v1.20.2, design audit 01/12, З4; v1.152 — a card of its own): its symbol over the squares'
+   column, its words where the lines' words begin. */
 .line-state-left {
   display: inline-grid;
   place-items: center;
   flex: 0 0 44px;
   width: 44px;
-}
-.line-state-left[data-marked] {
-  flex-basis: 72px;
-  width: 72px;
-  padding-left: 28px;
-  box-sizing: border-box;
 }
 /* Work and services: a square as wide as a part's photo, their sign in it — the words of every line start in one place. */
 .kind-thumb {
@@ -12051,20 +12077,85 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
   left: 4px;
   color: var(--app-label-3);
 }
-/* A state row under the lines (the quote not sent, prices to check): quieter than a line — a step smaller and shorter. */
-.job-lines > .list-row:has(> .line-state-left) .title {
+/* (who does it outside, v1.152: a long name ends with «…», not on half a letter) */
+.line-meta-item > [data-line-doer] {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* What waits for a word over the lines: quieter than a line — a step smaller; nothing waits — no card. */
+.job-asks:empty {
+  display: none;
+}
+.job-asks:not(:empty) {
+  margin-bottom: 12px;
+}
+.job-asks > .list-row .title {
   font-size: 15px;
 }
-.job-lines > .list-row:has(> .line-state-left) .subtitle {
+.job-asks > .list-row .subtitle {
   font-size: 13px;
 }
-/* The history's panel where the line's words begin (the square 44 + 12; after the marks' column 20 + 8 too) — it began 28 pt
-   to the right of them. */
+/* v1.152 (the owner's №19: «По частям») — a part's heading over its lines: its name in its colour, how many and how much under it, its
+   one step at the right; it stands on the screen's ground, the lines are its card. */
+.part-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 2px 0 8px 16px;
+}
+.list + .part-head {
+  margin-top: 16px;
+}
+.part-head-words {
+  flex: 1;
+  min-width: 0;
+}
+.part-head-name {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--c);
+}
+.part-head-facts {
+  display: block;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+}
+.part-head-fact {
+  display: inline-block;
+  white-space: nowrap;
+}
+.part-head-fact + .part-head-fact::before {
+  content: '·';
+  margin: 0 5px;
+}
+.part-head-note {
+  display: block;
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+}
+.part-head-note[data-tone='orange'] {
+  color: var(--mantine-color-orange-light-color);
+}
+.part-head-note[data-tone='green'] {
+  color: var(--mantine-color-green-light-color);
+}
+.part-head-act {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding-inline: 16px;
+  border-radius: 999px;
+}
+/* The history's panel where the line's words begin (the square 44 + 12). */
 .job-lines .list-row[data-below] > .row-below {
   padding-left: 56px;
-}
-.job-lines.job-lines-marked .list-row[data-below] > .row-below {
-  padding-left: 84px;
 }
 /* A press on what has its own tap inside a line — the history's price, the price, the photo, ≡, «×2?» — does not light the
    whole line up as if the line were opened. */
@@ -13589,38 +13680,26 @@ html:not(.desk) .job-lines .kind-thumb > svg {
   width: 18px;
   height: 18px;
 }
-html:not(.desk) .job-lines .line-state-left {
+html:not(.desk) .job-asks .line-state-left {
   flex-basis: 36px;
   width: 36px;
-}
-html:not(.desk) .job-lines .line-state-left[data-marked] {
-  flex-basis: 64px;
-  width: 64px;
 }
 html:not(.desk) .job-lines .list-row[data-below] > .row-below {
   padding-left: 48px;
 }
-html:not(.desk) .job-lines.job-lines-marked .list-row[data-below] > .row-below {
-  padding-left: 76px;
-}
+/* v1.152 (№17): what a line without a price asks for is under the thumb — 44 pt, not 30. */
 html:not(.desk) .job-lines .price-add {
-  min-height: 30px;
-  padding: 0 9px;
-  font-size: 14px;
+  min-height: 44px;
+  padding: 0 14px;
 }
+/* (v1.152: one line — all of them in its card) */
 .job-lines .subtitle > .labour-detail {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* The labour charge's place under the job's lines (v1.129, note №150): a line's own shape, quieter — nothing is on the job yet. */
-.labour-pin-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
 .labour-pin-name {
   color: var(--app-label-2);
 }

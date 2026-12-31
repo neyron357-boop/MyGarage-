@@ -1335,6 +1335,25 @@ html:not(.desk) .add-row.add-extras {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
+/* (three — «Скидка» stands over the total, «Заказать» on the heading: the row full, no empty place at its end) */
+html:not(.desk) .add-row.add-extras:not([data-few]):not(:has(> :nth-child(4))) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+/* v1.152 (№19): one or two of them — capsules, the word beside the sign: «Поставщики», «Владельцу». */
+html:not(.desk) .add-row.add-extras[data-few] {
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  margin-top: 12px;
+}
+html:not(.desk) .add-row.add-extras[data-few] > .add-extra {
+  flex-direction: row;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  border-radius: 999px;
+}
+html:not(.desk) .add-row.add-extras[data-few] .add-extra-word {
+  font-size: 15px;
+}
 /* З7 — the profit hidden from a customer at the screen: an eye and dots, grey (a blurred green patch read as a glitch). */
 .profit-hidden {
   display: inline-flex;
@@ -3004,35 +3023,25 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
 }
 
 /* ================= 22. The standing stock: oils, fluids and filters (v1.79) ================= */
-/* Under a job's oil change: what it takes off the shelf — a quiet pill per use (the product, how much); orange while nothing is
-   picked for it, grey once the invoice took it. A tap — its sheet. */
+/* A job's oil change: what it takes off the shelf — the line's second line, a use a run of words (the product, how much); orange while
+   nothing is picked for it, pale once the invoice took it. A tap — its sheet. (v1.152: it was a pill under the line — the drop and the
+   filter are the line's own sign now.) */
 .shelf-note {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
+  gap: 2px 12px;
 }
 .shelf-chip {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
   max-width: 100%;
-  min-height: 28px;
-  padding: 3px 10px 3px 8px;
+  padding: 0;
   border: 0;
-  border-radius: 999px;
-  background: var(--app-fill, rgba(120, 120, 128, 0.12));
+  background: none;
   color: var(--app-label-2);
   font: inherit;
-  font-size: 13px;
-  font-weight: 600;
   cursor: pointer;
   text-align: left;
-}
-.shelf-chip > svg {
-  flex-shrink: 0;
-  width: 15px;
-  height: 15px;
 }
 .shelf-chip > span {
   min-width: 0;
@@ -3040,8 +3049,12 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* (how much — whole on the narrowest phone: the product's name gives way) */
+.shelf-chip > .shelf-chip-qty {
+  flex-shrink: 0;
+  white-space: pre;
+}
 .shelf-chip[data-pick='none'] {
-  background: var(--mantine-color-orange-light);
   color: var(--mantine-color-orange-light-color);
 }
 .shelf-chip[data-out='true'] {

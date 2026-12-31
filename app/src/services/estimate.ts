@@ -311,6 +311,11 @@ export async function setLinePhotos(itemId: string, keep: string[], files: Blob[
   }
 }
 
+/** Photos put to those a line has (v1.152: the camera of its left swipe) — the line's own as they are now, whatever the screen shows. */
+export async function addLinePhotos(itemId: string, files: Blob[]): Promise<void> {
+  await setLinePhotos(itemId, (await db.items.get(itemId))?.mediaIds ?? [], files);
+}
+
 /** Delete a draft item; returns it so the screen can offer "Undo". */
 export async function removeItem(id: string): Promise<OrderItem | undefined> {
   const item = await db.items.get(id);

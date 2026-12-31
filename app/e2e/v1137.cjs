@@ -98,6 +98,10 @@ async function launch() {
     await again.scrollIntoViewIfNeeded();
     // «+ Цена»: the cost typed — the price by its step, to five dirhams
     await press(page.locator('.price-add:visible').first());
+    // (v1.152: nobody was asked about it — «Спросить» has two ways)
+    const byHand = page.locator('[data-pill-price]:visible');
+    await wait(400);
+    if (await byHand.count()) await press(byHand);
     const cost = page.locator('.price-block [data-sum="cost"] input:visible');
     await cost.waitFor();
     await wait(700);
@@ -123,7 +127,7 @@ async function launch() {
     await open('#/orders/' + id);
     await until(async () => (await page.locator('[data-shop-now]:visible').count()) > 0);
     await wait(900);
-    await press(page.locator(`button.add-extra[aria-label="${L === 'ru' ? 'Заказать' : 'Order'}"]:visible`).first());
+    await press(page.locator(`:is(button.add-extra[aria-label="${L === 'ru' ? 'Заказать' : 'Order'}"], [data-part-act="buy"]):visible`).first());
     const said = page.locator('.mantine-Modal-content.buy-sheet [data-buy-old="new"]');
     check(await until(async () => (await said.count()) === 1), '«Заказать» says the new price too');
     check(/330/.test(await text(said)), 'which one', await text(said));

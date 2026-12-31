@@ -173,7 +173,7 @@ const BOSS = '971500000032@c.us';
     await shut();
     // 5. a purchase: the two yeses
     await page.goto(BASE + `#/orders/${jobId}`);
-    const order = (desk ? page : page.locator('.screen[data-role="top"]')).locator(`button.add-extra[aria-label="${L === 'ru' ? 'Заказать' : 'Order'}"]`);
+    const order = (desk ? page : page.locator('.screen[data-role="top"]')).locator(`:is(button.add-extra[aria-label="${L === 'ru' ? 'Заказать' : 'Order'}"], [data-part-act="buy"])`);
     await order.waitFor();
     await wait(600);
     await press(order);

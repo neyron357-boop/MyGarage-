@@ -139,8 +139,16 @@ export function SupplierChip({ s, on, onTap, onHold, note }: { s: Supplier; on: 
   );
 }
 
+/** «Отдать» on a line's left swipe (v1.152, the owner's №22): to whom — the contractors, the usual first; a tap gives it. */
+export function GiveSheet({ make, opened, onClose, onPick }: { make?: string; opened: boolean; onClose: () => void; onPick: (id: string) => void }) {
+  const list = useSuppliers(make, true);
+  // (who does such work — a wash, a paint shop — before the sellers of parts; each half as ranked)
+  const sorted = useMemo(() => [...list.filter((s) => s.service), ...list.filter((s) => !s.service)], [list]);
+  return <SupplierPicker opened={opened} onClose={onClose} list={sorted} service make={make} onPick={onPick} quiet />;
+}
+
 /** `onNoName` (v1.150) — a service's card: done outside, by whom is not written yet. */
-export function SupplierPicker({ opened, onClose, list, onPick, service, make, onNoName }: { opened: boolean; onClose: () => void; list: Supplier[]; onPick: (id: string) => void; service?: boolean; make?: string; onNoName?: () => void }) {
+export function SupplierPicker({ opened, onClose, list, onPick, service, make, onNoName, quiet }: { opened: boolean; onClose: () => void; list: Supplier[]; onPick: (id: string) => void; service?: boolean; make?: string; onNoName?: () => void; /** The usual ones are picked, not searched for: the keyboard stays down (v1.152). */ quiet?: boolean }) {
   const { t } = useTranslation();
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState<Partial<Supplier> | null>(null);
@@ -160,7 +168,7 @@ export function SupplierPicker({ opened, onClose, list, onPick, service, make, o
   return (
     <Modal opened={opened} onClose={onClose} title={service ? t('suppliers.pickContractor') : t('suppliers.pick')}>
       <Stack gap="md">
-        <TextInput aria-label={t('suppliers.search')} placeholder={t('suppliers.search')} leftSection={<IconSearch size={18} />} value={q} onChange={(e) => setQ(e.currentTarget.value)} data-autofocus />
+        <TextInput aria-label={t('suppliers.search')} placeholder={t('suppliers.search')} leftSection={<IconSearch size={18} />} value={q} onChange={(e) => setQ(e.currentTarget.value)} data-autofocus={quiet ? undefined : true} />
         <List>
           {!named && (
             <ListRow

@@ -623,21 +623,7 @@ export const en: typeof ru = {
   complaintAi: { say: 'Say it', listening: 'Speak… {{time}}', writing: 'The AI is writing…', toEnglish: 'In English', none: 'Didn’t catch that — say it again', translated: 'The complaint is in English' },
   mulkiya: { until: 'Until', expires: 'Mulkiya expiry', named: 'The customer’s name from the Mulkiya: {{name}}' },
   autopilot: {
-    ask: 'Ask prices · parts: {{n}}',
-    askGo: 'Ask',
-    noSuppliers: 'No supplier with a number — “Suppliers”',
-    silent_one: '{{count}} part without a price',
-    silent_few: '{{count}} parts without a price',
-    silent_many: '{{count}} parts without a price',
-    silent_other: '{{count}} parts without a price',
-    moreGo: 'Ask {{n}} more',
     nothingToAsk: 'Nothing to ask — the parts have prices',
-    wait: 'Waiting for prices',
-    answered: '{{n}} of {{of}} answered',
-    left: 'Prices in — name the price',
-    quote: 'Quote ready · {{sum}}',
-    quoteOptions: 'Options ready · {{sums}}',
-    quoteHint: 'Suppliers’ prices with the markup',
     // v1.134
     rough: 'total {{sum}}',
     noLabour: 'No labour charge on it',
@@ -645,6 +631,8 @@ export const en: typeof ru = {
     newsQuote: '📋 Quote ready · {{car}} · {{sum}}',
     newsQuoteBody: 'Suppliers’ prices with the markup → send for approval',
   },
+  // v1.152 (№17): the pill of a line without a price — its word is about that line; «Ask» — two ways.
+  pill: { wait: 'Waiting', ask: 'Ask', askN: 'Ask {{n}} more', firstN: 'Ask {{n}}', type: 'Type the price', typeNote: 'told by phone' },
   payShot: { transfer: 'Transfer', card: 'Card', record: 'Record', onShot: 'on the screenshot {{sum}}', saved: 'Payment recorded' },
   // v1.108 (№118): any part of the job, any supplier, the price for one.
   buy: { title: 'Order', parts: 'Parts', each: 'each · before VAT', supplier: 'Supplier', to: 'To', asOffered: 'Who offered', noSupplier: 'no supplier picked', priceOf: '{{name}}’s price', price: 'Price', bought: 'ordered already', waits: 'not agreed yet', none: 'No parts on the job', when: 'When', go: 'Order · {{n}}', goVat: 'Order · {{sum}} with VAT', goSum: 'Order · {{sum}}', old: 'price {{n}} d old', askedOld: 'asked again {{at}}', nowPrice: 'shop: {{sum}} now', stillGoing: 'price question ready', still: 'Ask the price again · {{n}}', gone: 'shop: none left', comes: 'comes {{at}}', coming: '{{who}}: brings it {{at}}', prepaid: 'The customer has paid {{sum}}', cashOnly: '{{name}} gives no credit', weOwe: 'we owe {{sum}}', pickParts: 'Pick the parts', pickSupplier: 'Pick a supplier', whens: { soon: 'Collect now', evening: 'Today 17:00', morning: 'Tomorrow 9:00', deliver: 'Deliver' }, kind: { oem: 'original', aftermarket: 'aftermarket', used: 'used' } },
@@ -1641,7 +1629,6 @@ export const en: typeof ru = {
     sendAll: 'Every group to the customer · {{n}}',
     sendShort: 'Groups to the customer',
     unpriced: 'No price: {{n}} — price them first',
-    sentAgo: 'Groups sent: {{n}} · {{time}}',
     answer: 'Group {{n}}',
     parts: 'Additions',
     choice: 'Options to choose',
@@ -1780,7 +1767,6 @@ export const en: typeof ru = {
     vatTotalNone: 'Total {{total}}, no VAT',
     noVat: 'no VAT',
     kind: { label: 'Type', labor: 'Labour', part: 'Part', fee: 'Fee', discount: 'Discount' },
-    state: { draft: 'Not sent', pending: 'Awaiting customer', approved: 'Approved', declined: 'Declined' },
   },
   unit: { l: 'l', km: 'km' },
   estimate: {
@@ -1955,6 +1941,10 @@ export const en: typeof ru = {
     newPricePerson: 'Customer agrees verbally',
     newPriceSend: 'Send to the customer',
     agreedInPersonN: 'Agreed verbally · {{n}}',
+    // v1.152 (№19): the lines in parts — the heading, how many lines, their sum, since when.
+    split: { agreed: 'Agreed', waiting: 'With the customer', new: 'New', refused: 'Refused', lines_one: '{{count}} line', lines_few: '{{count}} lines', lines_many: '{{count}} lines', lines_other: '{{count}} lines', options_one: '{{count}} option', options_few: '{{count}} options', options_many: '{{count}} options', options_other: '{{count}} options', groups_one: '{{count}} group', groups_few: '{{count}} groups', groups_many: '{{count}} groups', groups_other: '{{count}} groups' },
+    // v1.152 (№22): a line to the left — who does the work, and its photo.
+    lineDo: { ours: 'In-house', give: 'Outsource', photo: 'Photo', oursDone: 'Done in-house: {{name}}', given: '{{name}} → {{who}}' },
     checkPricesN_one: 'Check the price', checkPricesN_few: 'Check the prices · {{count}}', checkPricesN_many: 'Check the prices · {{count}}', checkPricesN_other: 'Check the prices · {{count}}',
     byAiN: 'by the AI: {{n}}',
     byHistoryN2: 'by history: {{n}}',
@@ -1963,13 +1953,9 @@ export const en: typeof ru = {
     hist: { fill: 'Prices from history · {{n}}', fillNote: 'As bought for this car', put: 'Set', done: 'Prices from history: {{n}}', told: 'quote', each: 'each' },
     // v1.05.1: this part for this model was bought before (a supplier's invoice).
     // v0.81: the quote's state in the job.
-    quoteUnsent: 'Quote not sent',
     readyUntold: 'Customer not told',
     readyTold: 'Customer told · {{time}}',
-    quoteNewUnsent: 'New lines not sent',
     quoteSend: 'Send',
-    quoteSentAgo: 'Quote sent · {{time}}',
-    optionsSentAgo: 'Options sent: {{n}} · {{time}}',
     optionAgreed: '“{{name}}” chosen — agreed',
     tab: { main: 'Job', car: 'Car', notes: 'History', expenses: 'Expenses', look: 'something to check' },
     addAny: 'Add a line',
@@ -1980,7 +1966,6 @@ export const en: typeof ru = {
     agreedInPerson: 'Agreed verbally',
     agreedN: 'Agreed verbally · lines: {{n}}',
     answeredN: 'Agreed · lines: {{n}}',
-    quoteNewUnsentN: 'Not sent to the customer · {{n}}',
     sendNew: 'Send',
     freeLines: 'At 0 AED: {{names}}',
     due: 'Due',
@@ -2209,7 +2194,7 @@ export const en: typeof ru = {
     svcCustomer: 'as their {{car}} · {{day}}',
     svcOther: 'as a {{car}} · {{day}}',
     // v1.80: a line off a group's photo — the mechanics' oil, the wash's price.
-    photo: 'from the group’s photo · {{time}}',
+    photo: 'photo · {{time}}',
     photoOil: 'The garage’s AI read the oil’s photo in the work group: the line and its description. Change it — the mark goes',
     photoWash: 'The garage’s AI read the wash’s photo and price in its group: the purchase is the wash’s price, the customer’s has the markup. Change the price — the mark goes',
     detailOffer: 'The description — from the supplier’s offer on the line. Type your own — the mark goes',

@@ -1824,13 +1824,15 @@ async function launchBrowser() {
     if (await front('.phase-track').count()) throw new Error('the phase track is for a PC');
     const line = (name) => front('.list-row:not([data-ghost])').filter({ hasText: name }).first();
     // No swipe takes a line away (v0.83, the owner: «убрать свайп для удаления»): swiped left all the way, a draft stays
-    // and no «Удалить» comes out.
+    // and no «Удалить» comes out — v1.152 (№22): what comes out is who does the work and its photo.
     await swipe(line('Wheel alignment'), -1);
     await page.waitForTimeout(700);
     // (A row without a swipe of its own leaves the sideways swipe to the job's tabs: it may have gone to «Машина».)
     if (page.url().includes('tab=')) await jobTab('Заказ');
     if (!(await line('Wheel alignment').count())) throw new Error('a swipe took a draft line away');
     if (await line('Wheel alignment').locator('.swipe-btn', { hasText: 'Удалить' }).count()) throw new Error('a swipe uncovered a button on a draft line');
+    const deeds = await line('Wheel alignment').locator('.swipe-action:not(.lead) .swipe-btn').allInnerTexts();
+    if (deeds.join() !== 'Мы сами,Отдать,Фото') throw new Error('v1.152: a line to the left — ' + deeds.join());
     await shot('36a-line-swipe');
     // Agreed in person; a swipe right marks the work done, the line steps back.
     await agree();
@@ -1838,10 +1840,11 @@ async function launchBrowser() {
     // v0.99 (audit З9): a long swipe only uncovers «Сделано» — its tap does it.
     await swipe(line('Oil change'), 1);
     await line('Oil change').locator('.swipe-btn', { hasText: 'Сделано' }).click();
-    // v1.52 (the status audit 05/12): a line's mark says what the customer knows — agreed (✓); «Сделано» is its sheet's.
-    await front('.list-row').filter({ hasText: 'Oil change' }).locator('[data-line-state="agreed"]').waitFor();
+    // v1.152 (№19): no marks before the lines; all agreed — no headings over them either.
+    await page.waitForTimeout(400);
+    if (await front('.line-mark, .part-head').count()) throw new Error('v1.152: marks or headings on lines all agreed');
     if (!(await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.items.toArray()).some((i) => /oil change/i.test(i.titleEn ?? '') && i.done)))) throw new Error('«Сделано» did not mark the line done');
-    // An agreed line swiped left: nothing (v0.83) — it is taken off from its sheet.
+    // An agreed line swiped left: no «Убрать» (v0.83) — it is taken off from its sheet.
     await swipe(line('Wheel alignment'), -1);
     await page.waitForTimeout(600);
     if (await line('Wheel alignment').locator('.swipe-btn', { hasText: 'Убрать' }).count()) throw new Error('a swipe uncovered «Убрать» on an agreed line');

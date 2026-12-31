@@ -1,9 +1,9 @@
 import { db } from '../db/db';
 import { askedFor, notAskedYet } from '../domain/askedBefore';
-import { autopilotStep, partsToPrice, quoteOut, silentParts, type AutopilotStep } from '../domain/autopilot';
-import { liveLines } from '../domain/flow';
+import { autopilotStep, quoteOut, type AutopilotStep } from '../domain/autopilot';
+import { isAside, liveLines } from '../domain/flow';
 import { itemAmounts } from '../domain/items';
-import { optionGross, optionsToChoose } from '../domain/quoteOptions';
+import { linePill, nextPill, type PillFacts } from '../domain/linePill';
 import type { Order, OrderItem } from '../domain/types';
 import { waAutoOf } from '../domain/waAuto';
 import { waDigits } from '../domain/whatsapp';
@@ -17,33 +17,18 @@ import { suppliersForJob } from './supplierRank';
 import { askedBefore, askSuppliers } from './waAsk';
 
 /*
- * A request's autopilot on its job (v0.98, domain/autopilot.ts): where it stands and its one next step — the suppliers to ask
- * (the best ranked for this car and these parts, as «Поставщики» lists them), the answers coming, the quote ready.
+ * A request's autopilot on its job (v0.98, domain/autopilot.ts): how far its quote is (the news «Смета готова»), and — on the lines
+ * themselves since v1.152 (the owner's №17: «Умная пилюля») — whom to ask the price of each part of: the best ranked for this car and
+ * these parts, as «Поставщики» lists them.
  */
 
 export interface AutopilotView {
   step: AutopilotStep;
-  /** The parts to ask the price of (not asked yet). */
-  parts: OrderItem[];
-  /** Whom to ask: the first of the ranked suppliers with a WhatsApp number. */
-  suppliers: { id: string; name: string }[];
-  /** Asked about this job, and of them answered. */
-  asked: number;
-  answered: number;
-  /** v1.138: asked two open hours ago or more and no price named — those parts, and whom else to ask about them. */
-  silent: OrderItem[];
-  more: { id: string; name: string }[];
-  /** When the first of the others becomes so (the row looks again then). */
-  silentAt?: number;
-  /** Lines still without a price (the parts priced). */
-  left: OrderItem[];
   totalFils: number;
   /** Every priced part is at its supplier's answer with the markup (else a price was put by hand: not said so). */
   byAnswers: boolean;
   /** v1.134: no work on the quote, and nobody said there is none (× on the labour charge) — its sum is without it. */
   noLabour: boolean;
-  /** The quote's options to choose between (the audit of 30/11, В2: «оригинал / копия» summed as one quote) — each its own sum. */
-  optionTotals?: number[];
 }
 
 /** How many suppliers the autopilot asks (no more than the garage's own limit). */
@@ -59,79 +44,81 @@ export async function autopilotOf(orderId: string): Promise<AutopilotView | unde
   const order = await db.orders.get(orderId);
   if (!order || !hasAutopilot(order)) return undefined;
   const items = await db.items.where('orderId').equals(orderId).toArray();
-  const asks = order.asks ?? [];
-  const next = autopilotStep(items, asks);
-  const step = next === 'quote' && quoteOut(order, items) ? 'none' : next;
-  const asked = new Set(asks.flatMap((a) => a.items));
-  const parts = partsToPrice(items).filter((i) => !asked.has(i.id));
-  /** The best ranked for the job that can be written to (and that `ok` lets). */
-  const toAsk = async (ok: (s: { id: string; phone?: string }) => boolean = () => true): Promise<AutopilotView['suppliers']> => {
-    const max = Math.min(AUTO_ASK, waAutoOf((await getSettings()).waAuto).ask.max);
-    const ranked = await suppliersForJob(orderId, 'en');
-    return (ranked?.parts ?? [])
-      // (one whose number is known not to be on WhatsApp gets nothing sent — not named)
-      .filter((r) => (!!r.chat || (!!waDigits(r.supplier.phone) && waTarget(r.supplier).state !== 'none')) && ok(r.supplier))
-      .slice(0, max)
-      .map((r) => ({ id: r.supplier.id, name: r.supplier.name }));
-  };
-  const suppliers = step === 'ask' ? await toAsk() : [];
-  // v1.138: silent — unless a queue goes on over them by itself (v1.10). Never a shop asked about them already (or waiting in
-  // «Проверить и отправить»).
-  const quiet = step === 'wait' ? silentParts(items, asks, Date.now()) : { parts: [] };
-  let silent = quiet.parts;
-  let more: AutopilotView['more'] = [];
-  if (silent.length) {
-    const before = await askedBefore(order); // (reads what the server says of the requests, the queue's steps among them)
-    // A queue with nobody left to ask goes on no more; a request prepared and not sent yet — its parts are being asked.
-    const at = new Map(asks.map((a) => [a.id, Date.parse(a.at)]));
-    const box = waStore().outbox;
-    const goes = (s: { key: string; ask: string }) => ['queued', 'held', 'sending'].includes(box[s.key]?.state ?? '') || (at.get(s.ask) ?? 0) > Date.now();
-    const busy = new Set([
-      ...activeTurns(order).flatMap((q) => (q.steps.some(goes) ? q.parts : [])),
-      ...waAsks().flatMap((a) => (a.item.ask?.orderId === orderId ? a.item.ask.ask.items : [])),
-    ]);
-    silent = silent.filter((i) => !busy.has(i.id));
-    if (silent.length) more = await toAsk((s) => notAskedYet(askedFor(before, s.id, s.phone), silent).length > 0);
-  }
+  const next = autopilotStep(items, order.asks ?? []);
   const live = liveLines(items).filter((i) => i.kind !== 'discount');
   return {
-    step,
-    parts,
-    suppliers,
-    silent,
-    more,
-    silentAt: quiet.next,
-    asked: asks.length,
-    answered: asks.filter((a) => (a.replies ?? []).some((r) => r.lines > 0)).length,
-    left: live.filter((i) => i.approvalState === 'draft' && !i.customerSupplied && !(itemAmounts(i).gross > 0)),
+    step: next === 'quote' && quoteOut(order, items) ? 'none' : next,
     // (v1.134: the job's discount too — the sum is the one the customer gets)
     totalFils: liveLines(items).reduce((n, i) => n + (itemAmounts(i).gross || 0), 0),
     byAnswers: live.filter((i) => i.kind === 'part' && !i.customerSupplied && i.approvalState === 'draft').every((i) => i.costBy?.price !== undefined && i.unitPriceFils === i.costBy.price),
     noLabour: !order.labourOff && !live.some((i) => i.kind === 'labor' && !i.outsource),
-    optionTotals: ((o) => (o.length ? o.map((x) => optionGross(items, x)) : undefined))(optionsToChoose(items, order.quoteOptions)),
   };
 }
 
-/** «Спросить цены»: the request to the ranked suppliers — through «Проверить и отправить», as every message (v0.84.4). */
-export async function askForPrices(orderId: string): Promise<{ asked: number; noNumber: string[]; notSent?: string[] }> {
-  const v = await autopilotOf(orderId);
-  if (!v || v.step !== 'ask' || !v.parts.length) throw new AppError('autopilot.nothingToAsk');
-  if (!v.suppliers.length) throw new AppError('autopilot.noSuppliers');
-  return askSuppliers(
-    orderId,
-    v.suppliers.map((s) => ({ supplierId: s.id })),
-    { items: v.parts, sheets: [], usedFiles: [] },
-  );
+/** What the lines' pills say (domain/linePill.ts), read of the job. */
+export interface LineAsks {
+  /** The parts whose request is on its way: prepared and not sent yet, or a queue of suppliers goes on over them. */
+  busy: ReadonlySet<string>;
+  /** Whom to ask about a part — the best ranked not asked about it yet, at most `AUTO_ASK`. */
+  who: ReadonlyMap<string, { id: string; name: string }[]>;
+  /** When a pill's word changes by itself (then it is read again). */
+  next?: number;
 }
 
-/** v1.138: «Спросить ещё 3» — the parts nobody named a price of, asked of the next best shops; the same way out. */
-export async function askMore(orderId: string): Promise<{ asked: number; noNumber: string[]; noWa: string[]; notSent?: string[] }> {
-  const v = await autopilotOf(orderId);
-  if (!v?.silent.length) throw new AppError('autopilot.nothingToAsk');
-  if (!v.more.length) throw new AppError('autopilot.noSuppliers');
+const factsOf = (order: Pick<Order, 'fromChat' | 'asks'>, now: number): Pick<PillFacts, 'asks' | 'now' | 'asking'> => ({ asks: order.asks ?? [], now, asking: hasAutopilot(order) });
+
+export async function lineAsks(orderId: string, now = Date.now()): Promise<LineAsks> {
+  const order = await db.orders.get(orderId);
+  if (!order || !hasAutopilot(order)) return { busy: new Set(), who: new Map() };
+  const items = await db.items.where('orderId').equals(orderId).toArray();
+  const asks = order.asks ?? [];
+  // A queue with nobody left to ask goes on no more; a request prepared and not sent yet — its parts are being asked.
+  const at = new Map(asks.map((a) => [a.id, Date.parse(a.at)]));
+  const box = waStore().outbox;
+  const goes = (s: { key: string; ask: string }) => ['queued', 'held', 'sending'].includes(box[s.key]?.state ?? '') || (at.get(s.ask) ?? 0) > now;
+  const busy = new Set([
+    ...activeTurns(order).flatMap((q) => (q.steps.some(goes) ? q.parts : [])),
+    ...waAsks().flatMap((a) => (a.item.ask?.orderId === orderId ? a.item.ask.ask.items : [])),
+  ]);
+  const facts = factsOf(order, now);
+  // (those that would say «Спросить» if there is somebody to ask)
+  const open = items.filter((i) => linePill(i, { ...facts, busy: busy.has(i.id), others: 1 }) === 'ask');
+  const who = new Map<string, { id: string; name: string }[]>();
+  if (open.length) {
+    // Never a shop asked about the part already, nor one whose number is known not to be on WhatsApp.
+    const before = await askedBefore(order);
+    const max = Math.min(AUTO_ASK, waAutoOf((await getSettings()).waAuto).ask.max);
+    for (const draft of [false, true]) {
+      const mine = open.filter((i) => isAside(i) === draft);
+      if (!mine.length) continue;
+      const ranked = ((await suppliersForJob(orderId, 'en', undefined, draft))?.parts ?? []).filter((r) => !!r.chat || (!!waDigits(r.supplier.phone) && waTarget(r.supplier).state !== 'none'));
+      for (const i of mine) {
+        const list = ranked.filter((r) => notAskedYet(askedFor(before, r.supplier.id, r.supplier.phone), [i]).length > 0).slice(0, max);
+        if (list.length) who.set(i.id, list.map((r) => ({ id: r.supplier.id, name: r.supplier.name })));
+      }
+    }
+  }
+  return { busy, who, next: nextPill(items, asks, now) };
+}
+
+/** The parts that go with one asked about: those whose pills say the same and that these suppliers were not asked about — one message, not one a part. */
+export const askedTogether = (l: LineAsks, items: OrderItem[], itemId: string): OrderItem[] => {
+  const one = items.find((i) => i.id === itemId);
+  return one ? [one, ...items.filter((i) => i.id !== itemId && l.who.has(i.id) && isAside(i) === isAside(one))] : [];
+};
+
+/**
+ * «Спросить» on a line (v1.152): the request to the suppliers its pill names — through «Проверить и отправить», as every message
+ * (v0.84.4). Read anew: a second tap, or one on an old screen, asks nobody twice.
+ */
+export async function askAbout(orderId: string, itemId: string): Promise<{ asked: number; noNumber: string[]; noWa: string[]; notSent?: string[] }> {
+  const l = await lineAsks(orderId);
+  const who = l.who.get(itemId);
+  if (!who?.length) throw new AppError('autopilot.nothingToAsk');
+  const items = await db.items.where('orderId').equals(orderId).toArray();
   return askSuppliers(
     orderId,
-    v.more.map((s) => ({ supplierId: s.id })),
-    { items: v.silent, sheets: [], usedFiles: [] },
+    who.map((s) => ({ supplierId: s.id })),
+    { items: askedTogether(l, items, itemId), sheets: [], usedFiles: [] },
   );
 }

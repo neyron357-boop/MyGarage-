@@ -192,9 +192,9 @@ async function launch() {
     // 5. the ready quote: said on the job, sent by the one button at the bottom
     await page.evaluate(async (x) => (await import('/src/db/db.ts')).db.orders.update(x, { asks: [{ id: 'a', supplierId: 'x', phone: '', at: new Date().toISOString(), items: [], text: '', via: 'link' }] }), s.ready);
     await open('#/orders/' + s.ready);
-    await page.locator('[data-autopilot="quote"]:visible').waitFor();
+    await page.locator('[data-to-client]:visible').waitFor();
     await wait(700);
-    check((await page.locator('[data-to-client]:visible').count()) === 1 && (await page.locator('[data-autopilot-send]').count()) === 0, 'one button for the ready quote');
+    check((await page.locator('[data-to-client]:visible').count()) === 1 && (await page.locator('[data-part-act="send"]').count()) === 0, 'one button for the ready quote');
     await shot('7-quote');
   } catch (e) {
     errors.push(e.message.split('\n')[0]);

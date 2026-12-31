@@ -113,7 +113,7 @@ const playAi = (page) =>
     await page.goto(BASE + '#/orders/' + s.job);
     await top('[data-shelf-note]').first().waitFor({ timeout: 20000 });
     check((await top('[data-shelf-use]').count()) === 2, 'under the oil change — its oil and its filter');
-    check(/SAMPLELUBE 5W-30 · 4 л/.test(await top('[data-shelf-use="engineOil"]').innerText()), 'the only oil, one can (litres not known yet)');
+    check(/SAMPLELUBE 5W-30\s*·\s4 л/.test(await top('[data-shelf-use="engineOil"]').innerText()), 'the only oil, one can (litres not known yet)');
     check(/SAMPLEFILT SF-7741/.test(await top('[data-shelf-use="oilFilter"]').innerText()), 'the filter made for this car');
     await page.screenshot({ path: path.join(OUT, 'phone-job.png') });
 

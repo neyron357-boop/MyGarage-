@@ -158,7 +158,7 @@ export function PartPhotoViewer({
 
 const stop = (e: SyntheticEvent) => e.stopPropagation();
 /** What a full-screen layer's touches must not carry to the row or sheet it was opened from (keys: only Enter and Space — the row's). */
-const SHIELD = {
+export const SHIELD = {
   onClick: stop,
   onPointerDown: stop,
   onPointerMove: stop,

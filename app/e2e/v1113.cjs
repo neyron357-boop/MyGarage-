@@ -20,8 +20,8 @@ const H = Number(process.env.H || (desk ? 900 : 844));
 const SCHEME = process.env.SCHEME || 'light';
 const L = process.env.LANG_UI || 'ru';
 const T = {
-  ru: { suppliers: 'Поставщики', photos: /^Фото деталей · 1$/, order: 'Заказать', send: /^Отправить/, old: 'цене 9 дн.', asked: /переспросили \d\d:\d\d/, still: 'Переспросить цену · 1', now: 'магазин: теперь 235.00', gone: 'магазин: уже нет', go: /^Заказать · 399\.00 с VAT$/, cashOnly: /Al Noor в долг не даёт · должны 700\.00/, comes: /Al Noor: привезёт \d\d:\d\d.*WATER PUMP, LINK ROD/, back: /до \d\d\/\d\d/, prepaid: 'Клиент уже заплатил 200.00 AED', discount: 'Скидка на всё', hist: [/Переспросили цену: Al Noor/, /Al Noor.*цена та же/, /Al Noor.*будет .*возврат 7 дн\./] },
-  en: { suppliers: 'Suppliers', photos: /^Photos of the parts · 1$/, order: 'Order', send: /^Send/, old: 'price 9 d old', asked: /asked again \d\d:\d\d/, still: 'Ask the price again · 1', now: 'shop: 235.00 now', gone: 'shop: none left', go: /^Order · 399\.00 with VAT$/, cashOnly: /Al Noor gives no credit · we owe 700\.00/, comes: /Al Noor: brings it \d\d:\d\d.*WATER PUMP, LINK ROD/, back: /until \d\d\/\d\d/, prepaid: 'The customer has paid 200.00 AED', discount: 'Discount on all', hist: [/Price asked again: Al Noor/, /Al Noor.*the price is the same/, /Al Noor.*comes .*return within 7 d/] },
+  ru: { suppliers: 'Поставщики', photos: /^Фото деталей · 1$/, order: 'Заказать', send: /^Отправить/, old: 'цене 9 дн.', asked: /переспросили \d\d:\d\d/, still: 'Переспросить цену · 1', now: 'магазин: теперь 235.00', gone: 'магазин: уже нет', go: /^Заказать · 399\.00 с VAT$/, cashOnly: /Al Noor в долг не даёт · должны 700\.00/, comes: /WATER PUMP.*Al\sNoor:\sпривезёт\s\d\d:\d\d.*LINK ROD.*Al\sNoor:\sпривезёт\s\d\d:\d\d/s, back: /до \d\d\/\d\d/, prepaid: 'Клиент уже заплатил 200.00 AED', discount: 'Скидка на всё', hist: [/Переспросили цену: Al Noor/, /Al Noor.*цена та же/, /Al Noor.*будет .*возврат 7 дн\./] },
+  en: { suppliers: 'Suppliers', photos: /^Photos of the parts · 1$/, order: 'Order', send: /^Send/, old: 'price 9 d old', asked: /asked again \d\d:\d\d/, still: 'Ask the price again · 1', now: 'shop: 235.00 now', gone: 'shop: none left', go: /^Order · 399\.00 with VAT$/, cashOnly: /Al Noor gives no credit · we owe 700\.00/, comes: /WATER PUMP.*Al\sNoor:\sbrings\sit\s\d\d:\d\d.*LINK ROD.*Al\sNoor:\sbrings\sit\s\d\d:\d\d/s, back: /until \d\d\/\d\d/, prepaid: 'The customer has paid 200.00 AED', discount: 'Discount on all', hist: [/Price asked again: Al Noor/, /Al Noor.*the price is the same/, /Al Noor.*comes .*return within 7 d/] },
 }[L];
 
 async function launch() {
@@ -142,7 +142,7 @@ async function launch() {
     const sheet = page.locator('.mantine-Modal-content.buy-sheet');
     const line = (n) => sheet.locator(`[data-buy-part="${ids[n]}"]`);
     const open = async () => {
-      await press(top(`button.add-extra[aria-label="${T.order}"]`));
+      await press(top(`:is(button.add-extra[aria-label="${T.order}"], [data-part-act="buy"])`));
       await sheet.waitFor({ timeout: 8000 });
       await wait(900);
     };
@@ -163,7 +163,7 @@ async function launch() {
 
     // 1. the request: the parts' photos go with it
     await page.goto(BASE + `#/orders/${jobId}`);
-    await top(`button.add-extra[aria-label="${T.order}"]`).waitFor({ timeout: 15000 });
+    await top(`:is(button.add-extra[aria-label="${T.order}"], [data-part-act="buy"])`).waitFor({ timeout: 15000 });
     await wait(500);
     await press(top(`button.add-extra[aria-label="${T.suppliers}"]`));
     const chip = page.locator('[data-ask-photos]');
@@ -251,8 +251,10 @@ async function launch() {
     await reads({ me: true, text: order }, { text: 'ok 1 hour. 7 days return' });
     await wait(600);
     const comes = top('.list-row').filter({ has: page.locator('[data-coming]') });
-    check((await comes.count()) === 1 && T.comes.test(await text(comes)), `his answer on the job: ${await text(comes)}`);
-    await comes.scrollIntoViewIfNeeded();
+    // (v1.152: on each part's own line, not a row under them)
+    const told = (await comes.allInnerTexts()).join(' ');
+    check((await comes.count()) === 2 && T.comes.test(told), `his answer on the parts: ${told.replace(/\s+/g, ' ')}`);
+    await comes.first().scrollIntoViewIfNeeded();
     await wait(300);
     await shot('5-answered');
     // …and the days of return on the part's own card

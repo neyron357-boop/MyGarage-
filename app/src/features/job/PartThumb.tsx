@@ -1,21 +1,23 @@
 import { IconCamera } from '@tabler/icons-react';
-import { useState, type SyntheticEvent } from 'react';
+import { useState, type ReactNode, type SyntheticEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { OrderItem } from '../../domain/types';
 import { setLinePhotos } from '../../services/estimate';
+import { waFileSrc } from '../../services/whatsapp';
 import { MediaImage } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction } from '../../ui/hooks';
 import { usePhotoPick } from '../../ui/photoPick';
+import { PhotoViewer } from '../../ui/PhotoViewer';
 import { AiMark } from '../ai/Ai';
-import { PartPhotoViewer, useOutlined } from './PartPictures';
+import { PartPhotoViewer, SHIELD, useOutlined } from './PartPictures';
 
 /**
  * A part's photo beside its name on the job (v0.29): none yet — a place for it (a tap: the camera, a hold: the phone's
  * photos, several at once); taken — the photo itself, a tap shows it full (all of them, the number in its corner). The
  * thumb keeps its touches: the line under it neither swipes nor opens nor is picked by them.
  */
-export function PartThumb({ item, editable }: { item: OrderItem; editable: boolean }) {
+export function PartThumb({ item, editable, icon }: { item: OrderItem; editable: boolean; /** What stands there while there is no photo (an oil's drop) — else the camera. */ icon?: ReactNode }) {
   const { t } = useTranslation();
   const { run } = useAction();
   const [viewing, setViewing] = useState<number | null>(null);
@@ -61,7 +63,7 @@ export function PartThumb({ item, editable }: { item: OrderItem; editable: boole
         ) : shown.length ? (
           <MediaImage id={shown[0]} h={44} w={44} radius="md" />
         ) : (
-          <IconCamera size={20} stroke={1.8} aria-hidden />
+          (icon ?? <IconCamera size={20} stroke={1.8} aria-hidden />)
         )}
         {ids.length > 1 && <span className="part-thumb-n">{ids.length}</span>}
         {!ids.length && ai.length > 0 && (
@@ -82,6 +84,47 @@ export function PartThumb({ item, editable }: { item: OrderItem; editable: boole
           onIndex={setViewing}
           onClose={() => setViewing(null)}
         />
+      )}
+    </>
+  );
+}
+
+/**
+ * Work and services (v1.152, the owner's №22): the photo itself in the line's square — the line's own, or the one in the garage's group
+ * the line was made of («с фото группы» was said in words and the photo was in the chat) — a tap shows it full. No photo — its sign.
+ */
+export function WorkThumb({ item, kind, icon }: { item: OrderItem; kind: string; icon: ReactNode }) {
+  const { t } = useTranslation();
+  const [viewing, setViewing] = useState<number | null>(null);
+  const [gone, setGone] = useState<string>();
+  const ids = item.mediaIds ?? [];
+  const msg = !ids.length ? item.fromPhoto?.msg : undefined;
+  const src = msg && gone !== msg ? waFileSrc(msg) : undefined;
+  if (!ids.length && !src)
+    return (
+      <span className="kind-thumb" data-kind={kind} aria-hidden>
+        {icon}
+      </span>
+    );
+  const hold = (e: SyntheticEvent) => e.stopPropagation();
+  return (
+    <>
+      <button
+        type="button"
+        className="part-thumb"
+        aria-label={t('slot.photo')}
+        data-work-photo={src ? 'group' : 'own'}
+        onPointerDown={hold}
+        onTouchStart={hold}
+        onClick={(e) => (e.stopPropagation(), setViewing(0))}
+      >
+        {src ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setGone(msg)} /> : <MediaImage id={ids[0]} h={44} w={44} radius="md" />}
+        {ids.length > 1 && <span className="part-thumb-n">{ids.length}</span>}
+      </button>
+      {viewing !== null && (
+        <span {...SHIELD}>
+          <PhotoViewer items={src ? [{ id: msg!, src }] : ids.map((id) => ({ id }))} index={viewing} onIndex={setViewing} onClose={() => setViewing(null)} />
+        </span>
       )}
     </>
   );

@@ -32,7 +32,7 @@ export function useQtyWords() {
 
 const RoleIcon = ({ role, size = 15 }: { role: ShelfRole; size?: number }) => (inLitres(role) ? <IconDroplet size={size} stroke={2} aria-hidden /> : <IconFilter size={size} stroke={2} aria-hidden />);
 
-/** Under a job's line: what it uses off the shelf; a tap — its sheet. */
+/** A job's line's second line: what it uses off the shelf («HAVOLINE 5W-30 · 4.5 л»); a tap — its sheet. */
 export function ShelfLineNote({ uses, js, onOpen }: { uses: PlannedUse[]; js: JobShelf; onOpen: (u: PlannedUse) => void }) {
   const { t } = useTranslation();
   const qtyWords = useQtyWords();
@@ -42,8 +42,8 @@ export function ShelfLineNote({ uses, js, onOpen }: { uses: PlannedUse[]; js: Jo
         const p = u.id ? js.products.get(u.id) : undefined;
         return (
           <button key={u.role} type="button" className="shelf-chip" data-pick={!p && !u.off ? 'none' : undefined} data-out={u.out ? 'true' : undefined} onClick={() => onOpen(u)} data-shelf-use={u.role}>
-            <RoleIcon role={u.role} />
-            <span>{u.off ? t('shelf.off', { role: t(`shelf.roles.${u.role}`) }) : p ? `${shelfShort(p)} · ${qtyWords(u.role, u.qty)}` : t('shelf.pickRole', { role: t(`shelf.roles.${u.role}`) })}</span>
+            <span>{u.off ? t('shelf.off', { role: t(`shelf.roles.${u.role}`) }) : p ? shelfShort(p) : t('shelf.pickRole', { role: t(`shelf.roles.${u.role}`) })}</span>
+            {p && !u.off && <span className="shelf-chip-qty">{` · ${qtyWords(u.role, u.qty)}`}</span>}
           </button>
         );
       })}

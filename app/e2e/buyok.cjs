@@ -126,13 +126,13 @@ async function launch() {
     const sheet = page.locator('.mantine-Modal-content.buy-sheet');
     const row = (who) => sheet.locator(`[data-buy-step="${who}"]`);
     const open = async () => {
-      await press(top(`button.add-extra[aria-label="${T.order}"]`));
+      await press(top(`:is(button.add-extra[aria-label="${T.order}"], [data-part-act="buy"])`));
       await sheet.waitFor({ timeout: 8000 });
       await wait(700);
     };
 
     await page.goto(BASE + `#/orders/${jobId}`);
-    await top(`button.add-extra[aria-label="${T.order}"]`).waitFor({ timeout: 15000 });
+    await top(`:is(button.add-extra[aria-label="${T.order}"], [data-part-act="buy"])`).waitFor({ timeout: 15000 });
     await wait(500);
     await open();
     // 1. a part without a price: nobody is asked about «сколько-то»
@@ -210,7 +210,7 @@ async function launch() {
     await page.evaluate(() => 0);
     await wait(1200);
     await state.waitFor({ timeout: 15000 });
-    await press(state);
+    await press(top('[data-part-act="buy"]'));
     await sheet.waitFor({ timeout: 8000 });
     await wait(900);
     check((await row('owner').getAttribute('data-state')) === 'asked' && (await sheet.locator('[data-buy-part][data-on]').count()) === 3, 'opened again after a restart: the three parts and «asked»');
@@ -316,7 +316,7 @@ async function launch() {
     });
     check(T.said.test((await state.innerText()).replace(/\u00a0/g, ' ')), `the job says he confirmed: ${await state.innerText()}`);
     await shot('12-job-ok');
-    await press(state);
+    await press(top('[data-part-act="buy"]'));
     await sheet.waitFor({ timeout: 8000 });
     await wait(700);
     await press(sheet.locator('[data-buy-when="deliver"]'));
@@ -332,7 +332,7 @@ async function launch() {
     await top('[data-buy-state-row="going"]').waitFor({ timeout: 8000 });
     check((await ordered()).every((x) => x === 'needed'), `handed over, not gone: ${await state.innerText()}`);
     await shot('13-going');
-    await press(state);
+    await press(top('[data-part-act="buy"]'));
     await sheet.waitFor({ timeout: 8000 });
     await wait(700);
     check((await sheet.locator('[data-buy-going]').count()) === 3 && (await sheet.locator('[data-buy-part][data-on]').count()) === 0 && (await sheet.locator('[data-buy-go]').count()) === 0, 'opened — the three parts on their way, none taken again');

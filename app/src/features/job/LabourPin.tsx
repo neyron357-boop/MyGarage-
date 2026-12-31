@@ -28,22 +28,15 @@ import { forgetSuggestions } from './LineSheet';
  */
 
 /** The place: what it is, «Описать», × — not on this job (with «Отменить»). */
-export function LabourPin({ orderId, docLang, marked, onOpen }: { orderId: string; docLang: Lang; marked: boolean; onOpen: () => void }) {
+export function LabourPin({ orderId, docLang, onOpen }: { orderId: string; docLang: Lang; onOpen: () => void }) {
   const { t } = useTranslation();
   const { run } = useAction();
   return (
     <ListRow
       onClick={onOpen}
       left={
-        <span className="labour-pin-left">
-          {marked && (
-            <span className="line-mark" aria-hidden>
-              <span className="line-mark-none" />
-            </span>
-          )}
-          <span className="kind-thumb" data-kind="labor" aria-hidden>
-            <IconTool size={20} stroke={1.8} />
-          </span>
+        <span className="kind-thumb" data-kind="labor" aria-hidden>
+          <IconTool size={20} stroke={1.8} />
         </span>
       }
       title={

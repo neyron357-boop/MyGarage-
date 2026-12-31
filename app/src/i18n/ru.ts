@@ -642,21 +642,7 @@ export const ru = {
   mulkiya: { until: 'До', expires: 'Срок Mulkiya', named: 'Имя клиента из Mulkiya: {{name}}' },
   // v0.98: автопилот заявки — следующий шаг на заказе.
   autopilot: {
-    ask: 'Спросить цены · деталей: {{n}}',
-    askGo: 'Спросить',
-    noSuppliers: 'Нет поставщиков с номером — «Поставщики»',
-    silent_one: '{{count}} деталь без цены',
-    silent_few: '{{count}} детали без цены',
-    silent_many: '{{count}} деталей без цены',
-    silent_other: '{{count}} детали без цены',
-    moreGo: 'Спросить ещё {{n}}',
     nothingToAsk: 'Нечего спрашивать — у деталей уже есть цены',
-    wait: 'Ждём цены',
-    answered: 'ответили {{n}} из {{of}}',
-    left: 'Цены есть — назовите цену',
-    quote: 'Смета готова · {{sum}}',
-    quoteOptions: 'Варианты готовы · {{sums}}',
-    quoteHint: 'Цены поставщиков с наценкой',
     // v1.134
     rough: 'всего {{sum}}',
     noLabour: 'Без оплаты труда',
@@ -664,6 +650,8 @@ export const ru = {
     newsQuote: '📋 Смета готова · {{car}} · {{sum}}',
     newsQuoteBody: 'Цены поставщиков с наценкой → отправить на согласование',
   },
+  // v1.152 (№17): пилюля строки без цены — слово о самой строке; касание «Спросить» — два пути.
+  pill: { wait: 'Ждём', ask: 'Спросить', askN: 'Спросить ещё {{n}}', firstN: 'Спросить {{n}}', type: 'Вписать цену', typeNote: 'сказали по телефону' },
   payShot: { transfer: 'Перевод', card: 'Карта', record: 'Записать', onShot: 'на скриншоте {{sum}}', saved: 'Оплата записана' },
   // v1.108 (№118): любые детали заказа, любой поставщик, цена за штуку.
   buy: { title: 'Заказать', parts: 'Детали', each: 'за шт. · без VAT', supplier: 'Поставщик', to: 'Кому', asOffered: 'Кто предложил', noSupplier: 'поставщик не выбран', priceOf: 'цена от {{name}}', price: 'Цена', bought: 'уже заказано', waits: 'клиент ещё не согласен', none: 'На заказе нет деталей', when: 'Когда', go: 'Заказать · {{n}}', goVat: 'Заказать · {{sum}} с VAT', goSum: 'Заказать · {{sum}}', old: 'цене {{n}} дн.', askedOld: 'переспросили {{at}}', nowPrice: 'магазин: теперь {{sum}}', stillGoing: 'вопрос о цене готов', still: 'Переспросить цену · {{n}}', gone: 'магазин: уже нет', comes: 'будет {{at}}', coming: '{{who}}: привезёт {{at}}', prepaid: 'Клиент уже заплатил {{sum}}', cashOnly: '{{name}} в долг не даёт', weOwe: 'должны {{sum}}', pickParts: 'Выберите детали', pickSupplier: 'Выберите поставщика', whens: { soon: 'Заберём сейчас', evening: 'Сегодня 17:00', morning: 'Завтра 9:00', deliver: 'Привезите' }, kind: { oem: 'оригинал', aftermarket: 'копия', used: 'б/у' } },
@@ -1672,7 +1660,6 @@ export const ru = {
     sendAll: 'Все группы клиенту · {{n}}',
     sendShort: 'Группы клиенту',
     unpriced: 'Без цены: {{n}} — сначала цена',
-    sentAgo: 'Группы отправлены: {{n}} · {{time}}',
     answer: 'Группа {{n}}',
     // v1.56: группы — дополнения одного заказа или варианты на выбор
     parts: 'Дополнения',
@@ -1813,7 +1800,6 @@ export const ru = {
     vatTotalNone: 'Итого {{total}}, без VAT',
     noVat: 'без VAT',
     kind: { label: 'Тип', labor: 'Работа', part: 'Запчасть', fee: 'Сбор', discount: 'Скидка' },
-    state: { draft: 'Не отправлено', pending: 'Ждём клиента', approved: 'Согласовано', declined: 'Отказ' },
   },
   unit: { l: 'л', km: 'км' },
   estimate: {
@@ -1998,6 +1984,10 @@ export const ru = {
     newPricePerson: 'Клиент согласен устно',
     newPriceSend: 'Отправить клиенту',
     agreedInPersonN: 'Согласен устно · {{n}}',
+    // v1.152 (№19): части позиций — заголовок, сколько строк, сумма, как давно.
+    split: { agreed: 'Согласовано', waiting: 'Ждёт клиента', new: 'Новое', refused: 'Отказ', lines_one: '{{count}} строка', lines_few: '{{count}} строки', lines_many: '{{count}} строк', lines_other: '{{count}} строки', options_one: '{{count}} вариант', options_few: '{{count}} варианта', options_many: '{{count}} вариантов', options_other: '{{count}} варианта', groups_one: '{{count}} группа', groups_few: '{{count}} группы', groups_many: '{{count}} групп', groups_other: '{{count}} группы' },
+    // v1.152 (№22): строка влево — кто делает работу и её фото.
+    lineDo: { ours: 'Мы сами', give: 'Отдать', photo: 'Фото', oursDone: 'Делаем сами: {{name}}', given: '{{name}} → {{who}}' },
     // v1.18.7 (стресс-аудит, Е12)
     checkPricesN_one: 'Проверьте цены · {{count}}', checkPricesN_few: 'Проверьте цены · {{count}}', checkPricesN_many: 'Проверьте цены · {{count}}', checkPricesN_other: 'Проверьте цены · {{count}}',
     byAiN: 'от ИИ: {{n}}',
@@ -2007,13 +1997,9 @@ export const ru = {
     hist: { fill: 'Цены из истории · {{n}}', fillNote: 'Как брали для этой машины', put: 'Поставить', done: 'Цены из истории: {{n}}', told: 'ответ', each: 'за шт.' },
     // v1.05.1: эту деталь для этой модели уже покупали (инвойс поставщика).
     // v0.81: состояние сметы в заказе.
-    quoteUnsent: 'Смета не отправлена',
     readyUntold: 'Клиенту не сказано',
     readyTold: 'Клиенту сказано · {{time}}',
-    quoteNewUnsent: 'Новые строки не отправлены',
     quoteSend: 'Отправить',
-    quoteSentAgo: 'Смета отправлена · {{time}}',
-    optionsSentAgo: 'Вариантов отправлено: {{n}} · {{time}}',
     optionAgreed: 'Выбран «{{name}}» — согласовано',
     tab: { main: 'Заказ', car: 'Машина', notes: 'История', expenses: 'Расходы', look: 'есть что проверить' },
     // v1.108 (замечания №116–№120): всё о машине и клиенте — своей вкладкой; «＋» — позиция.
@@ -2025,7 +2011,6 @@ export const ru = {
     agreedInPerson: 'Согласен устно',
     agreedN: 'Согласовано устно · строк: {{n}}',
     answeredN: 'Согласовано · строк: {{n}}',
-    quoteNewUnsentN: 'Не отправлены клиенту · {{n}}',
     sendNew: 'Отправить',
     freeLines: 'По 0 AED: {{names}}',
     due: 'Срок',
@@ -2263,7 +2248,7 @@ export const ru = {
     svcCustomer: 'как у его {{car}} · {{day}}',
     svcOther: 'как у {{car}} · {{day}}',
     // v1.80: строка с фото группы — масло механиков, цена мойки.
-    photo: 'с фото группы · {{time}}',
+    photo: 'фото · {{time}}',
     photoOil: 'ИИ мастерской прочитал фото масла в рабочей группе: строка и описание. Поменяете — знак уйдёт',
     photoWash: 'ИИ мастерской прочитал фото и цену мойки в её группе: закупка — цена мойки, клиенту — с наценкой. Поменяете цену — знак уйдёт',
     // v1.106: описание детали, вставленное приложением.

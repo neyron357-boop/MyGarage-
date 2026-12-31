@@ -145,8 +145,6 @@ fs.mkdirSync(OUT, { recursive: true });
         const plus = await page.evaluate(() => { const r = [...document.querySelectorAll('.tab-plus')].at(-1).getBoundingClientRect(); return { l: r.left, r: r.right, w: r.width }; });
         const bar = await page.evaluate(() => { const b = [...document.querySelectorAll('.screen[data-role="top"] .screen-bottom .sticky-bar button')].filter((x) => x.getClientRects().length); const r = b.at(-1)?.getBoundingClientRect(); return r && { l: b[0].getBoundingClientRect().left, r: r.right }; });
         if (bar) check(near(plus.r, W - 16) && near(plus.l - bar.r, 10) && near(bar.l, 16), 'job: the bottom row stands in the screen’s 16, 10 before «＋»', { plus, bar });
-        const marks = await page.evaluate(() => [...new Set([...document.querySelectorAll('.screen[data-role="top"] .line-mark')].filter((x) => x.getClientRects().length).map((x) => x.getBoundingClientRect().width))]);
-        check(marks.length <= 1, 'job: the state marks — one width', marks);
       }
       if (!desk && ['customer', 'vehicle', 'new-order'].includes(name)) check(new Set(m.titles.map((x) => x.l)).size <= (name === 'new-order' ? 2 : 1), `${name}: the titles on one edge`, m.titles);
       if (name === 'customer') {

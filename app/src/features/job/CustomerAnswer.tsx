@@ -25,7 +25,7 @@ import { SendDialog, type SendRequest } from '../../ui/SendDialog';
  * v1.110 (the calm-decisions audit, D2): his words fit several of his cars — «ok» — за какую машину?: the cars to tap, «Обе», or
  * the question to him, in the usual send sheet.
  */
-export function CustomerAnswerRow({ orderId, phone, marked }: { orderId: string; phone?: string; /** The job's lines have their state marks: the words start after that column too. */ marked?: boolean }) {
+export function CustomerAnswerRow({ orderId, phone }: { orderId: string; phone?: string }) {
   const { t } = useTranslation();
   const small = usePhone();
   const { run, busy } = useAction({ exclusive: true });
@@ -131,7 +131,7 @@ export function CustomerAnswerRow({ orderId, phone, marked }: { orderId: string;
   );
   const lead = (icon: ReactNode) =>
     small ? (
-      <span className="line-state-left" data-marked={marked || undefined}>
+      <span className="line-state-left">
         {icon}
       </span>
     ) : (

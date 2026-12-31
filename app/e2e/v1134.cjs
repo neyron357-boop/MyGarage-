@@ -85,13 +85,13 @@ async function launch() {
     });
     const item = (id) => page.evaluate(async (x) => (await (await import('/src/db/db.ts')).db.items.get(x)), id);
     await page.goto(BASE + `#/orders/${ids.job}`);
-    const rough = page.locator('.price-rough:visible');
+    // (v1.152: on the pill while it says nothing else, under the name beside «Ждём» / «Спросить»)
+    const rough = page.locator('[data-rough]:visible');
     check(await until(async () => (await rough.count()) === 1), 'a rough price on the pads alone', await rough.count());
     check(/^≈ \d+$/.test((await text(rough)).trim()), 'said as rough', await text(rough));
     const was = await item(ids.pads);
     check(!was.unitPriceFils && was.costPriceFils === undefined, 'nothing written on the line', was);
-    const row = page.locator('[data-autopilot]:visible');
-    check((await row.count()) === 1 && (await row.getAttribute('data-autopilot')) === 'wait', 'a job made by hand waits for its prices too', await text(row));
+    check((await page.locator('[data-autopilot]').count()) === 0, 'no step row over the lines (v1.152)');
     check((await page.locator('[data-to-client]:visible').count()) === 0, 'cannot go to the customer with a rough price');
     await wait(500);
     await shot('1-rough');
@@ -102,12 +102,14 @@ async function launch() {
       await updateItem(x.arm, { costPriceFils: 30000, supplierId: x.sup, unitPriceFils: 40500, costBy: { offer: 'x', fils: 30000, price: 40500, who: 'Test Parts' } });
       if (x.labour) await updateItem(x.labour, { unitPriceFils: 20000 });
     }, ids);
-    const list = page.locator('.list-row:visible', { has: row });
-    check(await until(async () => /≈ [\d,]+/.test(await text(list))), 'about what the quote will be', await text(list));
+    const list = page.locator('[data-job-sums]:visible, [data-job-total]:visible').first();
+    check(await until(async () => /≈ [\d,]+/.test(await text(list))), 'about what the quote will be — under the total (v1.152)', await text(list));
     await shot('2-about');
 
     // taken by a tap: the customer's price; what it costs the garage stays unknown
-    await press(rough);
+    await press(page.locator('.job-lines .list-row:visible', { has: rough }).locator('.price-add'));
+    const byHand = page.locator('[data-pill-price]:visible');
+    if (await until(async () => (await byHand.count()) > 0).catch(() => false)) await press(byHand);
     const take = page.locator('[data-rough-take]:visible');
     await take.waitFor();
     await wait(700);
@@ -118,9 +120,9 @@ async function launch() {
     check(await until(async () => (await item(ids.pads)).unitPriceFils > 0), 'taken — a price now');
     const now = await item(ids.pads);
     check(now.unitPriceFils % 500 === 0 && now.costPriceFils === undefined && !now.supplierId, 'no cost made up', now);
-    check(await until(async () => (await row.getAttribute('data-autopilot').catch(() => '')) === 'quote'), 'the quote is ready', await text(row));
+    check(await until(async () => (await page.locator('[data-to-client]:visible').count()) === 1), 'the quote is ready — «Клиенту · сумма»');
     check((await rough.count()) === 0, 'no rough price left');
-    check(/Без оплаты труда|No labour/.test(await text(list)), 'the quote says it has no labour', await text(list));
+    check((await page.locator('[data-labour-pin]:visible').count()) === 1, 'the quote has no labour — its place under the lines says so (v1.152)');
     await wait(800);
     await shot('4-ready');
     await press(page.locator('[data-to-client]:visible'));
