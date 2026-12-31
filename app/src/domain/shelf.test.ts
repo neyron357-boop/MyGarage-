@@ -57,6 +57,18 @@ describe('v1.79: what a product is, by its name', () => {
     expect(intervalOf('OIL SERVICE 5000 KM')).toBe('5k');
     expect(intervalOf('ENGINE OIL CHANGE')).toBeUndefined();
   });
+  it('v1.150: a fluid told by its kind, not by its thickness', () => {
+    for (const [text, grade] of [
+      ['7LTR ATF WS', 'ATF WS'], ['TOYOTA ATF WS 4L', 'ATF WS'], ['ATF SP-IV', 'ATF SP-IV'], ['SP4 5LTR', 'ATF SP-IV'], ['ATF SP-IV M', 'ATF SP-IV-M'], ['SP III 1L', 'ATF SP-III'],
+      ['DEXRON VI', 'DEXRON VI'], ['DEXRON-6 1L', 'DEXRON VI'], ['ATF D-III 1L', 'DEXRON III'], ['DEXRON IIIH', 'DEXRON III'], ['MERCON LV', 'MERCON LV'], ['ATF TYPE T-IV', 'ATF T-IV'],
+      ['BRAKE FLUID DOT4', 'DOT 4'], ['DOT 5.1', 'DOT 5.1'], ['4LTR CVT FLUID NS-3', 'CVT NS-3'], ['NISSAN MATIC S', 'ATF MATIC-S'], ['HONDA ATF DW-1', 'ATF DW-1'], ['COOLANT G12+ 1L', 'G12+'], ['80W-90', '80W-90'],
+    ]) expect(gradeOf(text), text).toBe(grade);
+    // a thickness is a thickness, whatever its class says; words of no grade
+    expect(gradeOf('0W-20 API SP 4L')).toBe('0W-20');
+    for (const text of ['ENGINE OIL API SP', 'ATF 4L', 'ATF CHANGE', 'GEAR OIL CHANGE', 'COOLANT GREEN 4L', 'CVT FLUID 4L', '']) expect(gradeOf(text), text).toBeUndefined();
+    expect(shelfShort(part('w', { name: 'TOYOTA ATF WS 4L', role: 'gearOil' }))).toBe('TOYOTA ATF WS');
+    expect(shelfShort(part('w', { name: 'TOYOTA ATF WS 4L', role: 'gearOil', brand: 'TOYOTA', grade: 'ATF WS' }))).toBe('TOYOTA ATF WS');
+  });
   it('a name as the shelf shows it, and in a few words', () => {
     expect(shelfName({ name: 'ULTRA 5W-30 4L', brand: 'SAMPLELUBE' })).toBe('SAMPLELUBE ULTRA 5W-30 4L');
     expect(shelfName({ name: 'SAMPLELUBE ULTRA 5W-30 4L', brand: 'SAMPLELUBE' })).toBe('SAMPLELUBE ULTRA 5W-30 4L');
@@ -153,6 +165,48 @@ describe('v1.79: which product and how much (planJob)', () => {
       { role: 'engineOil', id: 'ULTRA', qty: 4, by: 'app', out: '2026-12-14T09:00:00Z' },
       { role: 'oilFilter', id: 'SF-7741', qty: 1, by: 'app', out: '2026-12-14T09:00:00Z' },
     ]);
+  });
+});
+
+describe('v1.150: only the oil the line asks for', () => {
+  const hypoid = part('80W90', { name: 'SAMPLELUBE GEAR OIL 80W-90 4L', role: 'gearOil', brand: 'SAMPLELUBE', grade: '80W-90', packL: 4 });
+  const ws = part('WS', { name: 'SAMPLELUBE ATF WS 4L', role: 'gearOil', brand: 'SAMPLELUBE', packL: 4 });
+  const dex = part('DEX', { name: 'SAMPLELUBE ATF D-III 1L', role: 'gearOil', brand: 'SAMPLELUBE', packL: 1 });
+  const plain = part('PLAIN', { name: 'SAMPLELUBE ATF 1L', role: 'gearOil', packL: 1 });
+  const wants = line('GEAR OIL CHANGE', { detail: '7LTR ATF WS' });
+  const car = { vehicleId: 'v1', make: 'Toyota', model: 'Corolla' };
+  const gearPast = (id: string, extra: Partial<ShelfPast> = {}) => past(id, { role: 'gearOil', vehicleId: 'v1', words: 'GEAR OIL CHANGE', ...extra });
+  it('ATF WS and only a gear oil 80W-90 on the shelf — nothing offered, nothing off it at the invoice', () => {
+    const plan = planJob([wants], car, [hypoid], [gearPast('80W90')]);
+    expect(plan).toEqual([]);
+    expect(usesAtInvoice(plan, wants.id, '2026-12-31T09:00:00Z')).toEqual([]);
+    expect(planJob([wants], car, [hypoid, dex], [])).toEqual([]);
+  });
+  it('the very one — taken; one whose grade is not known — asked, not guessed', () => {
+    expect(planJob([wants], car, [hypoid, dex, ws], [])).toMatchObject([{ id: 'WS', from: 'only', qty: 7 }]);
+    const asked = planJob([wants], car, [hypoid, plain], []);
+    expect(asked).toMatchObject([{ from: 'none', qty: 7 }]);
+    expect(asked[0].id).toBeUndefined();
+    expect(usesAtInvoice(asked, wants.id, '2026-12-31T09:00:00Z')).toEqual([]);
+  });
+  it('a gear oil whose grade nobody said: this car or its model had it, else asked — not the only one, not the usual one', () => {
+    const bare = line('GEAR OIL CHANGE');
+    expect(planJob([bare], car, [hypoid], [])).toMatchObject([{ from: 'none' }]);
+    expect(planJob([bare], { vehicleId: 'v9', make: 'Kia', model: 'Rio' }, [hypoid], [gearPast('80W90')])).toMatchObject([{ from: 'none' }]);
+    expect(planJob([bare], car, [hypoid, ws], [gearPast('WS')])).toMatchObject([{ id: 'WS', from: 'car' }]);
+    // «ATF CHANGE» — never the gear oil, though this car had it once
+    expect(planJob([line('ATF CHANGE')], car, [hypoid, ws], [gearPast('80W90')])).toMatchObject([{ from: 'none' }]);
+  });
+  it('a use taken for a line of another grade teaches nothing', () => {
+    expect(planJob([line('GEAR OIL CHANGE')], car, [hypoid, ws], [gearPast('80W90', { words: 'GEAR OIL CHANGE / 7LTR ATF WS' })])).toMatchObject([{ from: 'none' }]);
+  });
+  it('an engine oil of another thickness is not it either; another role’s grade in the same line says nothing of this one', () => {
+    const thin = line('ENGINE OIL CHANGE WITHOUT FILTER', { detail: '4LTR 0W20' });
+    expect(planJob([thin], car, [ultra, classic], [])).toEqual([]);
+    const dot = part('DOT', { name: 'SAMPLELUBE DOT 4 1L', role: 'brakeFluid', packL: 1 });
+    const both = line('OIL CHANGE 5W30 WITHOUT FILTER & BRAKE FLUID');
+    expect(planJob([both], car, [ultra, classic, dot], []).map((u) => u.id)).toEqual(['ULTRA', 'DOT']);
+    expect(planJob([line('BRAKE FLUID DOT 5.1')], car, [dot], [])).toEqual([]);
   });
 });
 

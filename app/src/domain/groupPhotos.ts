@@ -1,6 +1,6 @@
 import { isLabourCharge } from './linePrices';
 import { normalizePlate, plateSearchKey } from './plates';
-import { gradeOf, intervalOf, lineRoles } from './shelf';
+import { intervalOf, lineRoles, viscosityOf } from './shelf';
 import { isWash } from './waAuto';
 import { kindOf, type WaMessage } from './whatsapp';
 import type { Emirate, OrderItem, Plate, Vehicle } from './types';
@@ -99,7 +99,7 @@ export function carsForPlate(plate: Plate, cars: Pick<Vehicle, 'id' | 'plate' | 
 
 /** «5W-30» → «5W30» (as the garage writes it); a transmission fluid's kind as printed («ATF DW-1», «CVT FLUID NS-3»). */
 export function gradeWords(r: Pick<OilRead, 'oil' | 'grade'>): string {
-  const g = gradeOf(r.grade);
+  const g = viscosityOf(r.grade);
   if (g) return g.replace('-', '');
   if (r.oil !== 'gear') return '';
   return r.grade
@@ -124,7 +124,7 @@ export function oilDetail(r: Pick<OilRead, 'oil' | 'grade' | 'litres'>): string 
 export function oilInterval(r: Pick<OilRead, 'base' | 'grade'>): 10 | 5 {
   if (r.base === 'full') return 10;
   if (r.base === 'mineral') return 5;
-  const g = /^(\d{1,2})W/.exec(gradeOf(r.grade) ?? '');
+  const g = /^(\d{1,2})W/.exec(viscosityOf(r.grade) ?? '');
   if (g) return Number(g[1]) <= 5 ? 10 : 5;
   return 10;
 }

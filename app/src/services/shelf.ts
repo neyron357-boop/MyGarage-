@@ -70,7 +70,8 @@ export function shelfPast(): Promise<ShelfPast[]> {
             ...(v ? { vehicleId: v.id } : {}),
             ...(v?.make ? { make: v.make } : {}),
             ...(v?.model ? { model: v.model } : {}),
-            words: [i.titleEn, i.titleRu].filter(Boolean).join(' / '),
+            // (its description too: the oil's grade stands there — v1.150)
+            words: [i.titleEn, i.titleRu, i.detail].filter(Boolean).join(' / '),
           });
     }
     return out;

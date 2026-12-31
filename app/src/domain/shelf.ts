@@ -55,10 +55,90 @@ export function roleOf(name: string): ShelfRole | undefined {
   return undefined;
 }
 
-/** An oil's grade as printed («5w30», «5W-30», «75W90») — «5W-30»; none — not said. */
-export function gradeOf(text?: string): string | undefined {
+/** An oil's thickness as printed («5w30», «5W-30», «75W90») — «5W-30»; none — not said. */
+export function viscosityOf(text?: string): string | undefined {
   const m = /\b(\d{1,2})\s*w\s*-?\s*(\d{2,3})\b/i.exec(text ?? '');
   return m ? `${Number(m[1])}W-${m[2]}` : undefined;
+}
+
+const ROMAN: Record<string, string> = { '2': 'II', '3': 'III', '4': 'IV', '6': 'VI' };
+const roman = (n: string) => ROMAN[n] ?? n.toUpperCase();
+
+/**
+ * v1.150: the kinds a fluid is told by, not by its thickness — a gearbox takes only its own: ATF WS is not DEXRON, and neither is a gear oil
+ * 80W-90. Each as printed on cans and in the garage's words («7LTR ATF WS», «SP4», «D-III», «NS3»), said one way.
+ */
+const FLUIDS: [RegExp, (m: RegExpExecArray) => string][] = [
+  [/\bDOT\s*-?\s*(5\.1|[345])(?!\d)/i, (m) => `DOT ${m[1]}`],
+  [/\bSP\s*-?\s*CVT\s*-?\s*1?\b/i, () => 'CVT SP-1'],
+  [/\bNS\s*-?\s*([123])\b/i, (m) => `CVT NS-${m[1]}`],
+  [/\bHCF\s*-?\s*2\b/i, () => 'CVT HCF-2'],
+  [/\bHMMF\b/i, () => 'CVT HMMF'],
+  [/\bCVTF?\b\s*(?:FLUID\s*)?(TC|FE|J1|J4)\b/i, (m) => `CVT ${m[1].toUpperCase()}`],
+  [/\bDEX(?:RON)?\s*-?\s*(VI|III|II|[236])(?:\s*-?\s*[EGH])?\b/i, (m) => `DEXRON ${roman(m[1])}`],
+  [/\bD\s*-\s*(VI|III|II|[236])\b/i, (m) => `DEXRON ${roman(m[1])}`],
+  [/\bATF\s*D\s*(VI|III|II|[236])\b/i, (m) => `DEXRON ${roman(m[1])}`],
+  [/\bMERCON\s*-?\s*(ULV|LV|SP|V)\b/i, (m) => `MERCON ${m[1].toUpperCase()}`],
+  [/\bSP\s*-?\s*(IV|III|II)\s*-?\s*(RR|M1|M)?\b/i, (m) => `ATF SP-${m[1].toUpperCase()}${m[2] ? `-${m[2].toUpperCase()}` : ''}`],
+  [/\bSP\s*-?\s*([234])\s*-?\s*(RR|M1|M)?\b/i, (m) => `ATF SP-${roman(m[1])}${m[2] ? `-${m[2].toUpperCase()}` : ''}`],
+  [/\bT\s*-?\s*IV\b|\b(?:ATF|TYPE)\s*T\s*-?\s*4\b/i, () => 'ATF T-IV'],
+  [/\bMATIC\s*-?\s*(?:FLUID\s*-?\s*)?([A-Z])\b/i, (m) => `ATF MATIC-${m[1].toUpperCase()}`],
+  [/\bDW\s*-?\s*1\b/i, () => 'ATF DW-1'],
+  [/\bZ\s*-?\s*1\b/i, () => 'ATF Z-1'],
+  [/\bLIFE\s*GUARD\s*(?:FLUID\s*)?-?\s*([5689])\b/i, (m) => `LIFEGUARD ${m[1]}`],
+  [/\b236[.,](\d{1,2})\b/, (m) => `MB 236.${m[1]}`],
+  [/\bJWS\s*-?\s*3309\b/i, () => 'JWS 3309'],
+  [/\bATF\s*\+\s*([34])\b(?!\s*L)/i, (m) => `ATF+${m[1]}`],
+  [/\bWS\b/i, () => 'ATF WS'],
+  [/\bATF\s*(ULV|LV|MV)\b/i, (m) => `ATF ${m[1].toUpperCase()}`],
+  [/\b(?:DSG|DCTF?)\b/i, () => 'DCT'],
+  [/\bG\s*-?\s*(11|12|13|40|48)(\+{1,2}|EVO)?(?![\d\w])/i, (m) => `G${m[1]}${(m[2] ?? '').toUpperCase()}`],
+];
+
+/** An oil's or a fluid's grade: its thickness («5W-30»), else its kind («ATF WS», «DEXRON VI», «DOT 4», «CVT NS-3»); none — not said. */
+export function gradeOf(text?: string): string | undefined {
+  const v = viscosityOf(text);
+  if (v || !text) return v;
+  for (const [re, say] of FLUIDS) {
+    const m = re.exec(text);
+    if (m) return say(m);
+  }
+  return undefined;
+}
+
+/** What goes into a gearbox, when its grade is not said: an ATF, a CVT's or a twin-clutch's fluid; none — words of neither. */
+function gearKind(text?: string): 'atf' | 'cvt' | 'dct' | 'gear' | undefined {
+  const t = `${gradeOf(text) ?? ''} ${text ?? ''}`;
+  if (/\bCVTF?\b/i.test(t)) return 'cvt';
+  if (/\bDSG\b|\bDCTF?\b/i.test(t)) return 'dct';
+  if (/\bATF\b|\bDEXRON|\bMERCON|\bLIFEGUARD|\bMB 236|\bJWS\b/i.test(t)) return 'atf';
+  return viscosityOf(text) || /\bGL\s*-?\s*[45]\b/i.test(t) ? 'gear' : undefined;
+}
+/** A grade of this role only: «OIL CHANGE 5W30 & BRAKE FLUID» says nothing of its brake fluid. */
+function gradeFor(role: ShelfRole, text?: string): string | undefined {
+  if (role === 'engineOil') return viscosityOf(text);
+  const thick = viscosityOf(text);
+  const fluid = gradeOf(text?.replace(/\b\d{1,2}\s*w\s*-?\s*\d{2,3}\b/gi, ' '));
+  if (role === 'brakeFluid') return fluid?.startsWith('DOT') ? fluid : undefined;
+  if (role === 'coolant') return /^G\d/.test(fluid ?? '') ? fluid : undefined;
+  if (fluid && !/^(DOT|G\d)/.test(fluid)) return fluid;
+  return thick && parseInt(thick, 10) >= 70 ? thick : undefined;
+}
+const productGrade = (p: Pick<StockPart, 'grade' | 'name' | 'role'>) => gradeFor(p.role!, p.grade) ?? gradeFor(p.role!, p.name);
+/** The grade a line says itself for a role: in its name, else in its description («7LTR ATF WS»). */
+export const lineGrade = (role: ShelfRole, line: Pick<OrderItem, 'titleEn' | 'titleRu' | 'detail'>): string | undefined => gradeFor(role, wordsOf(line)) ?? gradeFor(role, line.detail);
+
+/**
+ * v1.150 (the owner's shelf: for «7LTR ATF WS» it offered — and the invoice took — a gear oil 80W-90, the only one of its role): the products
+ * of a role that may go into this line. A grade said by the line — only the products of that very grade: one of another, or of none known, is
+ * not it. A gearbox fluid of a kind said without its grade («ATF CHANGE») — only of that kind.
+ */
+export function fitGrade(role: ShelfRole, line: Pick<OrderItem, 'titleEn' | 'titleRu' | 'detail'>, products: StockPart[]): StockPart[] {
+  if (!inLitres(role)) return products;
+  const want = lineGrade(role, line);
+  if (want) return products.filter((p) => productGrade(p) === want);
+  const kind = role === 'gearOil' ? gearKind(`${wordsOf(line)} ${line.detail ?? ''}`) : undefined;
+  return kind ? products.filter((p) => gearKind(`${p.grade ?? ''} ${p.name}`) === kind) : products;
 }
 
 /** Litres in one can as printed («4L», «5 LTR», «1 LITRE», «4X4 LITRES» — a case of four 4 L cans: 4); none — not said. */
@@ -274,16 +354,17 @@ export function pickProduct(
   products: StockPart[],
   past: ShelfPast[],
 ): { id?: string; from: ShelfFrom } {
-  let list = products.filter((p) => p.role === role && !p.goneAt);
+  // The line names the grade («ENGINE OIL 5W-30»), or its description does (v1.80: «4LTR 5W30» off the oil's photo): only those — none of
+  // that grade, none at all (v1.150).
+  const list = fitGrade(role, line, products.filter((p) => p.role === role && !p.goneAt));
   if (!list.length) return { from: 'none' };
-  // The line names the grade («ENGINE OIL 5W-30»), or its description does (v1.80: «4LTR 5W30» off the oil's photo): only those.
-  const grade = gradeOf(wordsOf(line)) ?? gradeOf(line.detail);
-  if (grade && inLitres(role)) {
-    const g = list.filter((p) => gradeOf(p.grade ?? p.name) === grade);
-    if (g.length) list = g;
-  }
-  const ids = new Set(list.map((p) => p.id));
-  const mine = past.filter((p) => p.role === role && ids.has(p.id)).sort(newest);
+  const byId = new Map(list.map((p) => [p.id, p]));
+  // (A use whose own line said another grade teaches nothing: it was the wrong oil — v1.150.)
+  const right = (p: ShelfPast) => {
+    const said = inLitres(role) ? gradeFor(role, p.words) : undefined;
+    return !said || productGrade(byId.get(p.id)!) === said;
+  };
+  const mine = past.filter((p) => p.role === role && byId.has(p.id) && right(p)).sort(newest);
   const car1 = car.vehicleId ? mine.find((p) => p.vehicleId === car.vehicleId) : undefined;
   if (car1) return { id: car1.id, from: 'car' };
   const model1 = car.make && car.model ? mine.find((p) => sameModel(p, car)) : undefined;
@@ -293,6 +374,8 @@ export function pickProduct(
     if (made.length === 1) return { id: made[0].id, from: 'fit' };
     return { from: 'none' };
   }
+  // A gearbox fluid whose grade nobody said: only what this car or its model had — the garage's usual one may be for another box (v1.150).
+  if (role === 'gearOil' && !lineGrade(role, line)) return { from: 'none' };
   // An oil: what went with the same interval («10K»), else the garage's usual for this role.
   const every = intervalOf(wordsOf(line));
   const byEvery = every ? mostOf(mine.filter((p) => intervalOf(p.words) === every)) : undefined;
@@ -338,6 +421,9 @@ export function planJob(lines: OrderItem[], car: ShelfCar, products: StockPart[]
         continue;
       }
       if (!roles.has(n.role)) continue;
+      // The line says its grade, and all the shelf has of the role is of others — it is not kept here, as a role with nothing (v1.150).
+      const ofRole = shelf.filter((p) => p.role === n.role);
+      if (inLitres(n.role) && lineGrade(n.role, i) && !fitGrade(n.role, i, ofRole).length && ofRole.every(productGrade)) continue;
       const pick = pickProduct(n.role, i, car, shelf, past);
       const product = pick.id ? shelf.find((p) => p.id === pick.id) : undefined;
       let qty = n.qty;
@@ -487,6 +573,8 @@ export function shelfShort(p: Pick<StockPart, 'name' | 'brand' | 'grade' | 'role
   if (inLitres(p.role)) {
     const grade = p.grade ?? gradeOf(name);
     const brand = p.brand ? lineName(p.brand) : undefined;
+    // (A fluid's kind stands in its name already — «TOYOTA ATF WS».)
+    if (!brand && !viscosityOf(name) && gradeOf(name)) return name.replace(/\b\d+(?:[.,]\d+)?\s*(L|LT|LTR|LTRS|LITRES?|LITERS?)\b/i, '').replace(/\s+/g, ' ').trim() || name;
     return [brand ?? name.replace(/\b\d{1,2}\s*W\s*-?\s*\d{2,3}\b/i, '').replace(/\b\d+(?:[.,]\d+)?\s*(L|LT|LTR|LTRS|LITRES?|LITERS?)\b/i, '').trim(), grade].filter(Boolean).join(' ') || name;
   }
   return [p.brand ? lineName(p.brand) : undefined, p.partNumber].filter(Boolean).join(' ') || name;
