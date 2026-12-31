@@ -1,5 +1,7 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { jobAmount } from '../features/board/jobFacts';
+import { jobDocs, quoteReminderOf } from '../features/job/jobDocs';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { markRemote } from '../db/syncHooks';
 import { liveLines } from '../domain/flow';
@@ -10,7 +12,7 @@ import { createCustomer, createVehicle } from './customers';
 import { setDiscount } from './discount';
 import { versionPdf } from './documents';
 import { addItem, quoteAgain, recordDecisions, sendVersion, withdrawItems } from './estimate';
-import { setUnconfirmed } from './flow';
+import { answerLines, removeLines, repriceLine, setUnconfirmed, takeBack } from './flow';
 import { quoteReminder, versionMessage } from './messages';
 import { createOrder, loadOrderBundle } from './orders';
 import { ensureSeed } from './seed';
@@ -129,7 +131,7 @@ describe('every quote shows the whole job (v1.51)', () => {
     // A draft added since is not told yet: not in it.
     const later = await addItem(j.o.id, { kind: 'part', block: 'A', titleEn: 'WIPER BLADES', qty: 1, unitPriceFils: 3000 });
     const { b, ctx: c } = await ctx(j.o.id);
-    const again = quoteAgain(old, b.items);
+    const again = quoteAgain(old, b.items, b);
     const ids = shownQuote(again).items.map((s) => s.itemId);
     expect(ids).toEqual(expect.arrayContaining([j.shock.id, j.axle.id, j.tyre.id, j.labour.id, j.recovery.id]));
     expect(ids).not.toContain(later.id);
@@ -137,7 +139,8 @@ describe('every quote shows the whole job (v1.51)', () => {
     expect(versionMessage(c, again)).toContain('Total: 2,890.00 AED');
     // A new quote is already whole: sent again, it is itself.
     const v3 = await sendVersion(j.o.id, { via: 'whatsapp' });
-    expect(quoteAgain(v3, (await loadOrderBundle(j.o.id))!.items)).toBe(v3);
+    const last = (await loadOrderBundle(j.o.id))!;
+    expect(quoteAgain(v3, last.items, last)).toBe(v3);
   });
 
   it('the PDF the customer gets: every line and the whole total — a new quote kept, an old one going again drawn anew', async () => {
@@ -158,4 +161,77 @@ describe('every quote shows the whole job (v1.51)', () => {
     expect(again).toMatch(/2,890\.00/);
     expect(await db.media.where('ownerId').equals(old.id).count()).toBe(0);
   }, 60_000);
+});
+
+/* v1.154.1: a line of it refused or gone since — the reminder asked for a «yes» to 2,415.00 of which 2,205.00 nobody asked any more. */
+describe('a quote going again after its lines changed', () => {
+  async function asked(discount?: number) {
+    const c = await createCustomer({ name: 'Omar Test', phone: '+971500000001', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual' });
+    const car = await createVehicle(c.id, { plate: { emirate: 'DXB', code: 'K', number: '44010' }, make: 'Toyota', model: 'Camry' });
+    const o = await createOrder({ customerId: c.id, vehicleId: car.id, complaint: '', arrivedNow: true });
+    const line = (titleEn: string, unitPriceFils: number) => addItem(o.id, { kind: 'labor', block: 'A', titleEn, qty: 1, unitPriceFils });
+    const pads = await line('BRAKE SERVICE', 20000);
+    const box = await line('GEARBOX REPAIR', 210000);
+    const oil = await line('OIL CHANGE', 10000);
+    if (discount) await setDiscount(o.id, { pctBp: discount });
+    const v = await sendVersion(o.id, { via: 'whatsapp' });
+    return { o, pads, box, oil, v };
+  }
+  const aed = (f: number) => `${(f / 100).toLocaleString('en-US', { minimumFractionDigits: 2 })} AED`;
+
+  it.each([
+    ['refused', (j: Awaited<ReturnType<typeof asked>>) => answerLines([j.box.id], 'decline')],
+    ['taken off the job', (j: Awaited<ReturnType<typeof asked>>) => removeLines([j.box.id])],
+    ['taken back', (j: Awaited<ReturnType<typeof asked>>) => takeBack([j.box.id], { cancel: true })],
+  ])('a line %s: the card, the words and the paper — one sum, without it; the quote sent is as it was', async (_name, change) => {
+    const j = await asked();
+    await change(j);
+    const b = (await loadOrderBundle(j.o.id))!;
+    const r = quoteReminderOf(b)!;
+    expect(jobAmount(b)).toBe(31500);
+    expect(r.text).toContain(`: ${aed(31500)}.`);
+    const estimate = jobDocs(b).estimate!;
+    expect(estimate).toMatchObject({ fresh: false, again: { number: 1 } });
+    const whole = await estimate.make();
+    expect(whole.text).toContain(`Total: ${aed(31500)}`);
+    expect(whole.text).not.toContain('GEARBOX');
+    for (const pdf of [r.pdf!, whole.pdf!]) {
+      const words = await pdfText((await pdf()).blob);
+      expect(words).toContain('315.00');
+      expect(words).not.toContain('GEARBOX');
+    }
+    // What went stays: the version, and its own paper opened from the history.
+    const { status, answeredAt, ...went } = (await db.versions.get(j.v.id))!;
+    expect({ ...went, status: 'sent' }).toEqual(j.v);
+    void status, answeredAt;
+    expect(await pdfText((await versionPdf(j.v.id)).blob)).toContain('GEARBOX');
+  }, 60_000);
+
+  it('agreed at another price in person, one still waiting — the total of the job as it is', async () => {
+    const j = await asked();
+    await answerLines([j.box.id], 'approve');
+    await repriceLine(j.box.id, 180000);
+    const b = (await loadOrderBundle(j.o.id))!;
+    expect(jobAmount(b)).toBe(180000 + 31500);
+    expect(quoteReminderOf(b)!.text).toContain(aed(211500));
+  });
+
+  it('every line refused: «Смета» of the chat is the quote he had, not an empty one; nothing changed — the kept paper itself', async () => {
+    const j = await asked();
+    const b = (await loadOrderBundle(j.o.id))!;
+    expect(quoteAgain(b.versions[0], b.items, b)).toBe(b.versions[0]);
+    await quoteReminderOf(b)!.pdf!();
+    expect(await db.media.where('ownerId').equals(j.v.id).count()).toBe(1);
+    await answerLines([j.pads.id, j.box.id, j.oil.id], 'decline');
+    const after = (await loadOrderBundle(j.o.id))!;
+    expect(quoteReminderOf(after)).toBeUndefined();
+    expect((await jobDocs(after).estimate!.make()).text).toContain('GEARBOX');
+  }, 60_000);
+
+  it('with its discount too: the words name the job’s own total', async () => {
+    const j = await asked(1000);
+    await answerLines([j.oil.id], 'decline');
+    const b = (await loadOrderBundle(j.o.id))!;
+    expect(quoteReminderOf(b)!.text).toContain(aed(jobAmount(b)));
+  });
 });

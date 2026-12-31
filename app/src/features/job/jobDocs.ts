@@ -8,7 +8,7 @@ import type { EstimateVersion } from '../../domain/types';
 import { invoicePdf, quotationPdf, versionPdf } from '../../services/documents';
 import { previewVersion, quoteAgain, sendVersion } from '../../services/estimate';
 import { phaseOf } from '../../services/flow';
-import { invoiceSend, quoteReminder, simpleMessage, versionMessage } from '../../services/messages';
+import { invoiceSend, quoteReminder, simpleMessage, versionMessage, type MsgContext } from '../../services/messages';
 import { bundleAmountDue, type OrderBundle } from '../../services/orders';
 import type { SendRequest } from '../../ui/SendDialog';
 
@@ -37,8 +37,8 @@ export function jobDocs(b: OrderBundle): JobDocs {
   const ctx = { customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name };
   const docLang = b.order.docLanguage;
   const oid = b.order.id;
-  // Sent again: a quote from before v1.51 with the whole job as told now (`quoteAgain`), its PDF the same (`versionPdf`).
-  const sent = (v: EstimateVersion, photos: string[]): SendRequest => ({ text: versionMessage(ctx, quoteAgain(v, b.items, b)), template: 'estimate', lang: v.language, orderId: oid, pdf: () => versionPdf(v.id), photos });
+  // Sent again: as the job is told now, its paper with the same sum (`againSend`).
+  const sent = (v: EstimateVersion, photos: string[]): SendRequest => ({ ...againSend(b, v, versionMessage), photos });
 
   let estimate: JobDocs['estimate'];
   // (v1.154.1: with a quote waiting too, once there is something new, priced — as «Отправить» of the job; the old one went with its old sum)
@@ -66,7 +66,7 @@ export function jobDocs(b: OrderBundle): JobDocs {
     };
   else {
     // (v1.118: not one taken back — a yes undone, its parts in the manager's draft again: the customer would get them with their prices)
-    // (one taken back in part goes as the job is agreed now, `quoteAgain` — while there is anything agreed)
+    // (one taken back in part goes as the job is told now, `quoteAgain` — while there is anything told)
     const some = toldNow(b.items).some((i) => i.kind !== 'discount');
     const told = b.versions.filter((x) => x.status !== 'withdrawn' && (some || !unsaidIn(x, b.order, b.items, b.events).size));
     const v = waiting.length ? told.filter((x) => waiting.some((i) => i.lastVersionId === x.id)).pop() : told[told.length - 1];
@@ -86,17 +86,22 @@ export function jobDocs(b: OrderBundle): JobDocs {
   return { estimate, qtyAsk: !!estimate?.fresh && live.some((i) => qtyShort(i)), invoice };
 }
 
-/** The quote's short reminder with its PDF (v0.99, audit С7) — the version he has not answered; none — nothing to remind of (`quoteToRemind`). */
-export function quoteReminderOf(b: OrderBundle): SendRequest | undefined {
-  const v = quoteToRemind(b.items, b.versions);
-  if (!v) return undefined;
+/** A quote going to the customer again: the words and the paper made of one thing — the job as he is told it now (`quoteAgain`). */
+function againSend(b: OrderBundle, v: EstimateVersion, words: (ctx: MsgContext, v: EstimateVersion) => string): SendRequest {
+  const again = quoteAgain(v, b.items, b);
   return {
-    text: quoteReminder({ customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name }, quoteAgain(v, b.items)),
+    text: words({ customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name }, again),
     template: 'estimate',
     lang: v.language,
     orderId: b.order.id,
-    pdf: () => versionPdf(v.id),
+    pdf: () => versionPdf(v.id, again === v ? undefined : again.whole),
   };
+}
+
+/** The quote's short reminder with its PDF (v0.99, audit С7) — the version he has not answered; none — nothing to remind of (`quoteToRemind`). */
+export function quoteReminderOf(b: OrderBundle): SendRequest | undefined {
+  const v = quoteToRemind(b.items, b.versions);
+  return v && againSend(b, v, quoteReminder);
 }
 
 /** Nothing left to pay, the car here: he is asked to come for it (v1.149, the customer's card). */

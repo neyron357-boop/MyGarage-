@@ -1,6 +1,6 @@
-import { discountLines, discountOn } from './discount';
-import { isAside, isToSend, liveLines } from './flow';
-import { byPosition, itemAmounts } from './items';
+import { discountGross, discountLines, discountOn, discountPrice, grossOf, splitDiscount } from './discount';
+import { isAside, isToSend, liveLines, newLines } from './flow';
+import { byPosition, itemAmounts, itemTitle } from './items';
 import { draftGroup } from './lineGroups';
 import type { EstimateVersion, Order, OrderEvent, OrderItem, WholeQuote } from './types';
 
@@ -50,6 +50,36 @@ export function toldNow(items: OrderItem[]): OrderItem[] {
   const told = liveLines(items).filter((i) => !isToSend(i));
   const off = discountLines(items).some((i) => isToSend(i) && i.discountPctBp && i.discountOf) ? discountOn(items, told).filter((i) => itemAmounts(i).gross !== 0) : [];
   return [...told, ...off].sort(byPosition);
+}
+
+/**
+ * The job as a quote that goes again (`v`) tells it now, its discount with it (v1.154.1). A discount counted anew when a line of the quote went
+ * (10 % of what is left — a draft nobody sends by itself) is the customer's too: with nothing new on the job — as it is, so the reminder names
+ * the job's own total; beside new lines — a percentage he was told, of the lines he was told. No line of it counts — nothing.
+ */
+export function saidNow(v: Pick<EstimateVersion, 'items' | 'fixedGross' | 'maxGross' | 'recommendedGross' | 'whole' | 'language'>, items: OrderItem[]): OrderItem[] {
+  const told = toldNow(items);
+  const lines = told.filter((i) => i.kind !== 'discount');
+  if (!lines.length) return [];
+  // (its own lines are written on it — `toldNow` has counted it of what is left; below — a discount of a job begun before v1.154.1)
+  if (told.length > lines.length) return told;
+  const off = liveLines(items).filter((i) => i.kind === 'discount' && isToSend(i));
+  if (!off.length) return told;
+  if (!newLines(items).length) return [...told, ...off].sort(byPosition);
+  const pct = off.find((i) => i.discountPctBp && shownQuote(v).items.some((s) => s.kind === 'discount' && s.title === itemTitle(i, v.language)));
+  if (!pct) return told;
+  const parts = splitDiscount(lines, discountGross({ pctBp: pct.discountPctBp! }, grossOf(lines)));
+  return [...told, ...parts.map((p, k) => ({ ...(off[k] ?? { ...pct, id: `${pct.id}:${k}` }), ...discountPrice(p) }))].sort(byPosition);
+}
+
+/**
+ * Whether two quotes tell the customer the same: the same lines at the same sums, the same discount and totals (their order, sections and
+ * words aside) — then the one that went goes again as it went, with its own paper.
+ */
+export function sameQuote(a: WholeQuote, b: WholeQuote): boolean {
+  const sums = (q: WholeQuote) => new Map(q.items.flatMap((i) => (i.kind === 'discount' ? [] : [[i.itemId, i.gross] as const])));
+  const [x, y] = [sums(a), sums(b)];
+  return x.size === y.size && [...x].every(([id, gross]) => y.get(id) === gross) && a.fixedGross === b.fixedGross && a.maxGross === b.maxGross && a.recommendedGross === b.recommendedGross;
 }
 
 /**

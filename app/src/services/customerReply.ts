@@ -5,11 +5,11 @@ import { kindOf, type WaMessage } from '../domain/whatsapp';
 import { aiCustomerAnswer, aiOn, aiVoiceText } from './ai';
 import { aiTrust } from './aiTrust';
 import { dubaiTime, nowIso } from '../domain/dates';
-import { byPosition, isAwaitingClient, itemAmounts, itemTitle } from '../domain/items';
+import { byPosition, isAwaitingClient, itemAmounts, itemTitle, summarize } from '../domain/items';
 import { isLabourCharge } from '../domain/linePrices';
 import { liveOptions, optionGross } from '../domain/quoteOptions';
 import type { Customer, Lang, Order, OrderItem, QuoteOption } from '../domain/types';
-import { shownQuote } from '../domain/wholeQuote';
+import { saidNow, shownQuote } from '../domain/wholeQuote';
 import { waDigits } from '../domain/whatsapp';
 import { recordDecisions } from './estimate';
 import { AppError } from './errors';
@@ -137,7 +137,8 @@ async function askedAt(order: Order, t: number, msgId: string): Promise<Asked | 
   const groups = w.groups.length && Date.parse(order.groupsSent!.at) < t ? w.groups : [];
   const told = w.versions.filter((v) => Date.parse(v.sentAt) < t).sort((a, b) => a.sentAt.localeCompare(b.sentAt));
   if (lines.length || options.length || groups.length) {
-    const sums = [lines.reduce((n, i) => n + itemAmounts(i).gross, 0), ...told.map((v) => shownQuote(v).fixedGross)];
+    // (the last — as he is told it now: a line refused or taken off since, the reminder names what is left, v1.154.1)
+    const sums = [lines.reduce((n, i) => n + itemAmounts(i).gross, 0), ...told.map((v) => shownQuote(v).fixedGross), ...told.slice(-1).map((v) => summarize(saidNow(v, w.items)).fixedGross)];
     return { order, items: w.items, lines, options, groups, open: order.answerSeen !== msgId, sums: sums.filter((x) => x > 0) };
   }
   // Answered since he wrote — by these words, or by hand: they may have been about it, so they are not the other car's for sure.

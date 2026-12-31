@@ -3,16 +3,17 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { dubaiDate } from '../domain/dates';
 import { itemAmounts } from '../domain/items';
-import { carCame, copyableLines, earlierVisits, lineCopy, visitsBefore } from '../domain/jobCopy';
+import { carCame, copiesAfter, copyableLines, earlierVisits, lineCopy, visitsBefore } from '../domain/jobCopy';
 import { invoiceDayFor } from '../domain/jobDay';
 import type { OrderItem } from '../domain/types';
 import { setDiscount } from './discount';
 import { addItem } from './estimate';
-import { amendInvoice, approveAll, dropLine, removeLines } from './flow';
+import { amendInvoice, approveAll, dropLine, handOver, removeLines } from './flow';
 import { activeInvoice } from '../domain/invoice';
 import { duplicateJob, undoDuplicate } from './jobCopy';
 import { addPayment, quickInvoice } from './money';
-import { checkIn, loadOrderBundle } from './orders';
+import { checkIn, deleteJob, loadOrderBundle, restoreJob } from './orders';
+import { loadCustomerCard } from './customerCard';
 import { ensureSeed } from './seed';
 
 /*
@@ -189,5 +190,65 @@ describe('the car’s visits before this one (v1.148)', () => {
     expect(visitsBefore([gone, now], now)).toBe(1);
     // cancelled or only booked — still none
     expect([carCame({ ...gone, stage: 'cancelled' }), carCame({ ...gone, stage: 'booked' })]).toEqual([false, false]);
+  });
+});
+
+describe('a job deleted out of a chain of copies (v1.154.1)', () => {
+  it('its copies are of the job it was made from; the first of them, a job that is no copy and the others — as they were', () => {
+    const a = { id: 'a' };
+    const b = { id: 'b', copyOf: { id: 'a', number: 1, itemIds: ['x'] } };
+    const c = { id: 'c', copyOf: { id: 'b', number: 2, itemIds: ['y'] } };
+    const d = { id: 'd', copyOf: { id: 'a', number: 1 } };
+    expect(copiesAfter(b, [a, b, c, d])).toEqual([{ id: 'c', copyOf: { id: 'a', number: 1 }, was: c.copyOf }]);
+    expect(copiesAfter(a, [a, b, c, d])).toEqual([]);
+    expect(copiesAfter(c, [a, b, c, d])).toEqual([]);
+  });
+
+  /** A paid and handed over; B its copy; C a copy of B, invoiced and paid too. */
+  const chain = async () => {
+    const pay = async (id: string) => {
+      await approveAll(id);
+      const inv = await quickInvoice(id);
+      await addPayment(id, { kind: 'payment', method: 'cash', amountFils: inv.totalFils });
+    };
+    const a = await job();
+    await addItem(a.id, { kind: 'labor', block: 'A', titleEn: 'BRAKE SERVICE', unitPriceFils: 20000 });
+    const b = await duplicateJob(a.id);
+    const c = await duplicateJob(b.id);
+    await pay(a.id);
+    await handOver(a.id);
+    await pay(c.id);
+    return { a, b, c };
+  };
+  const visits = async (id: string) => {
+    const o = (await db.orders.get(id))!;
+    return visitsBefore(await db.orders.where('vehicleId').equals(o.vehicleId).toArray(), o);
+  };
+  const step = async (id: string) => (await loadCustomerCard((await db.orders.get(id))!.customerId))!.now.find((x) => x.b.order.id === id)?.step;
+
+  it('the middle one deleted: still one visit, he is not called for a car that left; «Отменить» — as before', async () => {
+    const { a, b, c } = await chain();
+    const before = await db.orders.get(c.id);
+    expect([await visits(c.id), await step(c.id)]).toEqual([0, 'handOver']);
+    const gone = await deleteJob(b.id);
+    expect((await db.orders.get(c.id))!.copyOf).toEqual({ id: a.id, number: a.number });
+    expect([await visits(c.id), await step(c.id), (await loadOrderBundle(c.id))!.carLeft]).toEqual([0, 'handOver', true]);
+    await restoreJob(gone);
+    expect((await db.orders.get(c.id))!.copyOf).toEqual(before!.copyOf);
+    expect((await db.orders.get(b.id))!.copyOf).toEqual(b.copyOf);
+    expect([await visits(c.id), await step(c.id)]).toEqual([0, 'handOver']);
+  });
+
+  it('two of a longer chain deleted one after the other, both brought back: one visit all along', async () => {
+    const { a, b, c } = await chain();
+    const d = await duplicateJob(c.id);
+    const goneB = await deleteJob(b.id);
+    const goneC = await deleteJob(c.id, { withRecords: true });
+    expect((await db.orders.get(d.id))!.copyOf?.id).toBe(a.id);
+    expect(await visits(d.id)).toBe(0);
+    await restoreJob(goneB);
+    await restoreJob(goneC);
+    expect((await db.orders.get(d.id))!.copyOf?.id).toBe(c.id);
+    expect([await visits(d.id), await visits(c.id), await visits(b.id)]).toEqual([0, 0, 0]);
   });
 });

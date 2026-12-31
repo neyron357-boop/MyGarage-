@@ -296,7 +296,7 @@ function QuotationDocument({ fam, settings, customer, vehicle, number, date, val
 /** Quotation of a sent estimate version (detailed path): its frozen lines and prices. */
 /**
  * A quote as it went: the whole job when it went (v1.51 — every line that counts and the total of them all, `shownQuote`), or
- * `again` (a quote sent before v1.51 going again with the job as the customer has been told it now — services/estimate `quoteAgain`).
+ * `again` (one going again with the job as the customer is told it now — services/estimate `quoteAgain`, `redrawnQuote`).
  */
 export async function renderVersion(versionId: string, again?: WholeQuote): Promise<Blob> {
   const v = await db.versions.get(versionId);

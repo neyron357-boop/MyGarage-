@@ -9,7 +9,7 @@ import { orderDue } from '../domain/debts';
 import { activeInvoice, reissueDue } from '../domain/invoice';
 import { byPosition } from '../domain/items';
 import { flagged } from '../domain/lineGroups';
-import { leftWithOriginal } from '../domain/jobCopy';
+import { copiesAfter, leftWithOriginal } from '../domain/jobCopy';
 import { keepParts } from '../domain/keepSame';
 import { lockedMonthOf } from '../domain/monthLock';
 import { checkTransition, isBackward, type StageContext } from '../domain/stages';
@@ -750,6 +750,8 @@ export interface DeletedJob {
   messages: MessageLog[];
   incidents: Incident[];
   notes?: JobNote[];
+  /** v1.154.1: its copies, now of the job it was itself made from (domain/jobCopy.ts `copiesAfter`) — what they said before. */
+  copies?: { id: string; copyOf: NonNullable<Order['copyOf']>; was: NonNullable<Order['copyOf']> }[];
   /** Money-book entries that were for this job: they stay in the book, only unlinked from it. */
   expenseIds: string[];
   incomeIds: string[];
@@ -888,8 +890,10 @@ export async function deleteJob(orderId: string, opts: { withRecords?: boolean }
     await db.incidents.bulkDelete(incidents.map((i) => i.id));
     await db.notes.bulkDelete(notes.map((n) => n.id));
     await purgeJournal(events.map((e) => e.id));
+    const copies = order.copyOf ? copiesAfter(order, await db.orders.filter((o) => o.copyOf?.id === orderId).toArray()) : [];
+    for (const c of copies) await db.orders.update(c.id, { copyOf: c.copyOf });
     await db.orders.delete(orderId);
-    return { order, events, items, inspections, marks, media, blobs, messages, incidents, notes, expenseIds: expenses.map((e) => e.id), incomeIds: incomes.map((i) => i.id), records };
+    return { order, events, items, inspections, marks, media, blobs, messages, incidents, notes, copies, expenseIds: expenses.map((e) => e.id), incomeIds: incomes.map((i) => i.id), records };
   });
 }
 
@@ -933,6 +937,8 @@ export async function restoreJob(d: DeletedJob): Promise<void> {
       for (const id of r.warrantyClaimIds) await db.claims.update(id, { warrantyOrderId: d.order.id });
     }
     await db.orders.put(d.order);
+    // (one linked on since — its own next job deleted too — keeps what it says now: the visit is the same)
+    for (const c of d.copies ?? []) if ((await db.orders.get(c.id))?.copyOf?.id === c.copyOf.id) await db.orders.update(c.id, { copyOf: c.was });
     await db.events.bulkPut(d.events);
     await db.items.bulkPut(d.items);
     await db.inspections.bulkPut(d.inspections);

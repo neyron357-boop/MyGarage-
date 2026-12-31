@@ -308,6 +308,12 @@ export const monthKeys = (months: Pick<DebtMonth, 'month' | 'jobs' | 'history'>[
 /** What the months picked owe together. */
 export const monthsDue = (months: Pick<DebtMonth, 'month' | 'dueFils'>[], picked: readonly string[]): number => months.reduce((a, m) => a + (picked.includes(m.month) ? m.dueFils : 0), 0);
 
+/**
+ * The sum of «Приход» once something else is picked in it — a job, a month, another customer (v1.154.1): one a person put (typed, read off a
+ * paper) stays, whatever it is equal to; the app's own offer goes with what is picked — `offer`, what that owes (none — empty).
+ */
+export const sumAfterPick = (sum: { fils?: number; byHand: boolean }, offer: number | undefined): number | undefined => (sum.byHand ? sum.fils : offer || undefined);
+
 /** A customer's month as its papers say (v0.62): what its invoices came to, what is still owed of it, how many. */
 export interface MonthTotal {
   /** YYYY-MM */

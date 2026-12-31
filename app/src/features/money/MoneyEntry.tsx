@@ -27,7 +27,7 @@ import { notifications } from '@mantine/notifications';
 import { db } from '../../db/db';
 import { dubaiDate, formatDate, monthLong } from '../../domain/dates';
 import { DEBTS_CODE } from '../../domain/debtPay';
-import { byMonths, debtQueue, historyKey, monthKeys, spread, type DebtJob, type DebtMonth, type HistoryDue } from '../../domain/debts';
+import { byMonths, debtQueue, historyKey, monthKeys, spread, sumAfterPick, type DebtJob, type DebtMonth, type HistoryDue } from '../../domain/debts';
 import { PART_WAYS, partRows, partsOf, partsRest, VAT_IN_CATEGORIES, vatInside } from '../../domain/expenseParts';
 import { cashLeft } from '../../domain/cash';
 import { guessCat, OTHER_CODE, saysSomething, expenseCatName } from '../../domain/expenseCats';
@@ -460,13 +460,13 @@ export interface DebtPick {
  *
  * v0.62: debts of two months or more (or invoices from before the app) — by month, each month a card with its jobs under
  * it: a tap on months picks them (they are paid first, the oldest of them first) and offers what they owe as the sum
- * (`onAmount`, while the sum is what the months picked before owed — a sum typed over it stays).
+ * (`onAmount` — the sheet's to take or not: a sum typed stays, whatever it is equal to — v1.154.1).
  *
  * v0.63 (the user: «возможность оплаты конкретного инвойса в конкретном месяце»): under each month — its invoices (the
  * jobs and those from before the app), each picked on its own; a month's card picks all of them (a part picked — «2 из
  * 5»); a long month (more than four) opens with ⌄. What is picked is paid first and its sum offered (`keys`).
  */
-function DebtorField({ value, onChange, amountFils, onAmount }: { value: DebtPick; onChange: (v: DebtPick) => void; amountFils: number; onAmount?: (fils: number | undefined) => void }) {
+function DebtorField({ value, onChange, amountFils, onAmount }: { value: DebtPick; onChange: (v: DebtPick) => void; amountFils: number; /** What is picked owes this: the sum, unless a person put his own (v1.154.1, `ownSum` of the sheet). */ onAmount: (fils: number | undefined) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const debtors = useLiveQuery(loadDebtors, []);
@@ -495,7 +495,9 @@ function DebtorField({ value, onChange, amountFils, onAmount }: { value: DebtPic
               const debtor = f.job ? owes(f.job.customerId) : (owes(f.car.car.customerId) ?? owes());
               const customerId = debtor?.customer.id ?? (f.job?.customerId || f.car.car.customerId);
               const jobs = debtor?.cars.find((c) => c.vehicle.id === f.car.id)?.jobs;
-              onChange({ customerId, orderId: (jobs?.find((j) => j.order.id === f.job?.id) ?? jobs?.[0])?.order.id });
+              const job = jobs?.find((j) => j.order.id === f.job?.id) ?? jobs?.[0];
+              onChange({ customerId, orderId: job?.order.id });
+              onAmount(job?.dueFils);
             }}
           />
         )}
@@ -517,9 +519,8 @@ function DebtorField({ value, onChange, amountFils, onAmount }: { value: DebtPic
     const plan = spread(amountFils, queue, chosen);
     const got = new Map(plan.parts.map((p) => [p.key, p.amountFils]));
     const c = debtor?.customer ?? picked ?? undefined;
-    // The sum follows what is picked while it is what was picked before (a sum typed over it stays).
     const pick = (next: string[]) => {
-      if (!amountFils || amountFils === sumOf(chosen)) onAmount?.(sumOf(next) || undefined);
+      onAmount(sumOf(next) || undefined);
       onChange({ customerId: value.customerId, keys: next.length ? next : undefined });
     };
     const toggle = (key: string) => pick(chosen.includes(key) ? chosen.filter((k) => k !== key) : [...chosen, key]);
@@ -770,18 +771,19 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const [asJob, setAsJob] = useState(true);
   const debtors = useLiveQuery(() => (opened && kind === 'in' ? loadDebtors() : undefined), [opened, kind]);
   // v1.154.1: the sum is a person's (typed, read off a receipt) or the app's own offer of what is due. The offer is of what is picked: with
-  // it come its months, another car or customer — another offer; a sum of a person's stays whatever is picked.
+  // it come its months, another car or customer — another offer; a sum of a person's stays whatever is picked (`sumAfterPick`).
   const ownSum = useRef(false);
-  const offer = (fils: number | undefined) => {
-    ownSum.current = false;
-    setAmount(fils);
-  };
-  const dropOffer = () => {
-    if (!ownSum.current) setAmount(undefined);
-  };
+  const offer = (fils: number | undefined) => setAmount((was) => sumAfterPick({ fils: was, byHand: ownSum.current }, fils));
   const payDebt = (p: Extract<PaysWhat, { kind: 'debt' }>) => {
     setDebt({ customerId: p.customerId, orderId: p.orderId, ...(ownSum.current ? {} : { months: p.months }) });
-    if (!ownSum.current) offer(p.dueFils);
+    offer(p.dueFils);
+  };
+  // The switch of a job in the garage: on — its payment, the sum its own again (debts may have been picked meanwhile).
+  const payJob = (p: Extract<PaysWhat, { kind: 'job' }>, on: boolean) => {
+    setAsJob(on);
+    if (!on) return;
+    setDebt({});
+    offer(p.dueFils);
   };
   // Money comes in by a way it can be counted: "on credit" is only a way to spend.
   const setKind = (k: 'in' | 'out') => {
@@ -845,7 +847,12 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
       if (p.kind === 'debt') {
         setIncomeCat('debt');
         payDebt(p);
-      } else if (!ownSum.current) offer(p.dueFils);
+      } else {
+        // (not a debt picked before: the sum is this job's)
+        setIncomeCat((c) => (c === 'debt' ? 'service' : c));
+        setDebt({});
+        offer(p.dueFils);
+      }
     });
     return () => {
       alive = false;
@@ -1189,8 +1196,10 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
                 setIncomeCat(c);
                 // «Оплата долга» picked by hand (Д1): the customer already picked goes with it — not to be found again.
                 if (c !== 'debt' || debt.customerId) return;
-                if (pays?.kind === 'debt') payDebt(pays);
-                else if (link.customerId) setDebt({ customerId: link.customerId });
+                if (pays?.kind === 'debt') return payDebt(pays);
+                if (link.customerId) setDebt({ customerId: link.customerId });
+                // (what the job in the garage owes was offered for it, not for the debts picked now)
+                if (pays) offer(undefined);
               }}
               debt
             />
@@ -1238,7 +1247,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
                 {t('debt.who')}
               </Text>
             </Group>
-            <DebtorField value={debt} onChange={(v) => (v.customerId !== debt.customerId && dropOffer(), setDebt(v))} amountFils={amount ?? 0} onAmount={offer} />
+            <DebtorField value={debt} onChange={(v) => (v.customerId !== debt.customerId && offer(undefined), setDebt(v))} amountFils={amount ?? 0} onAmount={offer} />
           </div>
         ) : (
           <div>
@@ -1248,13 +1257,13 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
                 {t('ledger.forWhat')}
               </Text>
             </Group>
-            <LinkPicker value={link} onChange={(v) => ((v.orderId !== link.orderId || v.customerId !== link.customerId) && dropOffer(), setLink(v))} />
+            <LinkPicker value={link} onChange={(v) => ((v.orderId !== link.orderId || v.customerId !== link.customerId) && offer(undefined), setLink(v))} />
             {kind === 'in' && pays?.kind === 'job' && (
               <Group justify="space-between" wrap="nowrap" gap="sm" mt={10} data-entry-pays-job>
                 <Text size="sm" fw={600} c={asJob ? 'green.7' : 'dimmed'}>
                   {t('ledger.paysJob', { n: pays.number, sum: formatAed(pays.dueFils) })}
                 </Text>
-                <Switch checked={asJob} onChange={(e) => setAsJob(e.currentTarget.checked)} aria-label={t('ledger.paysJobSwitch')} />
+                <Switch checked={asJob} onChange={(e) => payJob(pays, e.currentTarget.checked)} aria-label={t('ledger.paysJobSwitch')} />
               </Group>
             )}
           </div>

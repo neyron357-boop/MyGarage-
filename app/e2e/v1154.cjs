@@ -486,6 +486,7 @@ async function newMonth(browser, S) {
 
     // Closed before: the row opens at the month going now; December itself takes no job, and its button looks so.
     const looks = () => add.evaluate((e) => getComputedStyle(e).color);
+    await wait(400); // (open again: the button's colour is on its way back)
     const alive = await looks();
     await page.evaluate(async (id) => (await import('/src/services/monthLock.ts')).setMonthLocked(id, '2026-12', true), firm);
     await page.evaluate(() => { location.hash = '#/money?tab=debts'; });

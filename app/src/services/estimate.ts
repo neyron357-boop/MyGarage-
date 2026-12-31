@@ -30,7 +30,7 @@ import type {
   VersionKind,
   WholeQuote,
 } from '../domain/types';
-import { toldLines, toldNow, neverSent, unsaidIn, wholeLines } from '../domain/wholeQuote';
+import { neverSent, saidNow, sameQuote, shownQuote, toldLines, toldNow, unsaidIn, wholeLines } from '../domain/wholeQuote';
 import type { LinePrice } from '../domain/vat';
 import { DISCOUNT_TABLES, fitDiscount, syncDiscount, tellDiscount } from './discount';
 import { oneAtATime } from './serial';
@@ -368,14 +368,28 @@ export function wholeQuote(lines: OrderItem[], lang: 'ru' | 'en', sections: Retu
 }
 
 /**
- * A quote as it goes again (the reminder, «Смета» from a chat — v1.51): one sent before v1.51 with only its own lines carries the
- * whole job as the customer has been told it now (`toldLines`); the others — as they are. A yes said in the app of which something was taken
- * back (v1.118, `unsaidIn` — by the job's journal) — as told now too: what is in the draft again does not go.
+ * A quote as it goes again (the reminder, «Смета» from a chat): what the customer is asked now, not what stood in it when it went (v1.154.1 —
+ * a line refused, taken off the job, taken back or agreed at another price since: the reminder asked for a «yes» to a sum nobody asks any more).
+ * The same as it went — the quote itself, else with the whole job as he has been told it now (`saidNow`): one of before v1.51, that held only
+ * its own lines, too. Nothing of it counts any more — as it went (the record of a yes taken back, `unsaidIn`, — not: that is in the draft
+ * again). The version is never written over: its paper goes made anew (`versionPdf(id, again.whole)`), the one kept is what went.
  */
-export function quoteAgain(v: EstimateVersion, items: OrderItem[], job?: { order: Order; events: OrderEvent[] }): EstimateVersion {
-  if (job && unsaidIn(v, job.order, items, job.events).size) return { ...v, whole: wholeQuote(toldNow(items), v.language, sectionsOf(job.order, items)) };
+export function quoteAgain(v: EstimateVersion, items: OrderItem[], job: { order: Order; events: OrderEvent[] }): EstimateVersion {
+  const lines = saidNow(v, items);
+  if (!lines.length && !unsaidIn(v, job.order, items, job.events).size) return v;
+  const now = wholeQuote(lines, v.language, sectionsOf(job.order, items));
+  return sameQuote(shownQuote(v), now) ? v : { ...v, whole: now };
+}
+
+/**
+ * What a quote's paper opened by itself (the history) prints in place of what is kept: one sent before v1.51 with only its own lines — the
+ * whole job as told now (`toldLines`); the record of a yes said in the app of which something was taken back (v1.118) — without it. Undefined —
+ * as it went.
+ */
+export function redrawnQuote(v: EstimateVersion, items: OrderItem[], job?: { order: Order; events: OrderEvent[] }): WholeQuote | undefined {
+  if (job && unsaidIn(v, job.order, items, job.events).size) return wholeQuote(toldNow(items), v.language, sectionsOf(job.order, items));
   const told = toldLines(v, items);
-  return told ? { ...v, whole: wholeQuote(told, v.language) } : v;
+  return told && wholeQuote(told, v.language);
 }
 
 export interface SendOptions {

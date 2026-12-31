@@ -114,6 +114,17 @@ export function firstOf(order: Pick<Order, 'id' | 'copyOf'>, orders: ReadonlyMap
   return o.id;
 }
 
+/**
+ * A job deleted (`gone`) out of a chain of copies (v1.154.1: A → B → C without B were two visits, and the car gone with A was asked to be
+ * picked up): its copies are of the job it was made from itself. The first of them deleted — nothing: its copies still name it, all the same
+ * one. Not its lines (`itemIds`) — those were the deleted job's. `were` — as they said before, for «Отменить».
+ */
+export function copiesAfter<O extends Pick<Order, 'id' | 'copyOf'>>(gone: Pick<Order, 'id' | 'copyOf'>, orders: readonly O[]): { id: string; copyOf: NonNullable<Order['copyOf']>; was: NonNullable<Order['copyOf']> }[] {
+  const from = gone.copyOf;
+  if (!from) return [];
+  return orders.flatMap((o) => (o.id !== gone.id && o.copyOf?.id === gone.id ? [{ id: o.id, copyOf: { id: from.id, number: from.number }, was: o.copyOf }] : []));
+}
+
 type VisitOf = Pick<Order, 'id' | 'copyOf' | 'stage' | 'arrivedAt' | 'createdAt'> & Partial<Pick<Order, 'boardTab'>>;
 
 /**

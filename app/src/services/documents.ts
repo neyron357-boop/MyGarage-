@@ -7,10 +7,10 @@ import type { DebtReceiptView } from '../pdf/documents';
 import { formatPlate } from '../domain/plates';
 import { documentName, keptPdfHolds } from '../domain/invoicePage';
 import { groupsOf } from '../domain/lineGroups';
-import type { EstimateVersion, Invoice, Media, MediaOwner, Vehicle } from '../domain/types';
+import type { EstimateVersion, Invoice, Media, MediaOwner, Vehicle, WholeQuote } from '../domain/types';
 import { AppError } from './errors';
 import { downloadBlob } from './backup';
-import { quoteAgain } from './estimate';
+import { redrawnQuote } from './estimate';
 import { addMedia, mediaBlob } from './media';
 import { paperKindOf, paperPdfPages, scanChoice, type PaperKind } from './paperScan';
 import { proofsOf } from './proofs';
@@ -85,17 +85,17 @@ const jobOf = async (v: EstimateVersion) => {
   return { order, items, events };
 };
 
-export async function versionPdf(versionId: string): Promise<PdfFile> {
+/** A quote's PDF. `again` — the lines it goes again with (services/estimate.ts `quoteAgain`): the message and its paper name one sum. */
+export async function versionPdf(versionId: string, again?: WholeQuote): Promise<PdfFile> {
   const v = await db.versions.get(versionId);
   if (!v) throw new AppError('err.notFound');
   const order = await db.orders.get(v.orderId);
   const filename = documentFileName(!isFirstQuote(v) ? `Quotation v${v.number}` : 'Quotation', await carOf(order?.id));
-  // A quote sent before v1.51 held only its own lines: going again, it is the whole job as the customer has been told it now —
-  // drawn each time, not kept (the one kept is what went then).
-  // The record of a yes of which something was taken back (v1.118) — as told now too.
-  const job = await jobOf(v);
-  const again = quoteAgain(v, job.items, job.order && { order: job.order, events: job.events });
-  if (again !== v) return { blob: await (await pdf()).renderVersion(versionId, again.whole), filename };
+  // Drawn each time, not kept — the one kept is what went then: a quote going again as the job is told now; one from before v1.51, that held
+  // only its own lines; the record of a yes of which something was taken back (v1.118).
+  const job = again ? undefined : await jobOf(v);
+  const redrawn = again ?? redrawnQuote(v, job!.items, job!.order && { order: job!.order, events: job!.events });
+  if (redrawn) return { blob: await (await pdf()).renderVersion(versionId, redrawn), filename };
   // Paid before the invoice (v1.58.4): the quote shows the advance and what is left — drawn as it is now, not the one kept.
   const [payments, invoices] = await Promise.all([db.payments.where('orderId').equals(v.orderId).toArray(), db.invoices.where('orderId').equals(v.orderId).toArray()]);
   if (!activeInvoice(invoices) && paidNet(payments) > 0) return { blob: await (await pdf()).renderVersion(versionId), filename };

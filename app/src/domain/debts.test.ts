@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allocate, byMonths, creditLeft, creditMonths, debtMonths, debtQueue, debtSplit, groupCredits, groupDebts, historyDues, historyKey, isCustomerDebt, monthKeys, monthsDue, monthTerm, monthTotals, orderDue, spread, type DebtJob } from './debts';
+import { allocate, byMonths, creditLeft, creditMonths, debtMonths, debtQueue, debtSplit, groupCredits, groupDebts, historyDues, historyKey, isCustomerDebt, monthKeys, monthsDue, monthTerm, monthTotals, orderDue, spread, sumAfterPick, type DebtJob } from './debts';
 import type { Customer, HistoryInvoice, Income, Invoice, Order, OrderItem, Payment, Vehicle } from './types';
 
 const customer = (id: string, name: string) => ({ id, name, type: 'individual' }) as Customer;
@@ -280,5 +280,15 @@ describe('what is overdue and what is not yet (v1.154, №27: «Просроче
     expect(monthTerm(two, '2026-12', '2026-12-14')).toEqual({ due: '2026-12-10', lateDays: 4, late: false });
     const d = groupDebts([job(7, person, v, 10_00, '2026-08-02T08:00:00Z')])[0];
     expect(monthTerm(d, '2026-08', '2026-12-31')).toEqual({ lateDays: 0, late: false });
+  });
+});
+
+describe('the sum of «Приход» after a pick (v1.154.1)', () => {
+  it('a person’s own stays, equal to what was picked or not; the app’s goes with the picks', () => {
+    expect(sumAfterPick({ fils: 70000, byHand: true }, 100000)).toBe(70000);
+    expect(sumAfterPick({ fils: 70000, byHand: true }, undefined)).toBe(70000);
+    expect(sumAfterPick({ fils: 33300, byHand: false }, 70000)).toBe(70000);
+    expect(sumAfterPick({ byHand: false }, 70000)).toBe(70000);
+    expect(sumAfterPick({ fils: 70000, byHand: false }, 0)).toBeUndefined();
   });
 });

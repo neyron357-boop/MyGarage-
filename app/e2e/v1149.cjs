@@ -188,8 +188,20 @@ const seed = async () => {
   await db.orders.update(zaid.id, { createdAt: days(60), arrivedAt: days(60) });
   await (await import('/src/services/flow.ts')).setBoardStatus([zaid.id], 'request');
   await archiveJob(zaid.id, true);
+  // Dana: a quote of three lines, one refused since. Basim: three jobs on credit in one month and a car here with 357.00 due.
+  const dana = await who('Dana Demo', '+971500006115', { make: 'Kia', model: 'Rio' });
+  await line(dana, 'BRAKE SERVICE', 20000);
+  const box = await line(dana, 'GEARBOX REPAIR', 210000);
+  await sendVersion(dana.id, { via: 'whatsapp' });
+  await (await import('/src/services/flow.ts')).answerLines([box.id], 'decline');
+  const basim = await who('Basim Demo', '+971500006116', { make: 'Kia', model: 'Rio' });
+  await onCredit(basim, 70000);
+  for (const [model, sum] of [['Cerato', 30000], ['Picanto', 10000]]) await onCredit(await job('Basim Demo', '+971500006116', { make: 'Kia', model }), sum);
+  const basimHere = await job('Basim Demo', '+971500006116', { make: 'Kia', model: 'Sorento' });
+  await line(basimHere, 'OIL CHANGE', 34000);
+  await approveAll(basimHere.id);
   const pick = (o) => ({ id: o.id, c: o.customerId, v: o.vehicleId });
-  return { salem: pick(salem), zaid: pick(zaid), rania: pick(rania), raniaLine: raniaLine.id, tariq: pick(tariq), copy: copy.id, yara: pick(yara), noShow: noShow.id, kamal: pick(kamal), kamal2: kamal2.id, omar: pick(omar), owing: owing.id, lina: pick(lina), lina2: lina2.id, lina3: lina3.id, adam: pick(adam), sara: pick(sara), hugo: pick(hugoFirst), nina: pick(nina), fatima: pick(fatima), fleet: pick(fleet), fleetCars: await db.vehicles.where('customerId').equals(fleet.customerId).count() };
+  return { dana: pick(dana), basim: pick(basim), basimHere: basimHere.id, salem: pick(salem), zaid: pick(zaid), rania: pick(rania), raniaLine: raniaLine.id, tariq: pick(tariq), copy: copy.id, yara: pick(yara), noShow: noShow.id, kamal: pick(kamal), kamal2: kamal2.id, omar: pick(omar), owing: owing.id, lina: pick(lina), lina2: lina2.id, lina3: lina3.id, adam: pick(adam), sara: pick(sara), hugo: pick(hugoFirst), nina: pick(nina), fatima: pick(fatima), fleet: pick(fleet), fleetCars: await db.vehicles.where('customerId').equals(fleet.customerId).count() };
 };
 
 async function screen(browser, S) {
@@ -533,6 +545,58 @@ async function screen(browser, S) {
     if (!S.desk) check(await until(async () => /1/.test(await text(page.locator('[data-car-row="history"]:visible').last()))), '«История машины · 1 визит»', await text(page.locator('[data-car-row="history"]:visible').last()));
     await wait(300);
     await shot('24-next-job');
+
+    // 14. A line of the quote refused: the reminder and the card name what is left — 210.00, not the 2,415.00 that went.
+    await open(`#/customers/${s.dana.c}`);
+    check(await stepIs('remind'), 'the rest still waits for her', await step().getAttribute('data-next-step'));
+    const left = await text(page.locator('[data-customer-now]:visible'));
+    check(left.includes('210.00') && !left.includes('2,415'), 'the card: what is left', left);
+    await press(step());
+    await words.waitFor();
+    await wait(500);
+    const asked = await words.evaluate((e) => (e.matches('textarea') ? e : e.querySelector('textarea'))?.value ?? '');
+    check(/\b210\.00/.test(asked) && !/2,415/.test(asked), 'the reminder: the same sum', asked);
+    await shot('25-refused-line');
+    await esc();
+
+    // 15. A sum typed stays his own though it is just what one job owes: 735.00, then the second job picked — not 1,050.00.
+    const sheetJobs = async (...names) => {
+      for (const n of names) await press(jobs.filter({ hasText: n }));
+      await wait(300);
+    };
+    const amount = page.locator('[role="dialog"]:visible input[inputmode="decimal"]').first();
+    await open(`#/customers/${s.basim.c}${S.desk ? '' : '/about'}`);
+    await press(income);
+    check(await owed(3, '1,155.00'), 'all three picked, 1,155.00 offered', await text(save));
+    await amount.fill('735');
+    await sheetJobs('Cerato', 'Picanto');
+    check((await picked()) === 1 && (await text(save)).includes('735.00'), 'typed 735.00, the job of 735.00 picked', [await picked(), await text(save)]);
+    await sheetJobs('Cerato');
+    check((await picked()) === 2 && (await text(save)).includes('735.00'), 'one more picked — the typed sum stays', [await picked(), await text(save)]);
+    await shot('26-own-sum');
+    await esc();
+
+    // 16. A job in the garage with 357.00 due: its switch off, «Оплата долга» — the sum is what is picked there, not the job's.
+    await open(`#/orders/${s.basimHere}`);
+    await press(page.locator('.job-tabs [data-tab="expenses"]:visible').first());
+    await press(page.locator('[data-job-money-add="in"]:visible'));
+    check(await until(async () => (await text(save)).includes('357.00')), 'the job: 357.00 offered', await text(save));
+    const paysJob = page.locator('[data-entry-pays-job]:visible label').first();
+    await press(paysJob);
+    await press(page.locator('[data-income="debt"]:visible'));
+    await wait(400);
+    if (await page.locator('[role="dialog"]:visible [data-debtor]').count()) await press(page.locator(`[role="dialog"]:visible [data-debtor="${s.basim.c}"]`));
+    check(await until(async () => (await jobs.count()) === 3 && !/\d/.test(await text(save))), '«Оплата долга»: nothing picked — no sum', await text(save));
+    await sheetJobs('Rio');
+    check((await text(save)).includes('735.00'), 'one picked — 735.00', await text(save));
+    await sheetJobs('Cerato');
+    check((await text(save)).includes('1,050.00'), 'two — 1,050.00', await text(save));
+    await shot('27-debt-from-job');
+    // Back to the job's own payment — its own sum, and the debts are not picked any more.
+    await press(page.locator('[data-income="service"]:visible'));
+    await press(paysJob);
+    check(await until(async () => (await text(save)).includes('357.00')), 'the switch on again — the job’s 357.00', await text(save));
+    await esc();
   } catch (e) {
     failed.push(`[${S.name}] ${e.message}`);
     say.push(`✗ [${S.name}] ${e.message}`);
