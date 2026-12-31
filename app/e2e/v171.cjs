@@ -121,6 +121,8 @@ const paymentsOf = (page, orderId) =>
       await page.locator('[data-car-finder]').waitFor({ state: 'detached' });
       await page.waitForTimeout(1200);
       check((await sheet().locator('.chip[data-active="true"]', { hasText: 'Оплата долга' }).count()) === 1, `${view}: «Оплата долга» picked for the car gone on credit`);
+      await tap(sheet().locator('[data-way-row]'));
+      await page.waitForTimeout(400);
       const way = sheet().locator('.chip[data-way="cheque"]');
       check((await way.count()) === 1, `${view}: «Чек» among the ways of the company's debt`);
       await tap(way);

@@ -1,7 +1,7 @@
 import { ActionIcon } from '@mantine/core';
 import { DatePickerInput, DateTimePicker, MonthPickerInput } from '@mantine/dates';
 import { useMediaQuery } from '@mantine/hooks';
-import { IconCalendar, IconCalendarTime, IconChevronDown, IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
+import { IconCalendar, IconCalendarEvent, IconCalendarTime, IconChevronDown, IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayShort, dubaiDate, formatDate, monthKey, shiftDay } from '../domain/dates';
@@ -91,9 +91,9 @@ export function DateField({ label, value, onChange, description, required, maxDa
 /**
  * An operation's day as a pill (v0.23): a tap opens the calendar (on the phone — a sheet), the day picked is saved at
  * once. Today and yesterday by word; no day after today. `word` (v1.146) — in a line of words, not a capsule: «Сегодня ⌄» in the head of
- * «Отчёт дня»; a day of this year without the year.
+ * «Отчёт дня»; a day of this year without the year. `row` (v1.147) — the same as a line of the new entry's sheet.
  */
-export function DayPill({ value, onChange, label, min, max, word: inLine }: { value: string; onChange: (day: string) => void; label?: string; min?: string; max?: string; word?: boolean }) {
+export function DayPill({ value, onChange, label, min, max, word: inLine, row }: { value: string; onChange: (day: string) => void; label?: string; min?: string; max?: string; word?: boolean; row?: boolean }) {
   const { t } = useTranslation();
   const dropdownType = useDropdown();
   const today = dubaiDate();
@@ -110,10 +110,11 @@ export function DayPill({ value, onChange, label, min, max, word: inLine }: { va
       minDate={min ? (fromDay(min) ?? undefined) : undefined}
       dropdownType={dropdownType}
       variant="unstyled"
-      {...(inLine ? { rightSection: <IconChevronDown size={16} stroke={2.2} />, rightSectionPointerEvents: 'none' as const } : { leftSection: <IconCalendar size={17} stroke={2} />, leftSectionPointerEvents: 'none' as const })}
-      classNames={{ root: inLine ? 'day-pill day-pill-word' : 'day-pill', input: 'day-pill-input', section: 'day-pill-icon' }}
+      {...(inLine ? {} : { leftSection: row ? <IconCalendarEvent size={20} stroke={2} /> : <IconCalendar size={17} stroke={2} />, leftSectionPointerEvents: 'none' as const })}
+      {...(inLine || row ? { rightSection: inLine ? <IconChevronDown size={16} stroke={2.2} /> : <IconChevronRight size={18} stroke={2} />, rightSectionPointerEvents: 'none' as const } : {})}
+      classNames={row ? { root: 'entry-day', input: 'entry-day-input', section: 'entry-day-icon' } : { root: inLine ? 'day-pill day-pill-word' : 'day-pill', input: 'day-pill-input', section: 'day-pill-icon' }}
       // The size of a chip's words (a field's 17 pt on a touch screen is for typing; this is a button).
-      styles={{ input: { fontSize: 15, borderRadius: 999 } }}
+      styles={{ input: row ? { fontSize: 17 } : { fontSize: 15, borderRadius: 999 } }}
       size="md"
       data-day={value}
     />

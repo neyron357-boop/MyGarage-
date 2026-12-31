@@ -534,7 +534,10 @@ async function launchBrowser() {
     await front('button').filter({ hasText: /^Расход$/ }).first().click();
     await dlg.getByLabel('Сумма').fill('1000');
     // v1.18.3 (the stress audit of 30/11, Д5): no category is picked by itself.
+    // v1.147: the category and the way are a row each, opened in its place.
+    await dlg.locator('[data-cat-row]').click();
     await dlg.getByRole('button', { name: 'Запчасти', exact: true }).first().click();
+    await dlg.locator('[data-way-row]').click();
     await dlg.getByRole('radio', { name: 'В кредит' }).click();
     // v0.61: whom the garage owes is said before it is saved — here a person who paid for it, added in «Найти».
     // v0.99 (audit Ф12): the button is lit — a tap says what is missing, and nothing is saved.
@@ -2572,15 +2575,18 @@ async function launchBrowser() {
     // The expense: paid with other money — not a debt, not the cash box.
     await front('button').filter({ hasText: /^Расход$/ }).first().click();
     await sheet.getByLabel('Сумма').fill('70');
+    await sheet.locator('[data-cat-row]').click();
     await sheet.getByRole('button', { name: 'Прочее', exact: true }).first().click();
-    await sheet.getByRole('radio', { name: 'Не из кассы' }).click();
-    await sheet.locator('button.chip[data-way="outside"][data-active="true"]').waitFor();
+    await sheet.locator('[data-way-row]').click();
+    await sheet.getByRole('radio', { name: 'Свои' }).click();
+    await sheet.locator('[data-way-row="outside"]').filter({ hasText: 'не из кассы' }).waitFor();
     await shot('39a-expense-outside');
     await sheet.getByRole('button', { name: /^Записать расход/ }).click();
     await sheet.waitFor({ state: 'detached' });
     // Money in the owner took himself.
     await front('button').filter({ hasText: /^Приход$/ }).first().click();
     await sheet.getByLabel('Сумма').fill('50');
+    await sheet.locator('[data-way-row]').click();
     await sheet.getByRole('radio', { name: 'Владельцу' }).click();
     await sheet.getByRole('button', { name: /^Записать приход/ }).click();
     await sheet.waitFor({ state: 'detached' });
@@ -2929,7 +2935,7 @@ async function launchBrowser() {
     // What the phone read (no date on this paper — not proven): the sheet, filled in, to be looked at.
     await page.getByText(/Чек не прочитан — впишите сумму|Проверьте сумму и дату/).first().waitFor({ timeout: 90000 });
     await page.getByRole('dialog').getByRole('button', { name: /^Записать расход/ }).waitFor();
-    await page.getByRole('dialog').getByText('Чек прикреплён ✓').waitFor();
+    await page.getByRole('dialog').locator('[data-receipt-shot] img').waitFor();
     await shot('40f-receipt-unread');
     await closeModal();
     await page.getByRole('dialog').waitFor({ state: 'detached' });

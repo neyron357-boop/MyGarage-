@@ -35,7 +35,7 @@ export function CaptureButton({
           if (files.length) onFiles(files);
         }}
       />
-      <Button leftSection={leftSection ?? <IconCamera size={18} />} onClick={() => ref.current?.click()} {...props}>
+      <Button leftSection={leftSection === undefined ? <IconCamera size={18} /> : leftSection} onClick={() => ref.current?.click()} {...props}>
         {children}
       </Button>
     </>

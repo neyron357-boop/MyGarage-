@@ -158,7 +158,7 @@ const PART = process.env.PART || '';
     // The car's block is what stood in the way on the owner's picture.
     await page.evaluate(() => document.activeElement?.blur());
     await wait(600);
-    const note = () => sheet().getByLabel(L === 'ru' ? 'Заметка' : 'Note', { exact: true });
+    const note = () => sheet().getByLabel(L === 'ru' ? 'За что' : 'What for', { exact: true });
     await note().evaluate((e) => e.scrollIntoView({ block: 'end' }));
     await wait(300);
     await note().evaluate((e) => e.focus());

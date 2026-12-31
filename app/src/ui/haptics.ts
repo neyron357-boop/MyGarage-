@@ -217,6 +217,10 @@ const TAPPABLE = [
   'button.qa-qty-btn',
   'button.ask-row',
   'button.day-pill-input',
+  // v1.147: the rows of a new entry — the day, the way, the category; the three ways side by side
+  'button.entry-line',
+  'button.entry-day-input',
+  'button.entry-way',
   'button.accent-swatch',
   'button.garage-card',
   'button.money-card-main',

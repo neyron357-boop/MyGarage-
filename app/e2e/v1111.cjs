@@ -106,8 +106,10 @@ async function seed(page) {
       await sheet().waitFor();
       await page.waitForTimeout(500);
       await sheet().locator('input:not([type="radio"])').first().fill('300');
+      await sheet().locator('[data-cat-row]').click(); // v1.147: the category is one row, all of them open in it
       await sheet().locator('.chip[data-cat="parts"]').click();
-      await sheet().locator('[data-purse="credit"], .chip:has-text("В кредит"), .chip:has-text("On credit")').first().click();
+      await sheet().locator('[data-way-row]').click();
+      await sheet().locator('.chip[data-way="credit"]').click();
       await sheet().locator('[data-owed-shop]').waitFor();
       // Whom the garage owes said first, no shop: asked once, not blocked.
       await sheet().locator('[data-owed-find]').click();
@@ -158,8 +160,10 @@ async function seed(page) {
       await page.getByRole('button', { name: EN ? 'Expense' : 'Расход', exact: true }).first().click();
       await page.waitForTimeout(600);
       await sheet().locator('input:not([type="radio"])').first().fill('70');
+      await sheet().locator('[data-cat-row]').click(); // v1.147: the category is one row, all of them open in it
       await sheet().locator('.chip[data-cat="parts"]').click();
-      await sheet().locator('[data-purse="credit"], .chip:has-text("В кредит"), .chip:has-text("On credit")').first().click();
+      await sheet().locator('[data-way-row]').click();
+      await sheet().locator('.chip[data-way="credit"]').click();
       await sheet().locator('[data-owed-shop] [data-supplier="s-shop"]').click();
       await page.waitForTimeout(300);
       await shot('6-shop-owed');
@@ -190,6 +194,7 @@ async function seed(page) {
       await sheet().waitFor();
       await page.waitForTimeout(500);
       await sheet().locator('input:not([type="radio"])').first().fill('55');
+      await sheet().locator('[data-cat-row]').click(); // v1.147: the category is one row, all of them open in it
       await sheet().locator('.chip[data-cat="parts"]').click();
       await sheet().locator('[data-link-find]').scrollIntoViewIfNeeded();
       const strip = sheet().locator('[data-link-strip] [data-link-car]');

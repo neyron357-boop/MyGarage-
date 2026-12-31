@@ -13,7 +13,6 @@ import {
   IconCreditCard,
   IconFileText,
   IconPlus,
-  IconReceipt2,
   IconTicket,
   IconTrash,
   IconUser,
@@ -30,7 +29,8 @@ import { dubaiDate, formatDate, monthLong } from '../../domain/dates';
 import { DEBTS_CODE } from '../../domain/debtPay';
 import { byMonths, debtQueue, historyKey, monthKeys, spread, type DebtJob, type DebtMonth, type HistoryDue } from '../../domain/debts';
 import { PART_WAYS, partRows, partsOf, partsRest, VAT_IN_CATEGORIES, vatInside } from '../../domain/expenseParts';
-import { catByStats, OTHER_CODE, saysSomething, expenseCatName } from '../../domain/expenseCats';
+import { cashLeft } from '../../domain/cash';
+import { guessCat, OTHER_CODE, saysSomething, expenseCatName } from '../../domain/expenseCats';
 import { incomeCategoryName, KEPT_INCOME, renamedIn } from '../../domain/incomeCategories';
 import { isPerson, pickKey, type OwedPick } from '../../domain/lenders';
 import { formatAed } from '../../domain/money';
@@ -43,20 +43,20 @@ import { aiOn } from '../../services/ai';
 import { loadCatStats, sortSoon } from '../../services/expenseCats';
 import { addIncomeCategory, loadIncomeCategories, removeIncomeCategory, restoreIncomeCategory, saveIncomeCategory } from '../../services/incomeCategories';
 import { addIncome, type Links } from '../../services/ledger';
-import { addExpense, addPayment, categoryMonthSpent } from '../../services/money';
+import { addExpense, addPayment, cashBoxFor, categoryMonthSpent } from '../../services/money';
 import { removeEntry, removeSplit, splitExpense, undoSplitExpense, openDebtsOf, undoPaid } from '../../services/entries';
-import { CaptureButton } from '../../ui/CaptureButton';
 import { FormRow, Money, MoneyInput, PersonAvatar, PlateText, SelectCard, undoToast } from '../../ui/components';
 import { useKeepTyped } from '../../ui/keepTyped';
 import { DayPill } from '../../ui/DateFields';
 import { Fold } from '../../ui/Fold';
+import { bringFieldInSight } from '../../ui/fieldSight';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
 import { useKeyboardOnOpen } from '../../ui/keyboard';
 import { useLongPress } from '../../ui/longPress';
 import { OwedToField, ShopField } from './OwedTo';
-import { AiMark } from '../ai/Ai';
+import { CategoryRow, EntryLine, ReceiptRow } from './EntryRows';
 import { CarFinder, FindField, LinkPicker } from './LinkPicker';
 import { SignField, type SignFieldHandle } from './PaidSign';
 import { PaperLines } from './PaperLines';
@@ -258,6 +258,87 @@ export function PursePicker({
       </div>
       {/* (v0.99, audit Ф15: no sentence under the chips — the card has no balance since v0.17, nothing to warn of.) */}
     </Stack>
+  );
+}
+
+/**
+ * How it was paid, one row of the new entry (v1.147, №14 вариант 1 «Как в банке»): the way taken, under «Наличные» — what stays in the cash
+ * box. A tap opens it in its place: the three ways side by side, the rare ones under them — on credit, own money, in parts (then the
+ * ways are picked together, as in `PursePicker`). One way picked — the row is back.
+ */
+function WayRow({
+  value,
+  onChange,
+  kind,
+  credit,
+  cheque,
+  parts,
+  onParts,
+  box,
+  open,
+  onOpen,
+}: Parameters<typeof PursePicker>[0] & { /** What is said of the cash box, and whether it is short. */ box?: { text: string; short: boolean }; open: boolean; onOpen: (open: boolean) => void }) {
+  const { t } = useTranslation();
+  const I = value ? PURSE_ICON[value] : IconCash;
+  const say = (m: ExpenseMethod) => (m === 'outside' && kind === 'out' ? t('ledger.own') : wayLabel(t, m, kind));
+  const rare: ExpenseMethod[] = [...(credit ? (['credit'] as const) : []), ...(cheque || value === 'cheque' ? (['cheque'] as const) : []), 'outside'];
+  const pick = (m: ExpenseMethod) => {
+    onChange(m);
+    onOpen(false);
+  };
+  const boxNode = box && (
+    <span className="entry-sub tnum" data-warn={box.short || undefined} data-box-left={box.short ? 'short' : 'ok'}>
+      {box.text}
+    </span>
+  );
+  return (
+    <div className="entry-block" data-way-block={open ? 'open' : 'shut'}>
+      <Fold open={!open}>
+        <EntryLine
+          icon={<I size={20} stroke={2} aria-hidden />}
+          title={value ? say(value) : t('ledger.howPaid')}
+          sub={value === 'cash' ? box?.text : value === 'outside' && kind === 'out' ? t('ledger.ownSub') : undefined}
+          warn={value === 'cash' && box?.short}
+          open={open}
+          onClick={() => onOpen(true)}
+          data-way-row={value ?? 'ask'}
+        />
+      </Fold>
+      <Fold open={open} lazy>
+        <div className="entry-ways">
+          {parts ? (
+            <>
+              <PursePicker value={value} onChange={pick} kind={kind} credit={credit} parts={parts} onParts={(p) => (p ? onParts?.(p) : (onParts?.(undefined), onOpen(false)))} />
+              {parts.includes('cash') && boxNode}
+            </>
+          ) : (
+            <>
+              <div className="entry-seg" role="radiogroup" aria-label={t('ledger.howPaid')}>
+                {(['cash', 'card', 'transfer'] as const).map((m) => (
+                  <button key={m} type="button" className="entry-way" role="radio" aria-checked={value === m} data-active={value === m} data-way={m} onClick={() => pick(m)}>
+                    {say(m)}
+                  </button>
+                ))}
+              </div>
+              {value === 'cash' && boxNode}
+              <div className="chip-row wrap" role="radiogroup" aria-label={t('ledger.howPaid')}>
+                {rare.map((m) => (
+                  <button key={m} type="button" className="chip" role="radio" aria-checked={value === m} data-active={value === m} data-way={m} onClick={() => pick(m)}>
+                    {say(m)}
+                  </button>
+                ))}
+                {onParts && (
+                  // The usual case first (the user: «часть наличными, а часть в кредит остаётся»): the way picked and on credit.
+                  <button type="button" className="chip" aria-pressed={false} data-active={false} data-way="parts" onClick={() => onParts(!value || value === 'credit' ? ['cash', 'credit'] : [value, 'credit'])}>
+                    {t('expense.parts')}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </Fold>
+    </div>
   );
 }
 
@@ -648,6 +729,12 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const [incomeCat, setIncomeCat] = useState('service');
   const incomeCats = useIncomeCategories();
   const [expenseCat, setExpenseCat] = useState<string>();
+  // «ИИ сам» picked by hand (v1.147): nothing is offered over it.
+  const [aiCat, setAiCat] = useState(false);
+  // The rows opened in their place: how it was paid, the category.
+  const [wayOpen, setWayOpen] = useState(false);
+  const [catOpen, setCatOpen] = useState(false);
+  const whatRef = useRef<HTMLInputElement>(null);
   const [link, setLink] = useState<Links>({});
   const [debt, setDebt] = useState<DebtPick>({});
   const [note, setNote] = useState('');
@@ -700,6 +787,9 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     // cash expense «Картой» silently, and the day's cash did not add up; «Оплата долга» stayed for the next income.
     setIncomeCat(preset?.debt ? 'debt' : 'service');
     setExpenseCat(undefined);
+    setAiCat(false);
+    setCatOpen(false);
+    setWayOpen(!!preset?.expense?.wayAsk);
     // (what the paper of this very purchase printed — its way; nothing printed — asked)
     setMethod(preset?.expense?.method ?? 'cash');
     setWayAsk(!!preset?.expense?.wayAsk);
@@ -748,11 +838,6 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     };
     // (the link's ids, not the object: a new object with the same picks is the same question)
   }, [opened, kind, link.orderId, link.customerId]); // eslint-disable-line react-hooks/exhaustive-deps
-  // The category is picked by the manager (v1.18.3, audit Д5: «Запчасти» was there by itself — rent and fuel went as
-  // parts). A receipt read before the sheet is a purchase of parts: picked as before.
-  useEffect(() => {
-    if (opened && !expenseCat && cats?.length && preset?.receipt) setExpenseCat(cats.find((c) => c.code === 'parts')?.id ?? cats[0].id);
-  }, [opened, cats, expenseCat, preset]);
   // The shop as the one owed: a supplier of the base, else the name typed. Nobody else picked — the garage owes the shop.
   const shop: OwedPick | undefined = !vendor.trim() ? undefined : shopId ? { kind: 'supplier', id: shopId, name: vendor.trim() } : { kind: 'seller', name: vendor.trim() };
   const owes = owedByHand ? owed : shop;
@@ -770,10 +855,13 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   // v1.107 (the owner: «дай ИИ автоматически создавать категории расходов исходя из статистики и описания»): none picked by hand —
   // the one expenses with these words always had («как раньше»), as they are typed; none such — the garage's AI sorts it once it is
   // saved (it stands in «Прочее» till then), making a category when none fits.
+  // v1.147 (the owner: «Номер 13 вариант 2»): by the sum alone too («60.00 обычно топливо», nothing said) — and the row always says why
+  // this one (v1.18.3, audit Д5: «Запчасти» stood there by itself and silently — rent and fuel went as parts). A receipt read before the
+  // sheet is a purchase of parts, as before; an expense opened from a job is not guessed by its sum.
   const stats = useLiveQuery(() => (opened && kind === 'out' ? loadCatStats() : undefined), [opened, kind]);
   const said = { note, vendor };
-  const guess = kind === 'out' && !expenseCat ? cats?.find((c) => c.id === catByStats(stats, said)) : undefined;
-  const cat = expenseCat ? cats?.find((c) => c.id === expenseCat) : guess;
+  const offered = kind !== 'out' || expenseCat || aiCat ? undefined : receipt && receipt === preset?.receipt ? ({ id: (cats?.find((c) => c.code === 'parts') ?? cats?.[0])?.id, by: 'receipt' } as const) : guessCat(stats?.words, preset?.link ? undefined : stats?.sums, said, amount);
+  const cat = cats?.find((c) => c.id === (expenseCat ?? offered?.id));
   const other = cats?.find((c) => c.code === OTHER_CODE);
   const byAi = kind === 'out' && !cat && aiOn() && !!other;
   // «Долги» (v1.61): paid at once to someone — whom, what the app keeps owed to him (paid first), his signature.
@@ -817,6 +905,11 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const covered = !!voucher && !!amount && toPay === 0;
   const split = kind === 'out' && parts && !covered ? partsOf(toPay, parts, typed) : undefined;
   // Something of it taken on credit: whom it is owed to is said before it is saved (v0.61).
+  // What this entry takes out of the cash box, and what stays there (v1.147) — said before the button, not «Касса в минусе» after it.
+  const box = useLiveQuery(() => (opened && kind === 'out' ? cashBoxFor(date) : undefined), [opened, kind, date]);
+  const cash = parts && !debtOut ? (typed.cash ?? 0) : ((debtOut ? amount : toPay) ?? 0);
+  const left = box === undefined ? undefined : cashLeft(box, cash);
+  const boxSays = left && { short: left.shortFils > 0, text: t(left.shortFils ? 'ledger.boxShort' : cash ? 'ledger.boxLeft' : 'ledger.boxNow', { sum: formatAed(left.shortFils || left.leftFils, lang, false) }) };
   const onCredit = kind === 'out' && !debtOut && !covered && (parts ? parts.includes('credit') : method === 'credit');
   // What stops the button, said (v0.99, audit Ф12): a grey «Записать» did nothing and did not say why. A debt payment with
   // nobody picked (the audit of 30/11, Д2): it went in as plain income — the debt stayed, and it could not be set right later.
@@ -831,6 +924,13 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     if (missing) {
       setTried(true);
       haptic('warning');
+      // (what is asked is right there: the field under the category, the categories themselves)
+      if (missing === 'catNote') {
+        whatRef.current?.focus();
+        // (the words over the button come with it: once they are drawn, the field is over them)
+        requestAnimationFrame(() => requestAnimationFrame(() => whatRef.current && bringFieldInSight(whatRef.current)));
+      }
+      if (missing === 'category') setCatOpen(true);
       return;
     }
     if (noShop && !shopAsked) {
@@ -953,15 +1053,6 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
             ) : null}
           </Group>
         )}
-        {/* The day and the receipt right under the sum (v0.99, audit Ф9): the receipt was two taps away in a fold. */}
-        <Group gap="xs" wrap="nowrap">
-          <DayPill value={date} onChange={setDate} label={t('common.date')} />
-          {kind === 'out' && (
-            <CaptureButton variant={receipt ? 'filled' : 'light'} color={receipt ? 'green' : undefined} radius="xl" leftSection={<IconReceipt2 size={18} />} onFiles={(f) => setReceipt(f[0])} data-receipt-tile>
-              {receipt ? t('parts.receiptAttached') : t('parts.receiptPhoto')}
-            </CaptureButton>
-          )}
-        </Group>
         {overDebt > 0 && (
           <Text size="sm" fw={600} c="orange" data-over-debt>
             {t(job ? 'ledger.overDue' : 'ledger.overDebt', { sum: formatAed(overDebt) })}
@@ -1005,43 +1096,79 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
             )}
           </div>
         )}
-        {!covered && <PursePicker
-          value={wayAsk && kind === 'out' && method === 'cash' ? undefined : method}
-          onChange={(m) => (setWayAsk(false), setMethod(m))}
-          kind={kind}
-          credit={kind === 'out' && !debtOut}
-          cheque={kind === 'in' && chequeOk}
-          parts={kind === 'out' && !debtOut ? parts : undefined}
-          onParts={kind === 'out' && !debtOut ? (p) => (setWayAsk(false), setParts(p)) : undefined}
-        />}
-        {kind === 'out' && !debtOut && !covered && parts && <SplitRows amountFils={toPay} ways={parts} typed={typed} onTyped={setTyped} />}
-        {/* v1.111 (№127): on credit — where it was bought and whom the garage owes, one under the other: two different ones at times. */}
-        {onCredit && (
-          <>
-            <ShopField value={shopId} name={shopId ? undefined : vendor.trim() || undefined} onChange={(id) => void pickShop(id)} missing={noShop} />
-            <OwedToField
-              value={owes}
-              onChange={(p) => {
-                setOwed(p);
-                setOwedByHand(!shop || pickKey(p) !== pickKey(shop));
+        {/* v1.147 (№13 вариант 2 «Одна строка», №14 вариант 1 «Как в банке»): the entry's questions as rows of one kind. */}
+        <div className="entry-lines">
+          <DayPill value={date} onChange={setDate} label={t('common.date')} row />
+          {!covered && (
+            <div>
+              <WayRow
+                value={wayAsk && kind === 'out' && method === 'cash' ? undefined : method}
+                onChange={(m) => (setWayAsk(false), setMethod(m))}
+                kind={kind}
+                credit={kind === 'out' && !debtOut}
+                cheque={kind === 'in' && chequeOk}
+                parts={kind === 'out' && !debtOut ? parts : undefined}
+                onParts={kind === 'out' && !debtOut ? (p) => (setWayAsk(false), setParts(p)) : undefined}
+                box={boxSays}
+                open={wayOpen}
+                onOpen={setWayOpen}
+              />
+              {((kind === 'out' && !debtOut && parts) || onCredit) && (
+                <Stack gap="md" pb="md">
+                  {parts && <SplitRows amountFils={toPay} ways={parts} typed={typed} onTyped={setTyped} />}
+                  {/* v1.111 (№127): on credit — where it was bought and whom the garage owes, one under the other: two different ones at times. */}
+                  {onCredit && (
+                    <>
+                      <ShopField value={shopId} name={shopId ? undefined : vendor.trim() || undefined} onChange={(id) => void pickShop(id)} missing={noShop} />
+                      <OwedToField
+                        value={owes}
+                        onChange={(p) => {
+                          setOwed(p);
+                          setOwedByHand(!shop || pickKey(p) !== pickKey(shop));
+                        }}
+                        seller={shop}
+                        missing={!owes}
+                      />
+                    </>
+                  )}
+                </Stack>
+              )}
+            </div>
+          )}
+          {kind === 'out' && <ReceiptRow file={receipt} onChange={setReceipt} />}
+          {kind === 'out' && (
+            <CategoryRow
+              cats={cats ?? []}
+              cat={cat}
+              why={offered?.by}
+              said={said}
+              amountFils={amount}
+              ai={aiOn() && other ? { on: byAi, ready: saysSomething(said) } : undefined}
+              open={catOpen}
+              onOpen={setCatOpen}
+              onPick={(c) => {
+                setExpenseCat(c?.id);
+                setAiCat(!c);
+                // A debt is given back by a way money moves, whole (v1.61): not on credit, not in parts.
+                if (c?.code === DEBTS_CODE) {
+                  setMethod((m) => (m === 'credit' ? 'cash' : m));
+                  setParts(undefined);
+                  setWayOpen(false);
+                }
               }}
-              seller={shop}
-              missing={!owes}
             />
-          </>
+          )}
+        </div>
+        {/* What it was for — right under the category it decides (v1.147: at the foot of the sheet, «ИИ сам» asked for it and it was not seen). */}
+        {kind === 'out' && !debtOut && (
+          <TextInput ref={whatRef} aria-label={t('ledger.what')} placeholder={t('ledger.what')} value={note} onChange={(e) => setNote(e.currentTarget.value)} error={tried && missing === 'catNote'} autoComplete="off" data-entry-what />
         )}
         {/* The job's own payment (Д1): no category — it is the job's money. */}
-        <div hidden={!!job}>
-          <Text size="sm" fw={500} mb={6}>
-            {t('expense.category')}
-            {guess && (
-              <Text span size="sm" c="dimmed" fw={400} data-cat-guess={guess.code}>
-                {' · '}
-                {t('ledger.catAsBefore')}
-              </Text>
-            )}
-          </Text>
-          {kind === 'in' ? (
+        {kind === 'in' && (
+          <div hidden={!!job}>
+            <Text size="sm" fw={500} mb={6}>
+              {t('expense.category')}
+            </Text>
             <IncomeChips
               value={incomeCat}
               onChange={(c) => {
@@ -1051,36 +1178,8 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
               }}
               debt
             />
-          ) : (
-            <div className="chip-row wrap">
-              {aiOn() && !!other && (
-                <button type="button" className="chip" data-active={byAi} onClick={() => setExpenseCat(undefined)} data-cat-ai={byAi ? 'on' : 'off'}>
-                  <AiMark size={16} />
-                  {t('ledger.catAuto')}
-                </button>
-              )}
-              {(cats ?? []).map((c) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  className="chip"
-                  data-active={cat?.id === c.id}
-                  data-cat={c.code}
-                  onClick={() => {
-                    setExpenseCat(c.id);
-                    // A debt is given back by a way money moves, whole (v1.61): not on credit, not in parts.
-                    if (c.code === DEBTS_CODE) {
-                      setMethod((m) => (m === 'credit' ? 'cash' : m));
-                      setParts(undefined);
-                    }
-                  }}
-                >
-                  {expenseCatName(c, lang)}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+          </div>
+        )}
         {debtOut ? (
           <Stack gap="sm" data-debt-out>
             <OwedToField value={paidTo} onChange={(p) => (setOverVoucher(undefined), setPaidTo(p))} title={t('debtPay.to')} owing={owing} missing={!paidTo} />
@@ -1145,7 +1244,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
           </div>
         )}
         {kind === 'out' && preset?.expense?.lines && <PaperLines lines={preset.expense.lines} />}
-        <TextInput label={t('ledger.note')} value={note} onChange={(e) => setNote(e.currentTarget.value)} />
+        {(kind === 'in' || debtOut) && <TextInput label={t('ledger.note')} value={note} onChange={(e) => setNote(e.currentTarget.value)} />}
         {kind === 'out' && !debtOut && (
           <UnstyledButton onClick={() => setMore((m) => !m)}>
             <Group gap={4} c="cobalt.6">

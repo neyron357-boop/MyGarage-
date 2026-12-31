@@ -186,8 +186,9 @@ fs.mkdirSync(OUT, { recursive: true });
       await shot('sheet-acts');
       await go('#/money?tab=expenses&add=1', 1700);
       await page.locator('[data-receipt-tile]').waitFor();
-      const p = await page.evaluate(() => { const f = (s) => { const e = document.querySelector(s), r = e.getBoundingClientRect(), k = getComputedStyle(e); return { t: r.top, h: r.height, radius: parseFloat(k.borderTopLeftRadius), size: k.fontSize, bg: k.backgroundColor }; }; return { day: f('.mantine-Modal-content .day-pill-input'), receipt: f('[data-receipt-tile]') }; });
-      check(near(p.day.t, p.receipt.t) && near(p.day.h, p.receipt.h) && p.day.size === p.receipt.size && p.day.radius >= 18 && p.day.bg === p.receipt.bg, '«Сегодня» and «Фото чека» — one height, one capsule, one grey', p);
+      // v1.147: the day and the receipt are rows of one kind — their symbols from one edge, their words from one edge.
+      const p = await page.evaluate(() => { const l = (s) => document.querySelector(s).getBoundingClientRect(); const i = l('.entry-day-icon'), r = l('[data-receipt-row] .entry-ic'); return { day: i.left, receipt: r.left }; });
+      check(near(p.day, p.receipt), 'the day and the receipt — rows from one edge', p);
       await shot('sheet-expense');
       await go(routes['new-order'], 1200);
       const d = await page.evaluate(() => { const e = [...document.querySelectorAll('.screen[data-role="top"] .ios-row .day-pill-input')].find((x) => x.getClientRects().length); if (!e) return null; const g = document.createRange(); g.selectNodeContents(e); const t = g.getBoundingClientRect(), r = e.getBoundingClientRect(); return { left: t.left - r.left, right: r.right - t.right }; });

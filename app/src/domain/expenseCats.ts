@@ -91,6 +91,63 @@ export function catByStats(s: CatStats | undefined, e: Said): string | undefined
 /** Is there anything to sort it by. */
 export const saysSomething = (e: Said): boolean => tokens(e.note ?? '').length > 0 || tokens(e.vendor ?? '').length > 0;
 
+/* ---------- By the sum alone (v1.147) ---------- */
+
+/** A sum seen on this many different days, and nearly always for one thing: fewer say nothing. */
+const SUM_DAYS_SEEN = 3;
+const SUM_SURE = 0.9;
+/** How far back a sum tells (prices change). */
+export const SUM_BACK_DAYS = 180;
+
+type PastSum = Past & Pick<Expense, 'amountFils' | 'date' | 'splitId'>;
+export interface SumStats {
+  /** The categories that may be offered. */
+  ok: Set<string>;
+  /** A sum → the category it went to → on how many different days. */
+  sums: Map<number, Tally>;
+}
+
+/**
+ * Where the very same sums went, since `from` (a day): every category counts against, but only one that may be offered is offered — a
+ * sum paid as an advance as often as for fuel tells nothing. A part of a purchase is not a sum anybody named; one the AI has not sorted
+ * yet is in no category.
+ */
+export function sumStats(expenses: PastSum[], cats: ExpenseCategory[], from: string): SumStats {
+  const ok = new Set(cats.filter((c) => c.active && !HAND_ONLY.has(c.code) && c.code !== OTHER_CODE).map((c) => c.id));
+  const sums: SumStats['sums'] = new Map();
+  const seen = new Set<string>();
+  for (const e of expenses) {
+    if (e.voidedAt || e.splitId || e.catAi === 'wait' || e.date < from || !(e.amountFils > 0)) continue;
+    const once = `${e.date} ${e.amountFils} ${e.categoryId}`;
+    if (seen.has(once)) continue;
+    seen.add(once);
+    const t = sums.get(e.amountFils) ?? sums.set(e.amountFils, new Map()).get(e.amountFils)!;
+    t.set(e.categoryId, (t.get(e.categoryId) ?? 0) + 1);
+  }
+  return { ok, sums };
+}
+
+/** «60.00 обычно топливо»: the category this very sum always went to — none when it was seen rarely or went two ways. */
+export function catBySum(s: SumStats | undefined, amountFils: number | undefined): string | undefined {
+  const t = amountFils ? top(s?.sums.get(amountFils)) : undefined;
+  return t && t.n >= SUM_DAYS_SEEN && t.n / t.of >= SUM_SURE && s!.ok.has(t.cat) ? t.cat : undefined;
+}
+
+export interface CatGuess {
+  id: string;
+  /** Why: what is said of it, who sold it, or its sum. */
+  by: 'note' | 'vendor' | 'sum';
+}
+/** The category offered and why: what is said is stronger than the sum — words nobody knows yet are not answered with the sum's. */
+export function guessCat(words: CatStats | undefined, sums: SumStats | undefined, said: Said, amountFils: number | undefined): CatGuess | undefined {
+  if (saysSomething(said)) {
+    const id = catByStats(words, said);
+    return id ? { id, by: tellingWords(said).length ? 'note' : 'vendor' } : undefined;
+  }
+  const id = catBySum(sums, amountFils);
+  return id ? { id, by: 'sum' } : undefined;
+}
+
 /* ---------- The garage's AI ---------- */
 
 /** Surer than this: into a category there is; a new one asks for more. */
@@ -185,4 +242,27 @@ export function takeCats(words: CatWord[], n: number, faces: CatFace[], cats: Ex
 /** A category's name in the language asked, or the one it has (v1.140, the audit of 30/12, №44: made by the AI in English only — empty in Russian). */
 export function expenseCatName(c: Pick<ExpenseCategory, 'nameRu' | 'nameEn'>, lang: Lang): string {
   return (lang === 'ru' ? c.nameRu || c.nameEn : c.nameEn || c.nameRu).trim();
+}
+
+/** The same name inside a sentence: «60.00 обычно топливо» — an abbreviation stays as it is («VIN docs»). */
+export const catInline = (name: string): string => (/^\p{Lu}\p{Lu}/u.test(name) ? name : name.slice(0, 1).toLowerCase() + name.slice(1));
+
+/** What a category is drawn as (features/money/CatIcon.tsx): the app's own — by the code, the garage's and the AI's — by the name. */
+export const CAT_PICTURES = ['parts', 'consumables', 'rent', 'utilities', 'salaries', 'tools', 'marketing', 'incidents', 'subcontract', 'debts', 'other', 'fuel', 'road', 'wash', 'food', 'drink', 'clothes', 'paper', 'phone', 'parking', 'none'] as const;
+export type CatPicture = (typeof CAT_PICTURES)[number];
+const DRAWN: [CatPicture, RegExp][] = [
+  ['fuel', /топлив|бензин|солярк|заправк|\b(fuel|petrol|diesel|gasoline)/],
+  ['parking', /парков|parking|salik|салик/],
+  ['road', /доставк|эвакуат|курьер|\b(deliver|recovery|courier|towing|transport)/],
+  ['wash', /мойк|\b(car ?wash|wash)/],
+  ['drink', /кофе|(^|\s)(вод[аыу]|чай)(\s|$)|\b(coffee|water|tea)\b/],
+  ['food', /(^|\s)(еда|еду|обед)|питани|продукт|\b(food|lunch|dinner|meal|grocer)/],
+  ['clothes', /одежд|(^|\s)форма(\s|$)|\b(clothes|work ?wear|uniform)/],
+  ['paper', /документ|печат|(^|\s)виз[аы](\s|$)|\b(paper|print|document|visa|permit|licen[cs]e)/],
+  ['phone', /телефон|интернет|связь|\b(phone|internet|mobile)/],
+];
+export function catPicture(c: Pick<ExpenseCategory, 'code' | 'nameRu' | 'nameEn'>): CatPicture {
+  if ((CAT_PICTURES as readonly string[]).includes(c.code)) return c.code as CatPicture;
+  const name = `${c.nameRu} ${c.nameEn}`.toLowerCase();
+  return DRAWN.find(([, re]) => re.test(name))?.[0] ?? 'none';
 }

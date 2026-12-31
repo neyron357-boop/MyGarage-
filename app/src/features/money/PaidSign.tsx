@@ -1,11 +1,12 @@
 import { ActionIcon, Box, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { IconSignature, IconX } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { forwardRef, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatDateTime } from '../../domain/dates';
 import { paidSignatureOf, signPaidLater, type SignedOwner } from '../../services/paidSign';
 import { MediaImage } from '../../ui/components';
+import { bringFieldInSight } from '../../ui/fieldSight';
 import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
 import { useAction } from '../../ui/hooks';
@@ -36,6 +37,13 @@ export const SignField = forwardRef<SignFieldHandle, { name?: string; onChange?:
     onChange?.(s);
   };
   useImperativeHandle(ref, () => ({ blob: () => (open && signed.current && pad.current && !pad.current.isEmpty() ? pad.current.toBlob() : undefined) }), [open]);
+  // The pad opened at the sheet's end stood half under its button (v1.147): up to where it can be signed, once it is unfolded.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setTimeout(() => box.current && bringFieldInSight(box.current), 260);
+    return () => window.clearTimeout(timer);
+  }, [open]);
   return (
     <div data-paid-sign={open ? 'open' : 'closed'}>
       {!open && (
@@ -45,7 +53,7 @@ export const SignField = forwardRef<SignFieldHandle, { name?: string; onChange?:
       )}
       <Fold open={open}>
         {open && (
-          <Box>
+          <Box ref={box}>
             <Group justify="space-between" wrap="nowrap" mb={6}>
               <Text size="sm" fw={600} lineClamp={1}>
                 {name ? t('paidSign.of', { name }) : t('paidSign.field')}

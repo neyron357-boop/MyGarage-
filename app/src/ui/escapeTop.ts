@@ -14,6 +14,9 @@ export function useEscapeClosesTopSheet() {
       if ((e.target as HTMLElement | null)?.getAttribute?.('data-mantine-stop-propagation') === 'true') return;
       const open = [...document.querySelectorAll<HTMLElement>('.mantine-Modal-root')].filter((r) => r.querySelector('.mantine-Modal-content'));
       const top = open[open.length - 1];
+      // A photo looked at over the sheet (v1.147: the entry's receipt) — Escape is the viewer's: the sheet under it stays as it was.
+      const viewer = [...document.querySelectorAll('.viewer')].pop();
+      if (top && viewer && top.compareDocumentPosition(viewer) & Node.DOCUMENT_POSITION_FOLLOWING) return;
       (top?.querySelector<HTMLElement>('.mantine-Modal-close') ?? top?.querySelector<HTMLElement>('.mantine-Modal-overlay'))?.click();
     };
     window.addEventListener('keydown', onKey);

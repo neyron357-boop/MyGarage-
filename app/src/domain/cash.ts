@@ -27,3 +27,9 @@ export function nonCashTotals(payments: Payment[]): { card: number; transfer: nu
   }
   return out;
 }
+
+/** What an entry about to be written leaves in the cash box (v1.147): never below zero — what is not there is said as short. */
+export function cashLeft(boxFils: number, takesFils: number): { leftFils: number; shortFils: number } {
+  const left = boxFils - takesFils;
+  return left < 0 ? { leftFils: 0, shortFils: -left } : { leftFils: left, shortFils: 0 };
+}

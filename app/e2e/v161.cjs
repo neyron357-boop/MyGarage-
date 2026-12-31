@@ -95,7 +95,7 @@ async function sign(page, sheet) {
     await sheet().locator('[data-entry-save]').waitFor();
     await page.waitForTimeout(400);
     await sheet().getByRole('textbox', { name: 'Сумма' }).fill('1200');
-    await sheet().locator('[data-cat="debts"]').scrollIntoViewIfNeeded();
+    await sheet().locator('[data-cat-row]').tap();
     await sheet().locator('[data-cat="debts"]').tap();
     await page.waitForTimeout(300);
     check((await sheet().locator('[data-debt-out]').count()) === 1, 'the debt block is shown');
@@ -115,7 +115,7 @@ async function sign(page, sheet) {
     check((await sheet().locator('[data-paid-sign="closed"]').count()) === 1, 'the signature is closed until tapped');
     await shot('01-debt-picked');
     await sheet().locator('[data-paid-sign-open]').tap();
-    await page.waitForTimeout(400);
+    await page.waitForTimeout(900);
     await sheet().locator('.sig-pad canvas').scrollIntoViewIfNeeded();
     await sign(page, sheet());
     await shot('02-signed');
@@ -140,6 +140,7 @@ async function sign(page, sheet) {
     await sheet().locator('[data-entry-save]').waitFor();
     await page.waitForTimeout(400);
     await sheet().getByRole('textbox', { name: 'Сумма' }).fill('300');
+    await sheet().locator('[data-cat-row]').tap();
     await sheet().locator('[data-cat="debts"]').tap();
     await sheet().locator('[data-owed-find]').tap();
     await page.waitForTimeout(500);
@@ -210,6 +211,7 @@ async function sign(page, sheet) {
     const pcSheet = desk.locator('.mantine-Modal-content').last();
     await pcSheet.locator('[data-entry-save]').waitFor();
     await pcSheet.getByRole('textbox', { name: 'Сумма' }).fill('250');
+    await pcSheet.locator('[data-cat-row]').click();
     await pcSheet.locator('[data-cat="debts"]').click();
     await desk.waitForTimeout(400);
     await pcSheet.locator('[data-paid-sign-open]').click();

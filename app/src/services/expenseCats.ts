@@ -1,7 +1,7 @@
 import { db } from '../db/db';
 import { muteLocalWrites } from '../db/syncHooks';
-import { dubaiDate, nowIso } from '../domain/dates';
-import { catFaces, catStats, OTHER_CODE, saysSomething, takeCats, type CatStats, type CatWord, expenseCatName } from '../domain/expenseCats';
+import { dubaiDate, nowIso, shiftDay } from '../domain/dates';
+import { catFaces, catStats, OTHER_CODE, saysSomething, SUM_BACK_DAYS, sumStats, takeCats, type CatStats, type CatWord, expenseCatName, type SumStats } from '../domain/expenseCats';
 import type { Expense, ExpenseCategory } from '../domain/types';
 import { aiOn, askAi, notifyAi } from './ai';
 import { claimWork, LEASE_MS, releaseClaim } from './claim';
@@ -19,10 +19,10 @@ import { oneAtATime } from './serial';
 const TRIES = 3;
 const PER_ASK = 20;
 
-/** What the garage's expenses say of its categories — for the expense sheet (a category offered as the words are typed). */
-export async function loadCatStats(): Promise<CatStats> {
+/** What the garage's expenses say of its categories, by their words and by their sums — for the expense sheet (a category offered as it is typed). */
+export async function loadCatStats(): Promise<{ words: CatStats; sums: SumStats }> {
   const [expenses, cats] = await Promise.all([db.expenses.toArray(), db.expenseCategories.toArray()]);
-  return catStats(expenses, cats);
+  return { words: catStats(expenses, cats), sums: sumStats(expenses, cats, shiftDay(dubaiDate(), -SUM_BACK_DAYS)) };
 }
 
 const otherOf = (cats: ExpenseCategory[]) => cats.find((c) => c.code === OTHER_CODE);

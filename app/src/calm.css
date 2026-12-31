@@ -1525,8 +1525,7 @@ html:not(.desk) .qa-list > .qa-row:not(.qa-batch-row) > .qa-have {
   order: 2;
   flex: 0 0 100%;
 }
-/* Л8 — the new entry: the sum's figures end at its «AED» (the number stood in the middle, «AED» 70 pt off at the edge); the
-   day and the receipt one size of capsule, one grey. */
+/* Л8 — the new entry: the sum's figures end at its «AED» (the number stood in the middle, «AED» 70 pt off at the edge). */
 .money-big .mantine-Input-wrapper {
   container-type: inline-size;
 }
@@ -1558,20 +1557,220 @@ html:not(.desk) [data-expense-vat] {
   justify-content: flex-end;
   padding-inline: 16px;
 }
-.mantine-Button-root[data-receipt-tile] {
-  /* (the theme writes a button's size inline: only !important reaches it — v1.123, it was 44 beside the day's 36) */
-  --button-height: 36px !important;
-  --button-fz: 15px !important;
-  position: relative;
+/* v1.147 (№13 вариант 2, №14 вариант 1) — the entry's questions as rows: a symbol in a round, what is taken and a word under it, what is
+   done with it on the right; a hairline between them. */
+.entry-lines {
+  margin-top: -6px;
 }
-.mantine-Button-root[data-receipt-tile]:not([data-variant='filled']) {
+.entry-lines > :not(:first-child) {
+  border-top: 0.5px solid var(--app-hairline);
+}
+.entry-line,
+.entry-day button.entry-day-input {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: 17px;
+  line-height: 22px;
+  text-align: start;
+}
+button.entry-line,
+.entry-day button.entry-day-input {
+  border-radius: 12px;
+  cursor: pointer;
+  transition: opacity var(--dur-1) ease;
+}
+button.entry-line:active,
+.entry-day button.entry-day-input:active {
+  opacity: 0.55;
+}
+.entry-ic,
+.entry-day .entry-day-icon[data-position='left']::before {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
   background: var(--app-fill);
-  color: var(--mantine-color-cobalt-6);
 }
-.mantine-Button-root[data-receipt-tile]::after {
+.entry-ic {
+  display: grid;
+  place-items: center;
+}
+.entry-ic[data-on] {
+  background: var(--mantine-color-cobalt-6);
+  color: #ffffff;
+}
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .entry-ic[data-on] {
+  color: #000000;
+}
+.entry-words {
+  flex: 1;
+  min-width: 0;
+}
+.entry-name {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.entry-ic[data-on] + .entry-words > .entry-name {
+  font-weight: 600;
+}
+.entry-sub {
+  display: block;
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--app-label-2);
+  overflow-wrap: anywhere;
+}
+.entry-sub[data-warn] {
+  color: var(--mantine-color-orange-7);
+  font-weight: 600;
+}
+[data-mantine-color-scheme='dark'] .entry-sub[data-warn] {
+  color: var(--mantine-color-orange-5);
+}
+.entry-go {
+  flex-shrink: 0;
+  margin-inline-end: 6px;
+  color: var(--app-label-3);
+}
+/* The day: Mantine's field drawn as the same row. */
+.entry-day button.entry-day-input {
+  height: 56px;
+  padding: 0 36px 0 52px;
+}
+.entry-day .entry-day-icon {
+  color: var(--mantine-color-text);
+}
+.entry-day .entry-day-icon[data-position='left'] {
+  inset-inline-start: 0;
+  width: 40px;
+}
+.entry-day .entry-day-icon[data-position='left']::before {
   content: '';
   position: absolute;
-  inset: -4px 0;
+  inset: 0;
+  margin-block: auto;
+}
+.entry-day .entry-day-icon > svg {
+  position: relative;
+}
+.entry-day .entry-day-icon[data-position='right'] {
+  inset-inline-end: 0;
+  width: 24px;
+  justify-content: flex-start;
+  color: var(--app-label-3);
+}
+/* What the row does, as a capsule on its right. */
+.entry-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--app-fill);
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.mantine-Button-root.entry-act {
+  --button-height: 44px !important;
+  --button-fz: 15px !important;
+  color: var(--mantine-color-text);
+}
+.entry-act svg {
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.entry-act svg[data-turned] {
+  transform: rotate(180deg);
+}
+.entry-shot {
+  flex-shrink: 0;
+  width: 40px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--app-fill);
+  position: relative;
+  cursor: pointer;
+}
+.entry-shot::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.entry-shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  object-fit: cover;
+}
+/* The ways opened: three side by side, the rare ones under them. */
+.entry-ways {
+  padding-block: 12px;
+}
+.entry-seg {
+  display: flex;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--app-fill);
+}
+.entry-way {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--dur-1) ease, color var(--dur-1) ease;
+}
+.entry-way[data-active='true'] {
+  background: var(--mantine-color-cobalt-6);
+  color: #ffffff;
+}
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .entry-way[data-active='true'] {
+  color: #000000;
+}
+.entry-ways > .entry-sub {
+  padding: 8px 14px 0;
+}
+.entry-ways > .chip-row:not(:first-child) {
+  margin-top: 10px;
+}
+.entry-cats {
+  padding: 4px 0 14px;
+}
+/* On the narrowest phone the button's words stay whole with a sum in them («Record expense · 1,000.00 AED» was cut at both ends). */
+@media (max-width: 359px) {
+  .mantine-Button-root[data-entry-save] {
+    --button-fz: 15px !important;
+    padding-inline: 10px;
+  }
+  .mantine-Button-root[data-entry-save] .mantine-Button-section {
+    display: none;
+  }
+}
+/* (scrolled to, it stops under the sheet's head) */
+.entry-block {
+  scroll-margin-top: 76px;
 }
 /* К2 — a part's facts with «·» between them (the gap alone read as a double space). */
 .list-row .subtitle .parts-wait::before {
