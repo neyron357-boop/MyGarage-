@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { forgetLastNow } from '../domain/dates';
+import { removeEntry } from './entries';
 import { dayToSummarize } from './dailySummary';
 import { dayChecks, dayReportFile, dayText, dayView, loadDay, loadDayPictures } from './dayReport';
 import { addItem } from './estimate';
@@ -243,15 +244,23 @@ describe('the day’s money for the owner, from the records (v1.90.1)', () => {
     await addCashMovement({ direction: 'in', amountFils: 50_000, reason: 'other', note: 'Demo' });
     const only = async (day = DAY) => (await dayChecks(await loadDay(day), 'ru')).filter((c) => c.kind === 'count' || c.kind === 'reason');
     expect(await only()).toMatchObject([{ kind: 'count', what: 'Касса', sum: '1,500.00', say: 'ещё не пересчитана' }]);
-    // The next morning: the count is today's, yesterday's money is in it.
+    // The next morning, no cash of that day yet: the count is yesterday's (v1.153) — neither day has it to count.
     const NEXT = '2027-03-11';
     at('09:00', NEXT);
-    const c = await closeCashDay(150_000);
+    const y = await closeCashDay(150_000);
+    expect(y.date).toBe(DAY);
+    expect(await only()).toEqual([]);
+    expect(await only(NEXT)).toEqual([]);
+    await removeEntry({ source: 'closing', id: y.id });
+    expect(await only()).toHaveLength(1);
+    // Cash came that morning before the count: the count is today's, yesterday's money is in it.
+    await addCashMovement({ direction: 'in', amountFils: 1_000, reason: 'other', note: 'Demo' });
+    const c = await closeCashDay(151_000);
     expect(c.date).toBe(NEXT);
     expect(await only()).toEqual([]);
     expect(await only(NEXT)).toEqual([]);
     // It matched — and an expense of that day typed after it moved it: a difference with no words.
-    await db.cashClosings.update(c.id, { expectedFils: 151_000, cashInFils: 51_000, diffFils: -1_000 });
+    await db.cashClosings.update(c.id, { expectedFils: 152_000, cashInFils: 52_000, diffFils: -1_000 });
     const [r] = await only(NEXT);
     expect(r).toMatchObject({ kind: 'reason', what: 'Недостача', sum: '10.00', closingId: c.id });
     expect(await setClosingReason(c.id, ' Demo change ')).toBeUndefined();

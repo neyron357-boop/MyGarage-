@@ -235,6 +235,11 @@ async function screen(browser, S) {
       const { dubaiDate, shiftDay } = await import('/src/domain/dates.ts');
       return shiftDay(dubaiDate(), -1);
     });
+    // (on the first of a month yesterday is in the month before)
+    if (y.slice(8) >= '28' && (await page.evaluate(async () => (await import('/src/domain/dates.ts')).dubaiDate().slice(8))) === '01') {
+      await press(page.locator('.mantine-DatePickerInput-calendarHeaderControl[data-direction="previous"]').locator('visible=true').first());
+      await wait(300);
+    }
     await press(page.locator('.mantine-DatePickerInput-day:not([data-outside])').filter({ hasText: new RegExp(`^${Number(y.slice(8))}$`) }).locator('visible=true').first());
     await wait(500);
     check((await text(sheet.locator('.entry-day'))).includes(w.yesterday), 'the day picked is on the row', await text(sheet.locator('.entry-day')));

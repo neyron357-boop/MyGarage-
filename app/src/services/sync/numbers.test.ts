@@ -8,6 +8,7 @@ import { checkIn } from '../orders';
 import { ensureSeed } from '../seed';
 import { resetSyncState, setSyncConfig, setSyncState, syncState, type SyncConfig } from './config';
 import { jobMadeHere, jobsSure, jobUnsure, takeKeptNumber, topUpNumbers } from './numbers';
+import { dubaiDate } from '../../domain/dates';
 
 /*
  * Job numbers without the server (v0.84.2, sync/numbers.ts) — the guard that keeps two devices cut off from the server
@@ -57,7 +58,7 @@ const invoiceable = async () => {
   return o;
 };
 
-const year = new Date().getFullYear();
+const year = dubaiDate().slice(0, 4);
 
 beforeEach(async () => {
   db.close();

@@ -105,7 +105,8 @@ describe('the statement with its invoices (v1.36: «два отдельных з
     const both = await statementPdf(a.o.customerId, period, { extras: [{ label: 'Recovery', amountFils: 20_000 }] });
     expect(new TextDecoder().decode((await both.blob.arrayBuffer()).slice(0, 5))).toBe('%PDF-');
     expect(await pagesOf(both.blob)).toBe(3);
-    expect(both.filename).toBe(`Statement - MR. Juan - ${period.from} - ${period.to}.pdf`);
+    // (on the first of a month the period is one day, said once)
+    expect(both.filename).toBe(`Statement - MR. Juan - ${[...new Set([period.from, period.to])].join(' - ')}.pdf`);
     expect(await pagesOf((await statementPdf(a.o.customerId, period, { keys: [b.o.id] })).blob)).toBe(2);
     expect(await pagesOf((await statementPdf(a.o.customerId, period, { invoices: false })).blob)).toBe(1);
   }, 180_000);

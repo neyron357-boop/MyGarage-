@@ -13,6 +13,7 @@ import { ensureSeed } from './seed';
 import { versionMessage } from './messages';
 import { loadJobIndex } from './search';
 import { matchJobs } from '../domain/search';
+import { dubaiDate } from '../domain/dates';
 
 const png = () => new Blob([new Uint8Array([137, 80, 78, 71, 1, 2, 3, Math.random() * 255])], { type: 'image/png' });
 
@@ -216,7 +217,7 @@ describe('estimate and approvals', () => {
     const inv = await issueInvoice(o.id);
     expect(inv.type).toBe('simplified_tax_invoice');
     // v0.42.3: the job's own number, as in Eaglecart — «INV-2026-350».
-    expect(inv.number).toBe(`INV-${new Date().getFullYear()}-${(await db.orders.get(o.id))!.number}`);
+    expect(inv.number).toBe(`INV-${dubaiDate().slice(0, 4)}-${(await db.orders.get(o.id))!.number}`);
     // pads 180 + labor 120 + discs 450 + boot 80 = 830 net, VAT 41.50
     expect(inv.subtotalFils).toBe(83000);
     expect(inv.vatFils).toBe(4150);

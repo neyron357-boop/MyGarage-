@@ -6,6 +6,7 @@ import { approveAll } from './flow';
 import { issueCreditNote, quickInvoice } from './money';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
+import { dubaiDate } from '../domain/dates';
 
 /*
  * Job and invoice numbers (v0.42.3, the user: «job номер и инвойс номер одинаковые … формат простой: INV-2026-319 …
@@ -36,7 +37,7 @@ describe('numbers', () => {
     const o = await job();
     await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Oil change', unitPriceFils: 10000 });
     await approveAll(o.id);
-    const year = new Date().getFullYear();
+    const year = dubaiDate().slice(0, 4);
     const first = await quickInvoice(o.id);
     expect(first.number).toBe(`INV-${year}-${o.number}`);
     const cn = await issueCreditNote(first.id, 'name');

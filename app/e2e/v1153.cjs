@@ -195,11 +195,11 @@ async function screen(browser, S) {
     // (a second quick tap at the same place is not taken — ui/tapGuard.ts)
     await wait(900);
     await press(card.locator('[data-day-report-open]'));
-    await page.locator('[data-day-figures]').waitFor();
+    await page.locator('[data-day-report]').waitFor();
     await wait(600);
     await shot('6-report');
     await page.keyboard.press('Escape');
-    await page.locator('[data-day-figures]').waitFor({ state: 'detached' });
+    await page.locator('[data-day-report]').waitFor({ state: 'detached' });
 
     // Cash moved — asked again; the count forgotten yesterday closes as yesterday's.
     await db(async () => (await import('/src/services/ledger.ts')).addIncome({ category: 'sales', amountFils: 5000, method: 'cash' }));

@@ -288,16 +288,22 @@ async function screen(browser, S) {
       const { dubaiDate, shiftDay } = await import('/src/domain/dates.ts');
       return shiftDay(dubaiDate(), -1);
     });
-    const d = Number(y.slice(8));
-    if (d < Number(new Date().getDate()) || d < 28) {
-      await press(page.locator('.mantine-DatePickerInput-day:not([data-outside]):not([disabled])').filter({ hasText: new RegExp(`^${d}$`) }).first());
+    // (on the first of a month yesterday is in the month before)
+    const pick = async (day, from) => {
+      if (day.slice(0, 7) !== from.slice(0, 7)) await press(page.locator(`.mantine-DatePickerInput-calendarHeaderControl[data-direction="${day < from ? 'previous' : 'next'}"]`));
+      await wait(300);
+      await press(page.locator('.mantine-DatePickerInput-day:not([data-outside]):not([disabled])').filter({ hasText: new RegExp(`^${Number(day.slice(8))}$`) }).first());
+    };
+    const td = await page.evaluate(async () => (await import('/src/domain/dates.ts')).dubaiDate());
+    {
+      await pick(y, td);
       await sheet.locator(`[data-day-report="${y}"]`).waitFor();
       await wait(900);
       check((await head.locator('[data-day-cash]').getAttribute('data-day-cash')) === '110000', 'yesterday: 1,100.00 — that day’s own', await words(head));
       await shot('8-yesterday');
       await press(head.locator('.day-pill-input'));
       await wait(400);
-      await press(page.locator('.mantine-DatePickerInput-day:not([data-outside]):not([disabled])').filter({ hasText: new RegExp(`^${d + 1}$`) }).first());
+      await pick(td, y);
       await wait(900);
       await sheet.locator('[data-day-wa]:not([disabled])').waitFor({ timeout: 40000 });
     }

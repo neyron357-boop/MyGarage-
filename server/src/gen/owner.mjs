@@ -254,7 +254,7 @@ function jobsOwing(s) {
     const signed = (s.debts.get(order.id) ?? []).filter((d) => d.status === "open").sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
     const active = activeInvoice(inv);
     const totalFils = active ? active.totalFils : summarize(items).approvedGross;
-    return [{ order, dueFils, totalFils, since: debtSince(order, active), workedAt: order.arrivedAt ?? order.createdAt, ...active ? { invoicedAt: active.issuedAt } : {}, dueDate: signed?.dueDate, ...signed?.id ? { debtId: signed.id } : {} }];
+    return [{ order, dueFils, totalFils, since: debtSince(order, active), workedAt: order.arrivedAt ?? order.createdAt, dueDate: signed?.dueDate, ...signed?.id ? { debtId: signed.id } : {} }];
   });
 }
 var withPeople = (found, customers, vehicles) => found.flatMap((f) => {
