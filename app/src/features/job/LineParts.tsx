@@ -14,8 +14,10 @@ import type { OrderItem } from '../../domain/types';
 
 export type PartTone = 'green' | 'orange' | 'grape' | 'red' | 'gray';
 
-export function PartHead({ part, name, tone, facts, note, action }: {
+export function PartHead({ part, away, name, tone, facts, note, action }: {
   part: string;
+  /** Its lines are on another tab (v1.154.1): the heading alone. */
+  away?: boolean;
   name: string;
   tone: PartTone;
   /** Short facts, each kept whole («2 строки», «714.00», «5 д»). */
@@ -26,7 +28,7 @@ export function PartHead({ part, name, tone, facts, note, action }: {
 }) {
   const list = facts.filter((x): x is string => !!x);
   return (
-    <div className="part-head" data-part={part}>
+    <div className="part-head" data-part={part} data-away={away || undefined}>
       <div className="part-head-words">
         <h3 className="part-head-name" style={{ '--c': `var(--mantine-color-${tone}-light-color)` } as React.CSSProperties}>
           {name}

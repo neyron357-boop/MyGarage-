@@ -1230,7 +1230,7 @@ export const ru = {
     countedOne: '{{name}}: {{n}}',
     arrived: '{{name}}: +{{n}}',
     off: '{{role}} — не с полки',
-    pickRole: '{{role}} — выбрать',
+    pick: 'выбрать',
     goesOff: 'Уйдёт с полки',
     onlyLeft: 'на полке только {{n}}',
     leftAfter: 'останется {{n}}',

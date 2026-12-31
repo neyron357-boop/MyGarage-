@@ -152,24 +152,32 @@ export async function addMarkPhoto(markId: string, file: Blob): Promise<void> {
   const m = await db.damageMarks.get(markId);
   if (!m) throw new AppError('err.notFound');
   const media = await addInspectionPhoto(m.inspectionId, 'damage', file, { sharp: true });
-  const now = await db.damageMarks.get(markId);
-  if (!now) {
-    await deleteMedia(media.id).catch(() => undefined);
-    return;
-  }
-  await db.damageMarks.update(markId, now.mediaId ? { more: [...(now.more ?? []), media.id] } : { mediaId: media.id });
+  // (v1.154.1: read and written in one transaction — several photos picked at once wrote over one another, and the lost ones were in the
+  // base with no point: neither on the card nor in the PDF)
+  const kept = await db.transaction('rw', db.damageMarks, async () => {
+    const now = await db.damageMarks.get(markId);
+    if (now) await db.damageMarks.update(markId, photosPatch([...markPhotos(now), media.id]));
+    return !!now;
+  });
+  if (!kept) await deleteMedia(media.id).catch(() => undefined);
 }
+
+/** A point's photos as it keeps them: the first — its face, the others after it. */
+const photosPatch = (photos: string[]): Pick<DamageMark, 'mediaId' | 'more'> => ({ mediaId: photos[0], more: photos.length > 1 ? photos.slice(1) : undefined });
 
 /** A photo off a point: it can be brought back (`restoreMarkPhoto`) until it goes. */
 export async function takeMarkPhoto(markId: string, mediaId: string): Promise<{ index: number } | undefined> {
   const m = await db.damageMarks.get(markId);
   if (!m) return undefined;
   await getUnlocked(m.inspectionId);
-  const photos = markPhotos(m);
-  const index = photos.indexOf(mediaId);
+  const index = await db.transaction('rw', db.damageMarks, async () => {
+    const now = await db.damageMarks.get(markId);
+    const photos = now ? markPhotos(now) : [];
+    const at = photos.indexOf(mediaId);
+    if (at >= 0) await db.damageMarks.update(markId, photosPatch(photos.filter((id) => id !== mediaId)));
+    return at;
+  });
   if (index < 0) return undefined;
-  const rest = photos.filter((id) => id !== mediaId);
-  await db.damageMarks.update(markId, { mediaId: rest[0], more: rest.length > 1 ? rest.slice(1) : undefined });
   letGoLater([mediaId]);
   return { index };
 }
@@ -180,9 +188,13 @@ export async function restoreMarkPhoto(markId: string, mediaId: string, index: n
   if (!m || !(await db.media.get(mediaId))) return;
   await getUnlocked(m.inspectionId);
   keepPhotos([mediaId]);
-  const photos = markPhotos(m).filter((id) => id !== mediaId);
-  photos.splice(Math.min(index, photos.length), 0, mediaId);
-  await db.damageMarks.update(markId, { mediaId: photos[0], more: photos.length > 1 ? photos.slice(1) : undefined });
+  await db.transaction('rw', db.damageMarks, async () => {
+    const now = await db.damageMarks.get(markId);
+    if (!now) return;
+    const photos = markPhotos(now).filter((id) => id !== mediaId);
+    photos.splice(Math.min(index, photos.length), 0, mediaId);
+    await db.damageMarks.update(markId, photosPatch(photos));
+  });
 }
 
 /** What a point says of where it is. */

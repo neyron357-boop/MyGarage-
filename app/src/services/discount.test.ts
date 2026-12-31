@@ -1,12 +1,12 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { currentDiscount, discountBase, grossOf, roundTotals } from '../domain/discount';
+import { currentDiscount, discountBase, discountWith, grossOf, roundTotals } from '../domain/discount';
 import { activeInvoice } from '../domain/invoice';
 import { itemAmounts } from '../domain/items';
 import { setDiscount, syncDiscount } from './discount';
 import { addItem, removeItem, sendVersion } from './estimate';
-import { approveAll, phaseOf } from './flow';
+import { agreeLines, answerLines, approveAll, dropLine, phaseOf, removeLines, repriceLine, reviseLine, takeBack, takeBackYes } from './flow';
 import { addPayment, discountIssuedInvoice, quickInvoice } from './money';
 import { bundleAmountDue, checkIn, loadOrderBundle } from './orders';
 import { ensureSeed } from './seed';
@@ -163,6 +163,116 @@ describe('discounts', () => {
       const live = await lived(o.id);
       expect(live.filter((i) => i.approvalState === 'approved' && i.kind !== 'discount')).toHaveLength(2);
       expect(live.filter((i) => i.kind === 'discount').map((i) => itemAmounts(i).gross)).toEqual([-3255]);
+    });
+  });
+
+  // v1.154.1: agreed line by line (a swipe), the quote's discount stayed waiting alone — «Отказ · Согласен» with nothing left to ask.
+  describe('the discount of a sent quote goes with its lines', () => {
+    async function asked(spec: Parameters<typeof setDiscount>[1] = { grossFils: 5000 }) {
+      const o = await job();
+      await lines(o.id);
+      await setDiscount(o.id, spec);
+      const v = await sendVersion(o.id, { via: 'whatsapp' });
+      const all = await db.items.where('orderId').equals(o.id).toArray();
+      const [a, b] = all.filter((i) => i.kind !== 'discount').map((i) => i.id);
+      const off = all.find((i) => i.kind === 'discount')!.id;
+      const state = async () => {
+        const at = await db.items.bulkGet([a, b, off]);
+        return [...at.map((i) => i?.approvalState), phaseOf((await loadOrderBundle(o.id))!)];
+      };
+      return { o, v, a, b, off, state };
+    }
+
+    it('one agreed, one not yet — it waits; the last agreed — agreed with it, in his words, the quote answered', async () => {
+      const q = await asked();
+      await answerLines([q.a], 'approve');
+      expect(await q.state()).toEqual(['approved', 'pending', 'pending', 'wait']);
+      await answerLines([q.b], 'approve');
+      expect(await q.state()).toEqual(['approved', 'approved', 'approved', 'work']);
+      const yes = await db.decisions.where('orderId').equals(q.o.id).toArray();
+      expect(yes.map((d) => [d.itemId === q.off, d.decision, d.via])).toEqual(expect.arrayContaining([[true, 'approve', 'messenger']]));
+      expect(yes).toHaveLength(3);
+      expect((await db.versions.get(q.v.id))!.status).toBe('answered');
+    });
+
+    it('the last one refused: agreed with the rest; all refused — a draft, nothing to answer', async () => {
+      const q = await asked();
+      await answerLines([q.a], 'approve');
+      await answerLines([q.b], 'decline');
+      expect(await q.state()).toEqual(['approved', 'declined', 'approved', 'work']);
+      const none = await asked();
+      await answerLines([none.a, none.b], 'decline');
+      expect((await none.state()).slice(2)).toEqual(['draft', 'look']);
+    });
+
+    it('the last one taken off, its new price, taken back — the discount is not left waiting', async () => {
+      const gone = await asked();
+      await answerLines([gone.a], 'approve');
+      await removeLines([gone.b]);
+      expect(await gone.state()).toEqual(['approved', 'cancelled', 'approved', 'work']);
+      const dear = await asked();
+      await answerLines([dear.a], 'approve');
+      await repriceLine(dear.b, 9000);
+      expect(await dear.state()).toEqual(['approved', 'draft', 'draft', 'price']);
+      const back = await asked();
+      await takeBack([back.a, back.b]);
+      expect(await back.state()).toEqual(['draft', 'draft', 'draft', 'price']);
+      expect((await db.versions.get(back.v.id))!.status).toBe('withdrawn');
+    });
+
+    it('a line told anew in a second quote: the discount waits for it, and is agreed with it', async () => {
+      const q = await asked();
+      await repriceLine(q.a, 9000);
+      await sendVersion(q.o.id, { via: 'whatsapp' });
+      await answerLines([q.b], 'approve');
+      expect(await q.state()).toEqual(['pending', 'approved', 'pending', 'wait']);
+      await answerLines([q.a], 'approve');
+      expect(await q.state()).toEqual(['approved', 'approved', 'approved', 'work']);
+      expect((await db.versions.where('orderId').equals(q.o.id).toArray()).map((v) => v.status)).toEqual(['answered', 'answered']);
+    });
+
+    it('«Отменить» of the last yes — the line and the discount are drafts, the next quote has both', async () => {
+      const q = await asked({ pctBp: 1000 });
+      await answerLines([q.a], 'approve');
+      await answerLines([q.b], 'approve');
+      await takeBackYes([q.b]);
+      expect(await q.state()).toEqual(['approved', 'draft', 'draft', 'price']);
+      expect((await sendVersion(q.o.id, { via: 'whatsapp' })).items.map((i) => i.itemId).sort()).toEqual([q.b, q.off].sort());
+    });
+
+    it('agreed whole: one line changed — the discount stays agreed; the last of them too — a draft with it', async () => {
+      const q = await asked();
+      await approveAll(q.o.id);
+      await reviseLine(q.a);
+      expect(await q.state()).toEqual(['draft', 'approved', 'approved', 'price']);
+      await reviseLine(q.b);
+      expect(await q.state()).toEqual(['draft', 'draft', 'draft', 'price']);
+    });
+
+    it('agreed by his screenshot, dropped after — the same', async () => {
+      const q = await asked();
+      await agreeLines(q.o.id, [q.a, q.b], 'messenger');
+      expect(await q.state()).toEqual(['approved', 'approved', 'approved', 'work']);
+      await dropLine(q.a);
+      expect((await q.state())[2]).toBe('approved');
+      await dropLine(q.b);
+      expect((await q.state())[2]).toBe('draft');
+    });
+
+    it('left waiting alone by an older version — «Согласен» and its «Отменить» still answer it', async () => {
+      const q = await asked();
+      await db.items.bulkUpdate([q.a, q.b].map((key) => ({ key, changes: { approvalState: 'approved' as const } })));
+      await answerLines([q.off], 'approve');
+      expect((await q.state()).slice(2)).toEqual(['approved', 'work']);
+      await takeBackYes([q.off]);
+      expect((await db.items.get(q.off))!.approvalState).toBe('draft');
+    });
+
+    it('a line he said «do if needed» to is his yes: it holds nothing', () => {
+      const x = (approvalState: 'pending' | 'draft', over = {}) => ({ kind: 'part' as const, block: 'B' as const, approvalState, unconfirmed: undefined, ...over });
+      expect(discountWith([x('pending', { bChoice: 'do_if_needed' })])).toBe('approve');
+      expect(discountWith([x('pending')])).toBeUndefined();
+      expect(discountWith([x('draft', { unconfirmed: true }), x('pending', { bChoice: 'do_if_needed' })])).toBe('approve');
     });
   });
 

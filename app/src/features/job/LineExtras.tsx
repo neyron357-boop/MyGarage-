@@ -5,15 +5,15 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { daysBetween, dubaiDate, formatDate, shiftDay } from '../../domain/dates';
-import { itemCostPaid } from '../../domain/items';
+import { itemCostPaid, itemTitle } from '../../domain/items';
 import { formatAed } from '../../domain/money';
 import { shortSupplier } from '../../domain/suppliers';
-import type { OrderItem, PayMethod } from '../../domain/types';
+import type { OrderItem, Outsource, PayMethod } from '../../domain/types';
 import { updateItem } from '../../services/estimate';
 import { syncStage } from '../../services/flow';
 import { deleteMedia } from '../../services/media';
-import { addDealProof, payOutsource, setOutsource, setReceivedQty, setReturnTerms } from '../../services/parts';
-import { FormRow, MoneyInput } from '../../ui/components';
+import { addDealProof, payOutsource, putDoneBy, setOutsource, setReceivedQty, setReturnTerms } from '../../services/parts';
+import { FormRow, MoneyInput, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { useAction, useLang } from '../../ui/hooks';
 import { PhotoStrip } from '../../ui/PhotoStrip';
@@ -111,6 +111,15 @@ export function OutsourceActions({ item, make }: { item: OrderItem; make?: strin
   // Paid: what the expense that paid it says (v0.23.1 — changed in Money, it is the truth; the cost follows it).
   const paidBy = useLiveQuery(async () => (item.outsource?.expenseId ? ((await db.expenses.get(item.outsource.expenseId)) ?? null) : null), [item.outsource?.expenseId]);
   const o = item.outsource;
+  /** Who does it, changed: his price goes with him (v1.154.1) — with «Отменить». */
+  const handTo = (to: Outsource | undefined) =>
+    void run(async () => {
+      const was = await setOutsource(item.id, to);
+      haptic('selection');
+      const name = itemTitle(item, lang);
+      const who = to?.supplierId ? shortSupplier((await db.suppliers.get(to.supplierId))?.name ?? '') : '';
+      undoToast(who ? t('job.lineDo.given', { name, who }) : to ? `${name} · ${t('outsource.title')}` : t('job.lineDo.oursDone', { name }), t('common.undo'), () => void run(() => putDoneBy(item.id, was)));
+    });
   if (!o)
     return (
       <button type="button" className="chip" onClick={() => void run(() => setOutsource(item.id, { state: 'todo' }))}>
@@ -129,13 +138,15 @@ export function OutsourceActions({ item, make }: { item: OrderItem; make?: strin
             {t(`outsource.states.${s}`)}
           </button>
         ))}
-        <button type="button" className="chip" onClick={() => void run(() => setOutsource(item.id, undefined))}>
-          {t('outsource.cancel')}
-        </button>
+        {!o.expenseId && (
+          <button type="button" className="chip" onClick={() => handTo(undefined)} data-outsource-ours>
+            {t('outsource.cancel')}
+          </button>
+        )}
       </div>
       <div className="ios-group" style={{ marginTop: 10 }}>
         <div className="ios-row">
-          <SupplierChips service make={make} value={o.supplierId} onChange={(s) => void run(() => setOutsource(item.id, { ...o, supplierId: s }))} label={t('outsource.who')} />
+          <SupplierChips service make={make} value={o.supplierId} onChange={(s) => handTo({ ...o, supplierId: s })} label={t('outsource.who')} />
         </div>
         <FormRow
           label={

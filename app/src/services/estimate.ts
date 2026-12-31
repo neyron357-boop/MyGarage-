@@ -16,11 +16,13 @@ import {
   resolveBlockB,
   summarize,
 } from '../domain/items';
+import { discountWith } from '../domain/discount';
 import type {
   Block,
   DecisionKind,
   DecisionVia,
   EstimateVersion,
+  ItemDecision,
   Order,
   OrderEvent,
   OrderItem,
@@ -470,17 +472,61 @@ export async function withdrawItems(itemIds: string[], opts: { cancel?: boolean;
     const versionIds = new Set(items.map((i) => i.lastVersionId).filter((v): v is string => !!v));
     // A fresh draft: a block B choice made earlier ("do if needed") is asked again with the next version.
     for (const i of items) await db.items.update(i.id, { approvalState: opts.cancel ? 'cancelled' : 'draft', lastVersionId: undefined, bChoice: undefined });
-    for (const vid of versionIds) {
-      const v = await db.versions.get(vid);
-      if (!v || v.status !== 'sent') continue;
-      const still = (await db.items.bulkGet(v.items.map((s) => s.itemId))).some((i) => i?.approvalState === 'pending');
-      if (still) continue;
-      const answered = (await db.decisions.where('versionId').equals(vid).count()) > 0;
-      await db.versions.update(vid, answered ? { status: 'answered', answeredAt: nowIso() } : { status: 'withdrawn' });
-    }
+    await settleSentDiscounts(items[0].orderId);
+    for (const vid of versionIds) await settleVersion(vid);
     if (!opts.quiet) await logEvent(items[0].orderId, opts.cancel ? 'items_removed' : 'items_withdrawn', { count: items.length, titles: items.map((i) => i.titleRu || i.titleEn).join(', ') });
     return items.length;
   });
+}
+
+/**
+ * A discount sent in a quote goes with its lines (v1.154.1, domain/discount.ts `discountWith`): the last of them agreed by a swipe left it
+ * waiting alone — the job asked for an answer nobody owed. Inside the transaction of what changed the lines; `how` — that answer's own.
+ */
+async function settleSentDiscounts(orderId: string, how?: Pick<ItemDecision, 'via' | 'note' | 'atInvoice' | 'decidedAt'>): Promise<void> {
+  const items = await db.items.where('orderId').equals(orderId).toArray();
+  for (const d of items) {
+    if (d.kind !== 'discount' || d.approvalState !== 'pending' || !d.lastVersionId) continue;
+    const version = await db.versions.get(d.lastVersionId);
+    if (!version) continue;
+    const told = new Set(version.items.map((s) => s.itemId));
+    const next = discountWith(items.filter((i) => told.has(i.id)));
+    if (!next) continue;
+    if (next === 'draft') await db.items.update(d.id, { approvalState: 'draft', lastVersionId: undefined });
+    else {
+      // (the last line waiting was taken off the job: agreed as the rest of the quote was)
+      const yes = how ?? (await db.decisions.where('versionId').equals(version.id).toArray()).filter((x) => x.decision === 'approve').sort((x, y) => x.decidedAt.localeCompare(y.decidedAt)).at(-1);
+      await db.items.update(d.id, decisionPatch(d, 'approve'));
+      await db.decisions.add({ id: uid(), versionId: version.id, itemId: d.id, orderId, decision: 'approve', via: yes?.via ?? 'in_person', decidedAt: how?.decidedAt ?? nowIso(), note: yes?.note, ...(how?.atInvoice ? { atInvoice: true as const } : {}) });
+    }
+    await settleVersion(version.id);
+  }
+}
+
+/** A quote with nothing in it waiting any more: «answered» — the customer answered some of it — or «withdrawn». */
+async function settleVersion(versionId: string): Promise<void> {
+  const v = await db.versions.get(versionId);
+  if (!v || v.status !== 'sent') return;
+  if ((await db.items.bulkGet(v.items.map((s) => s.itemId))).some((i) => i?.approvalState === 'pending')) return;
+  const answered = (await db.decisions.where('versionId').equals(versionId).count()) > 0;
+  await db.versions.update(versionId, answered ? { status: 'answered', answeredAt: nowIso() } : { status: 'withdrawn' });
+}
+
+/**
+ * Lines the customer had agreed to are agreed no more (`itemIds`): the discount his same yes agreed to goes back to a draft with the last
+ * of them (v1.154.1) — alone it was agreed on nothing, and the next quote went without it. Inside the transaction of what changed them.
+ */
+export async function freeAgreedDiscounts(orderId: string, itemIds: string[]): Promise<void> {
+  const items = await db.items.where('orderId').equals(orderId).toArray();
+  const agreed = items.filter((i) => i.kind === 'discount' && i.approvalState === 'approved');
+  if (!agreed.length) return;
+  const yeses = (await db.decisions.where('orderId').equals(orderId).toArray()).filter((d) => d.decision === 'approve');
+  for (const off of agreed) {
+    const at = yeses.filter((d) => d.itemId === off.id).map((d) => d.decidedAt).sort().at(-1);
+    const withIt = new Set(yeses.filter((d) => d.decidedAt === at && d.itemId !== off.id).map((d) => d.itemId));
+    if (!itemIds.some((id) => withIt.has(id)) || items.some((i) => withIt.has(i.id) && i.kind !== 'discount' && i.approvalState === 'approved')) continue;
+    await db.items.update(off.id, { approvalState: 'draft', lastVersionId: undefined, done: false, doneAt: undefined });
+  }
 }
 
 /** The version that "send" would freeze now, without freezing it (to show the message before it goes). */
@@ -506,6 +552,7 @@ export async function recordDecisions(versionId: string, decisions: DecisionInpu
       await db.items.update(item.id, decisionPatch(item, d.decision));
       await db.decisions.add({ id: uid(), versionId, itemId: item.id, orderId: version.orderId, decision: d.decision, via, decidedAt: now, note, ...(opts.atInvoice ? { atInvoice: true as const } : {}) });
     }
+    await settleSentDiscounts(version.orderId, { via, decidedAt: now, note, ...(opts.atInvoice ? { atInvoice: true as const } : {}) });
     const items = await db.items.bulkGet(version.items.map((s) => s.itemId));
     const open = items.filter((i) => i && i.approvalState === 'pending' && !isAwaitingDisassembly(i));
     if (open.length === 0 && version.status === 'sent') await db.versions.update(versionId, { status: 'answered', answeredAt: now });

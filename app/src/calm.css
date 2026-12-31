@@ -3045,8 +3045,16 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   flex-shrink: 0;
   white-space: pre;
 }
+/* Nothing picked: what for and «выбрать» are read whole — on a second line if need be (v1.154.1: «Трансмиссионное …» asked for nothing). */
 .shelf-chip[data-pick='none'] {
+  display: inline-block;
   color: var(--mantine-color-orange-light-color);
+}
+.shelf-chip[data-pick='none'] > span:not(.shelf-chip-qty) {
+  overflow: visible;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  white-space: normal;
 }
 .shelf-chip[data-out='true'] {
   color: var(--app-label-3);
@@ -3055,10 +3063,20 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   .shelf-chip {
     position: relative;
   }
+  /* 44 pt high (v1.154.1); two uses one over the other share the room between them, neither reaches over the other's words. */
+  .shelf-note {
+    row-gap: 10px;
+  }
   .shelf-chip::after {
     content: '';
     position: absolute;
-    inset: -8px -3px;
+    inset: -12px -3px;
+  }
+  .shelf-chip:not(:first-child)::after {
+    top: -5px;
+  }
+  .shelf-chip:not(:last-child)::after {
+    bottom: -5px;
   }
 }
 .job-lines .list-row.clickable:has(.shelf-chip:active) {

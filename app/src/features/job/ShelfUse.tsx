@@ -42,7 +42,10 @@ export function ShelfLineNote({ uses, js, onOpen }: { uses: PlannedUse[]; js: Jo
         const p = u.id ? js.products.get(u.id) : undefined;
         return (
           <button key={u.role} type="button" className="shelf-chip" data-pick={!p && !u.off ? 'none' : undefined} data-out={u.out ? 'true' : undefined} onClick={() => onOpen(u)} data-shelf-use={u.role}>
-            <span>{u.off ? t('shelf.off', { role: t(`shelf.roles.${u.role}`) }) : p ? shelfShort(p) : t('shelf.pickRole', { role: t(`shelf.roles.${u.role}`) })}</span>
+            <span>{u.off ? t('shelf.off', { role: t(`shelf.roles.${u.role}`) }) : p ? shelfShort(p) : t(`shelf.roles.${u.role}`)}</span>
+            {/* (v1.154.1: what to do — whole, never cut off) */}
+            {!p && !u.off && ' '}
+            {!p && !u.off && <span className="shelf-chip-qty">{`— ${t('shelf.pick')}`}</span>}
             {p && !u.off && <span className="shelf-chip-qty">{` · ${qtyWords(u.role, u.qty)}`}</span>}
           </button>
         );
@@ -77,7 +80,7 @@ export function ShelfOutBlock({ orderId, items, lineIds }: { orderId: string; it
               <RoleIcon role={u.role} size={18} />
             </span>
             <span className="shelf-out-main">
-              <span className="shelf-out-name">{u.off ? t('shelf.off', { role: t(`shelf.roles.${u.role}`) }) : p ? shelfName(p) : t('shelf.pickRole', { role: t(`shelf.roles.${u.role}`) })}</span>
+              <span className="shelf-out-name">{u.off ? t('shelf.off', { role: t(`shelf.roles.${u.role}`) }) : p ? shelfName(p) : `${t(`shelf.roles.${u.role}`)} — ${t('shelf.pick')}`}</span>
               {p && (
                 <span className="shelf-out-sub" data-short={left < 0 || undefined}>
                   {left < 0 ? t('shelf.onlyLeft', { n: qtyWords(u.role, js.left.get(p.id) ?? 0) }) : t('shelf.leftAfter', { n: qtyWords(u.role, left) })}

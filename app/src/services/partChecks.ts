@@ -208,6 +208,8 @@ export async function takeWords(p: PartState): Promise<() => Promise<void>> {
   if (!item) throw new AppError('err.notFound');
   const was = { titleEn: item.titleEn, titleRu: item.titleRu, qty: item.qty, partNumber: item.partNumber, qtyNoted: item.qtyNoted };
   const agreed = item.approvalState === 'approved';
+  // (the discount his yes agreed to goes back to a draft with its last line — `reviseLine` — and is agreed again with it)
+  const offs = agreed ? (await db.items.where('orderId').equals(item.orderId).toArray()).filter((i) => i.kind === 'discount' && i.approvalState === 'approved') : [];
   // Waiting for the customer's answer — out of the quote that is with him, as everywhere (the answer does not put it back there).
   if (item.approvalState === 'pending') await takeBack([item.id]);
   else if (item.approvalState !== 'draft') await reviseLine(item.id);
@@ -215,6 +217,7 @@ export async function takeWords(p: PartState): Promise<() => Promise<void>> {
   return async () => {
     await updateItem(item.id, was);
     if (agreed) await db.items.update(item.id, { approvalState: item.approvalState, done: item.done, doneAt: item.doneAt });
+    for (const d of offs) if ((await db.items.get(d.id))?.approvalState === 'draft') await db.items.update(d.id, { approvalState: d.approvalState, lastVersionId: d.lastVersionId, done: d.done, doneAt: d.doneAt });
   };
 }
 

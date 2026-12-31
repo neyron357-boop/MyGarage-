@@ -23,6 +23,17 @@ const partOf = (i: OrderItem): PartKey => (i.approvalState === 'approved' ? 'agr
 export const customerHeard = (live: OrderItem[], asked: boolean): boolean => live.some((i) => i.kind !== 'discount' && (i.approvalState === 'pending' || (asked && i.approvalState === 'approved')));
 
 /**
+ * What the customer waits for or has not seen on the job's OTHER tabs, while the open one has none of it (v1.154.1): the quote is one for the
+ * whole job, so «Напомнить» and «Отправить» are on every tab — an addition typed after the quote left the main tab with neither.
+ * `live` — the job's lines that count.
+ */
+export function partsElsewhere(live: OrderItem[], lines: OrderItem[], heard: boolean): LinePart[] {
+  const here = new Set(lines.map((i) => i.id));
+  const has = new Set(lines.map(partOf));
+  return lineParts(live.filter((i) => i.kind !== 'discount' && !here.has(i.id)), heard).filter((p) => p.key !== 'agreed' && !has.has(p.key));
+}
+
+/**
  * `lines` — of the open tab, in their order (no discount, nothing refused or archived); `heard` — `customerHeard` of the whole job
  * (another tab's too: what is new here is new to a customer who has the rest). Empty — one list, no headings.
  */

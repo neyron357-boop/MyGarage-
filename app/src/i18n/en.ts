@@ -1209,7 +1209,7 @@ export const en: typeof ru = {
     countedOne: '{{name}}: {{n}}',
     arrived: '{{name}}: +{{n}}',
     off: '{{role}} — not from the shelf',
-    pickRole: '{{role}} — pick',
+    pick: 'pick',
     goesOff: 'Goes off the shelf',
     onlyLeft: 'only {{n}} on the shelf',
     leftAfter: '{{n}} left',

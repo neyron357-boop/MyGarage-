@@ -255,6 +255,12 @@ async function screen(browser, S) {
     await shotCam.setFiles(FIXTURE);
     await card.locator('.jc-row .jc-shot img').waitFor({ timeout: 15000 });
     check((await marksOf(job.id)).find((m) => m.id === second.id).photos === 1, 'the photo is the point’s');
+    // v1.154.1: four at once off the phone's photos — each of them on the point.
+    await card.locator('.jc-row[data-active] input[data-gallery-input]').setInputFiles([1, 2, 3, 4].map(() => FIXTURE));
+    const five = async () => (await marksOf(job.id)).find((m) => m.id === second.id).photos;
+    for (let k = 0; k < 60 && (await five()) < 5; k++) await wait(250);
+    await wait(500);
+    check((await five()) === 5 && (await card.locator('.jc-row[data-active] .jc-shot-n').textContent()) === '5', 'four photos picked at once — all four are the point’s', await five());
     const doneBtn = card.getByRole('button', { name: w.done, exact: true });
     check(await doneBtn.isVisible(), '«Готово» is under the list');
     await wait(500);

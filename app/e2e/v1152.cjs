@@ -4,7 +4,9 @@ const { chromium } = require('playwright');
 /*
  * v1.152 — a job's lines: in parts («Согласовано · Ждёт клиента · Новое», №19), the pill of a line without a price says its own state («Ждём · Спросить · + Цена», №17), a line to
  * the left — «Мы сами · Отдать · Фото», its sign and second line say who does it (№22). Real fingers (CDP), what the base says after each; invented data only.
- *   node e2e/v1152.cjs [base]        ONLY=390|en|320|desk — one of them
+ * v1.154.1 — «Мы сами» and «Отдать» take the contractor's price with him; what is new or waits on another tab is said on this one; the discount of
+ * a quote agreed by a swipe goes with it; «выбрать» of the shelf's oil is whole, 44 pt under the finger.
+ *   node e2e/v1152.cjs [base]        ONLY=390|en|320|320ru|desk — one of them
  * Shots — test-results/v1152/.
  */
 const BASE = (process.argv[2] || process.env.BASE_URL || 'http://localhost:5173/').replace(/\/?$/, '/');
@@ -14,6 +16,7 @@ const SCREENS = [
   { name: '390', w: 390, h: 844, lang: 'ru', scheme: 'light' },
   { name: 'en', w: 390, h: 844, lang: 'en', scheme: 'light' },
   { name: '320', w: 320, h: 640, lang: 'en', scheme: 'dark' },
+  { name: '320ru', w: 320, h: 640, lang: 'ru', scheme: 'light' },
   { name: 'desk', w: 1440, h: 900, lang: 'ru', scheme: 'light', desk: true },
 ].filter((s) => !process.env.ONLY || process.env.ONLY === s.name);
 const W = {
@@ -110,7 +113,7 @@ const seed = async () => {
   const oil = await labour(g, 'GEAR OIL CHANGE', 0, { detail: '7L' });
   const align = await labour(g, 'WHEEL ALIGNMENT', 12000);
   const skim = await labour(g, 'DISC SKIMMING', 16000);
-  await db.items.update(skim.id, { outsource: { state: 'todo', supplierId: 'c2' } });
+  await db.items.update(skim.id, { outsource: { state: 'todo', supplierId: 'c2' }, costPriceFils: 9000, purchaseVatFils: 0 });
   const clean = await labour(g, 'CAR WASH', 5000);
   await db.items.update(clean.id, { fromPhoto: { kind: 'wash', chat: 'g@g.us', msg: 'false_g_1', at: now, fils: 5000 } });
   const filter = await line(g, 'OIL FILTER', 4500);
@@ -126,7 +129,30 @@ const seed = async () => {
   await answerLines([pump.id], 'approve');
   await answerLines([hose.id], 'decline').catch(() => db.items.update(hose.id, { approvalState: 'declined' }));
   await syncStage(r.id);
-  return { r: r.id, a: a.id, fresh: fresh.id, p: p.id, pads: pads.id, disc: disc.id, belt: belt.id, wash: wash.id, g: g.id, oil: oil.id, align: align.id, skim: skim.id, clean: clean.id, filter: filter.id };
+  // v1.154.1 — a quote sent, then an addition on a tab of its own; a quote with a discount, one line; an oil change with nothing picked for it.
+  const { addLineGroup } = await import('/src/services/lineGroups.ts');
+  const u = await job('41960', 'Toyota', 'Hilux');
+  await db.orders.update(u.id, { labourOff: true });
+  await line(u, 'SHOCK ABSORBER FRONT', 30000);
+  await sendVersion(u.id, { via: 'whatsapp' });
+  await syncStage(u.id);
+  const more = await addLineGroup(u.id);
+  await line(u, 'WIPER BLADE', 5000, { group: more.id });
+  await syncStage(u.id);
+  const d = await job('41961', 'Toyota', 'Yaris');
+  await db.orders.update(d.id, { labourOff: true });
+  const disk = await line(d, 'BRAKE DISC FRONT', 30000);
+  await setDiscount(d.id, { pctBp: 1000 });
+  await sendVersion(d.id, { via: 'whatsapp' });
+  await syncStage(d.id);
+  const k = await job('41962', 'Toyota', 'Corolla');
+  await db.orders.update(k.id, { labourOff: true });
+  for (const n of ['A', 'B']) await countShelf((await addShelfProduct({ name: `SAMPLELUBE ${n} 5W-30 4L`, role: 'engineOil', brand: `SAMPLELUBE ${n}` })).id, 20);
+  await addShelfProduct({ name: 'OIL FILTER SF-7741', role: 'oilFilter', brand: 'SAMPLEFILT', partNumber: 'SF-7741', make: 'Lexus', model: 'LX 570' });
+  const change = await labour(k, 'ENGINE OIL CHANGE', 0);
+  const gear = await labour(k, 'GEAR OIL CHANGE', 0);
+  await syncStage(k.id);
+  return { u: u.id, more: more.id, d: d.id, disk: disk.id, k: k.id, change: change.id, gear: gear.id, r: r.id, a: a.id, fresh: fresh.id, p: p.id, pads: pads.id, disc: disc.id, belt: belt.id, wash: wash.id, g: g.id, oil: oil.id, align: align.id, skim: skim.id, clean: clean.id, filter: filter.id };
 };
 
 async function screen(browser, S) {
@@ -264,6 +290,75 @@ async function screen(browser, S) {
     check(three.join() === 'agreed,waiting,refused', 'one refused — a part of its own, last', three);
     await shot('1e-refused');
 
+    // v1.154.1: what is on another tab is said on this one.
+    await open(s.u);
+    const tabHeads = () => heads.evaluateAll((x) => x.map((e) => [e.dataset.part, e.dataset.away ?? '', e.innerText.replace(/\s+/g, ' ')]));
+    await until(async () => (await tabHeads()).length === 2);
+    const main = await tabHeads();
+    check(main.map((x) => x[0]).join() === 'waiting,new' && main[1][1] === 'true' && main[1][2].includes('52.50') && main[1][2].includes(w.fresh), 'the main tab: he waits — and what he has not seen, with its sum', main);
+    check((await page.locator('[data-part-act]:visible').count()) === 1 && (await page.locator('.part-head[data-away] [data-part-act="send"]:visible').isVisible()), 'one step there: «Отправить», no «Напомнить»');
+    check((await ugly()).length === 0 && (await fits()), 'its heading: nothing cut or small', await ugly());
+    await shot('1f-elsewhere');
+    await press(page.locator('[data-group-tab]:visible').nth(1));
+    await wait(700);
+    const add = await tabHeads();
+    check(add.map((x) => x[0]).sort().join() === 'new,waiting' && add.find((x) => x[0] === 'new')[1] === '' && add.find((x) => x[0] === 'waiting')[1] === 'true', 'the addition’s tab: its own «Новое», and that he waits on the main one', add);
+    await shot('1g-elsewhere-2');
+    await press(page.locator('[data-group-tab]:visible').nth(0));
+    await page.evaluate(async (id) => {
+      const { sendVersion } = await import('/src/services/estimate.ts');
+      const { syncStage } = await import('/src/services/flow.ts');
+      await sendVersion(id, { via: 'whatsapp' });
+      await syncStage(id);
+    }, s.u);
+    check(await until(async () => (await tabHeads()).map((x) => x.slice(0, 2).join('')).join() === 'waiting' && (await page.locator('[data-part-act="remind"]:visible').count()) === 1), 'sent: one heading, «Напомнить» again', await tabHeads());
+
+    // v1.154.1: the only line agreed by a swipe — its quote's discount with it.
+    await open(s.d);
+    if (S.desk) {
+      await row(s.disk).hover();
+      await wait(300);
+      const yes = row(s.disk).locator('.row-hover-btn').filter({ hasText: 'Согласен' }).first();
+      await yes.click();
+      // (a deed that fills the row on a phone is asked twice under the mouse)
+      await wait(300);
+      if ((await row(s.disk).locator('.row-hover-btn[data-armed]').count()) > 0) await wait(400), await yes.click();
+    } else {
+      await swipe(s.disk, 150);
+      await row(s.disk).locator('.swipe-action.lead .swipe-btn').first().tap();
+    }
+    const states = () => page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.items.where('orderId').equals(id).toArray()).map((i) => i.approvalState).join(), s.d);
+    check(await until(async () => (await states()) === 'approved,approved'), 'the line agreed — the discount with it', await states());
+    check(await until(async () => (await page.locator('[data-done]:visible').count()) === 1 && (await page.locator('[data-agree-waiting]:visible').count()) === 0), 'the button is «Готово», nobody is asked any more');
+    await wait(500);
+    await shot('1h-discount');
+    await press(page.getByRole('button', { name: w.undo }).last());
+    check(await until(async () => (await states()) === 'draft,draft'), '«Отменить» — both drafts again', await states());
+
+    // v1.154.1: nothing picked for the oil — what to do is read whole, 44 pt under the finger, each use its own.
+    await open(s.k);
+    const chips = page.locator('.job-lines:visible .shelf-chip[data-pick="none"]');
+    check(await until(async () => (await chips.count()) >= 2), 'the oil changes ask to pick their oil', await chips.allInnerTexts());
+    await shot('1i-shelf');
+    const seen = await chips.evaluateAll((els) =>
+      els.map((e) => {
+        e.scrollIntoView({ block: 'center' });
+        const word = e.querySelector('.shelf-chip-qty');
+        const b = e.getBoundingClientRect();
+        const x = b.left + Math.min(30, b.width / 2);
+        const own = (y) => document.elementFromPoint(x, y)?.closest('.shelf-chip') === e;
+        const name = e.querySelector('span');
+        const said = name.getClientRects();
+        let top = b.top;
+        let bottom = b.bottom;
+        while (own(top - 1)) top--;
+        while (own(bottom + 1)) bottom++;
+        return { word: word.textContent, name: name.textContent, whole: name.scrollWidth <= name.clientWidth + 1 && word.getBoundingClientRect().right <= b.right + 1, text: own(said[0].top + 3) && own(said[said.length - 1].bottom - 3), zone: bottom - top };
+      }),
+    );
+    check(seen.every((x) => x.whole && (S.lang === 'ru' ? /выбрать/ : /pick/).test(x.word) && x.text), 'the word «выбрать» is whole, the words of each are its own', seen);
+    if (!S.desk) check(seen.every((x) => x.zone >= 36) && seen.at(-1).zone >= 43, 'one use — 44 pt under the finger, two over one another share the room', seen);
+
     /* ---------- №17: the pill ---------- */
     await open(s.p);
     const pill = (id) => row(id).locator('[data-pill]');
@@ -357,9 +452,58 @@ async function screen(browser, S) {
     check(await until(async () => !(await item(s.align)).outsource), '«Отменить» — ours again');
     if (!S.desk) {
       await wait(500);
+      // v1.154.1: his price goes with him — and is back with «Отменить»
+      const outside = () =>
+        page.evaluate(async (id) => {
+          const { jobProfit } = await import('/src/domain/profit.ts');
+          const b = await (await import('/src/services/orders.ts')).loadOrderBundle(id);
+          return jobProfit({ order: b.order, items: b.items, invoices: b.invoices, expenses: [] }).outside;
+        }, s.g);
+      const ourselves = async () => {
+        await swipe(s.skim, -150);
+        await row(s.skim).locator('.swipe-action:not(.lead) .swipe-btn').first().tap();
+        return until(async () => !(await item(s.skim)).outsource);
+      };
+      check((await outside()) === 9000, 'given away — his price is the job’s cost');
+      // …the same in its card: another name — not at his price, back to him — it is there again; nothing saved
+      await row(s.skim).locator('.title').first().tap();
+      const card = page.locator('.mantine-Modal-content:visible').last();
+      await card.locator('[data-line-more]').tap();
+      await page.locator('[data-line-unlock]').tap();
+      const pays = card.locator('[data-sum="cost"] input');
+      await pays.waitFor();
+      const paid = [await pays.inputValue()];
+      for (const name of ['Union Alignment', 'Blue Paint']) {
+        const chip = card.locator('[data-svc-who] .chip-supplier').filter({ hasText: name });
+        // (the row of names moves first: a tap on a row still moving only stops it)
+        await chip.evaluate((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+        await wait(500);
+        await chip.tap();
+        await wait(400);
+        paid.push(await pays.inputValue());
+      }
+      check(paid.join() === '90.00,,90.00', 'the card: his price goes and comes with his name', paid);
+      // (one of the two asked: the figures are as they were)
+      await page.keyboard.press('Escape');
+      const leave = page.getByRole('button', { name: S.lang === 'ru' ? 'Закрыть' : 'Close', exact: true });
+      await wait(600);
+      if ((await page.locator('.mantine-Modal-content:visible').count()) > 0) await leave.last().tap();
+      await wait(700);
+      check(await ourselves(), '«Мы сами» — not given any more');
+      check((await item(s.skim)).costPriceFils === undefined && (await outside()) === 0, 'and his price is not the job’s any more', await item(s.skim));
+      await wait(400);
+      await shot('3f-ours');
+      await page.getByRole('button', { name: w.undo }).last().tap();
+      check(await until(async () => (await item(s.skim)).outsource?.supplierId === 'c2' && (await item(s.skim)).costPriceFils === 9000), '«Отменить» — his again, at his price', await item(s.skim));
+      await wait(600);
       await swipe(s.skim, -150);
-      await row(s.skim).locator('.swipe-action:not(.lead) .swipe-btn').first().tap();
-      check(await until(async () => !(await item(s.skim)).outsource), '«Мы сами» — not given any more');
+      await row(s.skim).locator('.swipe-action:not(.lead) .swipe-btn').nth(1).tap();
+      await sheet.waitFor();
+      await wait(500);
+      await sheet.locator('.list-row').filter({ hasText: 'Union Alignment' }).tap();
+      check(await until(async () => (await item(s.skim)).outsource?.supplierId === 'c1' && (await item(s.skim)).costPriceFils === undefined), 'to another shop — not at the first one’s price', await item(s.skim));
+      await wait(600);
+      check(await ourselves(), '«Мы сами» again');
       await wait(400);
       check((await sign(s.skim)) === 'own', 'its sign is our tool');
       // a part: its suppliers and the camera

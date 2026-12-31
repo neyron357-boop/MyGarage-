@@ -477,10 +477,16 @@ export function LineSheet({
         lastCosts,
       )
     : [];
+  const given = item?.outsource?.supplierId && !item.outsource.expenseId ? item : undefined;
+  /** The cost here is the price of the contractor the line was given to, and `to` is not him. */
+  const priceOfOther = (to: Outsource | undefined) => !!given && to?.supplierId !== given.outsource!.supplierId && cost !== undefined && cost === given.costPriceFils;
+  const hisPrice = (to: Outsource | undefined) => (given && to?.supplierId === given.outsource!.supplierId && given.costPriceFils !== undefined ? { costFils: given.costPriceFils, noVat: given.purchaseVatFils === 0 } : undefined);
   /** A name tapped (or «Сами», «На стороне»): his last price into an empty cost, the customer's — with the garage's usual markup — into an
-   *  empty price; what another name's tap put before goes with that name. What was typed by hand stays. */
-  const handTo = (to: Outsource | undefined, m?: LineMaker) => {
-    const costFree = cost === undefined || cost === put.cost;
+   *  empty price; what another name's tap put before goes with that name. What was typed by hand stays. (v1.154.1: the line's price is the
+   *  price of the one it was given to — it goes with him, and is back with him.) */
+  const handTo = (to: Outsource | undefined, maker?: LineMaker) => {
+    const costFree = cost === undefined || cost === put.cost || priceOfOther(to);
+    const m = hisPrice(to) ?? maker;
     const priceFree = (!price && !item?.zeroByHand && !(byHand && price === 0)) || (put.price !== undefined && price === put.price);
     const c = costFree ? m?.costFils : cost;
     // (No price of his: the customer's is left as it was — empty.)
@@ -1132,7 +1138,17 @@ export function LineSheet({
         {!locked && kind === 'labor' && out && outsource && (
           <div className="ios-group rise-enter">
             <div className="ios-row">
-              <SupplierChips service value={outsource.supplierId} onChange={(s) => setOutsource({ ...outsource, supplierId: s })} label={t('outsource.who')} />
+              <SupplierChips service value={outsource.supplierId} onChange={(s) => {
+                  const to = { ...outsource, supplierId: s };
+                  if (priceOfOther(to)) {
+                    setCost(undefined);
+                    setNoBuyVat(false);
+                  } else if (cost === undefined && hisPrice(to)) {
+                    setCost(hisPrice(to)!.costFils);
+                    setNoBuyVat(hisPrice(to)!.noVat);
+                  }
+                  setOutsource(to);
+                }} label={t('outsource.who')} />
             </div>
             <div className="ios-row">
               <span className="label">{t('outsource.back')}</span>

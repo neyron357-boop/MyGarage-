@@ -15,7 +15,7 @@ import { syncLabourNames } from './labourName';
 import { isCharge } from './labourLine';
 import { AppError } from './errors';
 import { assertJobOpen } from './monthLock';
-import { agreeDrafts, agreeNewPrice, ensureFollowUps, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
+import { agreeDrafts, agreeNewPrice, ensureFollowUps, freeAgreedDiscounts, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
 import { noteFollowOff } from './followUps';
 import { settleGroups } from './groupFlags';
 import { createDebt, issueCreditNote, settleIfPaid } from './money';
@@ -202,7 +202,7 @@ async function answer(items: OrderItem[], decision: 'approve' | 'decline', how: 
   }
 }
 
-/** The customer's answer on lines that wait for it. */
+/** The customer's answer on lines that wait for it (the discount of their quote goes with the last of them — `recordDecisions`). */
 export async function answerLines(itemIds: string[], decision: 'approve' | 'decline'): Promise<void> {
   const items = (await db.items.bulkGet(itemIds)).filter((i): i is OrderItem => !!i && isAwaitingClient(i));
   if (!items.length) return;
@@ -400,8 +400,9 @@ export async function dropLine(itemId: string): Promise<void> {
   if (!item) throw new AppError('err.notFound');
   if (item.approvalState !== 'approved') throw new AppError('err.itemSent');
   if (activeInvoice(await db.invoices.where('orderId').equals(item.orderId).toArray())) throw new AppError('err.invoiceExists');
-  await db.transaction('rw', db.items, db.events, async () => {
+  await db.transaction('rw', db.items, db.decisions, db.events, async () => {
     await db.items.update(itemId, { approvalState: 'cancelled', done: false, doneAt: undefined });
+    await freeAgreedDiscounts(item.orderId, [itemId]);
     await logEvent(item.orderId, 'items_removed', { count: 1, titles: item.titleRu || item.titleEn });
   });
   await syncDiscount(item.orderId);
@@ -619,11 +620,28 @@ export async function reviseLine(itemId: string): Promise<void> {
   if (!item) throw new AppError('err.notFound');
   if (item.approvalState !== 'approved' || item.kind === 'discount') throw new AppError('err.itemSent');
   if (activeInvoice(await db.invoices.where('orderId').equals(item.orderId).toArray())) throw new AppError('err.invoiceExists');
-  await db.transaction('rw', db.items, db.events, async () => {
+  await db.transaction('rw', db.items, db.decisions, db.events, async () => {
     await db.items.update(itemId, { approvalState: 'draft', done: false, doneAt: undefined });
+    await freeAgreedDiscounts(item.orderId, [itemId]);
     await logEvent(item.orderId, 'item_revised', { itemId, title: item.titleRu || item.titleEn });
   });
   await syncStage(item.orderId);
+}
+
+/**
+ * «Отменить» of a yes: each line it agreed to is a draft again (`reviseLine` — its discount with the last of them); a discount answered by
+ * itself (left waiting alone before v1.154.1) — too. One changed since stays as it is.
+ */
+export async function takeBackYes(itemIds: string[]): Promise<void> {
+  for (const id of itemIds) {
+    const item = await db.items.get(id);
+    if (item?.approvalState !== 'approved') continue;
+    if (item.kind !== 'discount') await reviseLine(id);
+    else {
+      await db.items.update(id, { approvalState: 'draft', lastVersionId: undefined, done: false, doneAt: undefined });
+      await syncStage(item.orderId);
+    }
+  }
 }
 
 /**

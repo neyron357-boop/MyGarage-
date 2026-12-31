@@ -1,4 +1,4 @@
-import { itemAmounts } from './items';
+import { isAwaitingClient, itemAmounts } from './items';
 import { roundFils } from './money';
 import { netFromGross } from './vat';
 import type { ItemKind, OrderItem } from './types';
@@ -26,6 +26,18 @@ export function discountLines(items: OrderItem[]): OrderItem[] {
 
 export function grossOf(items: OrderItem[]): number {
   return items.reduce((s, i) => s + itemAmounts(i).gross, 0);
+}
+
+/**
+ * What a discount still waiting becomes with the lines of the quote it went in (v1.154.1) — it is their price, nobody answers it by itself.
+ * `lines` — those lines as they are now. Some still wait — it waits with them (nothing). None does: some agreed and none to be told anew —
+ * agreed with them; else a draft again, told with the next quote (a line taken back or at a new price, everything refused).
+ */
+export function discountWith(lines: Pick<OrderItem, 'kind' | 'approvalState' | 'unconfirmed' | 'block' | 'bChoice' | 'bNeeded'>[]): 'approve' | 'draft' | undefined {
+  const own = lines.filter((i) => i.kind !== 'discount') as OrderItem[];
+  if (own.some(isAwaitingClient)) return undefined;
+  if (own.some((i) => i.approvalState === 'draft' && !i.unconfirmed)) return 'draft';
+  return own.some((i) => i.approvalState === 'approved' || i.approvalState === 'pending') ? 'approve' : 'draft';
 }
 
 /** How much the customer saves (gross fils) with this discount on lines worth `baseGross`. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { itemAmounts } from './items';
-import { customerHeard, lineParts } from './lineParts';
+import { customerHeard, lineParts, partsElsewhere } from './lineParts';
 import type { OrderItem } from './types';
 
 let n = 0;
@@ -50,5 +50,27 @@ describe('v1.152 (№19): a job’s lines in parts', () => {
     expect(itemAmounts(off).gross).toBeLessThan(0);
     // the discount alone tells nobody anything
     expect(customerHeard([off], true)).toBe(false);
+  });
+});
+
+describe('v1.154.1: what stands on the job’s other tabs', () => {
+  const away = (live: OrderItem[], open: OrderItem[]) => partsElsewhere(live, open, customerHeard(live, true)).map((p) => [p.key, p.items.length]);
+  const [asked, added, yes] = [line('pending', 100), line('draft', 50), line('approved', 70)];
+
+  it('sent here, an addition typed after it on another tab — «Новое» is said here too, with its sum', () => {
+    expect(away([asked, added], [asked])).toEqual([['new', 1]]);
+    expect(partsElsewhere([asked, added], [asked], true)[0].gross).toBe(itemAmounts(added).gross);
+  });
+
+  it('all agreed here, the addition waits there; agreed there — nothing to do with it', () => {
+    expect(away([yes, asked], [yes])).toEqual([['waiting', 1]]);
+    expect(away([asked, yes], [asked])).toEqual([]);
+  });
+
+  it('this tab has such a heading of its own, one tab, nothing sent, only the discount — nothing', () => {
+    expect(away([added, line('draft', 10)], [added])).toEqual([]);
+    expect(away([asked, added, line('draft', 10)], [asked, added])).toEqual([]);
+    expect(away([asked, added], [asked, added])).toEqual([]);
+    expect(away([asked, line('draft', -10, { kind: 'discount' })], [asked])).toEqual([]);
   });
 });

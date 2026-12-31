@@ -1,6 +1,8 @@
 import { db, uid } from '../db/db';
 import { dubaiDate, nowIso } from '../domain/dates';
+import { doneByOf, handOverPatch, type DoneBy } from '../domain/doneBy';
 import { itemCostPaid } from '../domain/items';
+import { lineChangeOf } from '../domain/jobHistory';
 import { normalizePhone } from '../domain/phone';
 import type { OrderItem, Outsource, PayMethod, ProcurementStatus, Supplier, SupplierReturn } from '../domain/types';
 import { readFirstSheet } from '../domain/moneySheet';
@@ -168,21 +170,42 @@ export async function addDealProof(itemId: string, files: Blob[]): Promise<void>
 
 /**
  * Work done outside (a paint shop, machining, alignment, a mobile electrician): who has it, when it is
- * due back, where it stands. The price agreed with them is the line's cost.
+ * due back, where it stands. The price agreed with them is the line's cost — v1.154.1: it goes with them (`handOverPatch`): taken back
+ * by the garage or given to another, the line is not at the old contractor's price. Paid already — it is not taken back.
+ * Returns what the line was, for «Отменить» (`putDoneBy`).
  */
-export async function setOutsource(itemId: string, o: Outsource | undefined): Promise<void> {
-  const item = await db.items.get(itemId);
-  if (!item) throw new AppError('err.notFound');
+export async function setOutsource(itemId: string, o: Outsource | undefined): Promise<DoneBy> {
   const now = nowIso();
-  const next: Outsource | undefined = o && {
-    ...o,
-    sentAt: o.state !== 'todo' ? o.sentAt ?? item.outsource?.sentAt ?? now : undefined,
-    backAt: o.state === 'back' ? o.backAt ?? item.outsource?.backAt ?? now : undefined,
-  };
-  await db.transaction('rw', db.items, db.events, async () => {
-    await db.items.update(itemId, { outsource: next });
-    if (next?.state !== item.outsource?.state) await logEvent(item.orderId, 'outsource', { itemId, state: next?.state ?? 'none', supplierId: next?.supplierId });
+  return db.transaction('rw', db.items, db.events, async () => {
+    const item = await db.items.get(itemId);
+    if (!item) throw new AppError('err.notFound');
+    const was = doneByOf(item);
+    if (item.outsource?.expenseId && !o) return was;
+    const next: Outsource | undefined = o && {
+      ...o,
+      sentAt: o.state !== 'todo' ? o.sentAt ?? item.outsource?.sentAt ?? now : undefined,
+      backAt: o.state === 'back' ? o.backAt ?? item.outsource?.backAt ?? now : undefined,
+    };
+    await writeDoneBy(item, handOverPatch(item, next));
+    return was;
   });
+}
+
+/** «Отменить» of `setOutsource`: who does it and the money, as they were. Paid meanwhile — it stays with the one paid. */
+export async function putDoneBy(itemId: string, was: DoneBy): Promise<void> {
+  await db.transaction('rw', db.items, db.events, async () => {
+    const item = await db.items.get(itemId);
+    if (!item || (item.outsource?.expenseId && item.outsource.expenseId !== was.outsource?.expenseId)) return;
+    await writeDoneBy(item, was);
+  });
+}
+
+/** Who does the line, written with what the journal says of it (inside a transaction of `items` and `events`). */
+async function writeDoneBy(item: OrderItem, patch: Partial<DoneBy>): Promise<void> {
+  await db.items.update(item.id, patch);
+  if (patch.outsource?.state !== item.outsource?.state) await logEvent(item.orderId, 'outsource', { itemId: item.id, state: patch.outsource?.state ?? 'none', supplierId: patch.outsource?.supplierId });
+  const change = lineChangeOf(item, { ...item, ...patch });
+  if (change) await logEvent(item.orderId, 'line_changed', { ...change });
 }
 
 /** Pay the contractor for the work done outside: an expense of the job in the money book. */

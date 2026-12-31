@@ -100,7 +100,7 @@ import { canReprice, isAwaitingClient, itemAmounts, itemTitle, lineName, unitGro
 import { formatAed, roundFils } from '../../domain/money';
 import { formatPhone } from '../../domain/phone';
 import { quickList } from '../../domain/quickLists';
-import { jobProfit } from '../../domain/profit';
+import { boughtOutside, jobProfit } from '../../domain/profit';
 import { NBSP } from '../../domain/nbsp';
 import { canBackToWork, canReopen } from '../../domain/stages';
 import { sumAmounts } from '../../domain/vat';
@@ -115,7 +115,7 @@ import { untouched as untouchedFollow } from '../../domain/followUps';
 import { askSuppliers, onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
-import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack, undoRefuse } from '../../services/flow';
+import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack, takeBackYes, undoRefuse } from '../../services/flow';
 import { chatGreeting, invoiceSend, optionsMessage, partNamesText, reportText, whatsappUrl } from '../../services/messages';
 import { waCan, waReady } from '../../services/whatsapp';
 import { forgetAsks, waAsks } from '../../services/waConfirm';
@@ -128,7 +128,7 @@ import { sendClientReport, sendWorkReport } from '../../services/waAuto';
 import { copyText } from '../../ui/clipboard';
 import { quickInvoice } from '../../services/money';
 import { bundleAmountDue, changeStage, toggleMechanic, updateOrder, type OrderBundle } from '../../services/orders';
-import { setOutsource, setProcurement } from '../../services/parts';
+import { putDoneBy, setOutsource, setProcurement } from '../../services/parts';
 import { loadJobSpending } from '../../services/jobSpending';
 import { ConfirmModal, List, ListRow, Money, MoneyInput, NotFound, PageHeader, PageSkeleton, PlateText, ScrollTabs, StickyBar, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
@@ -147,7 +147,7 @@ import { shopAsksNow } from '../../domain/shopNow';
 import { shortSupplier } from '../../domain/suppliers';
 import { historyOffersFor, priceFromHistory, roughPricesFor, takeReadyPrice, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
 import { askAbout } from '../../services/autopilot';
-import { customerHeard, lineParts, type LinePart } from '../../domain/lineParts';
+import { customerHeard, lineParts, partsElsewhere, type LinePart } from '../../domain/lineParts';
 import type { PillWord } from '../../domain/linePill';
 import { PartHead, useDoers, type PartTone } from './LineParts';
 import { PillMenu, useLinePills, type PillAt } from './PricePill';
@@ -751,8 +751,7 @@ async function answerOne(i: OrderItem, decision: 'approve' | 'decline', t: TFunc
   await answerLines([i.id], decision);
   undoToast(t(decision === 'approve' ? 'job.agreedOne' : 'job.refusedOne', { name: lineName(i.titleEn || i.titleRu || '') }), t('common.undo'), () =>
     void (async () => {
-      const now = await db.items.get(i.id);
-      if (decision === 'approve' && now?.approvalState === 'approved') await reviseLine(i.id);
+      if (decision === 'approve') await takeBackYes([i.id]);
       else if (decision === 'decline') await restoreFromBin(i.orderId, [i.id]);
     })(),
   );
@@ -993,7 +992,7 @@ const JobLine = memo(function JobLine({
           ]
         : [
             // (on a PC the buttons stand by the price: what changes nothing is not among them)
-            ...(paidOutside || (!phone && !i.outsource) ? [] : [{ label: t('job.lineDo.ours'), icon: IconCheck, color: 'gray', ground: SWIPE_GROUND[0], onCommit: () => api.current.ours(i) }]),
+            ...(paidOutside || (!phone && !boughtOutside(i)) ? [] : [{ label: t('job.lineDo.ours'), icon: IconCheck, color: 'gray', ground: SWIPE_GROUND[0], onCommit: () => api.current.ours(i) }]),
             ...(paidOutside ? [] : [{ label: t('job.lineDo.give'), icon: IconBuildingStore, color: 'gray', ground: SWIPE_GROUND[1], onCommit: () => api.current.give(i) }]),
             { label: t('job.lineDo.photo'), icon: IconCamera, color: 'gray', ground: SWIPE_GROUND[2], onCommit: () => api.current.photo(i) },
           ];
@@ -1259,7 +1258,7 @@ const JobLine = memo(function JobLine({
         ) : (
           // Work and services in a square as wide (v1.06.2: the words in one column), its sign what it is (v1.152, №22): their photo, a
           // shop — given away, a drop — an oil change, a tool — our own work (the shop stood on every service, our own too).
-          <WorkThumb item={i} kind={i.outsource ? 'out' : oil ? 'oil' : 'own'} icon={i.outsource ? <IconBuildingStore size={20} stroke={1.8} /> : oil ? <IconDroplet size={20} stroke={1.8} /> : <IconTool size={20} stroke={1.8} />} />
+          <WorkThumb item={i} kind={boughtOutside(i) ? 'out' : oil ? 'oil' : 'own'} icon={boughtOutside(i) ? <IconBuildingStore size={20} stroke={1.8} /> : oil ? <IconDroplet size={20} stroke={1.8} /> : <IconTool size={20} stroke={1.8} />} />
         )
       }
       title={
@@ -2081,13 +2080,12 @@ export function JobPage() {
     shelf: (u) => setShelfUse(u),
     pill: (_, at) => (haptic('selection'), setPillAt(at)),
     ours: (i) => {
-      const was = i.outsource;
       haptic('light');
-      // (already ours — the swipe said so, nothing is written)
-      if (!was) return;
+      // (already ours — the swipe said so, nothing is written; a contractor's price with nobody named is not ours yet, v1.154.1)
+      if (!boughtOutside(i)) return;
       void run(async () => {
-        await setOutsource(i.id, undefined);
-        undoToast(t('job.lineDo.oursDone', { name: itemTitle(i, lang) }), t('common.undo'), () => void run(() => setOutsource(i.id, was)));
+        const was = await setOutsource(i.id, undefined);
+        undoToast(t('job.lineDo.oursDone', { name: itemTitle(i, lang) }), t('common.undo'), () => void run(() => putDoneBy(i.id, was)));
       });
     },
     give: (i) => setGiveTo(i.id),
@@ -2127,6 +2125,8 @@ export function JobPage() {
   // v1.152 (№19): the lines in parts — what is agreed, what the customer is asked about, what he has not seen. The recommendations, the
   // manager's draft and another option's tab are nobody's news: one list.
   const parted = onChosen && !onAdvice ? lineParts(lines, customerHeard(live, ask)) : [];
+  // (the quote is the whole job's: on «Ждём» what waits or was not sent on another tab has its heading here too, with that tab's name — v1.154.1)
+  const awayParts = multi && phase === 'wait' && onChosen && !onAdvice ? partsElsewhere(live, lines, customerHeard(live, ask)) : [];
   const partOfLine = new Map(parted.flatMap((p) => p.items.map((i) => [i.id, p.items.length] as const)));
   /** When a part comes, by the shop's words. */
   const comesText = (id: string): string | undefined => {
@@ -2150,10 +2150,10 @@ export function JobPage() {
     setGiveTo(null);
     if (!i) return;
     void run(async () => {
-      const was = i.outsource;
-      await setOutsource(i.id, { ...was, supplierId, state: was && was.state !== 'back' ? was.state : i.approvalState === 'approved' ? 'out' : 'todo' });
+      const held = i.outsource;
+      const was = await setOutsource(i.id, { ...held, supplierId, state: held && held.state !== 'back' ? held.state : i.approvalState === 'approved' ? 'out' : 'todo' });
       haptic('success');
-      undoToast(t('job.lineDo.given', { name: itemTitle(i, lang), who: shortSupplier((await db.suppliers.get(supplierId))?.name ?? '') }), t('common.undo'), () => void run(() => setOutsource(i.id, was)));
+      undoToast(t('job.lineDo.given', { name: itemTitle(i, lang), who: shortSupplier((await db.suppliers.get(supplierId))?.name ?? '') }), t('common.undo'), () => void run(() => putDoneBy(i.id, was)));
     });
   };
   /** A line's row — among the lines, or in the group's archive (never moved by its grip there). */
@@ -2463,9 +2463,7 @@ export function JobPage() {
       await approveAll(oid);
       haptic('success');
       undoToast(t(sentToo ? 'job.answeredN' : 'job.agreedN', { n: ids.length }), t('common.undo'), () =>
-        void run(async () => {
-          for (const id of ids) if ((await db.items.get(id))?.approvalState === 'approved') await reviseLine(id);
-        }),
+        void run(() => takeBackYes(ids)),
       );
     });
   // The customer's «yes» to the quote that went (the audit of 30/11, В1): only the lines they saw — those waiting. «Согласен»
@@ -2473,13 +2471,13 @@ export function JobPage() {
   // too, and nothing on «Ждём» said they were never sent. Those stay drafts — «Не отправлены клиенту · Отправить».
   const agreeWaiting = () =>
     run(async () => {
-      const ids = live.filter(isAwaitingClient).map((i) => i.id);
+      // (the discount goes with its quote's lines, there and back (v1.154.1); one left waiting alone by an older version — answered itself)
+      const asked = live.filter(isAwaitingClient);
+      const ids = (asked.some((i) => i.kind !== 'discount') ? asked.filter((i) => i.kind !== 'discount') : asked).map((i) => i.id);
       await answerLines(ids, 'approve');
       haptic('success');
       undoToast(t('job.answeredN', { n: ids.length }), t('common.undo'), () =>
-        void run(async () => {
-          for (const id of ids) if ((await db.items.get(id))?.approvalState === 'approved') await reviseLine(id);
-        }),
+        void run(() => takeBackYes(ids)),
       );
     });
   // «Выдать» (v0.99, audit С38): back on the board, «Выдана · Отменить» — the closed job no longer stays on screen with
@@ -2506,7 +2504,7 @@ export function JobPage() {
       haptic('success');
       undoToast(t('job.optionAgreed', { name }), t('common.undo'), () =>
         void run(async () => {
-          for (const id of agreed) if ((await db.items.get(id))?.approvalState === 'approved') await reviseLine(id);
+          await takeBackYes(agreed);
           await putQuoteOptions(oid, options);
           const drafts = (await db.items.where('orderId').equals(oid).toArray()).filter((i) => i.approvalState === 'draft' && i.kind !== 'discount');
           await setUnconfirmed(drafts.filter((i) => wasOff.has(i.id) && !i.unconfirmed).map((i) => i.id), true);
@@ -3020,18 +3018,27 @@ export function JobPage() {
   const partFacts = (p: LinePart, since?: string) => [t('job.split.lines', { count: p.items.length }), p.gross > 0 && formatAed(p.gross, lang, false), since && shortDuration(hoursBetween(since), lang)];
   // The options or the groups went and none is chosen yet: the whole list waits for him — since when, how many.
   const awaited = !onChosen || !lines.length ? undefined : optionsSentAt ? { n: t('job.split.options', { count: sentOptions.length }), at: optionsSentAt } : groupsWait.length && b.order.groupsSent ? { n: t('job.split.groups', { count: groupsWait.length }), at: b.order.groupsSent.at } : undefined;
-  const heads: { key: string; name: string; tone: PartTone; items: OrderItem[]; facts: (string | false | undefined)[]; note?: ReactNode; action?: Parameters<typeof PartHead>[0]['action'] }[] = awaited
+  type Head = { key: string; name: string; tone: PartTone; items: OrderItem[]; facts: (string | false | undefined)[]; note?: ReactNode; action?: Parameters<typeof PartHead>[0]['action'] };
+  const partHead = (p: LinePart): Head => {
+    const base = { key: p.key, name: t(`job.split.${p.key}`), items: p.items };
+    if (p.key === 'agreed') return { ...base, tone: 'green', facts: partFacts(p), note: buyInPart ? buyNote : undefined, action: buyInPart ? { label: t('buyOk.buying'), onClick: openBuy, 'data-act': 'buy' } : undefined };
+    if (p.key === 'waiting') {
+      const since = b.versions.filter((v) => p.items.some((i) => i.lastVersionId === v.id)).map((v) => v.sentAt).sort()[0];
+      // «Напомнить» — only while he has it all: with something new it called him to agree to the old sum.
+      return { ...base, tone: 'orange', facts: partFacts(p, since), action: since && !toAgree ? { label: t('job.remind'), onClick: remind, 'data-act': 'remind' } : undefined };
+    }
+    // (on every other step the bottom button sends it — one button for it, v1.139)
+    return { ...base, tone: 'grape', facts: partFacts(p), action: phase === 'wait' && editable && !unpriced.length ? { label: t('job.sendNew'), onClick: toClient, loading: busy, tone: 'grape', 'data-act': 'send' } : undefined };
+  };
+  const heads: Head[] = awaited
     ? [{ key: 'waiting', name: t('job.split.waiting'), tone: 'orange', items: lines, facts: [awaited.n, shortDuration(hoursBetween(awaited.at), lang)] }]
-    : parted.map((p) => {
-        const base = { key: p.key, name: t(`job.split.${p.key}`), items: p.items };
-        if (p.key === 'agreed') return { ...base, tone: 'green', facts: partFacts(p), note: buyInPart ? buyNote : undefined, action: buyInPart ? { label: t('buyOk.buying'), onClick: openBuy, 'data-act': 'buy' } : undefined };
-        if (p.key === 'waiting') {
-          const since = b.versions.filter((v) => p.items.some((i) => i.lastVersionId === v.id)).map((v) => v.sentAt).sort()[0];
-          // «Напомнить» — only while he has it all: with something new it called him to agree to the old sum.
-          return { ...base, tone: 'orange', facts: partFacts(p, since), action: since && !toAgree ? { label: t('job.remind'), onClick: remind, 'data-act': 'remind' } : undefined };
-        }
-        // (on every other step the bottom button sends it — one button for it, v1.139)
-        return { ...base, tone: 'grape', facts: partFacts(p), action: phase === 'wait' && editable && !unpriced.length ? { label: t('job.sendNew'), onClick: toClient, loading: busy, tone: 'grape', 'data-act': 'send' } : undefined };
+    : parted.map(partHead);
+  /** …and the headings of the other tabs, their lines on them: where, how much (no price yet — how many), the same step. */
+  const awayHeads = awaited
+    ? []
+    : awayParts.map((p) => {
+        const h = partHead(p);
+        return { ...h, facts: [[...new Set(p.items.map((i) => groupOf(i, lgGroups)))].map(groupLabel).join(', '), ...(p.gross > 0 ? h.facts.slice(1) : h.facts)] };
       });
   const addBar =
     editable ? (
@@ -3218,6 +3225,9 @@ export function JobPage() {
               </Fragment>
             );
           })}
+        {awayHeads.map((h) => (
+          <PartHead key={`away:${h.key}`} part={h.key} away name={h.name} tone={h.tone} facts={h.facts} action={h.action} />
+        ))}
         {refusedLines.length > 0 && (
           <>
             <PartHead part="refused" name={t('job.split.refused')} tone="red" facts={[t('job.split.lines', { count: refusedLines.length })]} />
