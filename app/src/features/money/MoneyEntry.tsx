@@ -769,6 +769,20 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const [pays, setPays] = useState<PaysWhat | null>(null);
   const [asJob, setAsJob] = useState(true);
   const debtors = useLiveQuery(() => (opened && kind === 'in' ? loadDebtors() : undefined), [opened, kind]);
+  // v1.154.1: the sum is a person's (typed, read off a receipt) or the app's own offer of what is due. The offer is of what is picked: with
+  // it come its months, another car or customer — another offer; a sum of a person's stays whatever is picked.
+  const ownSum = useRef(false);
+  const offer = (fils: number | undefined) => {
+    ownSum.current = false;
+    setAmount(fils);
+  };
+  const dropOffer = () => {
+    if (!ownSum.current) setAmount(undefined);
+  };
+  const payDebt = (p: Extract<PaysWhat, { kind: 'debt' }>) => {
+    setDebt({ customerId: p.customerId, orderId: p.orderId, ...(ownSum.current ? {} : { months: p.months }) });
+    if (!ownSum.current) offer(p.dueFils);
+  };
   // Money comes in by a way it can be counted: "on credit" is only a way to spend.
   const setKind = (k: 'in' | 'out') => {
     setKindState(k);
@@ -796,6 +810,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
     setParts(undefined);
     setTyped({});
     setAmount(preset?.amountFils ?? preset?.expense?.amountFils);
+    ownSum.current = preset?.expense?.amountFils !== undefined;
     setNote(preset?.expense?.note ?? '');
     setDate(preset?.expense?.date ?? dubaiDate());
     setVendor(preset?.expense?.vendor ?? '');
@@ -827,12 +842,10 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
       setPays(p);
       setAsJob(true);
       if (!p) return;
-      setAmount((a) => a ?? p.dueFils);
       if (p.kind === 'debt') {
         setIncomeCat('debt');
-        // (what the sum is for is picked with it — v1.154.1: one job taken off, and the sum goes with it; a sum typed before — as it was)
-        setDebt({ customerId: p.customerId, orderId: p.orderId, ...(amount ? {} : { months: p.months }) });
-      }
+        payDebt(p);
+      } else if (!ownSum.current) offer(p.dueFils);
     });
     return () => {
       alive = false;
@@ -1037,7 +1050,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
             { value: 'out', label: t('ledger.out') },
           ]}
         />
-        <MoneyInput label={t('common.amount')} value={amount} onChange={(v) => (setOverOk(false), setAmount(v))} autoFocus big error={tried && missing === 'amount' ? t('ledger.missing.amount') : undefined} />
+        <MoneyInput label={t('common.amount')} value={amount} onChange={(v) => (setOverOk(false), (ownSum.current = !!v), setAmount(v))} autoFocus big error={tried && missing === 'amount' ? t('ledger.missing.amount') : undefined} />
         {kind === 'out' && !debtOut && (
           <Group justify="center" gap="xs" mt={-8} data-expense-vat>
             <Text size="sm" c="dimmed">
@@ -1175,7 +1188,9 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
               onChange={(c) => {
                 setIncomeCat(c);
                 // «Оплата долга» picked by hand (Д1): the customer already picked goes with it — not to be found again.
-                if (c === 'debt' && !debt.customerId && link.customerId) setDebt({ customerId: link.customerId, orderId: pays?.kind === 'debt' ? pays.orderId : undefined });
+                if (c !== 'debt' || debt.customerId) return;
+                if (pays?.kind === 'debt') payDebt(pays);
+                else if (link.customerId) setDebt({ customerId: link.customerId });
               }}
               debt
             />
@@ -1198,7 +1213,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
                         : t('debtPay.over', { sum: formatAed(amount - known.leftFils) })}
                   </Text>
                 ) : (
-                  <Button size="compact-sm" variant="light" radius="xl" onClick={() => setAmount(known.leftFils)} data-debt-all>
+                  <Button size="compact-sm" variant="light" radius="xl" onClick={() => ((ownSum.current = true), setAmount(known.leftFils))} data-debt-all>
                     {t('payment.fullDue')}
                   </Button>
                 )}
@@ -1223,7 +1238,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
                 {t('debt.who')}
               </Text>
             </Group>
-            <DebtorField value={debt} onChange={setDebt} amountFils={amount ?? 0} onAmount={setAmount} />
+            <DebtorField value={debt} onChange={(v) => (v.customerId !== debt.customerId && dropOffer(), setDebt(v))} amountFils={amount ?? 0} onAmount={offer} />
           </div>
         ) : (
           <div>
@@ -1233,7 +1248,7 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
                 {t('ledger.forWhat')}
               </Text>
             </Group>
-            <LinkPicker value={link} onChange={setLink} />
+            <LinkPicker value={link} onChange={(v) => ((v.orderId !== link.orderId || v.customerId !== link.customerId) && dropOffer(), setLink(v))} />
             {kind === 'in' && pays?.kind === 'job' && (
               <Group justify="space-between" wrap="nowrap" gap="sm" mt={10} data-entry-pays-job>
                 <Text size="sm" fw={600} c={asJob ? 'green.7' : 'dimmed'}>

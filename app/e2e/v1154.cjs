@@ -467,7 +467,24 @@ async function newMonth(browser, S) {
     check((await add.getAttribute('data-route')).includes('day=2027-01-05') && !(await add.isDisabled()), 'January picked — a job of today', await add.getAttribute('data-route'));
     check((await front('[data-month-panel]').locator('.list-row').count()) === 0 && (await front('[data-debt-pay]').count()) === 0, 'nothing in it, nothing to pay');
 
-    // December closed: the row opens at the month going now; December itself takes no job, and its button looks so.
+    // December closed from its own screen: it stays there — its statement and payment are what is needed next; «Отменить» opens it again.
+    await page.evaluate(() => { location.hash = '#/money?tab=debts'; });
+    await wait(700);
+    await months();
+    const dec = front('[data-month-panel="2026-12"]');
+    const works = await dec.locator('.list-row').count();
+    await press(dec.locator('[data-debt-more]'));
+    await wait(300);
+    await press(page.locator('[data-month-lock="close"]'));
+    await dec.locator('[data-month-locked]').waitFor();
+    await wait(700);
+    await shot('19a-closed-stays');
+    check(!page.url().includes('month=') && (await shown()) === '2026-12' && works > 0 && (await dec.locator('.list-row').count()) === works && (await dec.locator('[data-debt-pay]').count()) === 1, 'closed here — December stays open with its works and «Оплата»', [await shown(), works]);
+    await press(page.getByRole('button', { name: W[S.lang].undo }));
+    await dec.locator('[data-month-locked]').waitFor({ state: 'detached' });
+    check((await shown()) === '2026-12', '«Отменить» — December still');
+
+    // Closed before: the row opens at the month going now; December itself takes no job, and its button looks so.
     const looks = () => add.evaluate((e) => getComputedStyle(e).color);
     const alive = await looks();
     await page.evaluate(async (id) => (await import('/src/services/monthLock.ts')).setMonthLocked(id, '2026-12', true), firm);

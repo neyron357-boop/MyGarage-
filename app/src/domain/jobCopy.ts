@@ -116,9 +116,12 @@ export function firstOf(order: Pick<Order, 'id' | 'copyOf'>, orders: ReadonlyMap
 
 type VisitOf = Pick<Order, 'id' | 'copyOf' | 'stage' | 'arrivedAt' | 'createdAt'> & Partial<Pick<Order, 'boardTab'>>;
 
-/** The car came for this job: not one cancelled, not a booking or a request it never came for (put in the archive, v1.154.1). */
-export const carCame = (o: Pick<Order, 'stage'> & Partial<Pick<Order, 'boardTab'>>): boolean =>
-  o.stage === 'delivered' || o.stage === 'closed' || (o.stage !== 'cancelled' && o.stage !== 'booked' && o.boardTab !== 'request');
+/**
+ * The car came for this job: not one cancelled, not a booking or a request it never came for (put in the archive, v1.154.1). «Машины нет»
+ * said of a car that had come (`arrivedAt`) — it went away again, for a part or for good: that was a visit.
+ */
+export const carCame = (o: Pick<Order, 'stage'> & Partial<Pick<Order, 'boardTab' | 'arrivedAt'>>): boolean =>
+  o.stage === 'delivered' || o.stage === 'closed' || (o.stage !== 'cancelled' && o.stage !== 'booked' && (o.boardTab !== 'request' || !!o.arrivedAt));
 
 /** One visit is a job and its copies, copies of copies too (v1.154.1: A → B → C was two visits): the same first job up the chain. */
 const visitOf = (all: VisitOf[], order: Pick<VisitOf, 'id' | 'copyOf'>) => {

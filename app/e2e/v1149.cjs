@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { openJobTab } = require('./jobtab.cjs');
 /*
  * v1.149 — the customer's card, «Сначала то, что сейчас» (the owner's choice №16, option 1): the car in the garage on top with the job's own next
  * step as one black button — a reminder of the quote, the payment, «come for it», the keys, a price; the tiles with a new job in one tap; the
@@ -177,8 +178,18 @@ const seed = async () => {
   await onCredit(kamal, 70000);
   const kamal2 = await job('Kamal Demo', '+971500006112', { make: 'Kia', model: 'Cerato' });
   await onCredit(kamal2, 30000);
+  // Salem: three jobs on credit in one month. Zaid: his car was here two months ago and went away, the job put in the archive.
+  const salem = await who('Salem Demo', '+971500006113', { make: 'Kia', model: 'Rio' });
+  await onCredit(salem, 70000);
+  for (const [model, sum] of [['Cerato', 30000], ['Picanto', 10000]]) await onCredit(await job('Salem Demo', '+971500006113', { make: 'Kia', model }), sum);
+  const zaid = await who('Zaid Demo', '+971500006114', { make: 'Kia', model: 'Rio' });
+  await line(zaid, 'BRAKE SERVICE', 50000);
+  await approveAll(zaid.id);
+  await db.orders.update(zaid.id, { createdAt: days(60), arrivedAt: days(60) });
+  await (await import('/src/services/flow.ts')).setBoardStatus([zaid.id], 'request');
+  await archiveJob(zaid.id, true);
   const pick = (o) => ({ id: o.id, c: o.customerId, v: o.vehicleId });
-  return { rania: pick(rania), raniaLine: raniaLine.id, tariq: pick(tariq), copy: copy.id, yara: pick(yara), noShow: noShow.id, kamal: pick(kamal), kamal2: kamal2.id, omar: pick(omar), owing: owing.id, lina: pick(lina), lina2: lina2.id, lina3: lina3.id, adam: pick(adam), sara: pick(sara), hugo: pick(hugoFirst), nina: pick(nina), fatima: pick(fatima), fleet: pick(fleet), fleetCars: await db.vehicles.where('customerId').equals(fleet.customerId).count() };
+  return { salem: pick(salem), zaid: pick(zaid), rania: pick(rania), raniaLine: raniaLine.id, tariq: pick(tariq), copy: copy.id, yara: pick(yara), noShow: noShow.id, kamal: pick(kamal), kamal2: kamal2.id, omar: pick(omar), owing: owing.id, lina: pick(lina), lina2: lina2.id, lina3: lina3.id, adam: pick(adam), sara: pick(sara), hugo: pick(hugoFirst), nina: pick(nina), fatima: pick(fatima), fleet: pick(fleet), fleetCars: await db.vehicles.where('customerId').equals(fleet.customerId).count() };
 };
 
 async function screen(browser, S) {
@@ -472,6 +483,56 @@ async function screen(browser, S) {
     await press(save);
     check(await until(async () => (await pays(s.kamal.id)).includes(73500)), 'the one picked is paid', await pays(s.kamal.id));
     check(!(await pays(s.kamal2)).length && (await until(async () => (await text(page.locator('[data-customer-owes]:visible'))).includes('315.00'))), 'the other is still owed', await pays(s.kamal2));
+
+    // 12. «Приход» twice in a row on one page: each time the sum is for the jobs picked — the sheet does not remember the last one's sum.
+    await open(`#/customers/${s.salem.c}${S.desk ? '' : '/about'}`);
+    const income = page.locator('[data-linked-money]:visible button').last();
+    const owed = (n, sum) => until(async () => (await jobs.count()) === n && (await picked()) === n && (await text(save)).includes(sum));
+    const off = (words) => press(jobs.filter({ hasText: words }));
+    const recorded = () => page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.incomes.where('customerId').equals(id).toArray()).map((i) => i.amountFils).sort((a, b) => a - b), s.salem.c);
+    await press(income);
+    check(await owed(3, '1,155.00'), 'the first: all three picked', [await picked(), await text(save)]);
+    await off('Rio');
+    await off('Cerato');
+    check(await until(async () => (await text(save)).includes('105.00')), 'two taken off — 105.00', await text(save));
+    await press(save);
+    check(await until(async () => (await recorded()).join() === '10500'), 'recorded', await recorded());
+    await page.getByRole('dialog').first().waitFor({ state: 'detached' });
+    await wait(900);
+    await press(income);
+    check(await owed(2, '1,050.00'), 'the second: both left are picked', [await picked(), await jobs.count(), await text(save)]);
+    await wait(400);
+    await shot('22-second-income');
+    await off('Rio');
+    check(await until(async () => (await text(save)).includes('315.00')), 'one taken off — 315.00', await text(save));
+    await press(save);
+    check(await until(async () => (await recorded()).join() === '10500,31500') && (await pays(s.salem.id)).length === 0, 'only the one picked is paid', [await recorded(), await pays(s.salem.id)]);
+    await page.getByRole('dialog').first().waitFor({ state: 'detached' });
+    await wait(900);
+    // A sum typed stays his own; the customer taken off, the app's offer goes with him.
+    await press(income);
+    check(await owed(1, '735.00'), 'the third: the last one', await text(save));
+    await press(page.locator('[role="dialog"]:visible .debt-pick button').first());
+    check(await until(async () => !/\d/.test(await text(save))), 'the customer taken off — his sum goes too', await text(save));
+    await esc();
+
+    // 13. The car came, went away («Машины нет») and its job is in the archive: that was a visit — here and in the next job.
+    await open(`#/customers/${s.zaid.c}`);
+    await page.locator('[data-customer-last]:visible').waitFor();
+    await wait(400);
+    await shot('23-came-and-went');
+    check((await page.locator('[data-customer-last]:visible').getAttribute('data-customer-last')) === s.zaid.id, 'the last visit — the one two months ago');
+    const again = await page.evaluate(async (v) => {
+      const { db } = await import('/src/db/db.ts');
+      const car = await db.vehicles.get(v);
+      return (await (await import('/src/services/orders.ts')).createOrder({ customerId: car.customerId, vehicleId: v, complaint: 'Noise', arrivedNow: true })).id;
+    }, s.zaid.v);
+    await open(`#/orders/${again}`);
+    await openJobTab(page, 'car');
+    await page.locator(`[data-route="/orders/${s.zaid.id}"]:visible`).first().waitFor();
+    if (!S.desk) check(await until(async () => /1/.test(await text(page.locator('[data-car-row="history"]:visible').last()))), '«История машины · 1 визит»', await text(page.locator('[data-car-row="history"]:visible').last()));
+    await wait(300);
+    await shot('24-next-job');
   } catch (e) {
     failed.push(`[${S.name}] ${e.message}`);
     say.push(`✗ [${S.name}] ${e.message}`);

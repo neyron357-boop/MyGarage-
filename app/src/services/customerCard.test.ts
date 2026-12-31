@@ -173,6 +173,15 @@ describe('the customer’s card', () => {
     expect([c.now.length, c.visits.length, c.last]).toEqual([0, 1, undefined]);
   });
 
+  it('v1.154.1: the car came, went («Машины нет») and the job is in the archive — that was his last visit', async () => {
+    const o = await job({ number: '10030' });
+    await priced(o.id);
+    await setBoardStatus([o.id], 'request');
+    await archiveJob(o.id, true);
+    const c = await card(o.customerId);
+    expect([c.now.length, c.last?.b.order.id]).toEqual([0, o.id]);
+  });
+
   it('a booked car: «Приехал», and «Отменить» books it again', async () => {
     const o = await job({ number: '10025', booked: true });
     expect((await card(o.customerId)).now[0].step).toBe('arrived');

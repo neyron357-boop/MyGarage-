@@ -181,6 +181,13 @@ describe('the car’s visits before this one (v1.148)', () => {
     expect([carCame({ stage: 'booked' }), carCame({ stage: 'cancelled' }), carCame({ stage: 'intake', boardTab: 'request' })]).toEqual([false, false, false]);
     // done and closed, though nobody said it came
     expect(carCame({ stage: 'closed', boardTab: 'request' })).toBe(true);
-    expect(visitsBefore([o('r', '2026-08-01', { stage: 'intake', boardTab: 'request' }), now], now)).toBe(0);
+    expect(visitsBefore([o('r', '2026-08-01', { stage: 'intake', boardTab: 'request', arrivedAt: undefined }), now], now)).toBe(0);
+  });
+  it('the car came and went: «Машины нет» by hand does not undo the visit — open still or put in the archive (v1.154.1)', () => {
+    const gone = o('g', '2026-08-01', { stage: 'diagnostics', boardTab: 'request' });
+    expect(carCame(gone)).toBe(true);
+    expect(visitsBefore([gone, now], now)).toBe(1);
+    // cancelled or only booked — still none
+    expect([carCame({ ...gone, stage: 'cancelled' }), carCame({ ...gone, stage: 'booked' })]).toEqual([false, false]);
   });
 });

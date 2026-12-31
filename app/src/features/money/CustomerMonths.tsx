@@ -214,7 +214,7 @@ export function CustomerMonthsPage() {
   const view = useScreenLiveQuery(async () => (who ? ((await loadWorkMonths(who)) ?? null) : null), [who]);
   if (view === undefined) return <PageSkeleton />;
   if (view === null) return <NotFound />;
-  return <CustomerMonths view={view} />;
+  return <CustomerMonths key={view.customer.id} view={view} />;
 }
 
 function CustomerMonths({ view }: { view: WorkMonthsView }) {
@@ -231,8 +231,11 @@ function CustomerMonths({ view }: { view: WorkMonthsView }) {
   const id = view.customer.id;
   const today = dubaiDate();
   const months = view.months;
-  // One month is always open: the one asked for, else the newest (`monthOpen`).
-  const open = monthOpen(months, params.get('month'), today);
+  // One month is always open: the one asked for, else the newest (`monthOpen`) — and it stays open: closed from here, it does not
+  // give way to the month going now (v1.154.1: its statement and payment are what is needed next).
+  const entered = useRef<string | null>(null);
+  const open = monthOpen(months, params.get('month') ?? entered.current, today);
+  entered.current ??= open?.month ?? null;
   const shown = open?.month ?? '';
   const pick = (month: string) =>
     setParams(
