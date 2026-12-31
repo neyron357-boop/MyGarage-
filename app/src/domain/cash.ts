@@ -1,4 +1,5 @@
-import type { CashMovement, Payment } from './types';
+import { dubaiDate } from './dates';
+import type { CashClosing, CashMovement, Payment } from './types';
 
 export function cashTotals(movements: CashMovement[]): { inFils: number; outFils: number } {
   let inFils = 0;
@@ -54,4 +55,33 @@ export function boxDay(days: readonly string[], last: { date: string } | undefin
   const newest = days.reduce((a, b) => (b > a ? b : a));
   const day = newest >= today ? today : last && last.date > newest ? last.date : newest;
   return { state: 'ask', day, ...(last && days.some((d) => d > last.date && d < day) ? { since: last.date } : {}) };
+}
+
+/**
+ * Which count (its id) held the money of an operation of `day` typed at `typedAt` (v0.23.1); none — not counted yet. `counts` — in the order
+ * they were made.
+ * - typed on its own day: the first count made after it was typed (two counts of one day keep their order);
+ * - typed on a later day, or moved to an earlier one: that day's own count — the last one written on it, else the first one made after that
+ *   day. Its time of day is not known, and is not guessed from the clock it was typed at;
+ * - dated today but typed on another day (moved to today): not counted yet — as one typed now.
+ *
+ * v1.154.1: whether the cash box had the cash is told by the moment of the count (`closedAt`), not by the day it is written on: counted on the
+ * 4th as the 2nd's (`boxDay`), it saw the cash of the 3rd and of this morning too — until then such cash was taken off the box a second time.
+ * `card` — a payment by card or transfer: no box had it, it stands in the total of a count written on its day or later (a count of
+ * yesterday's box made this morning does not take today's card payment).
+ */
+export function countedBy(day: string, typedAt: string, counts: readonly Pick<CashClosing, 'id' | 'date' | 'closedAt'>[], now: string, money: 'cash' | 'card' = 'cash'): string | undefined {
+  if (dubaiDate(typedAt) === day) return counts.find((c) => c.closedAt > typedAt && (money === 'cash' || c.date >= day))?.id;
+  if (day >= dubaiDate(now)) return counts.find((c) => c.closedAt > now)?.id;
+  const own = counts.filter((c) => c.date === day).at(-1);
+  return (own ?? counts.find((c) => c.date > day || (money === 'cash' && dubaiDate(c.closedAt) > day)))?.id;
+}
+
+/**
+ * The day a count is written on, by the days of the cash it holds (v1.154.1): the last of them, as `boxDay` had it when it was made — cash of a
+ * later day written down since moves it on, that cash gone it goes back to the day it was closed as; never past the day it was made.
+ */
+export function countDay(c: Pick<CashClosing, 'date' | 'dayWas' | 'closedAt'>, held: readonly string[]): string {
+  const made = dubaiDate(c.closedAt);
+  return held.reduce((day, d) => (d > day && d <= made ? d : day), c.dayWas ?? c.date);
 }

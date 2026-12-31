@@ -77,9 +77,10 @@ const cashRows = (box: readonly FeedOp[], within: Picked): CashRow[] =>
 
 /**
  * Written down on a later day for the day of this count: the count held it already (its difference was made again with it), though the
- * book has it after the count — by the clock it was typed at.
+ * book has it after the count — by the clock it was typed at. v1.154.1: the book stands by the count itself (domain/ledger.ts
+ * `standByCounts`), and the cash after a count is the cash counted; only a feed of a garage's server from before has it otherwise.
  */
-const heldBy = (o: FeedOp, count: FeedOp) => o.d === count.d && !o.t && !o.count;
+const heldBy = (o: FeedOp, count: FeedOp) => o.d === count.d && !o.t && !o.count && count.after !== count.count!.actual;
 
 /** The cash of now: from the last count (none yet — from the beginning). */
 export function cashNow(all: readonly FeedOp[], head: Pick<FeedHead, 'cash'>): CashSum {

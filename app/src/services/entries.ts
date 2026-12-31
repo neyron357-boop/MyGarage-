@@ -11,7 +11,7 @@ import { opKey, writtenAtOf } from '../domain/finance';
 import type { LedgerSource } from '../domain/ledger';
 import { cleanPaperLines, expenseNoteLine } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CreditPayment, Expense, ExpenseMethod, Income, Media, PaperLine, PayMethod, Payment } from '../domain/types';
-import { closingFor, closingOfPayment, recountClosing, type ClosingCause } from './cashDays';
+import { closingFor, closingOfPayment, entriesOf, entryOf, paymentDay, recountClosing, type ClosingCause } from './cashDays';
 import { AppError } from './errors';
 import { owedFields } from './lenders';
 import { copyMedia } from './media';
@@ -507,6 +507,8 @@ export async function restoreEntry(r: RemovedEntry): Promise<void> {
     }
     for (const c of r.changed) if (!skip.has(c) && (await unchanged(c))) await db.table(c.table).update(c.id, c.before);
     for (const m of back.get('cashMovements')!.values() as Iterable<CashMovement>) if (m.closingId) closings.add(m.closingId);
+    // A closing back: cash of its days written down while it was gone — it held that too (else it is taken off the box a second time).
+    if (back.get('cashClosings')!.size) await holdSince(back.get('cashClosings')!);
     for (const c of r.changed) if (c.table === 'cashClosings') closings.add(c.id);
     for (const c of back.get('cashClosings')!.keys()) closings.add(c);
     for (const p of back.get('payments')!.values() as Iterable<Payment>) {
@@ -517,6 +519,19 @@ export async function restoreEntry(r: RemovedEntry): Promise<void> {
     await followUp(closings, orders, r.cause);
   });
   for (const id of orders) await settleIfPaid(id);
+}
+
+/** Cash still open that one of these closings, back again, had counted (`closingFor`): into it. */
+async function holdSince(counts: ReadonlyMap<string, Rec>) {
+  const open = await db.cashMovements.filter((m) => !m.closingId).toArray();
+  const entries = await entriesOf(open);
+  for (const m of open) {
+    const e = entryOf(m, entries);
+    const p = m.paymentId ? await db.payments.get(m.paymentId) : undefined;
+    const { day, typedAt } = p ? paymentDay(p) : { day: e?.date ?? dubaiDate(m.at), typedAt: e?.createdAt ?? m.at };
+    const closingId = await closingFor(day, typedAt);
+    if (closingId && counts.has(closingId)) await db.cashMovements.update(m.id, { closingId });
+  }
 }
 
 export interface EntryPatch {

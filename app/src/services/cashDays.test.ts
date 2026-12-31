@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
+import { countedBy } from '../domain/cash';
 import { dubaiDate } from '../domain/dates';
 import type { CashClosing } from '../domain/types';
-import { countedBy } from './cashDays';
 import { dayChecks, loadDay } from './dayReport';
 import { removeEntry, restoreEntry, updateEntry } from './entries';
 import { addItem } from './estimate';

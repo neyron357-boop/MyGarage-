@@ -1,0 +1,277 @@
+import 'fake-indexeddb/auto';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { db, GarageDB, setDb, uid } from '../db/db';
+import { boxDay } from '../domain/cash';
+import { dubaiDate, forgetLastNow, shiftDay } from '../domain/dates';
+import { isOwnerSlot, OWNER_TABLES, ownerFeed, type OwnerRecords } from '../owner/feed';
+import { cashNow, newestFirst } from '../owner/sums';
+import { dayToSummarize } from './dailySummary';
+import { dayChecks, dayText, loadDay } from './dayReport';
+import { removeEntry, restoreEntry, updateEntry } from './entries';
+import { addItem } from './estimate';
+import { loadFinance, reportOf } from './finance';
+import { approveAll } from './flow';
+import { addIncome, loadLedger, setOpeningBalances } from './ledger';
+import { addExpense, addPayment, cashBoxFor, cashState, closeCashDay, quickInvoice } from './money';
+import { checkIn } from './orders';
+import { ensureSeed } from './seed';
+
+/*
+ * v1.154.1 — what a count held is told by the moment it was made; the day it is written on is the last day of its cash. Every case is played
+ * day by day through the services, then asked of every place that says it: the cash box, the money book, the day's report, the Money Tracker
+ * and its Excel, the owner's app. The clock is set by hand; the days are invented and nothing depends on today.
+ */
+
+let D0 = '2027-03-02';
+/** Day `n` of the case. */
+const d = (n: number) => shiftDay(D0, n);
+const at = (n: number, hhmm: string) => vi.setSystemTime(new Date(`${d(n)}T${hhmm}:00+04:00`));
+const when = (n: number, hhmm: string) => new Date(`${d(n)}T${hhmm}:00+04:00`).toISOString();
+const parts = async () => (await db.expenseCategories.where('code').equals('parts').first())!.id;
+const spend = async (n: number, fils: number, method: 'cash' | 'card' = 'cash') => addExpense({ date: d(n), categoryId: await parts(), amountFils: fils, vatFils: 0, method });
+const sell = (n: number, fils: number, method: 'cash' | 'card' = 'cash') => addIncome({ date: d(n), category: 'sales', amountFils: fils, method });
+const closing = async (id: string) => (await db.cashClosings.get(id))!;
+const asks = async () => {
+  const st = await cashState();
+  return boxDay(st.lines.map((l) => l.date), st.lastClosing, dubaiDate());
+};
+/** The report of a day: is the count asked for, what it says of the box. */
+const report = async (n: number) => {
+  const day = await loadDay(d(n));
+  return { cash: day.r.cash, asked: (await dayChecks(day, 'ru')).some((c) => c.kind === 'count'), box: dayText(day).split('\n')[1] };
+};
+
+/** The records as the garage's server has them for the owner's app. */
+async function records(): Promise<OwnerRecords> {
+  const out: Record<string, unknown> = {};
+  for (const name of OWNER_TABLES) {
+    const rows = JSON.parse(JSON.stringify(await db.table(name).toArray())) as { slot?: string; id: string }[];
+    out[name] = name === 'settings' ? rows.find((r) => r.id === 'main') : name === 'media' ? rows.filter((r) => isOwnerSlot(r.slot ?? '')) : rows;
+  }
+  return out as unknown as OwnerRecords;
+}
+
+/** What every place says of the cash is one: the box, the book, the owner's app; the cash after each count is the cash counted. */
+async function agree(fils: number) {
+  const [st, book, r] = await Promise.all([cashState(), loadLedger(), records()]);
+  expect([st.expected, book.cash]).toEqual([fils, fils]);
+  for (const e of book.entries) if (e.closing) expect(e.cashAfter).toBe(e.closing.actualFils);
+  const feed = ownerFeed(r);
+  const now = cashNow(newestFirst(feed.ops), feed.head);
+  expect([feed.head.cash.f, now.from + now.rows.reduce((s, x) => s + x.f, 0)]).toEqual([fils, fils]);
+  if (now.count) expect(now.from).toBe(now.count.count!.actual);
+  // The closings go one from another.
+  const made = (await db.cashClosings.toArray()).sort((a, b) => a.closedAt.localeCompare(b.closedAt));
+  made.forEach((c, i) => i && expect([c.openingFils, c.date >= made[i - 1].date]).toEqual([made[i - 1].actualFils, true]));
+}
+
+beforeAll(() => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+});
+afterAll(() => {
+  vi.useRealTimers();
+});
+beforeEach(() => forgetLastNow());
+
+/** A fresh book of 1,000.00; cash comes on day 0 (500.00), and is not counted that evening. */
+async function open(from: string) {
+  D0 = from;
+  at(0, '08:00');
+  db.close();
+  setDb(new GarageDB(`test-${uid()}`));
+  await ensureSeed();
+  await setOpeningBalances(100_000, 0);
+  at(0, '15:00');
+  await sell(0, 50_000);
+}
+
+// Each case in the middle of a month, over the end of one, over the New Year.
+describe.each([['2027-03-02'], ['2027-02-27'], ['2026-12-30']])('cash and its count, from %s', (from) => {
+  beforeEach(() => open(from));
+
+  it.each([
+    ['an expense', -1],
+    ['an income', 1],
+  ] as const)('a day skipped: counted on the 3rd morning as the first day’s, %s of the day between comes after', async (_what, sign) => {
+    at(2, '09:00');
+    const c = await closeCashDay(150_000 + sign * 10_000, 'not written');
+    expect([c.date, c.diffFils]).toEqual([d(0), sign * 10_000]);
+    expect(await cashBoxFor(d(1))).toBeUndefined();
+    at(2, '11:00');
+    const e = await (sign < 0 ? spend(1, 10_000) : sell(1, 10_000));
+    // The count held it: the box as it was, the difference gone; its last cash is the second day's — so is the count.
+    expect(await closing(c.id)).toMatchObject({ diffFils: 0, date: d(1), dayWas: d(0) });
+    expect(await asks()).toEqual({ state: 'closed', day: d(1) });
+    await agree(150_000 + sign * 10_000);
+    expect(await report(1)).toMatchObject({ asked: false, cash: { closings: 1, end: 150_000 + sign * 10_000 } });
+    expect(await report(0)).toMatchObject({ asked: false, cash: { countedLater: d(1), end: 150_000 } });
+    expect(await report(2)).toMatchObject({ asked: false, cash: { still: d(1) } });
+    // «Отменить» — all as it was, and back again.
+    const gone = await removeEntry({ source: sign < 0 ? 'expense' : 'income', id: e.id });
+    expect(await closing(c.id)).toMatchObject({ diffFils: sign * 10_000, date: d(0) });
+    expect((await closing(c.id)).dayWas).toBeUndefined();
+    await agree(150_000 + sign * 10_000);
+    await restoreEntry(gone);
+    expect(await closing(c.id)).toMatchObject({ diffFils: 0, date: d(1) });
+    await agree(150_000 + sign * 10_000);
+  });
+
+  it('forgotten yesterday, counted this morning; what is written for yesterday before the count and after it', async () => {
+    at(1, '08:30');
+    await spend(0, 2_000);
+    at(1, '09:00');
+    const c = await closeCashDay(145_000, 'not written');
+    expect([c.date, c.diffFils]).toEqual([d(0), -3_000]);
+    at(1, '20:00');
+    await spend(0, 3_000);
+    expect(await closing(c.id)).toMatchObject({ diffFils: 0, date: d(0) });
+    await agree(145_000);
+    // cash of today, after it — today's
+    await spend(1, 1_000);
+    expect(await closing(c.id)).toMatchObject({ diffFils: 0, date: d(0) });
+    expect(await asks()).toMatchObject({ state: 'ask', day: d(1) });
+    await agree(144_000);
+    expect((await report(1)).asked).toBe(true);
+  });
+
+  it('counted in the evening, an expense of that day written the next evening: the day stays counted, everywhere', async () => {
+    at(0, '19:00');
+    const c = await closeCashDay(140_000, 'not written');
+    at(1, '20:00');
+    await spend(0, 10_000);
+    expect(await closing(c.id)).toMatchObject({ diffFils: 0, date: d(0) });
+    await agree(140_000);
+    const next = await report(1);
+    expect(next).toMatchObject({ asked: false, cash: { still: d(0), end: 140_000 } });
+    expect(next.box).toContain('no cash moved since');
+    expect((await report(0)).cash).toMatchObject({ closings: 1, end: 140_000 });
+    // The Money Tracker and its Excel: counted at the end of the day, nothing after it.
+    const r = reportOf(await loadFinance(), { from: d(0), to: d(1) });
+    expect(r.summary).toMatchObject({ countedAtEnd: true, closingFils: 140_000 });
+    expect(r.flow.days[0]).toMatchObject({ closingFils: 140_000, final: { later: 0, actualFils: 140_000 } });
+    // …and one of today is after it, and is asked about.
+    await spend(1, 1_000);
+    expect(await report(1)).toMatchObject({ asked: true, cash: { end: 139_000 } });
+    expect((await report(1)).cash.still).toBeUndefined();
+    await agree(139_000);
+  });
+
+  it('a card this morning, the count of yesterday’s box, then the card was cash: that count had it gone', async () => {
+    at(1, '08:30');
+    const e = await spend(1, 10_000, 'card');
+    at(1, '09:00');
+    const c = await closeCashDay(140_000, 'not written');
+    expect(c.date).toBe(d(0));
+    at(1, '10:00');
+    await updateEntry({ source: 'expense', id: e.id }, { method: 'cash' });
+    expect(await closing(c.id)).toMatchObject({ diffFils: 0, date: d(1) });
+    expect(await asks()).toEqual({ state: 'closed', day: d(1) });
+    await agree(140_000);
+    // cash → card again: as it was
+    await updateEntry({ source: 'expense', id: e.id }, { method: 'card' });
+    expect(await closing(c.id)).toMatchObject({ diffFils: -10_000, date: d(0) });
+    await agree(140_000);
+    // …and one paid by card after the count became cash: the box is open for it
+    at(1, '12:00');
+    const later = await spend(1, 4_000, 'card');
+    await updateEntry({ source: 'expense', id: later.id }, { method: 'cash' });
+    expect((await asks()).state).toBe('ask');
+    await agree(136_000);
+  });
+
+  it('a customer’s card this morning is in the count written on its day — once, whichever day the count moves to', async () => {
+    const o = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '45454' }, make: 'Toyota', model: 'Camry', name: 'Saeed', phone: '050 765 4321', docLanguage: 'en', complaint: '', arrivedNow: true });
+    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Repair', unitPriceFils: 60_000, vatRateBp: 0 });
+    await approveAll(o.id);
+    await quickInvoice(o.id);
+    at(1, '08:30');
+    await addPayment(o.id, { kind: 'payment', method: 'card', amountFils: 60_000 });
+    const e = await spend(1, 10_000, 'card');
+    at(1, '09:00');
+    const c1 = await closeCashDay(140_000, 'not written');
+    at(1, '18:00');
+    await sell(1, 5_000);
+    at(1, '19:00');
+    const c2 = await closeCashDay(145_000);
+    const cards = async () => [(await closing(c1.id)).cardTotalFils, (await closing(c2.id)).cardTotalFils];
+    expect(await cards()).toEqual([0, 60_000]);
+    await updateEntry({ source: 'expense', id: e.id }, { method: 'cash' });
+    expect(await cards()).toEqual([60_000, 0]);
+    await agree(145_000);
+    await updateEntry({ source: 'expense', id: e.id }, { method: 'card' });
+    expect(await cards()).toEqual([0, 60_000]);
+  });
+
+  it('the count taken back, an expense of the day between written, the count back again: it held it', async () => {
+    at(2, '09:00');
+    const c = await closeCashDay(140_000, 'not written');
+    const gone = await removeEntry({ source: 'closing', id: c.id });
+    expect(await asks()).toMatchObject({ state: 'ask', day: d(0) });
+    await agree(150_000);
+    at(2, '09:10');
+    await spend(1, 10_000);
+    expect(await asks()).toMatchObject({ state: 'ask', day: d(1) });
+    const today = await spend(2, 1_000);
+    await agree(139_000);
+    await restoreEntry(gone);
+    expect(await closing(c.id)).toMatchObject({ diffFils: 0, date: d(1) });
+    // (the one of this morning came after it — still open)
+    expect((await db.cashMovements.filter((m) => m.expenseId === today.id).first())!.closingId).toBeUndefined();
+    await agree(139_000);
+    // counted anew instead — the same
+    await removeEntry({ source: 'expense', id: today.id });
+    await removeEntry({ source: 'closing', id: c.id });
+    at(2, '09:30');
+    expect(await closeCashDay(140_000)).toMatchObject({ date: d(1), diffFils: 0 });
+    await agree(140_000);
+  });
+
+  it('two days without cash: nothing to count, the owner is told from 20:00 — a day of cards alone too', async () => {
+    at(0, '19:00');
+    await closeCashDay(150_000);
+    at(1, '12:00');
+    await spend(1, 7_000, 'card');
+    for (const n of [1, 2]) {
+      at(n, '20:30');
+      expect(await asks()).toEqual({ state: 'closed', day: d(0) });
+      expect(await report(n)).toMatchObject({ asked: false, cash: { still: d(0) } });
+      expect(await dayToSummarize(when(n, '20:30'), '')).toBe(d(n));
+      expect(await dayToSummarize(when(n, '19:30'), '')).toBeUndefined();
+    }
+    await agree(150_000);
+    // Cash of the first of them written on the second: no count after that day — the box is open, and the owner's waits till 22:00.
+    await spend(1, 1_000);
+    expect(await asks()).toEqual({ state: 'ask', day: d(1) });
+    expect(await report(2)).toMatchObject({ asked: true });
+    expect(await dayToSummarize(when(2, '20:30'), '')).toBeUndefined();
+    expect(await dayToSummarize(when(2, '22:05'), '')).toBe(d(2));
+    await agree(149_000);
+  });
+
+  it('counted after 20:00 as yesterday’s, no cash today: the owner is told at once; never counted — he waits till 22:00', async () => {
+    at(1, '20:05');
+    expect(await dayToSummarize(when(1, '20:05'), '')).toBeUndefined();
+    at(1, '20:10');
+    expect((await closeCashDay(150_000)).date).toBe(d(0));
+    expect(await dayToSummarize(when(1, '20:15'), '')).toBe(d(1));
+  });
+
+  it('an expense moved to today after today’s count is after it in the book, though it was typed in the morning', async () => {
+    at(0, '16:00');
+    const e = await spend(0, 2_000);
+    at(0, '19:00');
+    await closeCashDay(148_000);
+    at(1, '10:00');
+    await sell(1, 1_000);
+    at(1, '19:00');
+    const c = await closeCashDay(149_000);
+    at(1, '20:00');
+    await updateEntry({ source: 'expense', id: e.id }, { date: d(1) });
+    expect(await report(1)).toMatchObject({ cash: { closing: { id: c.id }, end: 147_000 } });
+    const book = await loadLedger();
+    expect(book.entries.filter((x) => x.date === d(1)).map((x) => x.source)).toEqual(['income', 'closing', 'expense']);
+    // (it was in the count of its first day: that day's difference is its own again)
+    expect(book.cash).toBe(147_000);
+    await agree(147_000);
+  });
+});

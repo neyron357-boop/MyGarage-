@@ -12,7 +12,7 @@ import { activeInvoice, amendingInvoice, chooseInvoiceType, formatDocNumber, inv
 import { formatAed } from '../domain/money';
 import { cleanPaperLines } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CashReason, Debt, Expense, ExpenseMethod, Invoice, InvoiceType, PaperLine, PartySnapshot, PayMethod, Payment, SalaryPayment } from '../domain/types';
-import { closingFor, placeInDay, recountClosing } from './cashDays';
+import { closingFor, countTables, entriesOf, entryOf, placeInDay, recountClosing } from './cashDays';
 import { billedOnly, setDiscount } from './discount';
 import { AppError } from './errors';
 import { addSignature } from './payroll';
@@ -389,17 +389,10 @@ export async function cashState() {
   const t = cashTotals(open);
   // Each movement at the moment of its operation: an income, an expense or a payment of a credit has its own
   // day (typed a day later, or a row of a money sheet brought in) — in that order, with what was in the box after it.
-  const [incomes, expenses, credits] = await Promise.all([
-    db.incomes.bulkGet(open.map((m) => m.incomeId).filter((id): id is string => !!id)),
-    db.expenses.bulkGet(open.map((m) => m.expenseId).filter((id): id is string => !!id)),
-    db.creditPayments.bulkGet(open.map((m) => m.creditPaymentId).filter((id): id is string => !!id)),
-  ]);
-  const entries = new Map<string, { date: string; createdAt: string }>();
-  for (const e of [...incomes, ...expenses]) if (e) entries.set(e.id, e);
-  for (const c of credits) if (c) entries.set(c.id, { date: c.date, createdAt: c.paidAt });
+  const entries = await entriesOf(open);
   const placed = open
     .map((m) => {
-      const e = entries.get(m.incomeId ?? m.expenseId ?? m.creditPaymentId ?? '');
+      const e = entryOf(m, entries);
       const date = e?.date ?? dubaiDate(m.at);
       // The time is shown when it is the operation's own (made that day), not the day a sheet was brought in.
       return { m, date, timed: !e || dubaiDate(m.at) === e.date, key: `${date} ${e?.createdAt ?? m.at} ${m.at}` };
@@ -448,7 +441,7 @@ export async function closeCashDay(actualFils: number, comment?: string): Promis
     transferTotalFils: 0,
     closedAt: nowIso(),
   };
-  await db.transaction('rw', db.cashClosings, db.cashMovements, db.payments, async () => {
+  await db.transaction('rw', countTables(), async () => {
     await db.cashClosings.add(closing);
     for (const m of st.movements) await db.cashMovements.update(m.id, { closingId: closing.id });
     // Card and transfer: the job payments this count counted (services/cashDays.ts) — not one typed for a day

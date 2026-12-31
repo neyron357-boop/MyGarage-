@@ -135,6 +135,47 @@ const dubaiTime = (iso: string) => {
 
 type Raw = Omit<LedgerEntry, 'cashAfter' | 'cardAfter'>;
 
+/** A moment of the book (`sortKey`) moved by milliseconds — within its day. */
+const nudge = (at: string, ms: number) => {
+  const next = new Date(Date.parse(`${at}Z`) + ms).toISOString().slice(0, 23);
+  return next.slice(0, 10) === at.slice(0, 10) ? next : at;
+};
+
+/**
+ * A day's cash stands by its count (v1.154.1): what the count held — before it, what it did not — after it, whatever clock it was typed at.
+ * So the cash after a count is the cash counted, and a count with nothing after it is the last word of the box — for the book, the day's
+ * report, the Excel and the owner's app alike. Until then an expense forgotten yesterday and typed tonight stood after yesterday's count:
+ * the day was «not counted», though its count had it. (Cash with no movement of its own — from before the box kept them — stays by its clock.)
+ */
+function standByCounts(raw: Raw[], movements: readonly CashMovement[], closings: readonly CashClosing[]) {
+  if (!closings.length) return;
+  const made = new Map([...closings].sort((a, b) => a.closedAt.localeCompare(b.closedAt)).map((c, i) => [c.id, i]));
+  const counts = new Map<string, { i: number; line: Raw; before: Raw[]; after: Raw[] }[]>();
+  for (const line of raw) if (line.source === 'closing') counts.set(line.date, [...(counts.get(line.date) ?? []), { i: made.get(line.id)!, line, before: [], after: [] }]);
+  for (const list of counts.values()) list.sort((a, b) => a.i - b.i);
+  // Which count held each line; the box still open — none did.
+  const holder = new Map<string, number>();
+  for (const m of movements) {
+    const at = m.closingId ? made.get(m.closingId) : Infinity;
+    const r = entryRefOf(m);
+    if (at !== undefined) holder.set(`${r.source} ${r.id}`, at);
+  }
+  for (const e of raw) {
+    const day = e.source !== 'closing' && e.purse === 'cash' ? counts.get(e.date) : undefined;
+    const h = day && holder.get(`${e.source} ${e.id}`);
+    if (!day || h === undefined) continue;
+    const held = day.find((c) => c.i >= h);
+    const gone = day.filter((c) => c.i < h).at(-1);
+    if (held && e.at > held.line.at) held.before.push(e);
+    else if (gone && e.at <= gone.line.at) gone.after.push(e);
+  }
+  const byAt = (a: Raw, b: Raw) => a.at.localeCompare(b.at);
+  for (const c of [...counts.values()].flat()) {
+    c.before.sort(byAt).forEach((e, i) => (e.at = nudge(c.line.at, i - c.before.length)));
+    c.after.sort(byAt).forEach((e, i) => (e.at = nudge(c.line.at, i + 1)));
+  }
+}
+
 /** An expense as a line of the book (without the balances after it). */
 export function expenseEntry(e: Expense): Omit<LedgerEntry, 'cashAfter' | 'cardAfter'> {
   // The receipt's positions (v0.77): a list in its sheet; the row and the money sheet still read them after the note.
@@ -351,6 +392,7 @@ export function buildLedger(input: LedgerInput): LedgerResult {
     });
   }
 
+  standByCounts(raw, input.movements, input.closings);
   raw.sort((a, b) => a.at.localeCompare(b.at) || (a.source === 'closing' ? 1 : 0) - (b.source === 'closing' ? 1 : 0));
   let cash = input.cashStartFils;
   let card = input.cardStartFils;

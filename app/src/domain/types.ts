@@ -2197,7 +2197,10 @@ export interface Income {
 
 export interface CashClosing {
   id: string;
-  date: string; // YYYY-MM-DD (Dubai)
+  /** YYYY-MM-DD (Dubai): the day the count is written on — the last day of the cash it holds (`boxDay`, `countDay`); what it holds — by `closedAt`. */
+  date: string;
+  /** v1.154.1: the day it was closed as, when cash of a later day, written down after it, moved `date` on (gone again — `date` goes back). */
+  dayWas?: string;
   openingFils: number;
   cashInFils: number;
   cashOutFils: number;

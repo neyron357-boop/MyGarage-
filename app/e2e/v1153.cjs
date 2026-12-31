@@ -6,6 +6,7 @@ const { chromium } = require('playwright');
  * day's report; one day is not closed twice, a day forgotten closes as its own; «Внести / изъять» and the report — signs in the corner.
  * №20 «Одна цифра»: the job for the owner — the profit without VAT and its part, the line with no cost by its name (a tap — its price), the PDF with the message through
  * «Проверить и отправить» (the words put right there), and once it went — on the job's «История».
+ * v1.154.1 — an expense forgotten, written after the count: the count had it gone — the box, the report, the owner's summary (the finding «проверка сведения»).
  * WhatsApp is played in the page — nothing goes out; no server needed.
  *   node e2e/v1153.cjs [base]        ONLY=390|390en|320|desk — one of them
  * Shots — test-results/v1153/. Invented data only.
@@ -85,6 +86,17 @@ async function screen(browser, S) {
   const ctx = await browser.newContext({ viewport: { width: S.w, height: S.h }, deviceScaleFactor: 2, locale: 'ru-RU', colorScheme: S.scheme, isMobile: !S.desk, hasTouch: !S.desk });
   await ctx.addInitScript(([s, l]) => {
     localStorage.setItem('mygarage.feedback', '0');
+    // The page's clock can go on by days (`clock`): when money was written down never changes (db/moneyLog.ts `fixWritten`) — days are lived through.
+    const Real = Date;
+    window.__shift = 0;
+    window.Date = class extends Real {
+      constructor(...a) {
+        super(...(a.length ? a : [Real.now() + window.__shift]));
+      }
+      static now() {
+        return Real.now() + window.__shift;
+      }
+    };
     localStorage.setItem('mygarage.scheme', s);
     localStorage.setItem('mygarage.lang', l);
   }, [S.scheme, S.lang]);
@@ -229,6 +241,82 @@ async function screen(browser, S) {
     await wait(400);
     await shot('8-cash-yesterday-closed');
 
+    /* v1.154.1: what a count held is told by the moment it was made. Cash on day 3, none counted; the morning of day 5 the box is 100.00 short as
+       day 3's; the expense of day 4 written after it — the count had it gone: the box as it was, no difference, day 4 closed. (The page's clock goes on.) */
+    const day = (n) => db(async ([n, from]) => (await import('/src/domain/dates.ts')).shiftDay(from, n), [n, y.day]);
+    const clock = (d, hhmm) => db(([d, hhmm]) => void (window.__shift += new Date(`${d}T${hhmm}:00+04:00`).getTime() - Date.now()), [d, hhmm]);
+    const ddmm = (d) => `${d.slice(8)}/${d.slice(5, 7)}`;
+    const [d3, d4, d5, d6, d7] = await Promise.all([3, 4, 5, 6, 7].map(day));
+    const spend = (d, fils, method = 'cash') => db(async ([d, fils, method]) => {
+      const { db: x } = await import('/src/db/db.ts');
+      const cat = (await x.expenseCategories.where('code').equals('parts').first()).id;
+      return (await (await import('/src/services/money.ts')).addExpense({ date: d, categoryId: cat, amountFils: fils, vatFils: 0, method, vendor: 'TEST SPARES' })).id;
+    }, [d, fils, method]);
+    const remarks = (...days) => db(async (list) => {
+      const { loadDay, dayChecks } = await import('/src/services/dayReport.ts');
+      return Promise.all(list.map(async (x) => (await dayChecks(await loadDay(x), 'en')).filter((c) => c.kind === 'count').length));
+    }, days);
+    await clock(d3, '15:00');
+    await db(async () => (await import('/src/services/ledger.ts')).addIncome({ category: 'sales', amountFils: 10000, method: 'cash' }));
+    await page.locator('[data-cash-ask="ask"]:visible').waitFor();
+    await clock(d5, '09:00');
+    await go('#/money?tab=ledger');
+    await go('#/money?tab=cash');
+    await page.locator(`[data-cash-ask="ask"][data-cash-day="${d3}"]:visible`).waitFor();
+    await press(card.locator('[data-cash-other]'));
+    await card.locator('input').first().fill('1654');
+    await press(card.locator('[data-cash-close]'));
+    await card.locator('[data-diff-reasons]').waitFor();
+    await press(card.locator('[data-diff-reasons] .chip').nth(1));
+    await wait(900);
+    await press(card.locator('[data-cash-close]'));
+    await page.locator('[data-cash-ask="closed"]:visible').waitFor();
+    check((await card.locator('[data-cash-diff="short"]').count()) === 1 && (await card.innerText()).includes(w.day(ddmm(d3))), 'counted two days later, 100.00 short — as the day of its last cash', await card.innerText());
+    check((await db(async (d) => (await import('/src/services/money.ts')).cashBoxFor(d), d4)) === undefined, 'a new expense of the day between promises nothing left in the box: that cash is counted');
+    await clock(d5, '11:00');
+    await spend(d4, 10000);
+    await page.locator(`[data-cash-ask="closed"][data-cash-day="${d4}"]:visible`).waitFor();
+    await wait(500);
+    const after = await card.innerText();
+    check(/1,654\.00/.test(after) && !(await card.locator('[data-cash-diff]').count()) && after.includes(w.day(ddmm(d4))), 'the expense of the day between, written after the count: the box as it was counted, no difference, not asked again', after);
+    await fits('[data-cash-ask]:visible', 'closed, an expense forgotten');
+    await shot('8a-cash-forgotten');
+    check(JSON.stringify(await remarks(d3, d4, d5)) === '[0,0,0]', 'the report of none of these days asks for a count', await remarks(d3, d4, d5));
+
+    // Paid by card in the morning, the box counted as an earlier day's, then the card was cash: that count had it gone too.
+    await clock(d5, '18:00');
+    await db(async () => (await import('/src/services/ledger.ts')).addIncome({ category: 'sales', amountFils: 10000, method: 'cash' }));
+    await clock(d6, '08:30');
+    const byCard = await spend(d6, 5000, 'card');
+    await clock(d6, '09:00');
+    await db(async () => (await import('/src/services/money.ts')).closeCashDay(170400, 'Test'));
+    await clock(d6, '09:30');
+    await db(async (id) => (await import('/src/services/entries.ts')).updateEntry({ source: 'expense', id }, { method: 'cash' }), byCard);
+    await page.locator(`[data-cash-ask="closed"][data-cash-day="${d6}"]:visible`).waitFor();
+    check(/1,704\.00/.test(await card.innerText()) && !(await card.locator('[data-cash-diff]').count()), 'the card was cash, put right after the count: that count had it gone', await card.innerText());
+
+    // Counted in the evening; the next evening its forgotten expense: that day stays counted, the report of today has nothing to ask.
+    await clock(d6, '18:00');
+    await db(async () => (await import('/src/services/ledger.ts')).addIncome({ category: 'sales', amountFils: 10000, method: 'cash' }));
+    await clock(d6, '19:00');
+    await db(async () => (await import('/src/services/money.ts')).closeCashDay(170400, 'Test'));
+    await clock(d7, '20:10');
+    await spend(d6, 10000);
+    await wait(900);
+    check((await card.getAttribute('data-cash-ask')) === 'closed' && /1,704\.00/.test(await card.innerText()) && !(await card.locator('[data-cash-diff]').count()), 'an evening’s count, its expense written the next evening — closed, the same sum', await card.innerText());
+    await press(card.locator('[data-day-report-open]'));
+    await page.locator('[data-day-text]').waitFor();
+    await page.waitForFunction(() => document.querySelector('textarea[data-day-text]')?.value);
+    await wait(900);
+    check(!(await page.locator('[data-day-checks]').count()), 'its report has no remark', await page.locator('[data-day-checks]').allInnerTexts());
+    const text = await page.locator('textarea[data-day-text]').inputValue();
+    check(text.includes(`1,704.00 — counted ${ddmm(d6)}, no cash moved since`), 'and says: counted, no cash moved since', text.slice(0, 200));
+    await shot('8b-report-counted');
+    await page.keyboard.press('Escape');
+    await page.locator('[data-day-report]').waitFor({ state: 'detached' });
+    const evening = await db(async () => (await import('/src/services/dailySummary.ts')).dayToSummarize(undefined, ''));
+    check(evening === d7, 'no cash today: the owner’s summary is ready from 20:00', evening);
+
     /* ---------- №20 ---------- */
     const openCheck = async () => {
       await go(`#/orders/${job}`);
@@ -264,9 +352,9 @@ async function screen(browser, S) {
     check((await page.evaluate(() => window.__wa.out.length)) === 0, 'nothing has gone before «Отправить»');
     await shot('11-review');
     const cap = page.locator('[data-wa-ask^="ownercheck:"] textarea').first();
-    const said = (await cap.count()) ? await cap.inputValue() : await page.locator('[data-wa-ask^="ownercheck:"]').innerText();
-    check(said.includes(w.msg) || said.includes(W.en.msg) || said.includes(W.ru.msg), 'the message names the line and says the profit is too high', said);
-    if (await cap.count()) await cap.fill(`${said}\nTest words`);
+    const caption = (await cap.count()) ? await cap.inputValue() : await page.locator('[data-wa-ask^="ownercheck:"]').innerText();
+    check(caption.includes(w.msg) || caption.includes(W.en.msg) || caption.includes(W.ru.msg), 'the message names the line and says the profit is too high', caption);
+    if (await cap.count()) await cap.fill(`${caption}\nTest words`);
     await wait(300);
     await press(send);
     await page.waitForFunction(() => window.__wa.out.length === 1);

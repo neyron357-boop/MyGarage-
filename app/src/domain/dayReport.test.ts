@@ -142,7 +142,7 @@ function day(extra: Partial<DayInput> = {}, opts: { uncounted?: boolean } = {}) 
     expense('e0', 30000, 'credit', { date: '2026-12-01', vendor: 'Old Supplier', createdAt: at('09:00', '2026-12-01') }),
   ];
   const salaries: SalaryPayment[] = [{ id: 's1', employeeId: 'emp1', month: '2026-12', kind: 'advance', amountFils: 30000, method: 'cash', paidAt: at('17:00'), expenseId: 'e3' }];
-  const movements: CashMovement[] = [{ id: 'm1', at: at('19:00'), direction: 'out', amountFils: 40000, reason: 'collection' }];
+  const movements: CashMovement[] = [{ id: 'm1', at: at('19:00'), direction: 'out', amountFils: 40000, reason: 'collection', ...(opts.uncounted ? {} : { closingId: 'cl1' }) }];
   const creditPayments: CreditPayment[] = [{ id: 'cp1', expenseId: 'e0', method: 'transfer', amountFils: 10000, date: DAY, paidAt: at('16:30') }];
   // Counted at 21:00: 580.00 where the book has 600.00 (from what the day itself had).
   const closings: CashClosing[] = opts.uncounted

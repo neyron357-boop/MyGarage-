@@ -1,7 +1,9 @@
 import { db } from '../db/db';
+import { boxDay } from '../domain/cash';
 import { dubaiDate, formatDate, nowIso, shiftDay } from '../domain/dates';
 import { waAutoOf } from '../domain/waAuto';
 import { DAY_LANG, dayText, loadDay } from './dayReport';
+import { cashState } from './money';
 import { tFor } from '../i18n';
 import { getSettings } from './settings';
 import { syncConfig, syncState } from './sync/config';
@@ -66,6 +68,16 @@ export const MORNING_HOUR = 12;
 const hourIn = (iso: string) => Number(new Date(iso).toLocaleString('en-GB', { timeZone: 'Asia/Dubai', hour: '2-digit', hour12: false }));
 
 /**
+ * Is there nothing of today's cash left to count: a count is written on today, or no cash moved since the last one — «Касса» itself does not
+ * ask then (`boxDay`; v1.154.1: a day of cards alone waited for a count nobody could make).
+ */
+async function boxCounted(today: string): Promise<boolean> {
+  if (await db.cashClosings.where('date').equals(today).count()) return true;
+  const st = await cashState();
+  return boxDay(st.lines.map((l) => l.date), st.lastClosing, today).state === 'closed';
+}
+
+/**
  * The day to prepare now, if any (v1.90): after 20:00 — today, once its cash is counted (from 22:00 — anyway); in the morning —
  * yesterday, if it was not prepared.
  */
@@ -74,7 +86,7 @@ export async function dayToSummarize(now = nowIso(), last = globalThis.localStor
   const today = dubaiDate(now);
   const day = hour >= DAILY_HOUR ? today : hour < MORNING_HOUR ? shiftDay(today, -1) : undefined;
   if (!day || (last && last >= day)) return undefined;
-  if (day === today && hour < LATE_HOUR && !(await db.cashClosings.where('date').equals(day).count())) return undefined;
+  if (day === today && hour < LATE_HOUR && !(await boxCounted(day))) return undefined;
   return day;
 }
 

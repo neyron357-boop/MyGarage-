@@ -453,6 +453,37 @@ var dubaiTime2 = (iso) => {
   const d = new Date(new Date(iso).getTime() + 4 * 36e5);
   return d.toISOString().slice(11, 23);
 };
+var nudge = (at, ms) => {
+  const next = new Date(Date.parse(`${at}Z`) + ms).toISOString().slice(0, 23);
+  return next.slice(0, 10) === at.slice(0, 10) ? next : at;
+};
+function standByCounts(raw, movements, closings) {
+  if (!closings.length) return;
+  const made = new Map([...closings].sort((a, b) => a.closedAt.localeCompare(b.closedAt)).map((c, i) => [c.id, i]));
+  const counts = /* @__PURE__ */ new Map();
+  for (const line of raw) if (line.source === "closing") counts.set(line.date, [...counts.get(line.date) ?? [], { i: made.get(line.id), line, before: [], after: [] }]);
+  for (const list of counts.values()) list.sort((a, b) => a.i - b.i);
+  const holder = /* @__PURE__ */ new Map();
+  for (const m of movements) {
+    const at = m.closingId ? made.get(m.closingId) : Infinity;
+    const r = entryRefOf(m);
+    if (at !== void 0) holder.set(`${r.source} ${r.id}`, at);
+  }
+  for (const e of raw) {
+    const day = e.source !== "closing" && e.purse === "cash" ? counts.get(e.date) : void 0;
+    const h = day && holder.get(`${e.source} ${e.id}`);
+    if (!day || h === void 0) continue;
+    const held = day.find((c) => c.i >= h);
+    const gone = day.filter((c) => c.i < h).at(-1);
+    if (held && e.at > held.line.at) held.before.push(e);
+    else if (gone && e.at <= gone.line.at) gone.after.push(e);
+  }
+  const byAt = (a, b) => a.at.localeCompare(b.at);
+  for (const c of [...counts.values()].flat()) {
+    c.before.sort(byAt).forEach((e, i) => e.at = nudge(c.line.at, i - c.before.length));
+    c.after.sort(byAt).forEach((e, i) => e.at = nudge(c.line.at, i + 1));
+  }
+}
 function expenseEntry(e) {
   const paper = paperOf(e);
   return {
@@ -540,6 +571,13 @@ function creditEntry(c, e) {
 function voucherEntry(c) {
   return { id: c.id, source: "credit", at: sortKey(c.date, c.paidAt), date: c.date, kind: "out", purse: purseOf(c.method), method: c.method, amountFils: c.amountFils, category: "credit_payment", voucher: true, note: c.note };
 }
+function entryRefOf(m) {
+  if (m.paymentId) return { source: "payment", id: m.paymentId };
+  if (m.incomeId) return { source: "income", id: m.incomeId };
+  if (m.expenseId) return { source: "expense", id: m.expenseId };
+  if (m.creditPaymentId) return { source: "credit", id: m.creditPaymentId };
+  return { source: "movement", id: m.id };
+}
 var salaryOf = (p) => ({ paymentId: p.id, employeeId: p.employeeId, kind: p.kind, month: p.month, signed: !!p.signatureMediaId });
 function buildLedger(input) {
   const orders = new Map(input.orders.map((o) => [o.id, o]));
@@ -616,6 +654,7 @@ function buildLedger(input) {
       closing: { actualFils: c.actualFils, diffFils: c.diffFils, ...c.moved ? { moved: c.moved } : {} }
     });
   }
+  standByCounts(raw, input.movements, input.closings);
   raw.sort((a, b) => a.at.localeCompare(b.at) || (a.source === "closing" ? 1 : 0) - (b.source === "closing" ? 1 : 0));
   let cash = input.cashStartFils;
   let card = input.cardStartFils;

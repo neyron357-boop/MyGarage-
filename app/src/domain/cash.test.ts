@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boxDay, cashLeft } from './cash';
+import { boxDay, cashLeft, countDay, countedBy } from './cash';
 
 it('v1.147: what an entry leaves in the cash box — or how much is not there', () => {
   expect(cashLeft(1246857, 6000)).toEqual({ leftFils: 1240857, shortFils: 0 });
@@ -44,5 +44,46 @@ describe('boxDay', () => {
 
   it('a day ahead by its date — today’s', () => {
     expect(boxDay(['2027-03-12'], undefined, T)).toEqual({ state: 'ask', day: T });
+  });
+});
+
+/* v1.154.1: which count held the money — by the moment it was made; the day it is written on follows what it holds. */
+describe('countedBy', () => {
+  const dubai = (day: string, hhmm: string) => new Date(`${day}T${hhmm}:00+04:00`).toISOString();
+  const count = (id: string, date: string, made = date, hhmm = '19:00') => ({ id, date, closedAt: dubai(made, hhmm) });
+  // Counted on the 2nd's evening; the 5th's cash counted on the 7th, 09:00; the 8th's — on its own evening, twice.
+  const counts = [count('a', '2027-03-02'), count('b', '2027-03-05', '2027-03-07', '09:00'), count('c', '2027-03-08', '2027-03-08', '18:00'), count('d', '2027-03-08', '2027-03-08', '21:00')];
+  const now = dubai('2027-03-10', '12:00');
+  const late = dubai('2027-03-10', '08:00');
+  const cases: [string, string, string, string | undefined, string | undefined][] = [
+    // what · its day · typed at · whose cash · whose card total
+    ['typed on its day before the count', '2027-03-02', dubai('2027-03-02', '12:00'), 'a', 'a'],
+    ['typed on its day after the count', '2027-03-02', dubai('2027-03-02', '20:00'), 'b', 'b'],
+    ['between two counts of its day', '2027-03-08', dubai('2027-03-08', '19:30'), 'd', 'd'],
+    ['on the morning of a count of an earlier day, before it', '2027-03-07', dubai('2027-03-07', '08:30'), 'b', 'c'],
+    ['…after it', '2027-03-07', dubai('2027-03-07', '09:30'), 'c', 'c'],
+    ['forgotten: the day has a count', '2027-03-02', late, 'a', 'a'],
+    ['forgotten: the day has two', '2027-03-08', late, 'd', 'd'],
+    ['forgotten: a day skipped, before the day the next count is of', '2027-03-04', late, 'b', 'b'],
+    ['forgotten: a day between the count’s day and its moment', '2027-03-06', late, 'b', 'c'],
+    ['forgotten: the day a count of an earlier day was made on — the box after it is not known', '2027-03-07', late, 'c', 'c'],
+    ['forgotten: before every count', '2027-02-27', late, 'a', 'a'],
+    ['forgotten: after every count — not counted', '2027-03-09', late, undefined, undefined],
+    ['moved to today — as typed now', '2027-03-10', dubai('2027-03-01', '10:00'), undefined, undefined],
+  ];
+  it.each(cases)('%s', (_what, day, typedAt, cash, card) => {
+    expect([countedBy(day, typedAt, counts, now), countedBy(day, typedAt, counts, now, 'card')]).toEqual([cash, card]);
+  });
+  it('nothing counted yet', () => {
+    expect(countedBy('2027-03-02', late, [], now)).toBeUndefined();
+  });
+
+  it('countDay: the last day of what it holds, not past the day it was made; that gone — the day it was closed as', () => {
+    const c = count('b', '2027-02-28', '2027-03-02', '09:00');
+    expect(countDay(c, [])).toBe('2027-02-28');
+    expect(countDay(c, ['2027-02-27', '2027-02-28'])).toBe('2027-02-28');
+    expect(countDay(c, ['2027-03-01', '2027-02-28'])).toBe('2027-03-01');
+    expect(countDay(c, ['2027-03-05'])).toBe('2027-02-28');
+    expect(countDay({ ...c, date: '2027-03-01', dayWas: '2027-02-28' }, ['2027-02-28'])).toBe('2027-02-28');
   });
 });
