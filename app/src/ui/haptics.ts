@@ -221,6 +221,8 @@ const TAPPABLE = [
   'button.garage-card',
   'button.money-card-main',
   'button.money-card-sum',
+  'button.till-sum',
+  'button.till-start',
   'button.job-card-open',
   'button.action-tile',
   // v1.115: the model's example photo and the camera on it

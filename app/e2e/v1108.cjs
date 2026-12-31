@@ -374,8 +374,9 @@ fs.mkdirSync(OUT, { recursive: true });
       await go('#/money', 1500);
       const sum = top('[data-month-moves]');
       check((await sum.getAttribute('aria-expanded')) === 'false', '№125: the month under the cash — one line');
-      const card = await top('.money-card').boundingBox();
-      check(card.height < 190, `№125: the card is ${Math.round(card.height)} px high (it was 224)`);
+      // (v1.145: on a phone the card is one line — the sum itself unfolds the month)
+      const line = await top('[data-till]').boundingBox();
+      check(line.height < 90, `№125: the top is ${Math.round(line.height)} px high (it was 224)`);
       await shot('22-book');
       await sum.tap();
       await wait(500);

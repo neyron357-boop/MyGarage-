@@ -369,6 +369,15 @@ export function buildLedger(input: LedgerInput): LedgerResult {
 }
 
 /**
+ * What a day did to the till (v1.145): by how much the cash changed in it — a day closing's difference too, as the balance itself is
+ * counted — and whether anything did. In and out that came to nothing is still a day with moves.
+ */
+export function tillDay(entries: Pick<LedgerEntry, 'purse' | 'date' | 'kind' | 'amountFils'>[], day: string): { netFils: number; moves: number } {
+  const lines = entries.filter((e) => e.purse === 'cash' && e.date === day && e.amountFils !== 0);
+  return { netFils: lines.reduce((s, e) => s + (e.kind === 'in' ? e.amountFils : -e.amountFils), 0), moves: lines.length };
+}
+
+/**
  * In / out of each purse over a period (YYYY-MM-DD, inclusive); a closing difference counts as in or out. "credit" —
  * what was taken on credit in it (no money moved).
  */

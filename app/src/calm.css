@@ -7514,3 +7514,92 @@ html:not(.desk) .day-group-head > .group-title.group-title.group-title {
   gap: 12px;
   font-size: 17px;
 }
+
+/* ---- v1.145 — the top of the book on a phone: one line (No. 2 of ten, the owner's pick) — the cash, today under it, three round buttons. ---- */
+.till {
+  container-type: inline-size;
+}
+.till-row {
+  position: relative;
+}
+/* (the sum and the line under it are one button the whole width — the line never wraps; the round ones lie on its right end) */
+.till-sum.till-sum {
+  display: block;
+  width: 100%;
+}
+/* (a finger between them is theirs — not the sum’s that lies under them) */
+.till-acts {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding-left: 12px;
+}
+/* (the figure in the room the buttons leave — three of 44, two gaps of 8 and 12 more — whatever its length) */
+.till-figure {
+  display: block;
+  font-size: clamp(15px, calc((100cqi - 160px) / var(--till-chars, 8) / 0.58), 34px);
+  line-height: 44px;
+  white-space: nowrap;
+}
+.till-figure .money .cur {
+  display: none;
+}
+.till-day {
+  display: flex;
+  align-items: center;
+  column-gap: 5px;
+  color: var(--app-label-2);
+  font-size: 13px;
+  line-height: 18px;
+}
+.till-day > span + span::before {
+  content: '· ';
+}
+.till-day > svg {
+  flex: none;
+  color: var(--app-label-3);
+  transition: transform var(--dur-2) var(--ease-ios);
+}
+.till-sum[aria-expanded='true'] .till-day > svg {
+  transform: rotate(180deg);
+}
+.till-day .money {
+  font-weight: 600;
+}
+.till[data-negative] .till-figure .money,
+.till-minus {
+  color: var(--mantine-color-red-7);
+}
+[data-mantine-color-scheme='dark'] :is(.till[data-negative] .till-figure .money, .till-minus) {
+  color: var(--mantine-color-red-4);
+}
+.till-minus {
+  display: block;
+  font-size: 13px;
+  line-height: 18px;
+}
+.till-month {
+  padding-top: 8px;
+}
+.till-month .money .cur {
+  display: none;
+}
+.till-start {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.till-start > span:first-child {
+  flex: 1;
+}

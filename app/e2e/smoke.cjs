@@ -512,12 +512,12 @@ async function launchBrowser() {
     // Money in as a debt payment with nobody picked: in the cash, no debt touched.
     await page.goto(BASE + '#/money?tab=book');
     // v0.22: the month's money in and out sit on the cash card (no month block); the month row above the card.
-    const cashIn = async () => Number(await front('.money-card [data-month-purse="cash"]').getAttribute('data-in'));
+    const cashIn = async () => Number(await front('[data-month-purse="cash"]').getAttribute('data-in'));
     const in0 = await cashIn();
     if (await front('.surface .month-field').count()) throw new Error('the month block is still there');
-    if ((await front('.month-field').boundingBox()).y >= (await front('.money-card').boundingBox()).y) throw new Error('the month row is not above the cash card');
+    if ((await front('.month-field').boundingBox()).y >= (await front('[data-till]').boundingBox()).y) throw new Error('the month row is not above the cash');
     before = await cashNow();
-    await front('button').filter({ hasText: /^Приход$/ }).first().click();
+    await front(`button[aria-label='Приход']`).click();
     await dlg.getByLabel('Сумма').fill('100');
     await dlg.getByRole('button', { name: 'Оплата долга' }).click();
     await dlg.getByRole('button', { name: /^Записать приход/ }).click();
@@ -530,12 +530,12 @@ async function launchBrowser() {
     await dlg.waitFor({ state: 'hidden' });
     if ((await cashNow()) - before !== 10000) throw new Error('money in with no customer: the cash moved by ' + ((await cashNow()) - before));
     await page.waitForFunction(
-      (want) => Number(document.querySelector('.screen[data-role="top"] .money-card [data-month-purse="cash"]')?.getAttribute('data-in')) === want,
+      (want) => Number(document.querySelector('.screen[data-role="top"] [data-month-purse="cash"]')?.getAttribute('data-in')) === want,
       in0 + 10000,
     );
     // The garage on credit: 1 000 of parts, nothing paid — the cash stays, the company owes 1 000.
     before = await cashNow();
-    await front('button').filter({ hasText: /^Расход$/ }).first().click();
+    await front(`button[aria-label='Расход']`).click();
     await dlg.getByLabel('Сумма').fill('1000');
     // v1.18.3 (the stress audit of 30/11, Д5): no category is picked by itself.
     await dlg.getByRole('button', { name: 'Запчасти', exact: true }).first().click();
@@ -2509,7 +2509,7 @@ async function launchBrowser() {
   await step('v0.26: income categories — «Emil» picked; one of its own added from the chips and picked at once; a hold takes one out («Отменить» brings it back), its entry keeps its name', async () => {
     const top = () => page.getByRole('dialog').last();
     const sheet = page.getByRole('dialog').first();
-    const addIn = () => front('button').filter({ hasText: /^Приход$/ }).first().click();
+    const addIn = () => front(`button[aria-label='Приход']`).click();
     await page.goto(BASE + '#/money?tab=book');
     // «Emil» — among the chips, picked for 120: its row in the book says «Emil».
     await addIn();
@@ -2574,7 +2574,7 @@ async function launchBrowser() {
     await page.goto(BASE + '#/money?tab=book');
     const before = await cashNow();
     // The expense: paid with other money — not a debt, not the cash box.
-    await front('button').filter({ hasText: /^Расход$/ }).first().click();
+    await front(`button[aria-label='Расход']`).click();
     await sheet.getByLabel('Сумма').fill('70');
     await sheet.getByRole('button', { name: 'Прочее', exact: true }).first().click();
     await sheet.getByRole('radio', { name: 'Не из кассы' }).click();
@@ -2583,7 +2583,7 @@ async function launchBrowser() {
     await sheet.getByRole('button', { name: /^Записать расход/ }).click();
     await sheet.waitFor({ state: 'detached' });
     // Money in the owner took himself.
-    await front('button').filter({ hasText: /^Приход$/ }).first().click();
+    await front(`button[aria-label='Приход']`).click();
     await sheet.getByLabel('Сумма').fill('50');
     await sheet.getByRole('radio', { name: 'Владельцу' }).click();
     await sheet.getByRole('button', { name: /^Записать приход/ }).click();
@@ -2592,8 +2592,8 @@ async function launchBrowser() {
     // In the book: lines of their own, the month's row of them on the card (under its one line — v1.108), a filter.
     await front('.list-row').filter({ hasText: 'Не из кассы' }).filter({ hasText: '70.00' }).first().waitFor();
     await front('.list-row').filter({ hasText: 'Владельцу' }).filter({ hasText: '50.00' }).first().waitFor();
-    const row = front('.money-card [data-month-purse="outside"]');
-    await front('.money-card [data-month-moves]').click();
+    const row = front('[data-month-purse="outside"]');
+    await front('[data-month-moves]').click();
     await row.waitFor();
     if ((await row.getAttribute('data-in')) !== '5000' || (await row.getAttribute('data-out')) !== '7000') throw new Error('the month past the cash box: ' + (await row.getAttribute('data-in')) + ' / ' + (await row.getAttribute('data-out')));
     await front('button.chip[data-purse="outside"]').click();
@@ -3215,11 +3215,11 @@ async function launchBrowser() {
     if (!/tab=notes/.test(page.url())) throw new Error('Back from the player left the notes: ' + page.url());
     // The cash card: the month in one line (v1.108, note №125) — a tap: by the way it went, each named.
     await page.goto(BASE + '#/money');
-    await front('.money-card [data-month-moves]').click();
-    const tiles = front('.money-card .money-card-purse');
+    await front('[data-month-moves]').click();
+    const tiles = front('[data-till] .money-card-purse');
     await tiles.first().waitFor();
     if (!(await tiles.first().locator('.money-card-purse-name').innerText()).trim()) throw new Error('a purse tile without its name');
-    await front('.money-card-start').waitFor();
+    await front('[data-till-start]').waitFor();
     await shot('43c-cash-card');
   });
   await step('v0.38: the job’s suppliers on their own screen, best fit first; a supplier’s stars; an invoice paid in full printed PAID; a job with its invoice and money deleted, confirmed, «Отменить» brings it back', async () => {

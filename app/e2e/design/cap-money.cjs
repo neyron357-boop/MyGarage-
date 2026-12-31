@@ -48,7 +48,7 @@ const start = async (b) => { const p = await open(b, 'phone'); await month(p); r
 const tag = (p, m) => p.page.evaluate((m) => { for (const [w, k] of Object.entries(m)) for (const e of document.querySelectorAll('.mantine-Modal-content button, .mantine-Modal-content a, .mantine-Modal-content label, .screen[data-role="top"] button, .screen[data-role="top"] a, .screen[data-role="top"] label')) if (e.textContent.trim().startsWith(w)) e.dataset.mg = k; }, m);
 const TABS = [['.mantine-SegmentedControl-control:nth-of-type(1)', 'phone-money'], ['.mantine-SegmentedControl-control:nth-of-type(2)', 'phone-money-cash'], ['.mantine-SegmentedControl-control:nth-of-type(3)', 'phone-money-expenses'], ['.mantine-SegmentedControl-control:nth-of-type(4)', 'phone-money-salaries'], ['.mantine-SegmentedControl-control:nth-of-type(5)', 'phone-money-debts']];
 const HEAD = [['[data-fin-open]', 'phone-money-tracker'], ['[data-money-excel]', 'phone-money-excel'], ['.zam-corner', 'phone-zam'], ['[data-more]', 'phone-more'], ['.tab-plus', 'phone-camera']];
-const BOOK = [...HEAD, ['[data-mg="in"]', 'phone-money-in'], ['[data-mg="out"]', 'phone-money-out'], ['.money-card-main', 'phone-money-start'], ['.money-card-sum', 'phone-money-moves'], ['[data-day-report-open]', 'phone-money-day-report'], ['.search-field, [data-search]', 'phone-money-found'], ['.ledger-filters .chip', 'phone-money-found'], ['[data-mg-row="pay"]', 'phone-money-op-payment'], ['[data-mg-row="out"]', 'phone-money-op-expense'], ['[data-mg-row="debt"]', 'phone-money-op-debt']];
+const BOOK = [...HEAD, ['[data-till] button[aria-label="Приход"]', 'phone-money-in'], ['[data-till] button[aria-label="Расход"]', 'phone-money-out'], ['.till-sum', 'phone-money-moves'], ['[data-till-start]', 'phone-money-start'], ['[data-day-report-open]', 'phone-money-day-report'], ['.search-field, [data-search]', 'phone-money-found'], ['.ledger-filters .chip', 'phone-money-found'], ['[data-mg-row="pay"]', 'phone-money-op-payment'], ['[data-mg-row="out"]', 'phone-money-op-expense'], ['[data-mg-row="debt"]', 'phone-money-op-debt']];
 /** The rows of the book that have a sheet of their own. */
 const rowsOf = (p) => p.page.evaluate(() => { for (const e of document.querySelectorAll('.screen[data-role="top"] .list-row')) { const s = e.textContent; const k = /^Оплата долга/.test(s) ? 'debt' : /^Оплата заказа/.test(s) ? 'pay' : /Noor Radiators|Запчасти/.test(s) ? 'out' : ''; if (k) e.dataset.mgRow = k; } });
 
@@ -63,12 +63,12 @@ const parts = {
     await marks();
     await h.take('phone-money', 'Деньги · Учёт', G, async () => ({ fit: true, max: 1900, links: [...TABS, ...BOOK], code }));
     await h.take('phone-money-moves', 'Приход и расход месяца по способам', G, async () => {
-      await p.sel('.money-card-sum').click();
+      await p.sel('.till-figure').click();
       await p.wait(700);
       await marks();
-      return { links: [...TABS, ...BOOK.filter((x) => x[1] !== 'phone-money-moves'), ['.money-card-sum', 'phone-money']], code: F + 'LedgerTab.tsx' };
+      return { links: [...TABS, ...BOOK.filter((x) => x[1] !== 'phone-money-moves'), ['.till-sum', 'phone-money']], code: F + 'LedgerTab.tsx' };
     });
-    await p.sel('.money-card-sum').click().catch(() => 0);
+    await p.sel('.till-figure').click().catch(() => 0);
     await h.take('phone-money-found', 'Поиск и фильтры', G, async () => {
       await p.sel('input[placeholder="Номер, имя, заметка"]').fill('quoz');
       await p.sel('.ledger-filters .chip').nth(1).click();
@@ -81,7 +81,9 @@ const parts = {
     await p.go('#/', 600);
     await p.go('#/money', 1200);
     await h.take('phone-money-start', 'Начальный остаток', G, async () => {
-      await p.sel('.money-card-main').click();
+      await p.sel('.till-figure').click();
+      await p.wait(500);
+      await p.sel('[data-till-start]').click();
       await p.sheet().waitFor();
       await p.wait(600);
       return { code: F + 'LedgerTab.tsx' };

@@ -261,22 +261,28 @@ function Figure({ k }: { k: DayTile }) {
 }
 
 /** «Отчёт дня» — a button that opens the sheet: in «Учёт» as its «Приход»/«Расход»; in «Касса» (`plain`) as the buttons beside it. */
-export function DayReportButton({ plain }: { plain?: boolean }) {
+export function DayReportButton({ plain, icon }: { plain?: boolean; /** A round symbol in the book's top line (v1.145). */ icon?: boolean }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button
-        size={plain ? undefined : 'md'}
-        color={plain ? undefined : 'gray'}
-        variant="light"
-        fullWidth
-        leftSection={<IconReportMoney size={19} />}
-        onClick={() => setOpen(true)}
-        data-day-report-open
-      >
-        {t('dayReport.open')}
-      </Button>
+      {icon ? (
+        <ActionIcon size={44} radius="xl" variant="light" color="gray" aria-label={t('dayReport.open')} onClick={() => setOpen(true)} data-day-report-open>
+          <IconReportMoney size={21} />
+        </ActionIcon>
+      ) : (
+        <Button
+          size={plain ? undefined : 'md'}
+          color={plain ? undefined : 'gray'}
+          variant="light"
+          fullWidth
+          leftSection={<IconReportMoney size={19} />}
+          onClick={() => setOpen(true)}
+          data-day-report-open
+        >
+          {t('dayReport.open')}
+        </Button>
+      )}
       <LazySheet opened={open}>{(o) => <DayReportSheet opened={o} onClose={() => setOpen(false)} />}</LazySheet>
     </>
   );

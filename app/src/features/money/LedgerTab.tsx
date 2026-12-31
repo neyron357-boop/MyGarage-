@@ -4,7 +4,7 @@ import { ActionIcon, Box, Button, Group, Modal, Stack, Text, TextInput, ThemeIco
 import { BossSend } from './BossSend';
 import { DayReportButton } from './DayReport';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { IconArrowDownLeft, IconArrowUpRight, IconBook2, IconCash, IconCheck, IconChevronDown, IconCreditCard, IconLock, IconPaperclip, IconPencil, IconPlus, IconReceipt, IconTrash, IconUserDollar } from '@tabler/icons-react';
+import { IconArrowDownLeft, IconArrowUpRight, IconBook2, IconCash, IconCheck, IconChevronDown, IconCreditCard, IconLock, IconMinus, IconPaperclip, IconPencil, IconPlus, IconReceipt, IconTrash, IconUserDollar } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -12,7 +12,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
 import { dayHeading, dubaiDate, formatDate, monthKey, monthLong, monthRange } from '../../domain/dates';
 import { DEBTS_CODE } from '../../domain/debtPay';
-import { moved, noteBesides, periodTotals, type LedgerEntry, type Purse } from '../../domain/ledger';
+import { moved, noteBesides, periodTotals, tillDay, type LedgerEntry, type Purse } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { keepGrade, NBSP } from '../../domain/nbsp';
 import type { ExpenseCategory, ExpenseMethod } from '../../domain/types';
@@ -556,36 +556,104 @@ export function EntryDetails({
  * компактнее» — a tile for each way until then, v0.32): one line — what came in and what went out; a tap says it by the way. v1.140 (the audit of 30/12,
  * №17): the line is the till's own — it stands under the till's balance; the card and the money past the till — behind the tap.
  */
-function MonthMoves({ totals, purses }: { totals: ReturnType<typeof periodTotals>; purses: readonly ('cash' | 'card' | 'outside')[] }) {
+function MonthMoves({ totals, purses }: { totals: ReturnType<typeof periodTotals>; purses: readonly MonthPurse[] }) {
   const { t } = useTranslation();
   const lang = useLang();
   const [open, setOpen] = useState(false);
   const came = totals.cash.inFils;
   const went = totals.cash.outFils;
-  const name = (p: 'cash' | 'card' | 'outside') => (p === 'outside' ? t('ledger.outside') : t(`payment.method.${p}`));
-  const figure = (kind: 'in' | 'out', fils: number) => (
+  return (
+    <div className="money-card-month">
+      <button type="button" className="money-card-sum" aria-expanded={open} aria-label={`${t('ledger.in')} ${formatAed(came, lang)}, ${t('ledger.out')} ${formatAed(went, lang)}`} onClick={() => setOpen((v) => !v)} data-month-moves>
+        <MonthFigure kind="in" fils={came} />
+        <MonthFigure kind="out" fils={went} />
+        <IconChevronDown size={18} stroke={2.2} aria-hidden />
+      </button>
+      <Fold open={open}>
+        <div className="money-card-ways">
+          <MonthWays totals={totals} purses={purses} />
+        </div>
+      </Fold>
+    </div>
+  );
+}
+
+type MonthPurse = 'cash' | 'card' | 'outside';
+
+function MonthFigure({ kind, fils }: { kind: 'in' | 'out'; fils: number }) {
+  return (
     <span className={`money-card-${kind}`} data-zero={fils === 0 || undefined}>
       {kind === 'in' ? <IconArrowDownLeft size={14} stroke={2.6} aria-hidden /> : <IconArrowUpRight size={14} stroke={2.6} aria-hidden />}
       <Money fils={fils} roll />
     </span>
   );
+}
+
+/** The month by the way it went. Money past the cash box (v0.27: paid with the owner's own, taken by the owner) — a line of its own, when the month has it. */
+function MonthWays({ totals, purses }: { totals: ReturnType<typeof periodTotals>; purses: readonly MonthPurse[] }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const name = (p: MonthPurse) => (p === 'outside' ? t('ledger.outside') : t(`payment.method.${p}`));
+  return purses.map((p) => (
+    <div key={p} className="money-card-purse" role="group" data-month-purse={p} data-in={totals[p].inFils} data-out={totals[p].outFils} aria-label={`${name(p)}: ${t('ledger.in')} ${formatAed(totals[p].inFils, lang)}, ${t('ledger.out')} ${formatAed(totals[p].outFils, lang)}`}>
+      <span className="money-card-purse-name">{name(p)}</span>
+      <MonthFigure kind="in" fils={totals[p].inFils} />
+      <MonthFigure kind="out" fils={totals[p].outFils} />
+    </div>
+  ));
+}
+
+/**
+ * The top of the book on a phone (v1.145, the owner picked No. 2 of ten): one line — the cash and what today did to it, the day's report,
+ * «＋» and «−» — in place of the ink card and its four buttons; the list starts at once. A tap on the sum unfolds what the card said: the
+ * month by the way it went, and its start — the opening balances are behind that one, not behind the sum (set once, met at every slip).
+ */
+function TillLine({ cash, start, day, at, totals, purses, onStart, onAdd }: { cash: number; start: number; /** What today did to it (this month only). */ day: ReturnType<typeof tillDay>; /** A past month: the day the sum is of. */ at?: string; totals: ReturnType<typeof periodTotals>; purses: readonly MonthPurse[]; onStart: () => void; onAdd: (kind: 'in' | 'out') => void }) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  const [open, setOpen] = useState(false);
   return (
-    <div className="money-card-month">
-      <button type="button" className="money-card-sum" aria-expanded={open} aria-label={`${t('ledger.in')} ${formatAed(came, lang)}, ${t('ledger.out')} ${formatAed(went, lang)}`} onClick={() => setOpen((v) => !v)} data-month-moves>
-        {figure('in', came)}
-        {figure('out', went)}
-        <IconChevronDown size={18} stroke={2.2} aria-hidden />
-      </button>
+    <div className="till" data-till data-negative={cash < 0 || undefined}>
+      <div className="till-row">
+        <UnstyledButton className="till-sum tap" aria-expanded={open} onClick={() => setOpen((v) => !v)} data-month-moves>
+          <span className="till-figure" style={{ '--till-chars': formatAed(cash, lang, false).length } as React.CSSProperties}>
+            <Money fils={cash} display roll />
+          </span>
+          <span className="till-day">
+            <span>{t('ledger.cashBalance')}</span>
+            {at ? (
+              <span>{t('ledger.atDay', { day: at })}</span>
+            ) : (
+              <span data-till-day={day.moves ? day.netFils : 'quiet'}>
+                {t('ledger.tillToday')} {day.moves ? <Money fils={day.netFils} c={day.netFils > 0 ? 'green.7' : undefined} signed bare /> : t('ledger.tillQuiet')}
+              </span>
+            )}
+            <IconChevronDown size={14} stroke={2.4} aria-hidden />
+          </span>
+        </UnstyledButton>
+        <Group gap={8} wrap="nowrap" className="till-acts">
+          <DayReportButton icon />
+          <ActionIcon size={44} radius="xl" variant="light" color="gray" aria-label={t('ledger.in')} onClick={() => onAdd('in')}>
+            <IconPlus size={21} />
+          </ActionIcon>
+          <ActionIcon size={44} radius="xl" variant="filled" aria-label={t('ledger.out')} onClick={() => onAdd('out')}>
+            <IconMinus size={21} />
+          </ActionIcon>
+        </Group>
+      </div>
+      {cash < 0 && (
+        <span className="till-minus" data-cash-minus>
+          {t('ledger.cashMinus')}
+        </span>
+      )}
       <Fold open={open}>
-        <div className="money-card-ways">
-          {/* Money past the cash box (v0.27: paid with the owner's own, taken by the owner) — a line of its own, when the month has it. */}
-          {purses.map((p) => (
-            <div key={p} className="money-card-purse" role="group" data-month-purse={p} data-in={totals[p].inFils} data-out={totals[p].outFils} aria-label={`${name(p)}: ${t('ledger.in')} ${formatAed(totals[p].inFils, lang)}, ${t('ledger.out')} ${formatAed(totals[p].outFils, lang)}`}>
-              <span className="money-card-purse-name">{name(p)}</span>
-              {figure('in', totals[p].inFils)}
-              {figure('out', totals[p].outFils)}
-            </div>
-          ))}
+        <div className="till-month">
+          <MonthWays totals={totals} purses={purses} />
+          <button type="button" className="till-start" onClick={onStart} aria-label={`${t('ledger.start')} ${formatAed(start, lang)} · ${t('ledger.opening')}`} data-till-start>
+            <span>{t('ledger.tillStart')}</span>
+            <Money fils={start} bare />
+            <IconPencil size={14} stroke={2.2} aria-hidden />
+          </button>
         </div>
       </Fold>
     </div>
@@ -932,40 +1000,46 @@ export function LedgerTab() {
       <Stack gap="sm" maw={560}>
         {/* The month the figures and the list below are for. */}
         <MonthField value={month} onChange={setMonth} />
-        {/* The cash, as a bank's card (v0.32, redrawn): its name and where it started (a pill — a tap on the card opens
-            the opening balances), the balance large; under it the month in a line (MonthMoves). The card keeps no balance — its
-            money is only operations, in the list below (the user's call, v0.17). */}
-        <div className="money-card" data-purse="cash" data-negative={endCash < 0 || undefined}>
-          <UnstyledButton className="money-card-main tap amount-cell" onClick={() => setOpening(true)} aria-label={`${t('ledger.cashBalance')}: ${formatAed(book.cash, lang)} · ${t('ledger.opening')}`}>
-            <div className="money-card-head">
-              <span className="money-card-label">
-                <IconCash size={18} stroke={2} aria-hidden />
-                {t('ledger.cashBalance')}
-              </span>
-              <span className="money-card-start">
-                {t('ledger.start')} {formatAed(startCash, lang, false)}
-                <IconPencil size={12} stroke={2.2} aria-hidden />
-              </span>
+        {phone ? (
+          <TillLine cash={endCash} start={startCash} day={tillDay(book.entries, today)} at={thisMonth ? undefined : formatDate(to).slice(0, 5)} totals={totals} purses={purses} onStart={() => setOpening(true)} onAdd={(kind) => setSheet({ kind })} />
+        ) : (
+          <>
+            {/* The cash, as a bank's card (v0.32, redrawn): its name and where it started (a pill — a tap on the card opens
+                the opening balances), the balance large; under it the month in a line (MonthMoves). The card keeps no balance — its
+                money is only operations, in the list below (the user's call, v0.17). */}
+            <div className="money-card" data-purse="cash" data-negative={endCash < 0 || undefined}>
+              <UnstyledButton className="money-card-main tap amount-cell" onClick={() => setOpening(true)} aria-label={`${t('ledger.cashBalance')}: ${formatAed(book.cash, lang)} · ${t('ledger.opening')}`}>
+                <div className="money-card-head">
+                  <span className="money-card-label">
+                    <IconCash size={18} stroke={2} aria-hidden />
+                    {t('ledger.cashBalance')}
+                  </span>
+                  <span className="money-card-start">
+                    {t('ledger.start')} {formatAed(startCash, lang, false)}
+                    <IconPencil size={12} stroke={2.2} aria-hidden />
+                  </span>
+                </div>
+                <div className="money-card-balance">
+                  <Money fils={endCash} display roll />
+                </div>
+                {!thisMonth && <span className="money-card-at">{t('ledger.atDay', { day: formatDate(to).slice(0, 5) })}</span>}
+                {endCash < 0 && <span className="money-card-at" data-cash-minus>{t('ledger.cashMinus')}</span>}
+              </UnstyledButton>
+              <MonthMoves totals={totals} purses={purses} />
             </div>
-            <div className="money-card-balance">
-              <Money fils={endCash} display roll />
-            </div>
-            {!thisMonth && <span className="money-card-at">{t('ledger.atDay', { day: formatDate(to).slice(0, 5) })}</span>}
-            {endCash < 0 && <span className="money-card-at" data-cash-minus>{t('ledger.cashMinus')}</span>}
-          </UnstyledButton>
-          <MonthMoves totals={totals} purses={purses} />
-        </div>
 
-        <Group gap="sm" grow>
-          <Button size="md" color="gray" variant="light" leftSection={phone ? <IconPlus size={18} /> : <IconArrowDownLeft size={20} color="var(--mantine-color-green-7)" />} onClick={() => setSheet({ kind: 'in' })}>
-            {t('ledger.in')}
-          </Button>
-          <Button size="md" color="gray" variant="light" leftSection={phone ? <IconPlus size={18} /> : <IconArrowUpRight size={20} color="var(--mantine-color-red-7)" />} onClick={() => setSheet({ kind: 'out' })}>
-            {t('ledger.out')}
-          </Button>
-        </Group>
-        {/* v1.90: the day's money for the owner — a PDF and its message. */}
-        <DayReportButton />
+            <Group gap="sm" grow>
+              <Button size="md" color="gray" variant="light" leftSection={<IconArrowDownLeft size={20} color="var(--mantine-color-green-7)" />} onClick={() => setSheet({ kind: 'in' })}>
+                {t('ledger.in')}
+              </Button>
+              <Button size="md" color="gray" variant="light" leftSection={<IconArrowUpRight size={20} color="var(--mantine-color-red-7)" />} onClick={() => setSheet({ kind: 'out' })}>
+                {t('ledger.out')}
+              </Button>
+            </Group>
+            {/* v1.90: the day's money for the owner — a PDF and its message. */}
+            <DayReportButton />
+          </>
+        )}
       </Stack>
 
       {/* One row of filters — income or expenses, cash or card (a second tap takes one off) — and the search. */}

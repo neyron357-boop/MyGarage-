@@ -89,7 +89,7 @@ async function sign(page, sheet) {
 
     // 1. «Учёт → Расход», 1 200, «Долги».
     await page.goto(BASE + '#/money?tab=book');
-    const out = top('.mantine-Button-root').filter({ hasText: /^Расход$/ });
+    const out = top('[data-till] button[aria-label="Расход"]');
     await out.first().waitFor({ timeout: 20000 });
     await out.first().tap();
     await sheet().locator('[data-entry-save]').waitFor();
