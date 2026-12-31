@@ -31,7 +31,7 @@ export function Server() {
   const last = state.lastAt ? when(state.lastAt) : t('sync.never');
   // The AI silent: since when and why (v1.48).
   const aiSays = !ai ? '…' : !ai.on ? t('ai.off') : ai.why ? `${t('ai.silentSince', { time: ai.whyAt ? when(ai.whyAt) : '' })} · ${t(`ai.down.${ai.why}`)}` : 'Gemini';
-  const photos = (state.uploaded ?? 0).toLocaleString(lang) + (state.freedBytes ? ` · ${t('sync.freed', { size: formatBytes(state.freedBytes, lang) })}` : '');
+  const note = [type.second, { color: c.label2, marginLeft: 32, marginTop: 6 }];
   // Only what the person must put right is said (v0.42.1): no network, the server starting again — tried again quietly.
   const problem = state.lastError ? t(`sync.err.${state.lastError}`) : undefined;
   const leave = () =>
@@ -56,12 +56,13 @@ export function Server() {
         />
         <Row title={t('sync.main')} value={state.main?.id === config.deviceId ? t('sync.thisDevice') : (state.main?.name ?? '—')} last />
       </Group>
-      {state.pending ? <Text style={[type.second, { color: c.label2, marginLeft: 32, marginTop: 6 }]}>{t('sync.pending', { count: state.pending })}</Text> : null}
+      {state.pending ? <Text style={note}>{t('sync.pending', { count: state.pending })}</Text> : null}
       <Group>
         <Row title={t('ai.status')} value={aiSays} />
-        <Row title={t('sync.photos')} value={photos} />
-        <Row title={t('sync.offload')} right={<Switch value={offload} onValueChange={setOffload} accessibilityLabel={t('sync.offload')} />} last />
+        <Row title={t('sync.photos')} value={(state.uploaded ?? 0).toLocaleString(lang)} />
+        <Row title={t('sync.offload')} right={<Switch value={offload} onValueChange={setOffload} accessibilityLabel={t('sync.offload')} style={{ alignSelf: 'flex-end' }} />} last />
       </Group>
+      {state.freedBytes ? <Text style={note}>{t('sync.freed', { size: formatBytes(state.freedBytes, lang) })}</Text> : null}
       <Group>
         <Row title={t('sync.disconnect')} danger last onPress={leave} />
       </Group>
