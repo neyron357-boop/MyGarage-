@@ -18,7 +18,7 @@ const ROUTES: [RegExp, keyof FbStrings['pages']][] = [
   [/^\/orders\/[^/]+\/claim$/, 'claim'],
   [/^\/orders\/[^/]+/, 'job'],
   [/^\/customers$/, 'customers'],
-  [/^\/customers\/[^/]+$/, 'customer'],
+  [/^\/customers\/[^/]+(\/about)?$/, 'customer'],
   [/^\/vehicles\/[^/]+$/, 'vehicle'],
   [/^\/parts$/, 'parts'],
   [/^\/money$/, 'money'],

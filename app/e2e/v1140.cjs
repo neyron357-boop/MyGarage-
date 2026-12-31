@@ -126,22 +126,22 @@ async function launch() {
     });
     const row = (db, id) => page.evaluate(async ([t, x]) => (await import('/src/db/db.ts')).db[t].get(x), [db, id]);
 
-    // 1. the company's page: statement, jobs with their sums, cars
+    // 1. the company's page (v1.149: what is now on top — its cars in the garage; then the statement and the cars): all ten are here
     await open('#/customers/' + s.company);
-    await page.locator('[data-all-jobs]').first().waitFor();
+    await page.locator('[data-more-now]:visible').first().waitFor();
     await wait(900);
     const order = await page.evaluate(() => {
-      const top = (re, sel) => [...document.querySelectorAll(sel)].filter((x) => re.test(x.textContent) && x.offsetParent).map((x) => Math.round(x.getBoundingClientRect().top))[0];
-      return { statement: top(/Выписка|Statement/, '.list-row'), jobs: top(/№/, '.list-row'), all: top(/./, '[data-all-jobs]'), cars: [...document.querySelectorAll('.list-row[data-route^="/vehicles/"]')].filter((x) => x.offsetParent).map((x) => Math.round(x.getBoundingClientRect().top))[0], n: document.querySelectorAll('.list-row[data-route^="/orders/"]').length };
+      const top = (sel, re = /./) => [...document.querySelectorAll(sel)].filter((x) => re.test(x.textContent) && x.offsetParent).map((x) => Math.round(x.getBoundingClientRect().top))[0];
+      return { now: top('[data-customer-now]'), statement: top('.list-row', /Выписка|Statement/), cars: top('.list-row[data-route^="/vehicles/"]'), n: document.querySelectorAll('[data-now-row]').length };
     });
-    check(order.statement < order.jobs && order.all < order.cars && order.jobs < order.cars, 'the statement, the jobs, then the cars', order);
-    check(order.n === 8, 'eight jobs, the rest behind «Все»', order.n);
+    check(order.statement < order.cars && (desk || order.now < order.statement), 'what is now, the statement, then the cars', order);
+    check(order.n === 3, 'one large and three rows, the rest behind «Ещё»', order.n);
     await shot('company');
-    await press(page.locator('[data-all-jobs]:visible').first());
-    check(await until(async () => (await page.locator('.list-row[data-route^="/orders/"]:visible').count()) === 10), '«Все» — all ten');
-    check(/250\.00/.test(await text(page.locator('.list-row[data-route^="/orders/"]:visible'))), 'a job’s row says its sum');
-    const cl = page.locator('button.cl-car:visible').first();
-    check((await cl.count()) > 0 && (await cl.boundingBox()).height >= 44, 'a car in the garage can be tapped');
+    await press(page.locator('[data-more-now]:visible').first());
+    check(await until(async () => (await page.locator('[data-now-row]:visible').count()) === 9), '«Ещё» — all ten');
+    check(/250\.00/.test(await text(page.locator('.cust-now-more'))), 'a job’s row says its sum');
+    const cl = page.locator('.cust-now-more .list-row:visible').first();
+    check((await cl.boundingBox()).height >= 44, 'a car in the garage can be tapped');
     await press(cl);
     check(await until(async () => /#\/orders\//.test(page.url())), 'it opens the job', page.url());
 

@@ -97,13 +97,14 @@ async function seed(page) {
 
       // С6: the customer's card.
       await page.goto(`${BASE}#/customers/${ids.fleet}`);
-      const line = top('[data-customer-line]').first();
+      // (v1.149: the debt is a row of its own with «Принять», the car in the garage — the card on top)
+      const line = top('[data-customer-owes]').first();
       await line.waitFor({ timeout: 15000 });
       await page.waitForTimeout(500);
       const words = await line.innerText();
-      check(/Должен 600/.test(words) && /октябрь/.test(words) && /просрочен \d+ д/.test(words), `${view}: the card — what they owe, since when, overdue (${words.replace(/\s+/g, ' ')})`);
-      check(/Hiace у нас/.test(words) && /В работе/.test(words), `${view}: the card — their car here and what we wait for`);
-      check((await line.locator('.cl-debt[data-late]').count()) === 1, `${view}: the overdue debt in red`);
+      check(/Должен\s600/.test(words) && /октябрь/.test(words) && /просрочен \d+ д/.test(words), `${view}: the card — what they owe, since when, overdue (${words.replace(/\s+/g, ' ')})`);
+      const now = await top('[data-customer-now]').first().innerText();
+      check(/Hiace/.test(now) && /В работе/.test(now), `${view}: the card — their car here and what we wait for`);
       await shot('customer');
 
       // С6: the search — a customer found says their line.

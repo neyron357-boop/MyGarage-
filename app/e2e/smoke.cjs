@@ -3516,7 +3516,8 @@ async function launchBrowser() {
       const { createCustomer } = await import('/src/services/customers.ts');
       return (await createCustomer({ name: 'ACME TEST CONTRACTING LLC', phone: '', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'company', trn: '100000000000003' })).id;
     });
-    await page.goto(BASE + '#/customers/' + id);
+    // (v1.149: a phone keeps its invoices under the card's pencil)
+    await page.goto(BASE + '#/customers/' + id + '/about');
     await page.getByText('Загрузить PDF').first().click();
     const dlg = page.getByRole('dialog');
     const [pick] = await Promise.all([page.waitForEvent('filechooser'), dlg.getByRole('button', { name: 'Выбрать PDF' }).click()]);
@@ -3560,7 +3561,8 @@ async function launchBrowser() {
       await db.historyInvoices.put({ ...first, id: 'hi-A-invoice-302-2026-05-09', number: '302', date: '2026-05-09', lines: [{ description: 'MAGIC SMOKE REMOVAL', qty: 1, unitNetFils: 10000, netFils: 10000, vatFils: 500, grossFils: 10500 }], netFils: 10000, vatFils: 500, totalFils: 10500 });
       return c.id;
     });
-    await page.goto(BASE + '#/customers/' + id);
+    // (v1.149: a phone keeps its invoices under the card's pencil)
+    await page.goto(BASE + '#/customers/' + id + '/about');
     await page.getByText('Отчёт').first().click();
     await page.evaluate(() => {
       navigator.canShare = () => false;

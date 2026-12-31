@@ -87,7 +87,7 @@ async function seed(page) {
     check(!!ids.customer, 'two jobs invoiced, the cars still here');
 
     // 1. His card (a private customer): the statement is there.
-    await page.goto(BASE + `#/customers/${ids.customer}`);
+    await page.goto(BASE + `#/customers/${ids.customer}/about`);
     await top('.list-row', { hasText: 'Выписка с инвойсами' }).waitFor({ timeout: 20000 });
     await shot('01-customer-card');
     await top('.list-row', { hasText: 'Выписка с инвойсами' }).tap();

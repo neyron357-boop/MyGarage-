@@ -1987,16 +1987,6 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented])[data-scrolled] {
   min-width: 0;
   max-width: 100%;
 }
-button.cl-car {
-  min-height: 44px;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
 .cl-car-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2004,6 +1994,172 @@ button.cl-car {
 }
 :is(.cl-car, .wa-side-part) [data-late] {
   color: var(--mantine-color-red-7);
+}
+
+/* v1.149 (№16 вариант 1): the customer's card — the car in the garage large with its next step, how to reach them, the debt, the visits. */
+.cust-top {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.cust-top > .contact-tiles {
+  margin-top: 0;
+}
+.cust-top .contact-tile {
+  min-height: 64px;
+  border: 0;
+  font-family: inherit;
+  text-align: center;
+  background: var(--app-card);
+}
+.cust-top .contact-tile:active {
+  background: var(--app-press);
+}
+.cust-now {
+  overflow: hidden;
+}
+.cust-now > .mantine-Button-root {
+  width: calc(100% - 32px);
+  margin: 0 16px 16px;
+}
+.cust-now-open {
+  display: block;
+  width: 100%;
+  padding-bottom: 14px;
+}
+.cust-band {
+  position: relative;
+  display: block;
+  height: 132px;
+  overflow: hidden;
+  background: var(--app-soft);
+}
+.cust-band .media-reveal > img,
+.cust-band > img {
+  object-fit: cover;
+  object-position: center 60%;
+}
+.cust-now-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 0 16px;
+}
+.cust-now-line + .cust-now-line {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.cust-now-head {
+  padding-top: 14px;
+  font-size: 18px;
+  line-height: 1.25;
+}
+.cust-now-name {
+  min-width: 0;
+  font-weight: 600;
+}
+.cust-now-head > :last-child:not(.cust-now-name) {
+  flex-shrink: 0;
+}
+.cust-what {
+  display: flex;
+  flex: 1 1 0;
+  gap: 0.3em;
+  min-width: 0;
+  white-space: nowrap;
+}
+.cust-what > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cust-row-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cust-row-head > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cust-row-head > .money {
+  flex-shrink: 0;
+}
+.cust-now-line > .cust-what {
+  font-size: 15px;
+}
+.cust-now-day {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.cust-more {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  background: none;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 15px;
+}
+.cust-owes {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+}
+.cust-owes-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 15px;
+  min-width: 0;
+  overflow-x: clip;
+}
+/* (its dot stands before it on one line — alone on the next one, the dot is cut off) */
+.cust-owes-when::before {
+  content: '·';
+  position: absolute;
+  left: -10px;
+}
+.cust-owes-when {
+  position: relative;
+  font-size: 15px;
+  color: var(--app-label-2);
+}
+.cust-owes .money,
+.cust-visit-debt,
+.cust-visit-debt .money {
+  color: var(--mantine-color-red-7);
+}
+[data-mantine-color-scheme='dark'] :is(.cust-owes .money, .cust-visit-debt, .cust-visit-debt .money) {
+  color: var(--mantine-color-red-4);
+}
+.cust-owes > .cust-take {
+  flex-shrink: 0;
+  min-height: 44px;
+}
+.cust-visit-sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+.cust-visit-state {
+  font-weight: 600;
+}
+.cust-visit-sum {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  white-space: nowrap;
+}
+.cust-visit-debt {
+  font-size: 13px;
 }
 
 /* v1.55: the complaint said aloud — «Сказать» and «На английский» under the field, the AI's mark while it writes. */

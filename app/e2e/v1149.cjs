@@ -1,0 +1,406 @@
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+/*
+ * v1.149 — the customer's card, «Сначала то, что сейчас» (the owner's choice №16, option 1): the car in the garage on top with the job's own next
+ * step as one black button — a reminder of the quote, the payment, «come for it», the keys, a price; the tiles with a new job in one tap; the
+ * debt once with «Принять»; the visits before in rows; everything about the customer under the pencil. A PC — all of it on one screen.
+ *   node e2e/v1149.cjs [base]        ONLY=390ru|390en|320|desk|desken — one of them
+ * Shots — test-results/v1149/. Invented data only.
+ */
+const BASE = (process.argv[2] || process.env.BASE_URL || 'http://localhost:5173/').replace(/\/?$/, '/');
+const OUT = path.join(__dirname, '..', 'test-results', 'v1149');
+const SCREENS = [
+  { name: '390ru', w: 390, h: 844, lang: 'ru', scheme: 'light' },
+  { name: '390en', w: 390, h: 844, lang: 'en', scheme: 'light' },
+  { name: '320', w: 320, h: 640, lang: 'en', scheme: 'dark' },
+  { name: 'desk', w: 1440, h: 900, lang: 'ru', scheme: 'light', desk: true },
+  { name: 'desken', w: 1920, h: 1080, lang: 'en', scheme: 'dark', desk: true },
+].filter((s) => !process.env.ONLY || process.env.ONLY === s.name);
+const W = {
+  ru: { undo: 'Отменить', call: 'Позвонить', job: 'Новый заказ', take: 'Принять', past: 'Прошлые визиты', remind: 'Напомнить о смете', collect: 'Позвать забрать', language: 'Язык документов', paying: 'Оплата' },
+  en: { undo: 'Undo', call: 'Call', job: 'New job', take: 'Take', past: 'Past visits', remind: 'Remind about the quote', collect: 'Ask to pick up', language: 'Document language', paying: 'Payment' },
+};
+const failed = [];
+
+async function launch() {
+  for (const how of [{}, { executablePath: '/opt/pw-browsers/chromium' }, { channel: 'chrome' }, { channel: 'msedge' }]) {
+    try {
+      return await chromium.launch(how);
+    } catch {
+      // next
+    }
+  }
+  throw new Error('no browser');
+}
+
+/** Invented people and cars: each stands at a step of its own. */
+const seed = async () => {
+  const { checkIn } = await import('/src/services/orders.ts');
+  const { addItem, sendVersion } = await import('/src/services/estimate.ts');
+  const { approveAll, leaveOnDebt, handOver } = await import('/src/services/flow.ts');
+  const { quickInvoice, addPayment } = await import('/src/services/money.ts');
+  const { setCover } = await import('/src/services/cover.ts');
+  const { setOpeningBalances } = await import('/src/services/ledger.ts');
+  const { db } = await import('/src/db/db.ts');
+  await setOpeningBalances(100000, 0);
+  const paint = async (colour) => {
+    const c = document.createElement('canvas');
+    c.width = 1200;
+    c.height = 800;
+    const g = c.getContext('2d');
+    g.fillStyle = '#c9ccd1';
+    g.fillRect(0, 0, 1200, 800);
+    g.fillStyle = '#8e9299';
+    g.fillRect(0, 560, 1200, 240);
+    g.fillStyle = colour;
+    g.fillRect(180, 380, 840, 200);
+    g.fillRect(360, 250, 460, 150);
+    g.fillStyle = '#1c1c1e';
+    for (const x of [340, 860]) g.beginPath(), g.arc(x, 590, 78, 0, 7), g.fill();
+    return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.8));
+  };
+  let n = 61000;
+  const job = async (name, phone, more = {}) =>
+    checkIn({ plate: { emirate: 'DXB', code: 'K', number: String(++n) }, make: 'Toyota', model: 'Camry', year: 2019, name, phone, docLanguage: 'en', complaint: 'Service', arrivedNow: true, ...more });
+  const line = (o, titleEn, unitPriceFils, kind = 'labor') => addItem(o.id, { kind, block: 'A', titleEn, unitPriceFils, vatRateBp: 500 });
+  const days = (d) => new Date(Date.now() - d * 86400000).toISOString();
+  /** A visit of long ago, paid (or left on credit). */
+  const past = async (first, d, titles, sum, debt) => {
+    const v = await db.vehicles.get(first.vehicleId);
+    const o = await job(first.name, first.phone, { vehicleId: v.id, customerId: v.customerId, plate: v.plate, make: v.make, model: v.model });
+    for (const t of titles) await line(o, t, sum);
+    await approveAll(o.id);
+    const inv = await quickInvoice(o.id);
+    if (debt) {
+      await addPayment(o.id, { kind: 'payment', method: 'cash', amountFils: inv.totalFils - debt });
+      await leaveOnDebt(o.id, { amountFils: debt, dueDate: '2030-12-01', signature: new Blob(['sig'], { type: 'image/png' }) });
+    } else {
+      await addPayment(o.id, { kind: 'payment', method: 'cash', amountFils: inv.totalFils });
+      await handOver(o.id);
+    }
+    await db.orders.update(o.id, { createdAt: days(d), arrivedAt: days(d) });
+    return o;
+  };
+  const who = async (name, phone, more) => ({ ...(await job(name, phone, more)), name, phone });
+
+  // Omar: his only car waits for his «yes» — three visits before, one with a debt.
+  const omar = await who('Omar Example', '+971500006101', { complaint: 'Knocking' });
+  await db.customers.update(omar.customerId, { whatsapp: '+971500006101', notes: 'Prefers calls after 5 pm' });
+  await setCover(omar.vehicleId, await paint('#b3261e'), omar.id);
+  await line(omar, 'FRONT BRAKE PADS', 45000, 'part');
+  await line(omar, 'BRAKE SERVICE', 20000);
+  const owing = await past(omar, 40, ['AC COMPRESSOR REPLACEMENT', 'GAS REFILL', 'BELT'], 40000, 32000);
+  await past(omar, 120, ['ENGINE OIL CHANGE'], 18000);
+  await past(omar, 200, ['BATTERY REPLACEMENT'], 38000);
+  await sendVersion(omar.id, { via: 'whatsapp' });
+
+  // Lina: three cars here — one waits for a price (hers is the manager's move).
+  const lina = await who('Lina Sample', '+971500006102', { model: 'Prado' });
+  await line(lina, 'SHOCK ABSORBER', 60000, 'part');
+  await approveAll(lina.id);
+  const lina2 = await job('Lina Sample', '+971500006102', { make: 'Kia', model: 'Rio' });
+  await line(lina2, 'WATER PUMP', 0, 'part');
+  const lina3 = await job('Lina Sample', '+971500006102', { make: 'Mercedes-Benz', model: 'GLE 53 AMG Coupe' });
+  await line(lina3, 'WHEEL ALIGNMENT', 15000);
+  await sendVersion(lina3.id, { via: 'whatsapp' });
+
+  // Adam: invoiced, unpaid. Sara: paid, still here. Hugo: nobody here, a debt. Nina: booked. Fatima: priced, not told.
+  const adam = await who('Adam Demo', '+971500006103');
+  await line(adam, 'STARTER REPAIR', 30000);
+  await approveAll(adam.id);
+  await quickInvoice(adam.id);
+  const sara = await who('Sara Demo', '+971500006104');
+  await line(sara, 'OIL CHANGE', 20000);
+  await approveAll(sara.id);
+  const si = await quickInvoice(sara.id);
+  await addPayment(sara.id, { kind: 'payment', method: 'cash', amountFils: si.totalFils });
+  const hugoFirst = await who('Hugo Demo', '+971500006105', { make: 'Nissan', model: 'Patrol' });
+  await line(hugoFirst, 'GEARBOX REPAIR', 150000);
+  await approveAll(hugoFirst.id);
+  const hi = await quickInvoice(hugoFirst.id);
+  await leaveOnDebt(hugoFirst.id, { amountFils: hi.totalFils, dueDate: '2026-11-01', signature: new Blob(['sig'], { type: 'image/png' }) });
+  await db.orders.update(hugoFirst.id, { createdAt: days(75), arrivedAt: days(75) });
+  const nina = await who('Nina Demo', '+971500006106', { arrivedNow: false, bookedFor: new Date().toISOString() });
+  const fatima = await who('Fatima Demo', '+971500006107');
+  await line(fatima, 'SUSPENSION REPAIR', 70000);
+
+  // A company with twelve cars of one model: ten visits before, five here.
+  const fleet = await who('TEST FLEET LLC', '+971500006108', { make: 'Nissan', model: 'Urvan' });
+  await db.customers.update(fleet.customerId, { type: 'company', companyName: 'TEST FLEET LLC', name: 'Dispatcher' });
+  const here = [fleet];
+  for (let k = 0; k < 4; k++) here.push(await job('Dispatcher', '+971500006108', { make: 'Nissan', model: 'Urvan' }));
+  for (const o of here.slice(0, 3)) await line(o, 'BRAKE SERVICE', 25000);
+  for (let k = 0; k < 10; k++) {
+    const o = await job('Dispatcher', '+971500006108', { make: 'Nissan', model: 'Urvan' });
+    await line(o, 'CLUTCH REPLACEMENT', 40000);
+    await approveAll(o.id);
+    const inv = await quickInvoice(o.id);
+    await addPayment(o.id, { kind: 'payment', method: 'cash', amountFils: inv.totalFils });
+    await handOver(o.id);
+    await db.orders.update(o.id, { createdAt: days(20 + k), arrivedAt: days(20 + k) });
+  }
+  const pick = (o) => ({ id: o.id, c: o.customerId, v: o.vehicleId });
+  return { omar: pick(omar), owing: owing.id, lina: pick(lina), lina2: lina2.id, lina3: lina3.id, adam: pick(adam), sara: pick(sara), hugo: pick(hugoFirst), nina: pick(nina), fatima: pick(fatima), fleet: pick(fleet), fleetCars: await db.vehicles.where('customerId').equals(fleet.customerId).count() };
+};
+
+async function screen(browser, S) {
+  const w = W[S.lang];
+  const say = [];
+  const errors = [];
+  const check = (is, m, info) => {
+    say.push(`${is ? '✓' : '✗'} [${S.name}] ${m}${is || info === undefined ? '' : ` ${JSON.stringify(info)}`}`);
+    if (!is) failed.push(`[${S.name}] ${m}`);
+  };
+  const ctx = await browser.newContext({ viewport: { width: S.w, height: S.h }, deviceScaleFactor: 2, locale: 'ru-RU', timezoneId: 'Asia/Dubai', colorScheme: S.scheme, isMobile: !S.desk, hasTouch: !S.desk });
+  await ctx.addInitScript(([s, l]) => {
+    if (!location.protocol.startsWith('http')) return;
+    localStorage.setItem('mygarage.feedback', '0');
+    localStorage.setItem('mygarage.scheme', s);
+    localStorage.setItem('mygarage.lang', l);
+  }, [S.scheme, S.lang]);
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(20000);
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource|net::ERR|8787|WebSocket|EventSource/.test(m.text()) && errors.push(m.text().slice(0, 300)));
+  const press = (loc) => (S.desk ? loc.click() : loc.tap());
+  const wait = (ms) => page.waitForTimeout(ms);
+  const shot = (n, fullPage) => page.screenshot({ path: path.join(OUT, `${S.name}-${n}.png`), fullPage: !!fullPage });
+  const text = async (loc) => (await loc.innerText()).replace(/\u00a0/g, ' ');
+  const top = () => (S.desk ? page.locator('main, #root').first() : page.locator('.screen[data-role="top"]'));
+  const open = async (hash) => {
+    await page.goto('about:blank');
+    await page.goto(BASE + hash);
+    await wait(900);
+  };
+  const row = (t, id) => page.evaluate(async ([a, b]) => (await import('/src/db/db.ts')).db[a].get(b), [t, id]);
+  const pays = (id) => page.evaluate(async (x) => (await (await import('/src/db/db.ts')).db.payments.where('orderId').equals(x).toArray()).filter((p) => !p.voidedAt).map((p) => p.amountFils), id);
+  const until = async (fn) => {
+    for (let k = 0; k < 50; k++) {
+      if (await fn()) return true;
+      await wait(200);
+    }
+    return false;
+  };
+  const step = () => page.locator('[data-next-step]:visible').first();
+  const stepIs = (s) => until(async () => (await step().count()) > 0 && (await step().getAttribute('data-next-step')) === s);
+  const esc = async () => {
+    await page.keyboard.press('Escape');
+    await wait(500);
+  };
+  /** What a finger meets on the card: nothing wider than the screen, nothing cut, nothing under 44 px. */
+  const fits = async (where) => {
+    const bad = await page.evaluate((desk) => {
+      const root = document.querySelector('.cust-top');
+      const all = [...(root?.closest('.screen-scroll') ?? root ?? document.body).querySelectorAll('.cust-top button, .cust-top a, .cust-visits .list-row, [data-all-jobs], .cust-top .list-row')].filter((e) => e.offsetParent);
+      const out = [];
+      if (document.documentElement.scrollWidth > innerWidth) out.push('page wide');
+      for (const e of all) {
+        const r = e.getBoundingClientRect();
+        if (r.left < -1 || r.right > innerWidth + 1) out.push(`out ${e.className}`);
+        if (!desk && (r.height < 44 || r.width < 44)) out.push(`small ${e.className} ${r.width}x${r.height}`);
+      }
+      for (const e of document.querySelectorAll('.cust-top .mantine-Button-label, .contact-tile span, .cust-now-name, .cust-owes-words')) if (e.offsetParent && e.scrollWidth > e.clientWidth + 1) out.push(`cut ${e.className} ${e.textContent}`);
+      return out;
+    }, !!S.desk);
+    check(!bad.length, `${where}: all of it fits, nothing cut, nothing under 44 px`, bad);
+  };
+  try {
+    await page.goto(BASE + '#/');
+    await wait(2000);
+    const s = await page.evaluate(seed);
+
+    // 1. Omar: the car in the garage first, its step as in the job; the debt once; the visits in rows.
+    await open(`#/customers/${s.omar.c}`);
+    await stepIs('remind');
+    await wait(900);
+    await shot('1-now');
+    const box = async (sel) => (await page.locator(`${sel}:visible`).first().boundingBox())?.y ?? -1;
+    const ys = [await box('[data-customer-now]'), await box('.cust-top .contact-tiles'), await box('[data-customer-owes]'), await box('.cust-visits')];
+    check(ys.every((y) => y >= 0) && (S.desk ? ys[0] < ys[1] && ys[1] < ys[2] : ys.every((y, i) => !i || y > ys[i - 1])), 'the car here, the tiles, the debt, the visits — in this order', ys);
+    if (!S.desk) check((await box('[data-next-step]')) < S.h - 60, 'the black button is on the first screen');
+    const card = await text(page.locator('[data-customer-now]:visible'));
+    check(card.includes('Toyota Camry') && card.includes('682.50') && card.includes(w.remind) && /61001/.test(card), 'its name, sum, number and «remind»', card);
+    check((await page.locator('[data-customer-now] .cust-band img:visible').count()) > 0, 'its photo');
+    const owes = await text(page.locator('[data-customer-owes]:visible'));
+    check(owes.includes('320.00') && owes.includes(w.take), 'the debt with «Принять»', owes);
+    const rows = page.locator('.cust-visits .list-row:visible');
+    check((await rows.count()) === 3, 'three visits before, the one of now is not among them', await rows.count());
+    const r1 = await text(rows.first());
+    check(/COMPRESSOR/i.test(r1) && r1.includes('+2') && r1.includes('1,260.00') && r1.includes('320.00') && r1.includes('Camry'), 'a visit: what was done, when, the car, the sum, the debt', r1);
+    check((await page.locator('.kpi-three').count()) === 0 || !(await text(page.locator('.kpi-three:visible').first())).includes('320.00'), 'the debt is not said twice');
+    check((await page.locator('.cust-visits [data-visit-debt]:visible').count()) === 1, 'the debt only where there is one');
+    await fits('one car');
+    if (S.desk) check((await page.locator('.kpi-three:visible').count()) === 1 && (await page.locator('[data-customer-wa-group]').count()) >= 0 && (await text(top())).includes(w.language), 'a PC: the facts beside it, nothing hidden');
+    else check(!(await text(top())).includes(w.language) && (await page.locator('.kpi-three:visible').count()) === 0, 'a phone: the facts are not here');
+
+    // «Напомнить» — «Проверить и отправить», the words of the job's own reminder; nothing sent by itself.
+    const msgs = () => page.evaluate(async () => (await import('/src/db/db.ts')).db.messages.count());
+    const before = await msgs();
+    await press(step());
+    const words = page.locator('[data-send-words]:visible');
+    await words.waitFor();
+    await wait(500);
+    const said = (await words.evaluate((e) => (e.matches('textarea') ? e : e.querySelector('textarea'))?.value ?? e.value)) ?? '';
+    check(/682\.50/.test(said) && /Camry/.test(said), 'the reminder waits to be checked', said);
+    check((await msgs()) === before, 'nothing went by itself');
+    await shot('2-remind');
+    await esc();
+
+    // The debt taken from here.
+    await press(page.locator('[data-take-debt]:visible'));
+    const save = page.locator('[data-entry-save]:visible');
+    await save.waitFor();
+    await wait(600);
+    await shot('3-debt');
+    check((await text(page.locator('[role="dialog"]:visible').last())).includes('Omar Example'), 'the payment knows who pays');
+    await press(save);
+    check(await until(async () => (await pays(s.owing)).includes(32000)), 'the money is in the base', await pays(s.owing));
+    check(await until(async () => !(await page.locator('[data-customer-owes]:visible').count())), 'paid — the row is gone');
+    await wait(500);
+
+    // A new job in one tap: his only car is in it.
+    await press(page.locator('[data-new-job]:visible'));
+    check(await until(async () => page.url().includes(`/orders/new?vehicleId=${s.omar.v}`)), 'a new job — with his car', page.url());
+    await wait(900);
+    await shot('4-new-job');
+    check((await text(top())).includes('61001') || (await page.locator('input:visible').evaluateAll((l) => l.map((x) => x.value).join(' '))).includes('61001'), 'the car stands in the form');
+
+    // The tap on the car — its job.
+    await open(`#/customers/${s.omar.c}`);
+    await press(page.locator('[data-customer-now] .cust-now-open:visible'));
+    check(await until(async () => page.url().includes(`/orders/${s.omar.id}`)), 'the car opens its job');
+
+    // 2. Under the pencil: everything about the customer.
+    await open(`#/customers/${s.omar.c}`);
+    if (!S.desk) {
+      await press(page.locator('[data-customer-about]:visible'));
+      await page.locator('[data-about]:visible').waitFor();
+      await wait(900);
+      await shot('5-about');
+      const about = await text(page.locator('[data-about]:visible'));
+      check(about.includes('+971 50') && about.includes(w.language) && about.includes('Camry'), 'the phone, the language, the car', about.slice(0, 200));
+      check((await page.locator('.kpi-three:visible').count()) === 1, 'visits, invoiced');
+      await page.locator('[data-about]:visible').evaluate((e) => e.closest('.screen-scroll')?.scrollTo(0, 99999));
+      await wait(500);
+      await shot('6-about-end');
+      await press(page.locator('[data-edit]:visible'));
+      await page.locator('[role="dialog"]:visible').waitFor();
+      check(true, 'and its pencil edits him');
+      await esc();
+    } else {
+      await press(page.locator('[data-edit]:visible').first());
+      await page.locator('[role="dialog"]:visible').waitFor();
+      check(true, 'the pencil edits him');
+      await esc();
+      await open(`#/customers/${s.omar.c}/about`);
+      check(await until(async () => !page.url().includes('/about')), 'a PC has no second page');
+    }
+
+    // 3. Several cars here: the manager's move on top, the others a row each; a new job asks which car.
+    await open(`#/customers/${s.lina.c}`);
+    check(await stepIs('price'), 'the one without a price is on top', await step().getAttribute('data-next-step'));
+    await wait(700);
+    await shot('7-three-cars');
+    check((await page.locator('[data-now-row]:visible').count()) === 2 && (await page.locator('[data-next-step]:visible').count()) === 1, 'the other two in rows, one black button');
+    await fits('three cars');
+    await press(step());
+    check(await until(async () => page.url().includes(`/orders/${s.lina2}`) && (await page.locator('[role="dialog"]:visible').count()) > 0), 'the job opens at the price');
+    await wait(600);
+    await shot('8-price');
+    await open(`#/customers/${s.lina.c}`);
+    await press(page.locator('[data-new-job]:visible'));
+    check(await until(async () => page.url().includes(`customerId=${s.lina.c}`)), 'several cars — which one is asked');
+    await page.locator('[data-own-cars]:visible').first().waitFor();
+
+    // 4. Paid from the card: the invoice's money in the base, then «come for it», then the keys — each with its own way back.
+    await open(`#/customers/${s.adam.c}`);
+    check(await stepIs('pay'), 'invoiced — «Оплата»');
+    await press(step());
+    await page.locator('[data-pay-title]:visible').waitFor();
+    await wait(600);
+    await shot('9-pay');
+    await press(page.locator('[data-pay-save]:visible'));
+    check(await until(async () => (await pays(s.adam.id)).includes(31500)), 'the payment is in the base', await pays(s.adam.id));
+
+    await open(`#/customers/${s.sara.c}`);
+    check(await stepIs('collect'), 'paid and still here — «Позвать забрать»');
+    await wait(600);
+    await shot('10-collect');
+    await press(step());
+    await words.waitFor();
+    await wait(400);
+    await shot('11-pickup');
+    await esc();
+    await page.evaluate(async ([o, c]) => (await import('/src/services/messages.ts')).logMessage({ orderId: o, customerId: c, channel: 'whatsapp', template: 'pickUp', language: 'en', text: 'ready' }), [s.sara.id, s.sara.c]);
+    check(await stepIs('handOver'), 'told — the keys are next');
+    await press(step());
+    check(await until(async () => (await row('orders', s.sara.id)).stage === 'closed'), 'handed over', (await row('orders', s.sara.id)).stage);
+    await page.locator('[data-customer-last]:visible').waitFor();
+    check(true, 'nobody here — the last visit in its place');
+    await press(page.getByRole('button', { name: w.undo, exact: true }).first());
+    check(await until(async () => (await row('orders', s.sara.id)).stage !== 'closed'), '«Отменить» — it is here again');
+
+    // 5. A booked one comes; a priced one goes to the customer.
+    await open(`#/customers/${s.nina.c}`);
+    check(await stepIs('arrived'), 'booked — «Приехал»');
+    await press(step());
+    check(await until(async () => (await row('orders', s.nina.id)).stage === 'diagnostics'), 'came');
+    await press(page.getByRole('button', { name: w.undo, exact: true }).first());
+    check(await until(async () => (await row('orders', s.nina.id)).stage === 'booked'), '«Отменить» — booked again');
+    await wait(400);
+    await press(step());
+    check(await stepIs('add'), 'here — its first line');
+    // (a second tap at once in the same place is a double tap's — ui/tapGuard.ts)
+    await wait(900);
+    await press(step());
+    check(await until(async () => page.url().includes(`/orders/${s.nina.id}`) && (await page.locator('[role="dialog"]:visible, .add-sheet:visible, [data-add-line]:visible').count()) > 0), 'the job opens at a new line');
+    await wait(500);
+    await shot('12-add');
+    await open(`#/customers/${s.fatima.c}`);
+    check(await stepIs('toClient'), 'priced — «Клиенту»');
+    await press(step());
+    await words.waitFor();
+    check(/735\.00/.test(await words.evaluate((e) => (e.matches('textarea') ? e : e.querySelector('textarea'))?.value ?? '')) || (await page.locator('[data-send-file]:visible').count()) > 0, 'the job opens with its quote to check');
+    await wait(400);
+    await shot('13-quote');
+
+    // 6. Nobody here: the debt and the last visit first, no black button.
+    await open(`#/customers/${s.hugo.c}`);
+    await page.locator('[data-customer-last]:visible').waitFor();
+    await wait(600);
+    await shot('14-nobody');
+    check((await page.locator('[data-next-step]:visible').count()) === 0 && (await box('[data-customer-owes]')) < (await box('[data-customer-last]')), 'the debt, then the last visit; nothing to press for him');
+    await fits('nobody here');
+
+    // 7. The company: what is now, then the visits (eight, «Все»), then its cars.
+    await open(`#/customers/${s.fleet.c}`);
+    await page.locator('[data-all-jobs]:visible').waitFor();
+    await wait(700);
+    await shot('15-company');
+    check((await rows.count()) === 8 && (await page.locator('[data-now-row]:visible').count()) === 4, 'four more here, eight visits', [await rows.count(), await page.locator('[data-now-row]:visible').count()]);
+    check((await page.locator('.cust-visits .plate:visible, .cust-visits [class*="plate"]:visible').count()) >= 8, 'one model — told by the plates');
+    await fits('a company');
+    await press(page.locator('[data-all-jobs]:visible'));
+    check(await until(async () => (await rows.count()) === 10), '«Все» — the ten');
+    await wait(300);
+    await shot('16-company-all', S.desk);
+    check((await page.locator('[data-route^="/vehicles/"]:visible').count()) > 0, 'its cars are here');
+  } catch (e) {
+    failed.push(`[${S.name}] ${e.message}`);
+    say.push(`✗ [${S.name}] ${e.message}`);
+    await shot('error').catch(() => undefined);
+  }
+  check(!errors.length, 'no errors in the console', errors);
+  await ctx.close();
+  console.log(say.join('\n'));
+}
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  const browser = await launch();
+  for (const S of SCREENS) await screen(browser, S);
+  await browser.close();
+  console.log(failed.length ? `\nFAILED: ${failed.length}` : '\nall passed');
+  process.exit(failed.length ? 1 : 0);
+})();

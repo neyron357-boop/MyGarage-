@@ -111,7 +111,7 @@ async function run(browser, { phone }, check, errors) {
   page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && errors.push(`${tag} console: ${m.text()}`));
   const shot = (name) => page.screenshot({ path: `${OUT}/${tag}-${name}.png` });
   const s = await seed(page);
-  await page.goto(BASE + `#/customers/${s.co}`);
+  await page.goto(BASE + `#/customers/${s.co}/about`);
   await page.reload();
   await playAi(page);
   const row = page.getByText('Инвойсы подрядчика', { exact: true }).last();

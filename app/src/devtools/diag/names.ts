@@ -15,7 +15,7 @@ export function screenName(path: string): ScreenName {
   if (p === '/settings') return 'settings';
   if (p === '/more') return 'more';
   if (p === '/customers') return 'customers';
-  if (/^\/customers\/[^/]+$/.test(p)) return 'customer';
+  if (/^\/customers\/[^/]+(\/about)?$/.test(p)) return 'customer';
   if (/^\/vehicles\/[^/]+$/.test(p)) return 'vehicle';
   if (p === '/parts') return 'parts';
   if (p === '/money' || p.startsWith('/money/')) return 'money';

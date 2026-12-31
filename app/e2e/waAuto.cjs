@@ -201,7 +201,7 @@ async function playServer(page) {
     check(wash.chat === '120363000000000002@g.us' && /CAR WASH/.test(JSON.stringify(wash.parts)), 'a line «CAR WASH»: the wash group told');
 
     // 4. A company's group on its card; the job's report to it — by one tile.
-    await go(`#/customers/${job.customerId}`, 900);
+    await go(`#/customers/${job.customerId}/about`, 900);
     await top().locator('[data-customer-wa-group]').click();
     await page.locator('[data-chat-pick="120363000000000003@g.us"]').click();
     await settle(600);

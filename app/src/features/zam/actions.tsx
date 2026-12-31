@@ -4,7 +4,6 @@ import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { dubaiDate } from '../../domain/dates';
-import { isAwaitingClient } from '../../domain/items';
 import { CUSTOMER_KINDS, type Task } from '../../domain/today';
 import { saidOf } from '../../domain/todos';
 import type { Customer, Reminder, Todo } from '../../domain/types';
@@ -14,9 +13,6 @@ import { replyNeededAgain, replyNotNeeded } from '../../services/customerWaiting
 import { customerOf, type Day } from '../../services/day';
 import { writtenByHand } from '../../services/remindSelf';
 import { remindDebtors } from '../../services/debtRemind';
-import { versionPdf } from '../../services/documents';
-import { quoteAgain } from '../../services/estimate';
-import { quoteReminder } from '../../services/messages';
 import { seeNews, unseeNews } from '../../services/news';
 import { askServiceNotice, noticeTo } from '../../services/regularService';
 import { doneReminder, restoreReminder } from '../../services/reminders';
@@ -30,6 +26,7 @@ import { SheetFor } from '../../ui/lazy';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 import { laterOf, snooze, unsnooze, type SnoozeFor } from '../../ui/todaySnooze';
 import { jumpWhenOpen } from '../../ui/waJump';
+import { quoteReminderOf } from '../job/jobDocs';
 import { StatementSheet } from '../money/Statement';
 import { ReminderSheet } from '../notify/ReminderSheet';
 import { TodoSheet } from '../todo/TodoSheet';
@@ -257,19 +254,12 @@ export function useDayActions(day: Day | undefined): DayActions {
     const b = day?.byOrder.get(s.orderId ?? '');
     const c = b?.customer;
     if (!b || !c || !(c.whatsapp || c.phone)) return undefined;
-    const waiting = new Set(b.items.filter(isAwaitingClient).map((i) => i.lastVersionId));
-    const v = b.versions.filter((x) => waiting.has(x.id)).at(-1);
-    if (!v) return undefined;
+    const request = quoteReminderOf(b);
+    if (!request) return undefined;
     return () =>
       setSend({
         customer: c,
-        request: {
-          text: quoteReminder({ customer: c, vehicle: b.vehicle, order: b.order, garageName: b.settings.name }, quoteAgain(v, b.items)),
-          template: 'estimate',
-          lang: v.language,
-          orderId: b.order.id,
-          pdf: () => versionPdf(v.id),
-        },
+        request,
         onSent: () => snooze(s.tasks.filter((x) => x.kind === 'answer').map((x) => x.key), 'tomorrow'),
       });
   };

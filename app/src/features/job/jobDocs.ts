@@ -8,7 +8,7 @@ import type { EstimateVersion } from '../../domain/types';
 import { invoicePdf, quotationPdf, versionPdf } from '../../services/documents';
 import { previewVersion, quoteAgain, sendVersion } from '../../services/estimate';
 import { phaseOf } from '../../services/flow';
-import { invoiceSend, versionMessage } from '../../services/messages';
+import { invoiceSend, quoteReminder, simpleMessage, versionMessage } from '../../services/messages';
 import { bundleAmountDue, type OrderBundle } from '../../services/orders';
 import type { SendRequest } from '../../ui/SendDialog';
 
@@ -83,4 +83,24 @@ export function jobDocs(b: OrderBundle): JobDocs {
     : undefined;
 
   return { estimate, qtyAsk: !!estimate?.fresh && live.some((i) => qtyShort(i)), invoice };
+}
+
+/** The quote's short reminder with its PDF (v0.99, audit С7) — the version he has not answered; none — nothing to remind of. */
+export function quoteReminderOf(b: OrderBundle): SendRequest | undefined {
+  const waiting = new Set(b.items.filter(isAwaitingClient).map((i) => i.lastVersionId));
+  const v = b.versions.filter((x) => waiting.has(x.id)).at(-1);
+  if (!v) return undefined;
+  return {
+    text: quoteReminder({ customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name }, quoteAgain(v, b.items)),
+    template: 'estimate',
+    lang: v.language,
+    orderId: b.order.id,
+    pdf: () => versionPdf(v.id),
+  };
+}
+
+/** Nothing left to pay, the car here: he is asked to come for it (v1.149, the customer's card). */
+export function pickUpOf(b: OrderBundle): SendRequest {
+  const lang = b.order.docLanguage;
+  return { text: simpleMessage('pickUp', { customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name }, lang), template: 'pickUp', lang, orderId: b.order.id };
 }

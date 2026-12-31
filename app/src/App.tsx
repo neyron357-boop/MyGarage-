@@ -32,7 +32,7 @@ import { HashRouter, Link, MemoryRouter, Route, Routes, UNSAFE_LocationContext, 
 import { ClaimPage } from './features/claims/ClaimPage';
 import { setRouteOpener } from './ui/openRoute';
 import { BoardPage } from './features/board/BoardPage';
-import { CustomerPage } from './features/customers/CustomerPage';
+import { CustomerAboutPage, CustomerPage } from './features/customers/CustomerPage';
 import { CustomersPage } from './features/customers/CustomersPage';
 import { VehiclePage } from './features/customers/VehiclePage';
 import { ServicePlanPage } from './features/service/ServicePlanPage';
@@ -116,6 +116,7 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/orders/:id/suppliers" element={<JobPage />} />
       <Route path="/customers" element={<CustomersPage />} />
       <Route path="/customers/:id" element={<CustomerPage />} />
+      <Route path="/customers/:id/about" element={<CustomerAboutPage />} />
       <Route path="/vehicles/:id" element={<VehiclePage />} />
       {/* v1.16: the cars' regular services due — by customer, one message for a company's cars */}
       <Route path="/service" element={<ServicePlanPage />} />

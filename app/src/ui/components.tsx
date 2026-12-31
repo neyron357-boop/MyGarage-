@@ -1255,14 +1255,14 @@ export function PageSkeleton({ variant = 'list' }: { variant?: 'list' | 'detail'
  * The action tiles of an iPhone contact card: WhatsApp, Telegram and a call, an icon over a word, in
  * equal tiles under the name. Only what the customer can be reached by (no `tel:` without a number).
  */
-export function ContactTiles({ phone, whatsapp, telegram, whatsappHref }: { phone: string; whatsapp?: string; telegram?: string; /** A chat link of its own (a supplier's from the workbook). */ whatsappHref?: string }) {
+export function ContactTiles({ phone, whatsapp, telegram, whatsappHref, children }: { /** Tiles of its own after these (v1.149: «Новый заказ» on the customer's card). */ children?: ReactNode; phone: string; whatsapp?: string; telegram?: string; /** A chat link of its own (a supplier's from the workbook). */ whatsappHref?: string }) {
   const { t } = useTranslation();
   const tiles: { href: string; icon: Icon; label: string; color: string; external: boolean }[] = [];
   if (whatsappHref || whatsapp || phone) tiles.push({ href: whatsappHref ?? whatsappUrl(whatsapp || phone, ''), icon: IconBrandWhatsapp, label: 'WhatsApp', color: 'green', external: true });
   // Telegram only when it is written down (v0.99, audit Ч22): in the UAE a number is WhatsApp, rarely Telegram.
   if (telegram) tiles.push({ href: telegramChatUrl(phone, telegram), icon: IconBrandTelegram, label: 'Telegram', color: 'cobalt', external: true });
   if (phone) tiles.push({ href: `tel:${phone}`, icon: IconPhone, label: t('customer.call'), color: 'green', external: false });
-  if (!tiles.length) return null;
+  if (!tiles.length && !children) return null;
   return (
     <div className="contact-tiles">
       {tiles.map((x) => (
@@ -1271,6 +1271,7 @@ export function ContactTiles({ phone, whatsapp, telegram, whatsappHref }: { phon
           <span>{x.label}</span>
         </a>
       ))}
+      {children}
     </div>
   );
 }

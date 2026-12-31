@@ -403,6 +403,15 @@ export const en: typeof ru = {
     vehicles: 'Cars',
     orders: 'Jobs',
     searchPlaceholder: 'Name, phone, plate',
+    // v1.149 (№16 option 1): the customer's card — what is now comes first.
+    about: 'About the customer',
+    past: 'Past visits',
+    owes: 'Owes',
+    take: 'Take',
+    visitDebt: 'owes',
+    newJob: 'New job',
+    moreNow: '{{n}} more',
+    step: { remind: 'Remind about the quote', collect: 'Ask to pick up', add: 'Add line', open: 'Open the job' },
   },
   contractor: {
     row: 'Contractor invoices',
@@ -5203,6 +5212,7 @@ export const en: typeof ru = {
     booked: 'Hello {{name}}! We are expecting your {{car}} ({{plate}}) at {{garage}}. Job no. {{number}}.',
     carReceived: 'Hello {{name}}! Your {{car}} ({{plate}}) has been checked in at {{garage}}, job no. {{number}}. The check-in report with photos is attached. We will send the quotation after diagnostics.',
     carReady: '{{name}}, your {{car}} ({{plate}}) is ready! Amount due: {{amount}}. See you at {{garage}}.',
+    pickUp: '{{name}}, your {{car}} ({{plate}}) is ready to be picked up. See you at {{garage}}.',
     paymentReminder: '{{name}}, this is a reminder that {{amount}} is due for job no. {{number}}. Thank you!',
     debtReminder: '{{name}}, a reminder: {{amount}} is due. The statement is attached. Thank you!',
     debtReminderDue: '{{name}}, a reminder: {{amount}} is now due for payment. The full statement is attached. Thank you!',

@@ -215,7 +215,7 @@ export function sentWhatOf(template: string): SentWhat {
   if (template === 'options' || template === 'quoteOptions') return 'options';
   if (template === 'report' || template === 'evidence') return 'report';
   if (template === 'serviceNotice' || template === 'service') return 'service';
-  if (/remind|followUp|declined|booked|mulkiya/i.test(template)) return 'reminder';
+  if (/remind|followUp|declined|booked|mulkiya|pickUp/i.test(template)) return 'reminder';
   return 'other';
 }
 

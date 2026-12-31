@@ -99,7 +99,7 @@ async function seed(page, plate = '73764') {
     check(!!ids.customer, 'two jobs on credit, the first one\'s invoice cancelled by a credit note');
 
     // 1. The statement: two rows, the first without an invoice — said; the button under them.
-    await page.goto(BASE + `#/customers/${ids.customer}`);
+    await page.goto(BASE + `#/customers/${ids.customer}/about`);
     await top('.list-row', { hasText: 'Выписка с инвойсами' }).waitFor({ timeout: 20000 });
     await top('.list-row', { hasText: 'Выписка с инвойсами' }).tap();
     await statement().locator('[data-statement-line]').first().waitFor({ timeout: 10000 });

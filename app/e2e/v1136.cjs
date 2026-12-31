@@ -179,7 +179,7 @@ async function launch() {
     await wait(500);
     await shot('3-job');
     // №15: its card — what it was invoiced, the old invoices too
-    await open(`#/customers/${ids.customer}`);
+    await open(`#/customers/${ids.customer}/about`);
     const kpi = page.locator('.kpi-three:visible').first();
     check(await until(async () => /1[,\s]?600/.test(await text(kpi))), 'the card: 1,600 invoiced', await text(kpi));
     check((L === 'ru' ? /Выставлено/ : /Invoiced/).test(await text(kpi)), 'and says so');

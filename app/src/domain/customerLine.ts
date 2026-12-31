@@ -1,6 +1,5 @@
 import { debtorLateDays, type Debtor } from './debts';
 import type { JobStatus } from './jobStatus';
-import type { Plate } from './types';
 
 /*
  * The customer in one line (v1.54, the status audit of 05/12, С6 — https://claude.ai/artifact/2ApDGtwo4Zsh9acDs7zSVc; the owner:
@@ -15,8 +14,6 @@ export interface LineCar {
   /** The car in words (make and model, else the job's number). */
   name: string;
   status: JobStatus;
-  /** Its number (v1.140) — on the customer's page, where each opens its job. */
-  plate?: Plate;
   /** A booking: when the car is due. */
   bookedFor?: string;
 }

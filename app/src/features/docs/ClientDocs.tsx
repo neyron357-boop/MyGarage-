@@ -381,13 +381,14 @@ function DocsListSheet({ of, opened, onClose }: { of: DocsOf; opened: boolean; o
 }
 
 /** The customer's page and the car's: «Документы» — its rows, «＋ Документ». */
-export function DocsBlock({ customerId, vehicleId }: { customerId?: string; vehicleId?: string }) {
+export function DocsBlock({ customerId, vehicleId, ifAny }: { customerId?: string; vehicleId?: string; /** v1.149: not there while there is none (a phone's customer card — «Добавить» is under its pencil). */ ifAny?: boolean }) {
   const { t } = useTranslation();
   const rows = useScreenLiveQuery(() => (customerId || vehicleId ? docsOf(vehicleId ? { vehicleId } : { customerId }) : Promise.resolve([] as DocRow[])), [customerId, vehicleId]);
   const [open, setOpen] = useState<DocTarget | null>(null);
   if (!rows) return null;
   // a car's page: its own documents (the customer's others — their other cars', an Emirates ID — are on the customer's page)
   const shown = vehicleId ? rows.filter((r) => r.d.vehicleId === vehicleId) : rows;
+  if (ifAny && !shown.length && !open) return null;
   return (
     <Section
       title={shown.length ? `${t('docs.short')} · ${shown.length}` : t('docs.short')}

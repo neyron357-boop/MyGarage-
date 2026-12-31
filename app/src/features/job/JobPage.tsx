@@ -5,6 +5,7 @@ import { CarCheckPill } from '../ai/CarCheck';
 import { ActionTiles, JobActionsSheet, type Tile } from './JobActions';
 import { CarTab, MechanicChip, useCarLook } from './CarTab';
 import { JobHead } from './JobHead';
+import { quoteReminderOf } from './jobDocs';
 import { PanelFoot, PanelHead, type PanelTotal } from './PanelParts';
 import { IconArchive,
   IconStack2,
@@ -109,15 +110,15 @@ import type { BatteryWarranty, Lang, OrderItem, Payment } from '../../domain/typ
 import { tFor } from '../../i18n';
 import { syncDiscount } from '../../services/discount';
 import { AppError } from '../../services/errors';
-import { debtPdf, invoicePdf, openPdf, quotationPdf, versionPdf } from '../../services/documents';
-import { addItem, ensureLabourLine, quoteAgain, updateItem } from '../../services/estimate';
+import { debtPdf, invoicePdf, openPdf, quotationPdf } from '../../services/documents';
+import { addItem, ensureLabourLine, updateItem } from '../../services/estimate';
 import { onLabourGone } from '../../services/labourLine';
 import { untouched as untouchedFollow } from '../../domain/followUps';
 import { askSuppliers, onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
 import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack, undoRefuse } from '../../services/flow';
-import { chatGreeting, invoiceSend, optionsMessage, partNamesText, quoteReminder, reportText, whatsappUrl } from '../../services/messages';
+import { chatGreeting, invoiceSend, optionsMessage, partNamesText, reportText, whatsappUrl } from '../../services/messages';
 import { waCan, waReady } from '../../services/whatsapp';
 import { forgetAsks, waAsks } from '../../services/waConfirm';
 import { openWaAsks } from '../whatsapp/WaConfirm';
@@ -158,6 +159,7 @@ import { openTwin, useTwin } from '../../ui/deskTwin';
 import { useDeskTab } from '../../ui/deskTabs';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 import { useJobQuick, type JobPlus, type JobQuick } from '../../ui/jobQuick';
+import { jobStepWaits, takeJobStep, type JobStepAsk } from '../../ui/jobStep';
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { holdKeyboard } from '../../ui/keyboard';
 import { SupplierReturnSheet } from './SupplierReturn';
@@ -1380,6 +1382,17 @@ export function JobPage() {
   // when «＋» is touched.
   const quickActs = useRef<() => JobPlus>(() => ({ list: [], wait: true }));
   useJobQuick(quickActs);
+  // v1.149: opened from the customer's card at its next step — done once the job slid in (ui/jobStep.ts).
+  const stepRun = useRef<(s: JobStepAsk) => void>(() => undefined);
+  const read = !!b;
+  useEffect(() => {
+    if (!id || !read || !jobStepWaits(id)) return;
+    const wait = window.setTimeout(() => {
+      const s = takeJobStep(id);
+      if (s) stepRun.current(s);
+    }, 420);
+    return () => window.clearTimeout(wait);
+  }, [id, read]);
   const screen = useScreen();
   // v1.125: the job at the right of the PC board's list (features/board/BoardSplit.tsx) — a head, its lines and a foot of its own.
   const inPanel = useDeskPane()?.panel;
@@ -1874,9 +1887,17 @@ export function JobPage() {
     void sendNow();
   };
   const remind = () => {
-    const v = b.versions.filter((x) => waiting.some((i) => i.lastVersionId === x.id)).pop();
     // v0.99 (audit С7): a short reminder, not the whole quote again; its PDF stays with it.
-    if (v) setSend({ text: quoteReminder(ctx, quoteAgain(v, b.items)), template: 'estimate', lang: v.language, orderId: oid, pdf: () => versionPdf(v.id) });
+    const r = quoteReminderOf(b);
+    if (r) setSend(r);
+  };
+  // v1.149: what the customer's card asked of this job (ui/jobStep.ts) — as its own buttons.
+  stepRun.current = (s) => {
+    if (s === 'finish') return phase === 'work' || phase === 'price' ? askFinish() : undefined;
+    if (!editable) return;
+    if (s === 'add') return openQuick('auto');
+    if (s === 'price') return unpriced.length ? toPrice(unpriced[0]) : undefined;
+    if (phase === 'price' && !unpriced.length) toClient();
   };
   // v1.45.1 (the owner: «Да, добавь»): every group to the customer — one message (each group: its number, lines, total; «answer with
   // the number») and one PDF, a page each; nothing frozen or agreed. A line without its price stops it (never «0.00»).
@@ -1921,7 +1942,7 @@ export function JobPage() {
     });
   };
   // When the customer was told of this invoice (the message logged after it was issued), audit 27/11.
-  const toldAt = inv ? b.messages.filter((m) => ['carReady', 'documents', 'paymentReminder', 'invoice'].includes(m.template) && m.createdAt >= invoiceSince(inv)).map((m) => m.createdAt).sort().pop() : undefined;
+  const toldAt = inv ? b.messages.filter((m) => ['carReady', 'pickUp', 'documents', 'paymentReminder', 'invoice'].includes(m.template) && m.createdAt >= invoiceSince(inv)).map((m) => m.createdAt).sort().pop() : undefined;
   const sendInvoice = () =>
     inv &&
     setSend({

@@ -98,6 +98,8 @@ export type SimpleTemplate =
   | 'booked'
   | 'carReceived'
   | 'carReady'
+  /** v1.149: nothing left to pay — come for the car. */
+  | 'pickUp'
   | 'paymentReminder'
   | 'storageReminder'
   | 'prepayment'
