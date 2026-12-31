@@ -18,7 +18,7 @@ failed() {
   echo "::error::$1"
   cat "$docs/error.json" "$docs/check.json" "$docs/server.json" "$docs/server-after.json" 2>/dev/null || true
   xcrun simctl io "$udid" screenshot "$out/failed.png" || true
-  xcrun simctl spawn "$udid" log show --last 5m --style compact --predicate 'process == "MyGarage"' 2>/dev/null | grep -iE "error|fault|exception|javascript" | tail -60 || true
+  xcrun simctl spawn "$udid" log show --last 12m --style compact --predicate 'process == "MyGarage"' 2>/dev/null | grep -iE "error|fault|exception|javascript" | tail -60 || true
   find ~/Library/Logs/DiagnosticReports -name 'MyGarage*' -mmin -15 -exec head -c 6000 {} \; 2>/dev/null || true
   exit 1
 }

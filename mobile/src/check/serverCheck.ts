@@ -12,7 +12,7 @@ import { asked, refused } from './onlyLocal';
  * The app and the garage's server: another device, a server that goes away and comes back, a wrong code, the same app connected again. The
  * server and the other device are ci/server.mjs on this computer; `startServer` runs, as in the app: nothing here asks for a sync.
  */
-type Order = 'start' | 'stop' | 'code' | 'pair' | 'send' | 'edit' | 'get' | 'counts' | 'file' | 'photo' | 'road' | 'move' | 'forge' | 'relay';
+type Order = 'start' | 'stop' | 'drop' | 'code' | 'pair' | 'send' | 'edit' | 'get' | 'counts' | 'file' | 'photo' | 'road' | 'move' | 'forge' | 'relay';
 /** What a computer has not: a real picture, and eyes for it (`shows` — a picture's address as the screen loads it, its size). */
 export interface Eyes {
   photo(): Promise<Blob>;
