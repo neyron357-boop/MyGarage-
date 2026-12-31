@@ -1,11 +1,12 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { roundTotals } from '../domain/discount';
+import { currentDiscount, discountBase, grossOf, roundTotals } from '../domain/discount';
 import { activeInvoice } from '../domain/invoice';
 import { itemAmounts } from '../domain/items';
 import { setDiscount, syncDiscount } from './discount';
-import { addItem, removeItem } from './estimate';
+import { addItem, removeItem, sendVersion } from './estimate';
+import { approveAll, phaseOf } from './flow';
 import { addPayment, discountIssuedInvoice, quickInvoice } from './money';
 import { bundleAmountDue, checkIn, loadOrderBundle } from './orders';
 import { ensureSeed } from './seed';
@@ -100,6 +101,69 @@ describe('discounts', () => {
     // Taken off again: the full price.
     const none = await discountIssuedInvoice(o.id, null);
     expect(none.invoice.totalFils).toBe(22050);
+  });
+
+  // v1.151: the discount of a quote the customer has not answered was not seen: the sheet at 0.00, a second line added — 100 off for 50.
+  describe('a quote waiting for the answer', () => {
+    const items = (id: string) => db.items.where('orderId').equals(id).toArray();
+    const lived = async (id: string) => (await items(id)).filter((i) => !['declined', 'cancelled'].includes(i.approvalState));
+    async function asked(spec: Parameters<typeof setDiscount>[1] = { grossFils: 5000 }) {
+      const o = await job();
+      await lines(o.id);
+      if (spec) await setDiscount(o.id, spec);
+      const v = await sendVersion(o.id, { via: 'whatsapp' });
+      return { o, v };
+    }
+
+    it('is read as it is: its lines and its discount', async () => {
+      const { o } = await asked();
+      const now = await items(o.id);
+      expect(grossOf(discountBase(now))).toBe(22050);
+      expect(currentDiscount(now)).toEqual({ grossFils: 5000 });
+    });
+
+    it('changed: one discount instead of the other, the sent quote as it was, a new one to send', async () => {
+      const { o, v } = await asked();
+      await setDiscount(o.id, { grossFils: 7000 });
+      const live = await lived(o.id);
+      expect(live.filter((i) => i.kind === 'discount').map((i) => itemAmounts(i).gross)).toEqual([-7000]);
+      expect(grossOf(live)).toBe(22050 - 7000);
+      expect(live.every((i) => i.approvalState === 'draft')).toBe(true);
+      expect(phaseOf((await loadOrderBundle(o.id))!)).toBe('price');
+      const sent = (await db.versions.get(v.id))!;
+      expect([sent.items, sent.fixedGross, sent.status]).toEqual([v.items, 22050 - 5000, 'withdrawn']);
+      const next = await sendVersion(o.id, { via: 'whatsapp' });
+      expect([next.number, next.fixedGross]).toEqual([2, 22050 - 7000]);
+      await approveAll(o.id);
+      expect((await quickInvoice(o.id)).totalFils).toBe(22050 - 7000);
+    });
+
+    it('the same one saved again is not added to it; taken off — the full price', async () => {
+      const { o } = await asked();
+      await setDiscount(o.id, { grossFils: 5000 });
+      expect(grossOf(await lived(o.id))).toBe(22050 - 5000);
+      await setDiscount(o.id, null);
+      expect(grossOf(await lived(o.id))).toBe(22050);
+    });
+
+    it('the first discount on a quote already sent', async () => {
+      const { o } = await asked(null);
+      await setDiscount(o.id, { pctBp: 1000 });
+      expect(grossOf(await lived(o.id))).toBe(22050 - 2205);
+    });
+
+    it('lines agreed stay agreed; opening the job changes nothing of what was sent', async () => {
+      const { o } = await asked({ pctBp: 1000 });
+      await syncDiscount(o.id);
+      expect((await lived(o.id)).every((i) => i.approvalState === 'pending')).toBe(true);
+      await approveAll(o.id);
+      await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Wheel alignment', unitPriceFils: 10000 });
+      await sendVersion(o.id, { via: 'whatsapp' });
+      await setDiscount(o.id, { pctBp: 1000 });
+      const live = await lived(o.id);
+      expect(live.filter((i) => i.approvalState === 'approved' && i.kind !== 'discount')).toHaveLength(2);
+      expect(live.filter((i) => i.kind === 'discount').map((i) => itemAmounts(i).gross)).toEqual([-3255]);
+    });
   });
 
   it('round totals for one-tap discounts', () => {

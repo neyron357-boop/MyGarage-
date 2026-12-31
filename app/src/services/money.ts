@@ -13,7 +13,7 @@ import { formatAed } from '../domain/money';
 import { cleanPaperLines } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CashReason, Debt, Expense, ExpenseMethod, Invoice, InvoiceType, PaperLine, PartySnapshot, PayMethod, Payment, SalaryPayment } from '../domain/types';
 import { closingFor, placeInDay, recountClosing } from './cashDays';
-import { setDiscount } from './discount';
+import { billedOnly, setDiscount } from './discount';
 import { AppError } from './errors';
 import { addSignature } from './payroll';
 import { assertDayOpen, assertJobOpen } from './monthLock';
@@ -159,9 +159,9 @@ async function issueQuick(orderId: string, day: string | undefined, shelf?: bool
   // (Not the unconfirmed lines — v0.88: they stay on the job, out of the invoice.)
   invoiceCheck(b, day, b.items.map((i) => (isToSend(i) ? { ...i, approvalState: 'approved' as const } : i)));
   // v1.138: rounded in the window — the discount only now, with nothing left to stop the invoice.
-  const round = total === undefined ? undefined : discountTo(b.items, total);
+  const round = total === undefined ? undefined : discountTo(billedOnly(b.items), total);
   if (round) {
-    await setDiscount(orderId, round, { quiet: true });
+    await setDiscount(orderId, round, { quiet: true, billed: true });
     b = (await loadOrderBundle(orderId)) ?? b;
   }
   const drafts = b.items.filter(isToSend);
@@ -326,7 +326,7 @@ async function discountIssued(orderId: string, spec: DiscountSpec | null, inPlac
     if (!inv || inv.type === 'credit_note') throw new AppError('err.notFound');
     // Only the invoiced lines are issued again: lines added since would slip onto the new invoice unasked.
     if (items.some((i) => isToSend(i) && i.kind !== 'discount')) throw new AppError('err.discountDrafts');
-    const before = grossOf(discountBase(items));
+    const before = grossOf(discountBase(billedOnly(items)));
     const off = spec ? discountGross(spec, before) : 0;
     if (spec && !(off > 0)) throw new AppError('err.amountRequired');
     if (off > before) throw new AppError('err.discountTooBig');
@@ -334,7 +334,7 @@ async function discountIssued(orderId: string, spec: DiscountSpec | null, inPlac
     if (before - off === inv.totalFils) throw new AppError('err.discountSame');
     const credit = inPlace ? undefined : await issueCreditNote(inv.id, off ? `Discount ${formatAed(off, 'en')}` : 'Discount withdrawn');
     if (inPlace) await rewriteInvoice(inv.id, { amending: { at: nowIso(), stage: (await db.orders.get(orderId))!.stage } });
-    const ids = await setDiscount(orderId, spec, { quiet: true });
+    const ids = await setDiscount(orderId, spec, { quiet: true, billed: true });
     if (ids.length) {
       // The garage gives it in person: recorded like the quick invoice's lines — agreed and done.
       const v = await sendVersion(orderId, { via: 'in_person', kind: 'price_change', reason: 'Discount' });

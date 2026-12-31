@@ -16,7 +16,7 @@ const ALLOWED: Record<string, string> = {
   // the line's sheet: the new price is asked first (В3), then «Отменить» in PriceField itself
   'features/job/JobPage.tsx:repriceLine': 'asks «Клиент согласен лично / Отправить клиенту», then undo',
   // the discount sheet: a draft-time change, shown at once on the job and changed back in the same sheet
-  'features/money/DiscountSheet.tsx:setDiscount': 'a draft discount — the same sheet takes it off',
+  'features/money/DiscountSheet.tsx:setDiscount': 'the same sheet takes it off; a quote waiting for the answer — said on the sheet first (v1.151)',
   // v1.107: the discount written into the issued invoice — behind the sheet's question (its ConfirmModal, «было → станет»)
   'features/money/DiscountSheet.tsx:discountInInvoice': 'asked first: was → will be',
   // «Заказать»: the row's × — behind the sheet's own question (its ConfirmModal, «Снять?»), whose yes calls `takeOff`

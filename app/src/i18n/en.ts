@@ -1930,6 +1930,8 @@ export const en: typeof ru = {
     saved: 'Discount added',
     removed: 'Discount removed',
     issuedNote: 'The discount goes into invoice {{number}}: its number, date and payments stay.',
+    // v1.151: the quote waits for an answer — changed by a new one
+    askedNote: 'The customer is waiting on the old total: save, then send a new quote.',
     apply: 'Give the discount',
     applyRemove: 'Take the discount off the invoice',
     confirmTitle: 'Give the discount?',

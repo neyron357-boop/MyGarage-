@@ -451,7 +451,7 @@ export async function sendVersion(orderId: string, opts: SendOptions): Promise<E
  * drafts again (or, with `cancel`, leave the estimate). The version stays as it was sent (history); when
  * nothing in it waits any more it is "answered" (the customer answered some) or "withdrawn".
  */
-export async function withdrawItems(itemIds: string[], opts: { cancel?: boolean } = {}): Promise<number> {
+export async function withdrawItems(itemIds: string[], opts: { cancel?: boolean; /** v1.151: said in the journal by who asked (a discount changed). */ quiet?: boolean } = {}): Promise<number> {
   return db.transaction('rw', db.items, db.versions, db.decisions, db.events, async () => {
     const items = (await db.items.bulkGet(itemIds)).filter((i): i is OrderItem => !!i && i.approvalState === 'pending');
     if (!items.length) return 0;
@@ -466,7 +466,7 @@ export async function withdrawItems(itemIds: string[], opts: { cancel?: boolean 
       const answered = (await db.decisions.where('versionId').equals(vid).count()) > 0;
       await db.versions.update(vid, answered ? { status: 'answered', answeredAt: nowIso() } : { status: 'withdrawn' });
     }
-    await logEvent(items[0].orderId, opts.cancel ? 'items_removed' : 'items_withdrawn', { count: items.length, titles: items.map((i) => i.titleRu || i.titleEn).join(', ') });
+    if (!opts.quiet) await logEvent(items[0].orderId, opts.cancel ? 'items_removed' : 'items_withdrawn', { count: items.length, titles: items.map((i) => i.titleRu || i.titleEn).join(', ') });
     return items.length;
   });
 }

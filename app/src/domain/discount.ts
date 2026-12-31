@@ -10,14 +10,16 @@ import type { ItemKind, OrderItem } from './types';
 export type DiscountSpec = { pctBp: number } | { grossFils: number };
 
 // (An unconfirmed line — v0.88 — is not on the invoice: no discount on it.)
-const counted = (i: OrderItem) => (i.approvalState === 'draft' && !i.unconfirmed) || i.approvalState === 'approved';
+// v1.151: a line waiting for the customer's answer counts too, as in the job's total (`liveLines`): until then the discount of a quote he
+// had not answered was not seen — the sheet opened at 0.00 and a second discount line was added to the first.
+const counted = (i: OrderItem) => (i.approvalState === 'draft' && !i.unconfirmed) || i.approvalState === 'pending' || i.approvalState === 'approved';
 
-/** The lines a discount applies to: what goes on the invoice, discounts aside. */
+/** The lines a discount applies to: what the job comes to, discounts aside. */
 export function discountBase(items: OrderItem[]): OrderItem[] {
   return items.filter((i) => counted(i) && i.kind !== 'discount');
 }
 
-/** The job's discount lines that count (to be invoiced or invoiced). */
+/** The job's discount lines that count (told to the customer or not, agreed, invoiced). */
 export function discountLines(items: OrderItem[]): OrderItem[] {
   return items.filter((i) => counted(i) && i.kind === 'discount');
 }

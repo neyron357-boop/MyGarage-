@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { currentDiscount, discountBase, discountGross, discountLines, grossOf, roundTotals, type DiscountSpec } from '../../domain/discount';
 import { activeInvoice, paidNet } from '../../domain/invoice';
 import { liveLines } from '../../domain/flow';
+import { isAwaitingClient } from '../../domain/items';
 import { formatAed } from '../../domain/money';
 import type { Profit } from '../../domain/profit';
 import { setDiscount } from '../../services/discount';
@@ -73,7 +74,10 @@ export function DiscountSheet({ b, opened, onClose, profit }: { b: OrderBundle; 
   const known = !!profit?.known && costs.every((i) => i.costPriceFils !== undefined || (i.shelf?.some((u) => u.out) && i.shelf.every((u) => !u.id || u.costFils !== undefined)));
   const profitAfter = known ? profit!.profit - grossOf(discountLines(b.items)) - off : undefined;
   const error = off > before || (mode === 'total' && total !== undefined && total > before) ? t('err.discountTooBig') : inv && after < paid ? t('err.discountOverPaid') : undefined;
-  const changed = !sameSpec(spec, now);
+  // (v1.151: a percentage told before a line was added — the same words, another sum: it can be put on the lines as they are now)
+  const changed = !sameSpec(spec, now) || (!!now && off !== -grossOf(discountLines(b.items)));
+  // v1.151: the quote he has not answered says another total: it stays as it went, the job's lines go to him in a new one.
+  const asked = !inv && b.items.some(isAwaitingClient);
 
   /** Before the invoice: the lines change at once. */
   const save = (s: DiscountSpec | null) =>
@@ -189,6 +193,11 @@ export function DiscountSheet({ b, opened, onClose, profit }: { b: OrderBundle; 
           {error && (
             <Text size="sm" c="red.7">
               {error}
+            </Text>
+          )}
+          {asked && (
+            <Text size="sm" c="dimmed" data-discount-asked>
+              {t('discount.askedNote')}
             </Text>
           )}
           {inv && (
