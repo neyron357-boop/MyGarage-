@@ -5,7 +5,9 @@ import { itemAmounts } from '../domain/items';
 import { formatPlate } from '../domain/plates';
 import type { Customer, HistoryInvoice, Order, Vehicle } from '../domain/types';
 import { workMonths, type OpenWork, type WorkMonth } from '../domain/workMonths';
+import { groupDebts, type Debtor } from '../domain/debts';
 import { customerAccount } from './account';
+import { loadDebtJobs, loadHistoryDebts } from './debts';
 import { phaseOf, statusOf } from './flow';
 import type { JobStatus } from '../domain/jobStatus';
 import { loadRowBundles } from './orders';
@@ -23,6 +25,8 @@ export interface WorkMonthsView {
   jobs: Map<string, { order: Order; vehicle?: Vehicle; phase?: Phase; status?: JobStatus }>;
   history: Map<string, HistoryInvoice>;
   leftFils: number;
+  /** What it owes, as its card in «Долги» has it (v1.154): the months' terms are told by it (`monthTerm`); owing nothing — none. */
+  debtor?: Debtor;
 }
 
 /** In the workshop: arrived, not gone, not cancelled (a car booked for later is not a work yet). */
@@ -31,7 +35,12 @@ const inWorkshop = (o: Order) => !['delivered', 'closed', 'cancelled', 'booked']
 export async function loadWorkMonths(customerId: string): Promise<WorkMonthsView | undefined> {
   const account = await customerAccount(customerId);
   if (!account) return undefined;
-  const [orders, history] = await Promise.all([db.orders.where('customerId').equals(customerId).toArray(), db.historyInvoices.where('customerId').equals(customerId).toArray()]);
+  const [orders, history, owing, old] = await Promise.all([
+    db.orders.where('customerId').equals(customerId).toArray(),
+    db.historyInvoices.where('customerId').equals(customerId).toArray(),
+    loadDebtJobs(customerId),
+    loadHistoryDebts(customerId),
+  ]);
   const cars = await db.vehicles.bulkGet([...new Set(orders.map((o) => o.vehicleId))]);
   const car = new Map(cars.filter((v): v is Vehicle => !!v).map((v) => [v.id, v]));
   const open = orders.filter(inWorkshop);
@@ -56,5 +65,6 @@ export async function loadWorkMonths(customerId: string): Promise<WorkMonthsView
     jobs,
     history: new Map(history.map((h) => [h.id, h])),
     leftFils: months.reduce((a, m) => a + m.leftFils, 0),
+    debtor: groupDebts(owing, old)[0],
   };
 }

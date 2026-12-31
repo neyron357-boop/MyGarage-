@@ -8,7 +8,6 @@ import { addDebtPayment, paysWhat, companyDebtOf, debtPaymentHistory, loadCompan
 import { customerAccount, customerStatement, loadDebtPayments } from './account';
 import { loadReportRecords, reportFor } from './report';
 import { statementOf } from '../domain/account';
-import { monthMoved } from '../domain/debts';
 import { removeEntry, restoreEntry } from './entries';
 import { voidCreditPayment, voidExpense, voidIncome } from './legacyVoid';
 import { addItem } from './estimate';
@@ -699,8 +698,6 @@ describe('a debt is in the month of its invoice, its work day beside it (v1.56.4
     expect(card.months.map((m) => [m.month, m.dueFils])).toEqual([[dubaiDate().slice(0, 7), 50_000]]);
     const jobs = await loadDebtJobs(o.customerId);
     expect(jobs.map((j) => [dubaiDate(j.since), j.workedAt && dubaiDate(j.workedAt)])).toEqual([[dubaiDate(), workDay]]);
-    expect(jobs.filter(monthMoved).map((j) => j.order.id)).toEqual([o.id]);
-    expect(jobs.map((j) => j.invoicedAt && dubaiDate(j.invoicedAt))).toEqual([dubaiDate()]);
     expect((await customerAccount(o.customerId))!.lines.map((l) => l.date)).toEqual([dubaiDate()]);
   });
 });

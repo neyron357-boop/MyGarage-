@@ -9,6 +9,7 @@ paths:
   - "app/src/domain/workMonths.ts"
   - "app/src/features/job/InvoiceConfirm.tsx"
   - "app/src/features/money/CustomerMonths.tsx"
+  - "app/src/features/money/DebtParts.tsx"
   - "app/src/features/money/DebtPayments.tsx"
   - "app/src/features/money/Debts.tsx"
   - "app/src/features/money/Statement.tsx"

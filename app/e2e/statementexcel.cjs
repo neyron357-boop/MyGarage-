@@ -205,7 +205,7 @@ async function drawBook(browser, book, file) {
 
       // «По месяцам» → October → «Выписка» → «Excel»: that month's invoices only.
       await page.goto(`${BASE}#/money/months?who=${ids.fleet}&month=2026-10`);
-      const tile = top('[data-month-statement]');
+      const tile = top('.month-panel [data-debtor-statement]');
       await tile.waitFor({ timeout: 15000 });
       await tap(tile);
       await sheet.waitFor();

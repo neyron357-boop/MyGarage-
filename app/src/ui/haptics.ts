@@ -246,7 +246,8 @@ const TAPPABLE = [
   // v0.52: a line's pictures on top of its sheet (its own and the AI's).
   'button.line-media-tile',
   'button.job-card-doc',
-  'button.kpi-tab',
+  'button.debt-side',
+  'button.month-chip',
   // v0.99: the settings' sections on a phone; the WhatsApp «Перевести» / «Текст».
   'button.settings-tab',
   'button.wa-extra-ask',

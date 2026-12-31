@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
  * - #71: the board's ways — «Карточки», «Список» (no «Холст»);
  * - #70: the customers — the latest first (the «last visit» column the sort);
  * - #69: Money — the glance and the tabs stay as the book scrolls under them, its left column too;
- * - #76: «Нам должны» — «Список должников» opens one PDF;
+ * - #76: «Нам должны» — «Частные, PDF» opens one PDF;
  * - #74: a counted shelf row — its stepper begins where its words begin.
  * Screenshots — test-results/v188/.
  *
@@ -133,10 +133,10 @@ async function launch() {
       await btn.first().click();
       await p.locator('.pdfv').first().waitFor({ timeout: 30000 });
       await settle(2500);
-      check(true, '#76: «Список должников» opens its PDF');
+      check(true, '#76: «Частные, PDF» opens its PDF');
       await p.screenshot({ path: path.join(OUT, 'pc-debtors-pdf.png') });
       await p.keyboard.press('Escape');
-    } else check(false, '#76: «Список должников» — the demo has private debtors');
+    } else check(false, '#76: «Частные, PDF» — the demo has private debtors');
     await pc.close();
 
     // ---------------- a phone: #74 — the stocktaking's row

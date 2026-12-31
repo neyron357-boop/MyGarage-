@@ -2131,15 +2131,12 @@ html.desk .supplier-filters .chip-row {
   padding: 2px 0;
 }
 
-/* v0.69: a customer's card with six tiles — one row on a PC; «По месяцам» — the months beside the month open. */
+/* v0.69: «По месяцам» — the months beside the month open. */
 html.desk .debt-actions[data-n='3+2'] {
   grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 html.desk .debt-actions[data-n='3+2'] .action-tile:nth-child(n) {
   grid-column: auto;
-}
-html.desk .debt-actions[data-n='6'] {
-  grid-template-columns: repeat(6, minmax(0, 1fr));
 }
 html.desk .months-split.desk-split {
   grid-template-columns: clamp(320px, 30%, 420px) minmax(0, 1fr);
@@ -2149,8 +2146,28 @@ html.desk .months-split .desk-split-side {
   top: calc(var(--app-nav-h) + var(--desk-tabs-h, 0px) + 12px);
   align-self: start;
 }
-html.desk .month-panel .month-actions {
-  max-width: 560px;
+/* v1.154: the debtors' and the months' own buttons at the PC's size. */
+html.desk .month-panel {
+  min-height: 0;
+}
+html.desk .month-name {
+  font-size: 15px;
+}
+html.desk .debt-list > .debt-card > .list-row:first-child {
+  min-height: 52px;
+}
+html.desk .debt-big .money {
+  font-size: 24px !important;
+}
+html.desk .debt-acts {
+  max-width: 420px;
+}
+html.desk .debt-acts > .mantine-Button-root {
+  height: 34px;
+}
+html.desk .debt-acts > .debt-more {
+  width: 34px;
+  height: 34px;
 }
 
 /* =====================================================================================================

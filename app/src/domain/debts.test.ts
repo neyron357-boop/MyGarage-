@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allocate, byMonths, creditLeft, creditMonths, debtMonths, debtQueue, groupCredits, groupDebts, historyDues, historyKey, isCustomerDebt, monthKeys, monthsDue, monthTotals, orderDue, spread, type DebtJob } from './debts';
+import { allocate, byMonths, creditLeft, creditMonths, debtMonths, debtQueue, debtSplit, groupCredits, groupDebts, historyDues, historyKey, isCustomerDebt, monthKeys, monthsDue, monthTerm, monthTotals, orderDue, spread, type DebtJob } from './debts';
 import type { Customer, HistoryInvoice, Income, Invoice, Order, OrderItem, Payment, Vehicle } from './types';
 
 const customer = (id: string, name: string) => ({ id, name, type: 'individual' }) as Customer;
@@ -250,5 +250,35 @@ describe('a customer’s term (v1.53, С5 — «долг компании — м
     const j = { since: '2026-11-20T09:00:00Z', dueDate: '2026-11-25' };
     expect(debtDueOf(j, { type: 'company' })).toBe('2026-12-15');
     expect(debtDueOf(j, { type: 'individual' })).toBe('2026-11-25');
+  });
+});
+
+describe('what is overdue and what is not yet (v1.154, №27: «Просрочено X · ещё Y — до ДД/ММ»)', () => {
+  const company = { ...customer('c1', 'Test Fleet'), type: 'company', payDay: 15 } as Customer;
+  const person = customer('p1', 'Test Person');
+  const v = car('Hiace');
+  const fleet = groupDebts([job(1, company, v, 100_00, '2026-10-20T08:00:00Z'), job(2, company, v, 200_00, '2026-11-03T08:00:00Z'), job(3, company, v, 50_00, '2026-12-05T08:00:00Z')])[0];
+
+  it('on account: the months past their day, to pay at once; the rest with its day', () => {
+    expect(debtSplit(fleet, '2026-12-31')).toEqual({ lateFils: 300_00, lateDays: 46, pick: { months: ['2026-10', '2026-11'] }, waits: [{ due: '2027-01-15', fils: 50_00 }] });
+  });
+  it('two terms still ahead: each its own, the nearest first', () => {
+    const s = debtSplit(fleet, '2026-11-15');
+    expect([s.lateFils, s.lateDays, s.pick]).toEqual([0, 0, {}]);
+    expect(s.waits).toEqual([{ due: '2026-11-15', fils: 100_00 }, { due: '2026-12-15', fils: 200_00 }, { due: '2027-01-15', fils: 50_00 }]);
+  });
+  it('a person: by the days signed, job by job; with no paper — never overdue, last', () => {
+    const d = groupDebts([{ ...job(4, person, v, 70_00, '2026-12-01T08:00:00Z'), dueDate: '2026-12-10' }, { ...job(5, person, v, 30_00, '2026-12-02T08:00:00Z'), dueDate: '2027-01-05' }, job(6, person, v, 10_00, '2026-08-02T08:00:00Z')])[0];
+    expect(debtSplit(d, '2026-12-14')).toEqual({ lateFils: 70_00, lateDays: 4, pick: { keys: ['o4'] }, waits: [{ due: '2027-01-05', fils: 30_00 }, { fils: 10_00 }] });
+  });
+  it('a month says the same in «Долги» and «По месяцам»; paid or unknown — nothing', () => {
+    expect(monthTerm(fleet, '2026-11', '2026-12-31')).toEqual({ due: '2026-12-15', lateDays: 16, late: true });
+    expect(monthTerm(fleet, '2026-12', '2026-12-31')).toEqual({ due: '2027-01-15', lateDays: 0, late: false });
+    expect(monthTerm(fleet, '2026-09', '2026-12-31')).toEqual({ lateDays: 0, late: false });
+    // a person's month, one job of two past its day: it says so, its sum is not all overdue
+    const two = groupDebts([{ ...job(8, person, v, 70_00, '2026-12-01T08:00:00Z'), dueDate: '2026-12-10' }, { ...job(9, person, v, 30_00, '2026-12-02T08:00:00Z'), dueDate: '2027-01-05' }])[0];
+    expect(monthTerm(two, '2026-12', '2026-12-14')).toEqual({ due: '2026-12-10', lateDays: 4, late: false });
+    const d = groupDebts([job(7, person, v, 10_00, '2026-08-02T08:00:00Z')])[0];
+    expect(monthTerm(d, '2026-08', '2026-12-31')).toEqual({ lateDays: 0, late: false });
   });
 });

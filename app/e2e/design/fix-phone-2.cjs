@@ -114,7 +114,7 @@ const parts = {
     });
     await h.take('phone-money-debtors-pdf', 'Список должников PDF', 'Нам должны', async () => {
       await p.go('#/', 450); await p.go('#/money?tab=debts', 1600);
-      await p.sel('.list-row:has([data-debtors-pdf])').click();
+      await p.sel('[data-debtors-pdf]').click();
       await p.page.locator('.pdfv-page canvas').first().waitFor({ timeout: 25000 });
       await p.wait(1600);
       return { links: [['[data-pdf-close]', 'phone-money-debts']], code: F + 'Debts.tsx, src/pdf' };

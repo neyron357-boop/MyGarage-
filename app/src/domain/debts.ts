@@ -90,6 +90,44 @@ export const dueByNow = (d: Pick<Debtor, 'customer' | 'months' | 'cars' | 'total
 export const debtorLateDays = (d: Pick<Debtor, 'customer' | 'months' | 'cars'>, today: string): number =>
   debtTerms(d).reduce((most, x) => (overdue(x.due, today) ? Math.max(most, daysBetween(x.due, today)) : most), 0);
 
+/** What a debtor's card says over its months and jobs (v1.154): what is overdue — what to pay it by — and what is not due yet. */
+export interface DebtSplit {
+  lateFils: number;
+  /** Days past the furthest term (0 — nothing overdue). */
+  lateDays: number;
+  /** What «Оплата» opens with: the months overdue (on account), else the jobs overdue — none of them, nothing is offered. */
+  pick: { months?: string[]; keys?: string[] };
+  /** What is not overdue, by its term — the nearest first, with no day agreed last. */
+  waits: { due?: string; fils: number }[];
+}
+
+/** v1.154 (the owner: «Номер 27 вариант 1»): one sum said «просрочен 46 дн.» over all a company owes, though a part of it is not due till the 15th. By `debtTerms`, as everywhere. */
+export function debtSplit(d: Pick<Debtor, 'customer' | 'months' | 'cars' | 'totalFils'>, today: string): DebtSplit {
+  const terms = debtTerms(d);
+  const late = terms.filter((x) => overdue(x.due, today));
+  const by = new Map<string, number>();
+  for (const x of terms) if (!overdue(x.due, today)) by.set(x.due, (by.get(x.due) ?? 0) + x.dueFils);
+  const free = d.totalFils - terms.reduce((a, x) => a + x.dueFils, 0);
+  const months = late.flatMap((x) => (x.month ? [x.month] : []));
+  const keys = late.flatMap((x) => (!x.month && x.orderId ? [x.orderId] : []));
+  return {
+    lateFils: late.reduce((a, x) => a + x.dueFils, 0),
+    lateDays: debtorLateDays(d, today),
+    pick: { ...(months.length ? { months } : {}), ...(keys.length ? { keys } : {}) },
+    waits: [...[...by].sort(([a], [b]) => a.localeCompare(b)).map(([due, fils]) => ({ due, fils })), ...(free > 0 ? [{ fils: free }] : [])],
+  };
+}
+
+/** A month's term, one rule for «Долги» and «По месяцам» (v1.154: red there was not red here): on account — the pay day; a person — the first day signed among its jobs. `late` — all of it is overdue (its sum is red): a person's month may be only in part. */
+export function monthTerm(d: Pick<Debtor, 'customer' | 'months'>, month: string, today: string): { due?: string; lateDays: number; late: boolean } {
+  const m = d.months.find((x) => x.month === month);
+  if (!m || m.dueFils <= 0) return { lateDays: 0, late: false };
+  const account = billingOf(d.customer) === 'month';
+  const due = account ? accountDue(month, payDayOf(d.customer)) : m.jobs.flatMap((j) => (j.dueDate ? [j.dueDate] : [])).sort()[0];
+  const late = overdue(due, today);
+  return { ...(due ? { due } : {}), lateDays: due && late ? daysBetween(due, today) : 0, late: late && (account || (!m.history.length && m.jobs.every((j) => overdue(j.dueDate, today)))) };
+}
+
 /** The debts without the jobs told to keep quiet («Не напоминать»): what the notifications count. */
 export const loudDebts = (list: readonly Debtor[]): Debtor[] =>
   groupDebts(
@@ -116,10 +154,8 @@ export interface DebtJob {
   dueFils: number;
   /** When the debt began (the invoice, else the job): the oldest is paid off first; its month — the debt's month. */
   since: string;
-  /** The day of its work — the car's day (v1.56.4: said on the job's row when it is of another month than the invoice). */
+  /** The day of its work — the car's day (v1.56.4: said on the job's row when it is another than the invoice's). */
   workedAt?: string;
-  /** When its invoice in force was issued (v1.56.5: said on the job's row, «инвойс 07/12/2026»); none — no invoice. */
-  invoicedAt?: string;
   /** The date a signed debt is due, when one was signed — and that paper. */
   dueDate?: string;
   debtId?: string;
@@ -152,7 +188,7 @@ export function jobsOwing(s: DebtSources): Omit<DebtJob, 'customer' | 'vehicle'>
     const signed = (s.debts.get(order.id) ?? []).filter((d) => d.status === 'open').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
     const active = activeInvoice(inv);
     const totalFils = active ? active.totalFils : summarize(items).approvedGross;
-    return [{ order, dueFils, totalFils, since: debtSince(order, active), workedAt: order.arrivedAt ?? order.createdAt, ...(active ? { invoicedAt: active.issuedAt } : {}), dueDate: signed?.dueDate, ...(signed?.id ? { debtId: signed.id } : {}) }];
+    return [{ order, dueFils, totalFils, since: debtSince(order, active), workedAt: order.arrivedAt ?? order.createdAt, dueDate: signed?.dueDate, ...(signed?.id ? { debtId: signed.id } : {}) }];
   });
 }
 
@@ -236,12 +272,6 @@ export interface DebtMonth {
   jobs: DebtJob[];
   history: HistoryDue[];
 }
-
-/**
- * The work was done in another month than its invoice was issued (v1.56.4, the owner: «долги по инвойсу, но чтобы в заказе
- * отображалась дата работы»): the debt stays in its invoice's month, its row says the day of the work.
- */
-export const monthMoved = (j: Pick<DebtJob, 'since' | 'workedAt'>): boolean => !!j.workedAt && dubaiDate(j.workedAt).slice(0, 7) !== dubaiDate(j.since).slice(0, 7);
 
 /** A customer's debts by month, the oldest first. */
 export function debtMonths(jobs: DebtJob[], history: HistoryDue[]): DebtMonth[] {

@@ -162,10 +162,6 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 [data-mantine-color-scheme='dark'] .paper-square[style*='cobalt'] {
   --c: var(--mantine-color-gray-6) !important;
 }
-/* The chosen money card («В кассе», «Нам должны») is ringed in the ink, not in its meaning colour: choosing is grey. */
-button.kpi-tab[data-active] {
-  box-shadow: inset 0 0 0 1.5px var(--mantine-color-cobalt-6);
-}
 /* The cash card: one flat ink, no gradient, no coloured glow, no light from the corner — a bank card held flat. Cash below
    zero keeps its warning colour, flat too. */
 .money-card,
@@ -1036,8 +1032,7 @@ html.desk .money-glance-tile[data-active] {
 /* С4 — the fils of a coloured sum keep its colour, a step smaller — faded they fell to 2.0–2.35 : 1 (a green profit, a red debt). */
 .money[data-tint] .frac,
 .money-glance-value .money .frac,
-.kpi .money .frac,
-.kpi-tab .money .frac {
+.kpi .money .frac {
   opacity: 1;
 }
 /* Д1 — a chip's count reads (30 % grey at 0.8 was 1.5 : 1 beside «В работе», «Ожидание», «Все машины»). */
@@ -1869,10 +1864,6 @@ html.desk:has(:is(.viewer, .jc-full)) {
 }
 html.desk:has(:is(.viewer, .jc-full)) body {
   padding-right: var(--desk-sb);
-}
-/* П13 — «По месяцам»: a day's heading with its capital («Воскресенье, 29 ноября»). */
-.group-title.month-day::first-letter {
-  text-transform: uppercase;
 }
 /* П15 — the key's hint on «Добавить позицию» drawn as a key (outlined), not as a grey count capsule. */
 html.desk .add-kbd {

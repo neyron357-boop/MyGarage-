@@ -9,7 +9,7 @@ import type { Customer } from './types';
  * быстрого добавления упущенных работ»): every invoice on its account — this app's jobs gone, the invoices from before
  * the app — in the month the account puts it (as the statement and «Долги» do), each with what is still owed of it; and
  * the jobs still in the workshop, in the month of their day, not counted yet (they are on the account once their car
- * leaves). The newest month first; in a month — by day. Pure: the account comes from services/account.ts.
+ * leaves). The oldest month first, as in «Долги» (v1.154); in a month — by day. Pure: the account comes from services/account.ts.
  */
 
 export interface MonthWork {
@@ -70,7 +70,7 @@ export function workMonths(lines: OwedLine[], payments: AccountPayment[], open: 
     m.open++;
   }
   for (const m of by.values()) m.works.sort((a, b) => a.date.localeCompare(b.date) || (a.number ?? '').localeCompare(b.number ?? '', undefined, { numeric: true }));
-  return [...by.values()].sort((a, b) => b.month.localeCompare(a.month));
+  return [...by.values()].sort((a, b) => a.month.localeCompare(b.month));
 }
 
 /** The day a missed job of this month is typed in on: today in this month, else its last day (not after today). */
@@ -79,4 +79,14 @@ export function dayIn(month: Month, today: string): string {
   const [y, m] = month.split('-').map(Number);
   const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
   return last < today ? last : today;
+}
+
+/**
+ * What is asked before a month is closed (v1.154: it closed at once, with cars of it still in the workshop — and no invoice of its days
+ * could be issued after): how many cars of it are still being worked on, and whether the month is still going. Neither — nothing to ask.
+ */
+export function lockAsk(m: Pick<WorkMonth, 'month' | 'works'>, today: string, carOf: (orderId: string) => string | undefined): { cars: number; going: boolean } | null {
+  const cars = new Set(m.works.flatMap((w) => (w.kind === 'open' ? [(w.orderId && carOf(w.orderId)) || w.key] : []))).size;
+  const going = m.month >= today.slice(0, 7);
+  return cars || going ? { cars, going } : null;
 }

@@ -493,7 +493,7 @@ async function launchBrowser() {
     await shot('22a-board-debts');
     // "Take payment": 250 in cash — the oldest debt first; the cash grows by all of it.
     let before = await cashNow();
-    await card.locator('.debt-actions').getByText('Оплата', { exact: true }).click();
+    await card.locator('[data-debt-pay]').click();
     await dlg.getByRole('button', { name: 'Оплата долга' }).and(page.locator('[data-active="true"]')).waitFor();
     await dlg.getByLabel('Сумма').fill('250');
     await dlg.locator('[data-debt-job]').first().filter({ hasText: '250.00' }).waitFor();
@@ -559,9 +559,9 @@ async function launchBrowser() {
     // The book names him on the line.
     await front('[data-owed-to="Karim Lender"]').first().waitFor();
     await page.goto(BASE + '#/money?tab=debts');
-    await front('.kpi').filter({ hasText: 'Мы должны' }).filter({ hasText: '1,000.00' }).waitFor();
+    await front('.debt-side').filter({ hasText: 'Мы должны' }).filter({ hasText: '1,000.00' }).waitFor();
     // v0.30: what the garage owes is its own tab.
-    await front('.kpi-tab[data-side="owe"]').click();
+    await front('.debt-side[data-side="owe"]').click();
     // v0.61: the person is a card of his own, his phone under the name.
     const karim = front('.debt-card').filter({ hasText: 'Karim Lender' });
     await karim.filter({ hasText: '+971 50 444 5566' }).filter({ hasText: '1,000.00' }).waitFor();
@@ -580,11 +580,11 @@ async function launchBrowser() {
     await shot('22d-credit-paid');
     await closeModal();
     await dlg.waitFor({ state: 'detached' });
-    await front('.kpi').filter({ hasText: 'Мы должны' }).filter({ hasText: '700.00' }).waitFor();
+    await front('.debt-side').filter({ hasText: 'Мы должны' }).filter({ hasText: '700.00' }).waitFor();
     // The customer pays the rest: both jobs closed, off the debts — back in the archive.
-    await front('.kpi-tab[data-side="owed"]').click();
+    await front('.debt-side[data-side="owed"]').click();
     await front('.debt-card').filter({ hasText: 'Rashid Debtor' }).locator('.list-row').first().click();
-    await front('.debt-card.is-open').filter({ hasText: 'Rashid Debtor' }).locator('.debt-actions').getByText('Оплата', { exact: true }).click();
+    await front('.debt-card.is-open').filter({ hasText: 'Rashid Debtor' }).locator('[data-debt-pay]').click();
     await dlg.getByLabel('Сумма').fill('750');
     await dlg.getByRole('button', { name: /^Записать приход/ }).click();
     await dlg.waitFor({ state: 'hidden' });
@@ -3152,20 +3152,23 @@ async function launchBrowser() {
     };
     await swipeTo(330, 70, -260, /#\/money/);
     if (await page.locator('.tab-bar button[data-href="/search"]').count()) throw new Error('v0.81: «Поиск» is still in the tab bar');
-    // Money → Debts: the two sums are tabs; the list under them turns by a swipe (and stays in Debts).
+    // Money → Debts: the two sums are one switch; over the debtors a finger moves their rows (v1.154), so the other side is a tap away.
     await page.goto(BASE + '#/money?tab=debts');
-    await front('.kpi-tab[data-side="owed"][data-active]').waitFor();
+    await front('.debt-side[data-side="owed"][data-active]').waitFor();
     await page.waitForTimeout(400);
-    await fingerSwipe(330, 600, -260);
-    await front('.kpi-tab[data-side="owe"][data-active]').waitFor();
-    if (!/tab=debts/.test(page.url())) throw new Error('the swipe left Debts: ' + page.url());
-    await front('.kpi-tab[data-side="owed"]').click();
+    const at = await front('.debt-card .list-row').first().boundingBox();
+    await fingerSwipe(330, Math.round(at.y + at.height / 2), -260);
+    await page.waitForTimeout(400);
+    if (!(await front('.debt-side[data-side="owed"][data-active]').count()) || !/tab=debts/.test(page.url())) throw new Error('a swipe over a debtor turned the page: ' + page.url());
+    await front('.debt-side[data-side="owe"]').click();
+    await front('.debt-side[data-side="owe"][data-active]').waitFor();
+    await front('.debt-side[data-side="owed"]').click();
     // A customer is folded: a tap unfolds the jobs and the papers.
     const debtor = front('.debt-card').first();
     await debtor.waitFor();
     if ((await debtor.locator('.fold').first().evaluate((el) => el.getBoundingClientRect().height)) > 1) throw new Error('a customer is not folded');
     await debtor.locator('.list-row').first().click();
-    await front('.debt-card.is-open .debt-actions').waitFor();
+    await front('.debt-card.is-open [data-debt-acts]').waitFor();
     await shot('42c-debtor-open');
     // One sheet for all of it, and every invoice in a zip.
     const papers = await page.evaluate(async () => {
@@ -3620,7 +3623,7 @@ async function launchBrowser() {
     await page.waitForFunction(owes, '336', { timeout: 30000 });
     const card = page.locator('.debt-card').filter({ hasText: 'ACME TEST CONTRACTING LLC' });
     await card.getByText('ACME TEST CONTRACTING LLC').click();
-    await card.getByText('Май 2026').waitFor();
+    await card.locator('[data-debt-month="2026-05"]').filter({ hasText: 'Май' }).waitFor();
     await shot('49a-debts-history');
     // A debt payment of 231: the oldest invoice is paid; 105 is left.
     await page.evaluate(async (customerId) => {
@@ -3633,23 +3636,25 @@ async function launchBrowser() {
       return (await loadHistoryDebts(customerId))[0].dues.map((d) => [d.number, d.dueFils]);
     }, id);
     if (JSON.stringify(left) !== JSON.stringify([['302', 10500]])) throw new Error(`left: ${JSON.stringify(left)}`);
-    // v0.69: a month's row opens its works by day («По месяцам»): its two invoices from before the app; closed, nothing is
-    // added to it and it says so; opened again (confirmed). v0.62: paid from there — the payment opens with it picked and
+    // v0.69: a month's row opens its works by day («По месяцам»): its two invoices from before the app; closed (under «⋯» since
+    // v1.154, with «Отменить»), nothing is added to it and it says so; opened again (confirmed). v0.62: paid from there — the payment opens with it picked and
     // what it owes; paid — the card is gone, and May is a month paid among the customer's months.
     await card.locator('[data-debt-month="2026-05"]').click();
     const may = front('[data-month-panel="2026-05"]');
     await may.waitFor();
     if ((await may.locator('.list-row').count()) !== 2) throw new Error('May’s works: ' + (await may.locator('.list-row').count()));
-    await may.locator('[data-month-lock="close"]').click();
+    await may.locator('[data-debt-more]').click();
+    await page.locator('[data-month-lock="close"]').click();
     await may.locator('[data-month-locked]').waitFor();
-    if (!(await may.locator('[data-month-add]').isDisabled())) throw new Error('a job can be added to a closed month');
+    if (!(await front('[data-months-add]').isDisabled())) throw new Error('a job can be added to a closed month');
     const locked = await page.evaluate(async (customerId) => (await (await import('/src/db/db.ts')).db.customers.get(customerId)).lockedMonths, id);
     if (JSON.stringify(locked) !== '["2026-05"]') throw new Error('locked months: ' + JSON.stringify(locked));
     await shot('49a2-month-closed');
-    await may.locator('[data-month-lock="open"]').click();
+    await may.locator('[data-debt-more]').click();
+    await page.locator('[data-month-lock="open"]').click();
     await page.getByRole('dialog').getByRole('button', { name: 'Открыть месяц' }).click();
     await may.locator('[data-month-locked]').waitFor({ state: 'detached' });
-    await may.locator('[data-month-pay]').click();
+    await may.locator('[data-debt-pay]').click();
     const dlg = page.getByRole('dialog');
     await dlg.locator('.choice-card[data-active="true"] [data-debt-month="2026-05"]').waitFor();
     // v0.63: its invoice left (№302) is under it, picked with the month.

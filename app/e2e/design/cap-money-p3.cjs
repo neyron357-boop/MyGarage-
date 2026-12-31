@@ -1,5 +1,5 @@
 /* Salaries; debts both ways; payments, months, the statement. */
-const { start, tag, TABS, HEAD, TOP, F } = require('./cap-money.cjs');
+const { start, TABS, HEAD, TOP, F } = require('./cap-money.cjs');
 /** A PDF in the app's view: its pages drawn. */
 const pdf = async (p) => { await p.page.locator('.pdfv-page canvas').first().waitFor({ timeout: 25000 }); await p.wait(1600); };
 module.exports = {
@@ -92,23 +92,22 @@ module.exports = {
   async debts(b) {
     const { p, h } = await start(b);
     const code = F + 'Debts.tsx';
-    const SIDES = [['.kpi-tab[data-side="owed"]', 'phone-money-debts'], ['.kpi-tab[data-side="owe"]', 'phone-money-owe']];
+    const SIDES = [['.debt-side[data-side="owed"]', 'phone-money-debts'], ['.debt-side[data-side="owe"]', 'phone-money-owe']];
     const again = async (hash) => { await p.close(); await p.go('#/', 450); await p.go(hash, 1200); };
     let G = 'Нам должны';
-    const ACT = [['[data-debt-remind]', 'phone-money-remind'], ['[data-debtor-months]', 'phone-money-months'], ['[data-debt-month]', 'phone-money-month'], ['[data-debtor-payments]', 'phone-money-payments-who'], ['[data-debtor-statement]', 'phone-money-statement'], ['[data-mg="pay"]', 'phone-money-in-debt'], ['[data-mg="card"]', 'phone-customer']];
-    const LINE = [['.list-row:has([data-debt-payments])', 'phone-money-payments'], ['.list-row:has([data-debtors-pdf])', 'phone-money-debtors-pdf']];
+    const ACT = [['[data-debt-month]', 'phone-money-month'], ['[data-debtor-statement]', 'phone-money-statement'], ['[data-debt-pay]', 'phone-money-in-debt'], ['[data-debt-more]', 'phone-money-remind']];
+    const LINE = [['[data-debt-payments]', 'phone-money-payments'], ['[data-debtors-pdf]', 'phone-money-debtors-pdf']];
     await p.go('#/money?tab=debts', 1600);
     await h.take('phone-money-debts', 'Долги · Нам должны', G, async () => ({ fit: true, links: [...TABS, ...HEAD, ...SIDES, ...LINE, ['.debt-card', 'phone-money-debtor']], code }));
     const card = (name) => p.page.locator(`${TOP} .debt-card`).filter({ hasText: name }).first();
     await h.take('phone-money-debtor', 'Долг компании по месяцам', G, async () => {
       await card('Blue Palm').locator('.list-row').first().click();
       await p.wait(900);
-      await tag(p, { 'Оплата': 'pay', 'Клиент': 'card' });
       return { fit: true, links: [...TABS, ...HEAD, ...SIDES, ...LINE, ...ACT], code };
     });
     await again('#/money?tab=debts');
     await h.take('phone-money-debtors-pdf', 'Список должников PDF', G, async () => {
-      await p.sel('.list-row:has([data-debtors-pdf])').click();
+      await p.sel('[data-debtors-pdf]').click();
       await pdf(p);
       return { links: [['[data-pdf-close]', 'phone-money-debts']], code: `${code}, src/pdf` };
     });
@@ -116,7 +115,7 @@ module.exports = {
     await p.wait(500);
     G = 'Мы должны';
     await again('#/money?tab=debts&side=owe');
-    await h.take('phone-money-owe', 'Долги · Мы должны', G, async () => ({ fit: true, links: [...TABS, ...HEAD, ...SIDES, ['.list-row:has([data-debt-payments])', 'phone-money-payments-owe'], ['.debt-card', 'phone-money-creditor']], code }));
+    await h.take('phone-money-owe', 'Долги · Мы должны', G, async () => ({ fit: true, links: [...TABS, ...HEAD, ...SIDES, ['[data-debt-payments]', 'phone-money-payments-owe'], ['.debt-card', 'phone-money-creditor']], code }));
     const OWE = [['[data-pay-supplier]', 'phone-money-pay-supplier'], ['[data-creditor-payments]', 'phone-money-payments-owe'], ['[data-owe-paper]', 'phone-money-owe-paper'], ['[data-lender-contact]', 'phone-money-lender'], ['.debt-card .list-row:nth-child(n+1)', 'phone-money-credit-pay']];
     await h.take('phone-money-creditor', 'Что мы должны магазину', G, async () => {
       await card('Al Quoz Auto Parts').locator('.list-row').first().click();
@@ -166,7 +165,8 @@ module.exports = {
     await h.take('phone-money-remind', 'Напомнить о долге', 'Нам должны', async () => {
       await card('Рашид').locator('.list-row').first().click();
       await p.wait(700);
-      await card('Рашид').locator('[data-debt-remind]').click();
+      await card('Рашид').locator('[data-debt-more]').click();
+      await p.page.locator('[data-debt-remind]').click();
       await p.sheet().waitFor();
       await p.wait(1500);
       return { h: 900, code: 'src/features/job/SendSheet.tsx' };
@@ -187,7 +187,7 @@ module.exports = {
     await again('#/money/payments?side=owe');
     await h.take('phone-money-payments-owe', 'Платежи магазинам', G, async () => ({ fit: true, max: 1700, links: [['.list-row', 'phone-money-op-lender']], code: pays }));
     const code = F + 'CustomerMonths.tsx';
-    const M = [['[data-month-lock]', 'phone-money-month-locked'], ['[data-month-pay]', 'phone-money-in-debt'], ['[data-month-statement]', 'phone-money-statement'], ['[data-month-add]', 'phone-new-order'], ['[data-months-add]', 'phone-new-order'], ['.month-card .list-row', 'phone-money-month']];
+    const M = [['[data-debt-more]', 'phone-money-month-locked'], ['[data-debt-pay]', 'phone-money-in-debt'], ['[data-debtor-statement]', 'phone-money-statement'], ['[data-months-add]', 'phone-new-order'], ['.month-chip', 'phone-money-month']];
     await again(`#/money/months?who=${ids.palm}`);
     await h.take('phone-money-months', 'Месяцы клиента', G, async () => ({ fit: true, links: M, code }));
     await again(`#/money/months?who=${ids.palm}&month=2026-12`);
@@ -202,7 +202,8 @@ module.exports = {
     });
     await p.close();
     await h.take('phone-money-month-unlock', 'Открыть месяц?', G, async () => {
-      await p.sel('[data-month-lock]').click();
+      await p.sel('[data-debt-more]').click();
+      await p.page.locator('[data-month-lock]').click();
       await p.sheet().waitFor();
       await p.wait(600);
       return { code: `${code}, src/ui/components.tsx` };

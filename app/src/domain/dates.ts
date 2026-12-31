@@ -236,6 +236,18 @@ export function monthLong(month: string, lang: Lang): string {
   return `${name.charAt(0).toUpperCase()}${name.slice(1)} ${month.slice(0, 4)}`;
 }
 
+/** «Ноябрь», «Ноябрь 2025» of another year (v1.154): a month as a row's name. */
+export function monthName(month: string, lang: Lang, now: string = nowIso()): string {
+  const name = monthWord(month, lang, now);
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/** «Ноя», «Nov», «Ноя 25» of another year (v1.154): a month on a chip. */
+export function monthShort(month: string, lang: Lang, now: string = nowIso()): string {
+  const name = monthLong(month, lang).slice(0, 3);
+  return month.slice(0, 4) === dubaiDate(now).slice(0, 4) ? name : `${name} ${month.slice(2, 4)}`;
+}
+
 /** «декабря 2026» after «с» / «since» (Ф2, the design audit of 02/12: «Учёт с декабрь 2026»): the month in the genitive. */
 export function monthSince(month: string, lang: Lang): string {
   if (lang !== 'ru') return monthLong(month, lang);

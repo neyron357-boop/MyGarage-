@@ -1,13 +1,13 @@
-import { Box, Button, Group, Modal, Stack, Text } from '@mantine/core';
-import { IconBrandWhatsapp, IconCalendarCheck, IconCalendarDollar, IconCalendarMonth, IconCash, IconChevronDown, IconClockDollar, IconFileInvoice, IconFileTypePdf, IconFileZip, IconLock, IconReceipt, IconTicket, IconTrash, IconUser, IconUserDollar } from '@tabler/icons-react';
+import { Box, Button, Group, Menu, Modal, Stack, Text } from '@mantine/core';
+import { IconBrandWhatsapp, IconCalendarDollar, IconCalendarMonth, IconCash, IconChevronDown, IconClockDollar, IconFileTypePdf, IconFileZip, IconLock, IconMessageCircle, IconPhone, IconReceipt, IconTicket, IconTrash, IconUser, IconUserDollar } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import type { TFunction } from 'i18next';
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
-import { daysBetween, dubaiDate, formatDate, monthLong } from '../../domain/dates';
-import { accountDue, billingOf, byMonths, creditMonths, creditSince, debtorLateDays, monthMoved, overdue, payDayOf, shopBeside, spread, type Creditor, type DebtJob, type DebtMonth, type Debtor } from '../../domain/debts';
+import { daysBetween, dubaiDate, formatDate, monthLong, monthName, monthWord } from '../../domain/dates';
+import { billingOf, byMonths, creditMonths, creditSince, debtorLateDays, debtSplit, monthTerm, overdue, shopBeside, spread, type Creditor, type Debtor, type DebtSplit } from '../../domain/debts';
 import { creditEntry } from '../../domain/ledger';
 import { pickOf } from '../../domain/lenders';
 import type { VoucherHolder } from '../../domain/voucher';
@@ -15,7 +15,6 @@ import { keepTogether, NBSP } from '../../domain/nbsp';
 import { expenseNoteLine } from '../../domain/paperLines';
 import { formatAed } from '../../domain/money';
 import { formatPhone } from '../../domain/phone';
-import { formatPlate } from '../../domain/plates';
 import type { Customer, ExpenseCategory, PayMethod } from '../../domain/types';
 import { companyDebtOf, loadCreditors, loadCustomerMonths, loadDebtors, payCredit, type CompanyDebt } from '../../services/debts';
 import { loadVouchers, payOver, takeFromVoucher, undoPayments } from '../../services/vouchers';
@@ -26,7 +25,7 @@ import { removeEntry, restoreEntry } from '../../services/entries';
 import { remindDebtors } from '../../services/debtRemind';
 import { waReady } from '../../services/whatsapp';
 import { useWaSel } from '../../ui/waSel';
-import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PersonAvatar, PlateLine, undoToast } from '../../ui/components';
+import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PersonAvatar, undoToast } from '../../ui/components';
 import { DayPill } from '../../ui/DateFields';
 import { FirstRows } from '../../ui/firstRows';
 import { Fold } from '../../ui/Fold';
@@ -37,7 +36,8 @@ import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { shareOrDownload } from '../../ui/share';
 import { useTabSwipe } from '../../ui/tabSwipe';
-import { SimpleGrid } from '../../ui/SimpleGrid';
+import type { SwipeSpec } from '../../ui/swipe';
+import { DebtActions, Dots, TermWords, termText, WorkedOn, WorkLine } from './DebtParts';
 import { EntryDetails } from './LedgerTab';
 import { EntrySheet, PursePicker, wayLabel, type EntryPreset } from './MoneyEntry';
 import { ExpenseSeller } from './ExpenseSeller';
@@ -60,56 +60,6 @@ const tint = (color: string) => ({ background: `var(--mantine-color-${color}-6)`
 export const customerName = (c: Pick<Customer, 'type' | 'companyName' | 'name'>) => (c.type === 'company' && c.companyName ? c.companyName : c.name);
 
 /**
- * A job a customer still owes on, in its card: the car, its number and day, the signed date; a tap opens the job.
- */
-function DebtJobRow({ j, indent, account }: { j: DebtJob; indent?: boolean; /** On account (v1.53): its month says the term, not the day signed on its paper. */ account?: boolean }) {
-  const { t } = useTranslation();
-  const lang = useLang();
-  const navigate = useNavigate();
-  const late = overdue(j.dueDate, dubaiDate());
-  // v1.56.5: the work's day, when another than its invoice's.
-  const worked = !!j.workedAt && dubaiDate(j.workedAt) !== dubaiDate(j.since);
-  return (
-    <ListRow
-      chevron
-      data-route={`/orders/${j.order.id}`} onClick={() => navigate(`/orders/${j.order.id}`)}
-      left={indent ? <span className="row-indent" aria-hidden /> : undefined}
-      title={[j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || formatPlate(j.vehicle.plate, lang)}
-      subtitle={
-        <Stack gap={2} align="flex-start">
-          {/* v1.56.5 (the owner: «так же как и день работы, день инвойса должен быть виден»): with an invoice — its day in words;
-              without — the day as before (under its month, v0.62, the day is enough). */}
-          <PlateLine plate={j.vehicle.plate}>{j.invoicedAt ? `№${j.order.number}` : `№${j.order.number} · ${indent ? formatDate(j.since).slice(0, 5) : formatDate(j.since)}`}</PlateLine>
-          {(j.invoicedAt || worked) && (
-            <>
-              {j.invoicedAt && (
-                <Text span inherit data-debt-invoiced>
-                  {t('debt.invoicedOn', { date: formatDate(j.invoicedAt) })}
-                </Text>
-              )}
-              {/* v1.56.4 (the owner: «долги по инвойсу, но чтобы в заказе отображалась дата работы»): the work in another month than
-                  its invoice — its day said; the debt stays in the invoice's month. */}
-              {worked && j.workedAt && (
-                <Text span inherit c={monthMoved(j) ? 'orange.7' : undefined} data-debt-worked>
-                  {t('debt.workOn', { date: formatDate(j.workedAt) })}
-                </Text>
-              )}
-            </>
-          )}
-          {j.dueDate && !account && (
-            <Text span inherit c={late ? 'red' : undefined}>
-              {t('debt.until', { date: formatDate(j.dueDate) })}
-              {late ? ` · ${t('debt.overdue')}` : ''}
-            </Text>
-          )}
-        </Stack>
-      }
-      right={<Money fils={j.dueFils} size="sm" roll />}
-    />
-  );
-}
-
-/**
  * Under a name: the facts, then the phone. A phone (v1.123): the number a line of its own on both tabs — it opened the second line with a
  * «·» on one of them and closed the first with one on the other. (<br />, not two blocks: the two-line cut is of one flow.)
  * «·» goes with the part after it (Ф6: the cut line ended «1 заказ ·…»).
@@ -127,240 +77,262 @@ function factsAndPhone(facts: string[], phone: string | undefined, small: boolea
   );
 }
 
+/** How a customer is reached: a call is said by its number, a reminder needs the garage's WhatsApp connected. */
+function useReach(c: Customer) {
+  const { run, busy } = useAction();
+  const waOn = useWaSel(waReady);
+  const phone = c.phone || c.whatsapp;
+  return {
+    busy,
+    phone,
+    call: phone ? () => void (window.location.href = `tel:${phone}`) : undefined,
+    // v0.99 (audit Ф35): the reminder in the customer's language with the statement — to «Проверить и отправить», where
+    // it is seen and sent by a tap (nothing goes by itself, v0.84.4).
+    remind:
+      waOn && (c.whatsapp || c.phone)
+        ? () =>
+            void run(async () => {
+              await remindDebtors([c.id]);
+              haptic('light');
+            })
+        : undefined,
+  };
+}
+
+/** What «Оплата» opens with (v1.154): what is overdue, its months (a person — its jobs) picked; nothing overdue — the customer only. */
+const payPreset = (d: Debtor, s: DebtSplit): EntryPreset => ({ debt: { customerId: d.customer.id, ...s.pick }, ...(s.lateFils ? { amountFils: s.lateFils } : {}) });
+
 /**
- * One customer and what they owe (v0.30: folded — the name and the total; a tap unfolds it): each car with what each of
- * its jobs still owes, and the papers — take a payment, one sheet for all of it (a statement), every invoice in a .zip,
- * the customer's card.
- *
- * v0.62 (the user: «оплаты долгов компаний и клиентов по месяцам, выбор месяца и оплата — за некоторые месяцы инвойсы
- * оплачены»): what it owes by month, the oldest first — a month's row (what is left of it, «из» what its invoices came
- * to) opens the payment with that month picked and its sum; its jobs under it. The months paid (every invoice of them)
- * are folded under the ones owed. One month of this app's jobs only — the jobs as they were, by car (`byMonths`).
+ * One customer and what they owe. v1.154 (the owner, 31/12: «Номер 26 вариант 4» — «Смахнуть строку»): a row of one list — the name, its
+ * term, the sum; to the right «Оплата», to the left «Позвонить · Напомнить»; a tap unfolds it as before (v0.30).
+ * Unfolded («Номер 27 вариант 1» — «Месяцы и одна кнопка»): what is overdue and what is not yet, «Оплата» with the overdue sum in it,
+ * «Выписка», the rest under «⋯»; then only its months, the oldest first (v0.62), each with a bar of what is paid of it — its jobs are
+ * inside the month («По месяцам»); a customer with no months (`byMonths`) — its jobs, short.
  */
-const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (customerId: string, month?: DebtMonth) => void }) {
+const DebtorCard = memo(function DebtorCard({ d, onPay }: { d: Debtor; onPay: (p: EntryPreset) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
   const { run, busy } = useAction();
   const [open, setOpen] = useState(false);
-  const [past, setPast] = useState(false);
   const small = usePhone();
   const today = dubaiDate();
   const name = customerName(d.customer) || t('customer.noName');
   const jobs = d.cars.reduce((n, c) => n + c.jobs.length, 0);
   const before = d.history.reduce((n, m) => n + m.dues.length, 0);
-  // How long past its term (v0.99, audit Ф37): said, not only a red dot. v1.53: a customer on account — its months' terms.
-  const lateDays = lateBy(d, today);
-  const late = lateDays > 0;
-  const account = billingOf(d.customer) === 'month';
-  // On account (v1.53) — always by month, each with its term («до 15/12», red once past).
-  const monthly = account || byMonths(d.months);
-  const termOf = (month: string) => (account ? accountDue(month, payDayOf(d.customer)) : undefined);
+  const split = debtSplit(d, today);
+  const monthly = billingOf(d.customer) === 'month' || byMonths(d.months);
   // Every month of its papers, read only once the card is opened (a card folded reads nothing more).
   const papers = useScreenLiveQuery(() => (open ? loadCustomerMonths(d.customer.id) : undefined), [open, d.customer.id]);
   const came = new Map((papers ?? []).map((m) => [m.month, m.totalFils]));
   const owing = new Set(d.months.map((m) => m.month));
-  const paid = (papers ?? []).filter((m) => m.dueFils <= 0 && !owing.has(m.month)).reverse();
+  const paid = (papers ?? []).filter((m) => m.dueFils <= 0 && !owing.has(m.month));
   // The statement (v1.36): its sheet — the invoices picked, the charges beside them, the invoices after it in one file.
   const [stating, setStating] = useState(false);
   const archive = () => run(async () => shareOrDownload(await debtInvoicesZip(d.customer.id)));
-  // v0.99 (audit Ф35): the reminder in the customer's language with the statement — to «Проверить и отправить», where
-  // it is seen and sent by a tap (nothing goes by itself, v0.84.4).
-  const waOn = useWaSel(waReady);
-  const to = d.customer.whatsapp || d.customer.phone;
-  const remind = () =>
-    run(async () => {
-      await remindDebtors([d.customer.id]);
-      haptic('light');
-    });
+  const reach = useReach(d.customer);
+  const pay = () => onPay(payPreset(d, split));
+  const monthsOf = (month?: string) => `/money/months?who=${d.customer.id}${month ? `&month=${month}` : ''}`;
+  const facts = [d.cars.length ? t('debt.cars', { count: d.cars.length }) : '', jobs ? t('debt.jobs', { count: jobs }) : '', before ? t('history.count', { count: before }) : ''];
+  const term = <TermWords due={split.waits[0]?.due} lateDays={split.lateDays} />;
+  const trailing: SwipeSpec[] = [
+    // (nothing is dialled by a long swipe; a PC has its number in the row)
+    ...(reach.call && small ? [{ label: t('customer.call'), icon: IconPhone, color: 'gray', ground: 'var(--swipe-ink)', full: false, onCommit: reach.call }] : []),
+    ...(reach.remind ? [{ label: t('debt.remind'), icon: IconMessageCircle, color: 'green', onCommit: reach.remind }] : []),
+  ];
+  const paidWords = paid.map((m) => monthWord(m.month, lang)).reverse();
   return (
-    <List className={open ? "debt-card is-open" : "debt-card"}>
+    <List className={open ? 'debt-card is-open' : 'debt-card'}>
       <ListRow
         onClick={() => setOpen((o) => !o)}
+        // (opened on a PC — its buttons are right under it)
+        leading={small || !open ? { label: t('debt.takeShort'), icon: IconCash, color: 'green', onCommit: pay } : undefined}
+        trailing={trailing.length && (small || !open) ? trailing : undefined}
         left={<PersonAvatar name={name} company={d.customer.type === 'company'} />}
         title={
-          <Text span inherit fw={600} lineClamp={2}>
+          <Text span inherit fw={600} lineClamp={open ? 2 : 1}>
             {name}
           </Text>
         }
-        // v1.39 (design audit 02/12, С6/С7): how late first — at the end the cut took it («… · просрочен 1 д»); the parts joined
-        // by no-break spaces inside («1 машина», «90 000 км» do not break across lines).
-        subtitle={factsAndPhone(
-          [
-            lateDays > 0 ? t('debt.lateDays', { n: lateDays }) : '',
-            d.cars.length ? t('debt.cars', { count: d.cars.length }) : '',
-            jobs ? t('debt.jobs', { count: jobs }) : '',
-            before ? t('history.count', { count: before }) : '',
-          ],
-          d.customer.phone,
-          small,
-        )}
+        subtitle={
+          <span className="debt-under">
+            {/* (a computer has the room: how many cars and jobs, the number beside the term) */}
+            <Dots parts={open ? facts : small ? [term] : [term, ...facts, reach.phone ? formatPhone(reach.phone) : '']} />
+          </span>
+        }
         right={
-          <Group gap={6} wrap="nowrap" aria-expanded={open}>
-            <Money fils={d.totalFils} c="red" fw={700} roll />
-            {late && <span className="debt-late-dot" title={t('debt.overdue')} />}
-            <IconChevronDown size={18} className="debt-fold" color="var(--app-label-3)" aria-hidden />
-          </Group>
+          <span className="debt-right" aria-expanded={open}>
+            {!open && <Money fils={d.totalFils} fw={600} bare roll />}
+            {(open || !small) && <IconChevronDown size={18} className="debt-fold" color="var(--app-label-3)" aria-hidden />}
+          </span>
         }
       />
       {/* (made when it is first opened, its long lists in two steps — v1.108) */}
       <Fold open={open} lazy>
-      <FirstRows
-        rows={monthly
-        ? d.months.flatMap((m) => {
-            const of = came.get(m.month) ?? 0;
-            const term = termOf(m.month);
-            const behind = overdue(term, today);
-            return [
-                // A month: what is left of it; a tap — its works by day (v0.69, «нажал — открылись все работы по
-                // датам»), where it is paid, closed, and a job forgotten added. Its invoices from before the app are in it.
-                <ListRow
-                  key={m.month}
-                  chevron
-                  data-route={`/money/months?who=${d.customer.id}&month=${m.month}`} onClick={() => navigate(`/money/months?who=${d.customer.id}&month=${m.month}`)}
-                  left={
-                    <span className="row-icon" style={tint(d.customer.lockedMonths?.includes(m.month) ? 'gray' : 'green')} aria-hidden>
-                      {d.customer.lockedMonths?.includes(m.month) ? <IconLock size={19} stroke={2} /> : <IconCalendarDollar size={19} stroke={2} />}
-                    </span>
-                  }
-                  title={
-                    <Text span inherit fw={600} data-debt-month={m.month}>
-                      {monthLong(m.month, lang)}
-                    </Text>
-                  }
-                  subtitle={
-                    <>
-                      {term && (
-                        <Text span inherit c={behind ? 'red' : undefined} data-debt-term={behind ? 'late' : 'due'}>
-                          {behind ? t('debt.lateDays', { n: daysBetween(term, today) }) : t('debt.until', { date: formatDate(term).slice(0, 5) })}
-                          {' · '}
-                        </Text>
-                      )}
-                      {[m.jobs.length ? t('debt.jobs', { count: m.jobs.length }) : '', m.history.length ? t('history.count', { count: m.history.length }) : '', of > m.dueFils ? t('debt.ofTotal', { sum: formatAed(of) }) : ''].filter(Boolean).join(' · ')}
-                    </>
-                  }
-                  right={<Money fils={m.dueFils} size="sm" c="red" fw={600} roll />}
-                />,
-                ...m.jobs.map((j) => <DebtJobRow key={j.order.id} j={j} indent account={account} />),
-            ];
-          })
-        : d.cars.flatMap((car) => car.jobs.map((j) => <DebtJobRow key={j.order.id} j={j} />))}
-      />
-      {/* The months paid (v0.62, «за некоторые месяцы инвойсы оплачены»): folded under the debts, the latest first. */}
-      {paid.length > 0 && (
-        <ListRow
-          onClick={() => setPast((p) => !p)}
-          title={
-            <Text span inherit c="dimmed" fw={500} data-months-paid={paid.length}>
-              {t('debt.monthsPaid', { count: paid.length })}
-            </Text>
-          }
-          right={<IconChevronDown size={18} color="var(--app-label-3)" style={{ transform: past ? 'rotate(180deg)' : undefined, transition: 'transform var(--dur-2) var(--ease-out)' }} aria-hidden />}
-        />
-      )}
-      {/* (The card's fold pins no height — ui/Fold.tsx: the months unfolded here push its tiles down, nothing is cut.) */}
-      {past && (
-        <div className="rise-enter">
-          {paid.map((m) => (
-            <ListRow
-              key={m.month}
-              chevron
-              data-route={`/money/months?who=${d.customer.id}&month=${m.month}`} onClick={() => navigate(`/money/months?who=${d.customer.id}&month=${m.month}`)}
-              left={
-                <span className="row-icon" style={tint('teal')} aria-hidden>
-                  <IconCalendarCheck size={19} stroke={2} />
+        <div className="debt-sum">
+          <span className="debt-sum-word">{t(split.lateFils ? 'debt.overdueSum' : 'debt.owes')}</span>
+          <span className="debt-big" data-debt-late={split.lateFils}>
+            <Money fils={split.lateFils || d.totalFils} c={split.lateFils ? 'red' : undefined} fw={700} bare roll />
+          </span>
+          {split.lateFils > 0
+            ? split.waits.map((w, i) => (
+                <span key={w.due ?? ''} className="debt-sum-word" data-debt-wait={w.fils}>
+                  {i === 0 && `${t('debt.more')} `}
+                  <Money fils={w.fils} c="var(--mantine-color-text)" bare /> — {termText(t, w.due, 0)}
                 </span>
-              }
-              title={
-                <Text span inherit c="dimmed" data-month-paid={m.month}>
-                  {monthLong(m.month, lang)}
-                </Text>
-              }
-              subtitle={t('history.count', { count: m.count })}
-              right={<Money fils={m.totalFils} size="sm" c="dimmed" />}
-            />
-          ))}
+              ))
+            : split.waits.map((w) => (
+                <span key={w.due ?? ''} className="debt-sum-word" data-debt-wait={w.fils}>
+                  {split.waits.length > 1 && (
+                    <>
+                      <Money fils={w.fils} c="var(--mantine-color-text)" bare /> —{' '}
+                    </>
+                  )}
+                  {termText(t, w.due, 0)}
+                </span>
+              ))}
+          <DebtActions
+            onPay={pay}
+            onStatement={() => setStating(true)}
+            busy={busy || reach.busy}
+            menu={
+              <>
+                {reach.remind && (
+                  <Menu.Item leftSection={<IconBrandWhatsapp size={20} stroke={1.9} />} onClick={reach.remind} data-debt-remind>
+                    {t('debt.remind')}
+                  </Menu.Item>
+                )}
+                {reach.phone && (
+                  <Menu.Item leftSection={<IconPhone size={20} stroke={1.9} />} component="a" href={`tel:${reach.phone}`} data-debt-call>
+                    {formatPhone(reach.phone)}
+                  </Menu.Item>
+                )}
+                {/* The invoices of this app's jobs (those from before it are in the customer's monthly reports). */}
+                {jobs > 0 && (
+                  <Menu.Item leftSection={<IconFileZip size={20} stroke={1.9} />} onClick={() => void archive()} data-debt-zip>
+                    {t('debt.zip')}
+                  </Menu.Item>
+                )}
+                {/* Its payments (v0.62.2): what it paid, when, for which months, what was left after each. */}
+                <Menu.Item leftSection={<IconReceipt size={20} stroke={1.9} />} data-route={`/money/payments?side=owed&who=${d.customer.id}`} onClick={() => navigate(`/money/payments?side=owed&who=${d.customer.id}`)} data-debtor-payments>
+                  {t('debtPays.tile')}
+                </Menu.Item>
+                {/* (its months are rows below — the row of the menu is for one who has no months here) */}
+                {!monthly && (
+                  <Menu.Item leftSection={<IconCalendarMonth size={20} stroke={1.9} />} data-route={monthsOf()} onClick={() => navigate(monthsOf())} data-debtor-months>
+                    {t('months.tile')}
+                  </Menu.Item>
+                )}
+                <Menu.Item leftSection={<IconUser size={20} stroke={1.9} />} data-route={`/customers/${d.customer.id}`} onClick={() => navigate(`/customers/${d.customer.id}`)} data-debt-customer>
+                  {t('debt.customerCard')}
+                </Menu.Item>
+              </>
+            }
+          />
         </div>
-      )}
-      <div className="debt-actions" data-n={jobs > 0 ? 6 : 5}>
-        <button type="button" className="action-tile" onClick={() => onPay(d.customer.id)}>
-          <span className="tile-icon" style={{ '--c': 'var(--mantine-color-green-6)' } as React.CSSProperties}>
-            <IconCash size={21} stroke={1.9} aria-hidden />
-          </span>
-          <span>{t('debt.takeShort')}</span>
-        </button>
-        {waOn && to && (
-          <button type="button" className="action-tile" disabled={busy} onClick={() => void remind()} data-debt-remind>
-            <span className="tile-icon" style={{ '--c': 'var(--mantine-color-green-6)' } as React.CSSProperties}>
-              <IconBrandWhatsapp size={21} stroke={1.9} aria-hidden />
-            </span>
-            <span>{t('debt.remind')}</span>
-          </button>
+        <FirstRows
+          rows={
+            monthly
+              ? d.months.map((m) => {
+                  const of = came.get(m.month) ?? 0;
+                  const own = monthTerm(d, m.month, today);
+                  return (
+                    // A month: what is left of it; a tap — its works («По месяцам», v0.69), where it is paid and closed.
+                    <ListRow
+                      key={m.month}
+                      chevron
+                      data-route={monthsOf(m.month)}
+                      onClick={() => navigate(monthsOf(m.month))}
+                      title={
+                        <Text span inherit fw={600} data-debt-month={m.month}>
+                          {monthName(m.month, lang)}
+                          {d.customer.lockedMonths?.includes(m.month) && <IconLock size={15} stroke={2.2} className="month-lock" role="img" aria-label={t('months.closed')} />}
+                        </Text>
+                      }
+                      subtitle={
+                        <>
+                          <Dots
+                            parts={[
+                              own.due ? <TermWords due={own.due} lateDays={own.lateDays} /> : '',
+                              m.jobs.length ? t('debt.jobs', { count: m.jobs.length }) : '',
+                              m.history.length ? t('history.count', { count: m.history.length }) : '',
+                            ]}
+                          />
+                          {of > m.dueFils && (
+                            <span className="debt-bar" role="img" aria-label={t('debt.paidOf', { paid: formatAed(of - m.dueFils), of: formatAed(of) })} data-debt-paid={of - m.dueFils}>
+                              <span style={{ flexGrow: of - m.dueFils }} />
+                              <span style={{ flexGrow: m.dueFils }} />
+                            </span>
+                          )}
+                        </>
+                      }
+                      right={<Money fils={m.dueFils} c={own.late ? 'red' : undefined} fw={600} bare roll />}
+                    />
+                  );
+                })
+              : d.cars
+                  .flatMap((car) => car.jobs)
+                  .sort((a, b) => a.since.localeCompare(b.since))
+                  .map((j) => (
+                    <WorkLine
+                      key={j.order.id}
+                      day={formatDate(j.since).slice(0, 5)}
+                      car={[j.vehicle.make, j.vehicle.model].filter(Boolean).join(' ') || t('months.noCar')}
+                      plate={j.vehicle.plate}
+                      notes={[`№${j.order.number}`]}
+                      fils={j.dueFils}
+                      note={
+                        <>
+                          {/* (one job — its term is over the list already) */}
+                          {jobs > 1 && j.dueDate && (
+                            <Text span size="xs" c="dimmed">
+                              <TermWords due={j.dueDate} lateDays={overdue(j.dueDate, today) ? daysBetween(j.dueDate, today) : 0} />
+                            </Text>
+                          )}
+                          {j.workedAt && <WorkedOn day={dubaiDate(j.workedAt)} invoiced={dubaiDate(j.since)} />}
+                        </>
+                      }
+                      route={`/orders/${j.order.id}`}
+                    />
+                  ))
+          }
+        />
+        {/* The months paid (v0.62, «за некоторые месяцы инвойсы оплачены»): one row, by their names; a tap — the last of them. */}
+        {monthly && paid.length > 0 && (
+          <ListRow
+            chevron
+            data-route={monthsOf(paid[paid.length - 1].month)}
+            onClick={() => navigate(monthsOf(paid[paid.length - 1].month))}
+            title={
+              <Text span inherit c="dimmed" fw={400} fz={16} lineClamp={1} data-months-paid={paid.length}>
+                {t('debt.monthsPaid', { count: paid.length, months: paidWords.slice(0, 3).join(', ') })}
+                {paidWords.length > 3 ? ` +${paidWords.length - 3}` : ''}
+              </Text>
+            }
+          />
         )}
-        {/* Every month of its works (v0.69): open each, close a month, add a job forgotten. */}
-        <button type="button" className="action-tile" data-debtor-months data-route={`/money/months?who=${d.customer.id}`} onClick={() => navigate(`/money/months?who=${d.customer.id}`)}>
-          <span className="tile-icon" style={{ '--c': 'var(--mantine-color-indigo-6)' } as React.CSSProperties}>
-            <IconCalendarMonth size={21} stroke={1.9} aria-hidden />
-          </span>
-          <span>{t('months.tile')}</span>
-        </button>
-        {/* Its payments (v0.62.2): what it paid, when, for which months, what was left after each. */}
-        <button type="button" className="action-tile" data-debtor-payments data-route={`/money/payments?side=owed&who=${d.customer.id}`} onClick={() => navigate(`/money/payments?side=owed&who=${d.customer.id}`)}>
-          <span className="tile-icon" style={{ '--c': 'var(--mantine-color-teal-6)' } as React.CSSProperties}>
-            <IconReceipt size={21} stroke={1.9} aria-hidden />
-          </span>
-          <span>{t('debtPays.tile')}</span>
-        </button>
-        <button type="button" className="action-tile" onClick={() => setStating(true)} data-debtor-statement>
-          <span className="tile-icon" style={{ '--c': 'var(--mantine-color-grape-6)' } as React.CSSProperties}>
-            <IconFileInvoice size={21} stroke={1.9} aria-hidden />
-          </span>
-          <span>{t('debt.statement')}</span>
-        </button>
-        {/* The invoices of this app's jobs (those from before it are in the customer's monthly reports). */}
-        {jobs > 0 && (
-          <button type="button" className="action-tile" disabled={busy} onClick={() => void archive()}>
-            <span className="tile-icon" style={{ '--c': 'var(--mantine-color-cobalt-6)' } as React.CSSProperties}>
-              <IconFileZip size={21} stroke={1.9} aria-hidden />
-            </span>
-            <span>{t('debt.zip')}</span>
-          </button>
-        )}
-        <button type="button" className="action-tile" data-route={`/customers/${d.customer.id}`} onClick={() => navigate(`/customers/${d.customer.id}`)}>
-          <span className="tile-icon" style={{ '--c': 'var(--mantine-color-indigo-6)' } as React.CSSProperties}>
-            <IconUser size={21} stroke={1.9} aria-hidden />
-          </span>
-          <span>{t('debt.customerCard')}</span>
-        </button>
-      </div>
       </Fold>
       <LazySheet opened={stating}>{(o) => <StatementSheet customerId={d.customer.id} opened={o} onClose={() => setStating(false)} />}</LazySheet>
     </List>
   );
 });
 
-/**
- * The customers who owe, one card each — whoever owes most first. A car or a job opens the job; "Take payment"
- * opens money in as a debt payment of that customer (spread over their jobs, the oldest first); a month (v0.62) — the
- * same with that month picked and what it owes offered.
- */
-/** Days past the furthest term among the customer's debts — one rule with the customer's line (`debtorLateDays`). */
-const lateBy = debtorLateDays;
-
+/** The customers who owe — one list (v1.154), a row each: the board's «Долги» and «Деньги → Долги». */
 export function DebtorList({ debtors }: { debtors: Debtor[] }) {
   const [pay, setPay] = useState<EntryPreset | null>(null);
   // Overdue first, the longest overdue on top (v0.99, audit Ф37); the rest as they come — whoever owes most.
   const today = dubaiDate();
-  const ordered = [...debtors].sort((a, b) => lateBy(b, today) - lateBy(a, today));
+  const ordered = [...debtors].sort((a, b) => debtorLateDays(b, today) - debtorLateDays(a, today));
   // (v1.108: thirty cards of debts — the first ones with the screen, the next as it is scrolled)
-  const drawn = useMoreRows(ordered.length, '', 8);
+  const drawn = useMoreRows(ordered.length, '', 12);
   return (
     <>
-      <Stack gap="md" className="debt-cards">
+      {/* (a finger here belongs to the rows: it does not turn the page under them) */}
+      <div className="debt-list" data-own-swipe>
         {ordered.slice(0, drawn.limit).map((d) => (
-          <DebtorCard key={d.customer.id} d={d} onPay={(customerId, m) => setPay(m ? { debt: { customerId, months: [m.month] }, amountFils: m.dueFils } : { debt: { customerId } })} />
+          <DebtorCard key={d.customer.id} d={d} onPay={setPay} />
         ))}
-      </Stack>
+      </div>
       {drawn.more()}
       <SheetFor value={pay} keyboard>{(p, o) => <EntrySheet opened={o} onClose={() => setPay(null)} preset={p} />}</SheetFor>
     </>
@@ -888,8 +860,8 @@ type DebtTab = (typeof DEBT_TABS)[number];
 
 /**
  * "Money → Debts": who owes the garage (one card per customer) and what the garage owes (expenses on credit) — two
- * tabs (v0.30): the two sums are the tabs, the list under them is turned by a swipe; past the first or the last, the
- * swipe goes on to Money's own tabs (`onEdge`).
+ * tabs (v0.30): the two sums are the tabs. v1.154: over the debtors a finger sideways moves their rows, so «Мы должны» is a tap away;
+ * elsewhere the page still turns, and past the first or the last goes on to Money's own tabs (`onEdge`).
  */
 export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
   const { t } = useTranslation();
@@ -980,86 +952,50 @@ export function DebtsOverview({ onEdge }: { onEdge?: (dir: 1 | -1) => void }) {
       </Stack>
     );
   return (
-    <Stack gap="lg">
-      {/* One size for both sums (Ф6: each tile fitted its own — «262.50» large, «1,150.00» small, on different lines). */}
-      <SimpleGrid cols={2} spacing="sm" role="tablist" className="kpi-row" style={{ '--row-chars': Math.max(formatAed(owed, undefined, false).length, formatAed(owe, undefined, false).length) } as React.CSSProperties}>
+    <Stack gap={14}>
+      {/* Both ways as one switch (v1.154): by a tap — a finger sideways over the debtors is their rows'. One size for both sums (Ф6). */}
+      <div role="tablist" className="debt-sides" style={{ '--row-chars': Math.max(formatAed(owed, undefined, false).length, formatAed(owe, undefined, false).length) } as React.CSSProperties}>
         {(
           [
-            ['owed', t('debt.owed'), owed, 'red', data.debtors.length],
-            ['owe', t('debt.weOwe'), owe, 'orange', owing],
+            ['owed', t('debt.owed'), owed],
+            ['owe', t('debt.weOwe'), owe],
           ] as const
-        ).map(([key, label, fils, color, n]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={side === key}
-            className="kpi kpi-tab"
-            data-active={side === key || undefined}
-            data-side={key}
-            style={{ '--kpi-c': `var(--mantine-color-${color}-6)` } as React.CSSProperties}
-            onClick={() => setSide(key)}
-          >
-            <span className="eyebrow">
-              {label}
-            </span>
-            <span className="value" style={fils > 0 ? { color: `var(--mantine-color-${color}-text, var(--mantine-color-${color}-6))` } : undefined}>
-              <Money fils={fils} roll />
-            </span>
-            {/* Who, in words under the sum (v0.99, audit Ф38): a bare «1» beside the label read as a count of something else. */}
-            {n > 0 && <span className="kpi-tab-who">{t(key === 'owed' ? 'debt.clientsN' : 'debt.toWhomN', { count: n })}</span>}
+        ).map(([key, label, fils]) => (
+          <button key={key} type="button" role="tab" aria-selected={side === key} className="debt-side" data-active={side === key || undefined} data-side={key} onClick={() => setSide(key)}>
+            <span>{label}</span>
+            <Money fils={fils} fw={700} bare roll />
           </button>
         ))}
-      </SimpleGrid>
-      {/* The payments of debts of a period (v0.62.2): paid, owed, after each. */}
-      <List>
-        <ListRow
-          chevron
-          data-route={`/money/payments?side=${side}`} onClick={() => navigate(`/money/payments?side=${side}`)}
-          left={
-            <span className="row-icon" style={tint('teal')} aria-hidden>
-              <IconReceipt size={19} stroke={2} />
-            </span>
-          }
-          title={
-            <Text span inherit fw={600} data-debt-payments>
-              {t('debtPays.title')}
-            </Text>
-          }
-        />
-        {side === 'owed' && anyPrivate && (
-          <ListRow
-            chevron
-            onClick={pdfBusy ? undefined : listPdf}
-            left={
-              <span className="row-icon" style={tint('red')} aria-hidden>
-                <IconFileTypePdf size={19} stroke={2} />
-              </span>
-            }
-            title={
-              <Text span inherit fw={600} data-debtors-pdf>
-                {t('debt.listPdf')}
-              </Text>
-            }
-          />
-        )}
-      </List>
-      {/* The list under the sums turns like a page (its own swipe, inside Money's). */}
+      </div>
+      {/* The list under the sums turns like a page (its own swipe, inside Money's) — wherever no row takes the finger. */}
       <div key={side} ref={sw.panel} data-own-swipe className="debt-panel">
-        {side === 'owed' ? (
-          data.debtors.length ? (
-            <DebtorList debtors={data.debtors} />
+        <Stack gap={14}>
+          {side === 'owed' ? (
+            data.debtors.length ? (
+              <DebtorList debtors={data.debtors} />
+            ) : (
+              <EmptyState icon={IconUserDollar} title={t('debt.none')}>
+                {t('debt.noneHint')}
+              </EmptyState>
+            )
           ) : (
-            <EmptyState icon={IconUserDollar} title={t('debt.none')}>
-              {t('debt.noneHint')}
-            </EmptyState>
-          )
-        ) : (
-          <Stack gap="md">
-            <VoucherList holders={data.vouchers} />
-            {owing ? <CreditorList creditors={data.owe.creditors} loose={data.owe.loose} vouchers={data.vouchers} cats={data.cats} onOpen={setCredit} /> : !data.vouchers.length && <EmptyState icon={IconClockDollar} title={t('debt.companyNone')} />}
-          </Stack>
-        )}
+            <>
+              <VoucherList holders={data.vouchers} />
+              {owing ? <CreditorList creditors={data.owe.creditors} loose={data.owe.loose} vouchers={data.vouchers} cats={data.cats} onOpen={setCredit} /> : !data.vouchers.length && <EmptyState icon={IconClockDollar} title={t('debt.companyNone')} />}
+            </>
+          )}
+          {/* Under the people (v1.154, №26): the payments of debts of a period (v0.62.2); the private debtors on a sheet (v1.88). */}
+          <div className="debt-foot">
+            <Button variant="light" color="gray" leftSection={<IconReceipt size={20} stroke={1.9} />} data-route={`/money/payments?side=${side}`} onClick={() => navigate(`/money/payments?side=${side}`)} data-debt-payments>
+              {t('debtPays.title')}
+            </Button>
+            {side === 'owed' && anyPrivate && (
+              <Button variant="light" color="gray" leftSection={<IconFileTypePdf size={20} stroke={1.9} />} loading={pdfBusy} onClick={listPdf} data-debtors-pdf>
+                {t('debt.listPdf')}
+              </Button>
+            )}
+          </div>
+        </Stack>
       </div>
       <SheetFor value={credit}>{(id, o) => <CreditSheet expenseId={id} opened={o} onClose={() => setCredit(null)} />}</SheetFor>
     </Stack>

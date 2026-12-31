@@ -142,12 +142,12 @@ parts.debts = { seed: 'money', async run(c) {
   let G = 'Долги'; const code = F + 'Debts.tsx';
   const card = (n) => page.locator('.debt-card').filter({ hasText: n }).first();
   const LINE = [['.list-row:has([data-debt-payments])', 'pc-money-payments'], ['[data-debtors-pdf]', 'pc-pdf']];
-  const ACT = [['[data-debt-remind]', 'pc-money-remind'], ['[data-debtor-months]', 'pc-money-months'], ['[data-debt-month]', 'pc-money-months'], ['[data-debtor-payments]', 'pc-money-payments'], ['[data-debtor-statement]', 'pc-money-statement'], ['[data-mg="pay"]', 'pc-money-in-debt'], ['[data-mg="card"]', 'pc-customer-company']];
+  const ACT = [['[data-debt-month]', 'pc-money-months'], ['[data-debtor-statement]', 'pc-money-statement'], ['[data-debt-pay]', 'pc-money-in-debt'], ['[data-debt-more]', 'pc-money-remind']];
   const OWE = [['[data-pay-supplier]', 'pc-money-pay-supplier'], ['[data-owe-paper]', 'pc-money-owe-paper']];
   await go('#/money?tab=debts', 1700);
   await s('pc-money-debts', 'Долги: нам и мы', G, { links: [...HEAD, ...LINE, ['.debt-card', 'pc-money-debtor']], code });
   await s('pc-money-debtor', 'Долги раскрыты', G, { fit: true, links: [...HEAD, ...LINE, ...ACT, ...OWE], code }, async () => {
-    await card('Blue Palm').locator('.list-row').first().click(); await p.wait(700); await card('Al Quoz Auto Parts').locator('.list-row').first().click(); await p.wait(900); await tag({ 'Оплата': 'pay', 'Клиент': 'card' });
+    await card('Blue Palm').locator('.list-row').first().click(); await p.wait(700); await card('Al Quoz Auto Parts').locator('.list-row').first().click(); await p.wait(900);
   });
   const open = async (n) => { await go('#/money?tab=debts', 1200); await card(n).locator('.list-row').first().click(); await p.wait(700); };
   await s('pc-money-pay-supplier', 'Заплатить магазину', G, { sheet: true, links: X('pc-money-debts'), code }, async () => { await open('Al Quoz Auto Parts'); await card('Al Quoz Auto Parts').locator('[data-pay-supplier]').click(); await page.locator('[data-pay-credit]').waitFor(); await sum(600); await p.wait(700); });
@@ -157,14 +157,14 @@ parts.debts = { seed: 'money', async run(c) {
   const st = F + 'Statement.tsx';
   await go('#/money/payments?side=owed', 1500);
   await s('pc-money-payments', 'Платежи долгов', G, { links: [...SIDE, ['.list-row:has([data-pays-owner])', 'pc-money-months'], ['.dt tr[data-row] td:nth-child(5) .money', 'pc-money-op-debt']], code: F + 'DebtPayments.tsx' });
-  const M = [['[data-month-pay]', 'pc-money-in-debt'], ['[data-month-statement]', 'pc-money-statement'], ['[data-month-add]', 'pc-new-order'], ['[data-months-add]', 'pc-new-order']];
+  const M = [['[data-debt-pay]', 'pc-money-in-debt'], ['[data-debtor-statement]', 'pc-money-statement'], ['[data-months-add]', 'pc-new-order']];
   await go(`#/money/months?who=${ids.palm}`, 1500);
-  await s('pc-money-months', 'Компания по месяцам', G, { links: [...SIDE, ...M, ['[data-month-lock]', 'pc-money-month-locked'], ['.month-panel .list-row', 'pc-job']], code: F + 'CustomerMonths.tsx' });
+  await s('pc-money-months', 'Компания по месяцам', G, { links: [...SIDE, ...M, ['[data-debt-more]', 'pc-money-month-locked'], ['.month-panel .list-row', 'pc-job']], code: F + 'CustomerMonths.tsx' });
   await go(`#/money/months?who=${ids.palm}&month=2026-09`, 1500);
   await s('pc-money-month-locked', 'Закрытый месяц', G, { links: [...SIDE, ...M], code: F + 'CustomerMonths.tsx' });
   await s('pc-money-statement', 'Выписка клиенту', G, { sheet: true, links: [...X('pc-money-debts'), ['[data-statement-pdf]', 'pc-money-statement-pdf']], code: st }, async () => { await open('Blue Palm'); await page.locator('[data-debtor-statement]').first().click(); await page.locator('[data-statement-line]').first().waitFor(); await p.wait(800); });
   await s('pc-money-statement-pdf', 'Выписка PDF', G, { keep: true, links: [['[data-pdf-close]', 'pc-money-statement']], code: [st, 'src/ui/PdfViewer.tsx'] }, async () => { if (!(await page.locator('[data-statement-pdf]').count())) { await open('Blue Palm'); await page.locator('[data-debtor-statement]').first().click(); await page.locator('[data-statement-line]').first().waitFor(); await p.wait(800); } await c.paper(); await page.locator('[data-statement-pdf]').click(); await pdf(); });
-  await s('pc-money-remind', 'Напомнить о долге', D, { sheet: true, links: X('pc-money-debts'), code: 'src/ui/SendDialog.tsx' }, async () => { await open('Рашид'); await card('Рашид').locator('[data-debt-remind]').click(); await page.locator('.mantine-Modal-content').last().waitFor(); await p.wait(1600); });
+  await s('pc-money-remind', 'Напомнить о долге', D, { sheet: true, links: X('pc-money-debts'), code: 'src/ui/SendDialog.tsx' }, async () => { await open('Рашид'); await card('Рашид').locator('[data-debt-more]').click(); await page.locator('[data-debt-remind]').click(); await page.locator('.mantine-Modal-content').last().waitFor(); await p.wait(1600); });
 } };
 
 const T = F + 'tracker/';

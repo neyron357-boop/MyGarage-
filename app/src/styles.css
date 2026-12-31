@@ -7658,28 +7658,51 @@ html.desk .wa-pending {
   text-align: center;
 }
 
-/* Money → Debts (v0.30): the two sums are the tabs (a ring of their colour on the one shown); the list under them turns
-   by a swipe. A customer's card is folded — a tap unfolds its jobs and its papers. */
-button.kpi-tab {
-  position: relative;
+/* Money → Debts. v1.154 (the owner: «Номер 26 вариант 4»): both ways are one switch — a word over its sum, the chosen half white; the
+   debtors are one list of rows, swiped to pay, call and remind; a card is folded — a tap takes it out of the list and unfolds its months. */
+.debt-sides {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: var(--radius-group);
+  background: var(--app-fill);
+}
+.debt-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 8px;
   border: 0;
-  text-align: left;
+  border-radius: 21px;
+  background: none;
   font: inherit;
-  color: inherit;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--app-label-2);
   cursor: pointer;
-  transition: box-shadow var(--dur-1) ease, transform var(--dur-2) var(--spring);
+  transition: background-color var(--dur-2) ease;
   -webkit-tap-highlight-color: transparent;
 }
-button.kpi-tab:active {
-  transform: scale(0.97);
+.debt-side .money {
+  font-family: var(--font-rounded);
+  font-size: min(20px, calc(44cqi / (var(--row-chars, 8) * 0.6))) !important;
+  line-height: 1.25;
+  color: var(--mantine-color-text);
 }
-button.kpi-tab[data-active] {
-  box-shadow: inset 0 0 0 2px var(--kpi-c, var(--mantine-color-cobalt-6));
+.debt-side:active {
+  opacity: 0.6;
 }
-button.kpi-tab .eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.debt-side[data-active] {
+  background: var(--app-card);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.1);
+}
+[data-mantine-color-scheme='dark'] .debt-side[data-active] {
+  background: #48484a;
 }
 /* The list takes the screen under the sums: a swipe anywhere there turns it (not Money under it). */
 .debt-panel {
@@ -7689,8 +7712,9 @@ button.kpi-tab .eyebrow {
 .debt-fold {
   transition: transform var(--dur-3) var(--ease-ios);
 }
-/* v1.19.6 (the owner: «длинные тексты выходят за рамки»): a debtor's or a creditor's line — two lines at most under its name */
-.debt-card .list-row > .body .subtitle {
+/* v1.19.6 (the owner: «длинные тексты выходят за рамки»): a creditor's line — two lines at most under its name. (Not a debtor's since
+   v1.154: WebKit cut its phone in the middle and the plates of its jobs — a box of lines is no place for anything but words.) */
+.debt-card[data-creditor] .list-row > .body .subtitle {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -7699,12 +7723,115 @@ button.kpi-tab .eyebrow {
 .debt-card.is-open .debt-fold {
   transform: rotate(180deg);
 }
-.debt-late-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--mantine-color-red-6);
+/* The debtors as one list: folded cards join into one group, the one unfolded stands on its own. */
+.debt-list {
+  --swipe-ink: #1c1c1e;
+}
+[data-mantine-color-scheme='dark'] .debt-list {
+  --swipe-ink: #48484a;
+}
+.debt-list > .debt-card:not(:first-child, .is-open, .is-open + *) {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+.debt-list > .debt-card:not(:last-child, .is-open, :has(+ .is-open)) {
+  border-end-start-radius: 0;
+  border-end-end-radius: 0;
+}
+.debt-list > .debt-card:not(:first-child, .is-open, .is-open + *) > .list-row:first-child > .body::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: -100vw;
+  border-top: 0.5px solid var(--app-hairline);
+}
+.debt-list > .debt-card.is-open:not(:first-child) {
+  margin-top: 12px;
+}
+.debt-list > .debt-card.is-open:not(:last-child) {
+  margin-bottom: 12px;
+}
+.debt-list > .debt-card > .list-row:first-child {
+  min-height: 64px;
+}
+.debt-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+/* What is overdue, what is not yet, the buttons — under the name; a month's too (`.month-head`). */
+.debt-sum {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 16px 14px;
+}
+.debt-sum-word {
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--app-label-2);
+  font-variant-numeric: tabular-nums;
+}
+.debt-big {
+  container-type: inline-size;
+  font-family: var(--font-rounded);
+  line-height: 1.2;
+}
+.debt-big .money {
+  font-size: min(32px, calc(100cqi / (var(--chars, 6) * 0.6))) !important;
+  letter-spacing: -0.02em;
+}
+.debt-acts {
+  display: flex;
+  gap: 8px;
+  margin-top: 14px;
+}
+.debt-acts > .mantine-Button-root {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 48px;
+  padding-inline: 12px;
+}
+.debt-acts > .debt-more {
+  width: 48px;
+  height: 48px;
   flex: 0 0 auto;
+}
+/* A small phone: the words need the room (an English «Statement» lost its ends). */
+@media (max-width: 360px) {
+  .debt-acts .mantine-Button-section {
+    display: none;
+  }
+}
+/* A month: how much of it is paid (nothing is drawn of a month not paid at all). */
+.debt-bar {
+  display: flex;
+  height: 5px;
+  margin-top: 7px;
+  border-radius: 3px;
+  background: var(--app-fill);
+  overflow: hidden;
+}
+.debt-bar > span {
+  flex-basis: 0;
+}
+.debt-bar > span:first-child {
+  background: var(--mantine-color-green-6);
+}
+.month-lock {
+  margin-inline-start: 5px;
+  vertical-align: -2px;
+  color: var(--app-label-2);
+}
+.debt-foot {
+  display: flex;
+  gap: 8px;
+}
+.debt-foot > .mantine-Button-root {
+  flex: 1 1 0;
+  min-width: 0;
+  padding-inline: 10px;
 }
 /* A row under a month (v0.62): it starts where the month's title starts — the month's icon is the step in. */
 .row-indent {
@@ -7717,10 +7844,6 @@ button.kpi-tab .eyebrow {
   gap: 8px;
   padding: 10px 12px 12px;
   border-top: 0.5px solid var(--app-hairline);
-}
-/* Five tiles (v0.62.2: «Платежи» beside «Оплата») stay one row. */
-.debt-actions[data-n='5'] {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 /* Three and two (v1.119: «PDF» beside «Платежи» of someone who paid for the garage): five in a row broke «WhatsApp» in two. */
 .debt-actions[data-n='3+2'] {
@@ -8460,25 +8583,85 @@ html.desk .mark-layer-body {
 .months-total .money {
   font-size: 22px;
 }
-.month-sum {
-  display: inline-flex;
+/* The months at the top (v1.154, the owner: «Номер 28 вариант 1»): they stay under the bar as the job's tabs do (`.job-tabs`, its backing
+   too); up to four fill the width, more go sideways with the open one in sight. */
+.job-tabs.month-strip-bar {
+  margin-bottom: 10px;
+}
+.month-strip {
+  display: flex;
+  gap: 8px;
+  margin-inline: calc(-1 * var(--page-pad));
+  padding-inline: var(--page-pad);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.month-strip::-webkit-scrollbar {
+  display: none;
+}
+.month-chip {
+  flex: 1 0 74px;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  justify-content: center;
+  gap: 2px;
+  min-height: 60px;
+  padding: 8px 6px;
+  border: 0;
+  border-radius: 20px;
+  background: var(--app-card);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--app-label-2);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
-/* A month open: its tiles, then its works by day. */
+.month-strip[data-many] .month-chip {
+  flex: 0 0 auto;
+  min-width: 78px;
+  padding-inline: 10px;
+}
+.month-chip b {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--mantine-color-text);
+}
+.month-chip[data-late] > span {
+  color: var(--mantine-color-red-text);
+}
+.month-chip:active {
+  opacity: 0.6;
+}
+.month-chip[data-active],
+.month-chip[data-active] :is(b, span, svg) {
+  background: var(--app-pill);
+  color: var(--app-pill-text);
+}
+/* The month open: what is left of it, its buttons, its works. */
 .month-panel {
-  margin: 2px 0 12px;
+  touch-action: pan-y;
+  min-height: calc(100dvh - 300px);
 }
-.month-panel .month-actions {
-  border-top: 0;
-  padding: 0 0 4px;
+.month-head {
+  display: flex;
+  flex-direction: column;
+  padding: 0 4px;
+}
+.month-name {
+  font-size: 17px;
+  font-weight: 600;
+}
+.month-panel > .month-locked {
+  margin: 12px 0 0;
+}
+.month-works {
+  margin-top: 14px;
 }
 .debt-actions[data-n='3'] {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-/* Six tiles (a customer's card with «По месяцам»): two rows of three on a phone. */
-.debt-actions[data-n='6'] {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .month-locked {
@@ -8493,8 +8676,23 @@ html.desk .mark-layer-body {
   font-size: 13px;
   line-height: 1.35;
 }
-.month-panel .month-day {
-  margin-top: 16px;
+/* A work's day on the left, one width for every row; what is under the car goes to a second line whole, piece by piece. */
+.work-day {
+  min-width: 26px;
+  flex-shrink: 0;
+  text-align: center;
+  font-size: 17px;
+  font-weight: 600;
+}
+.debt-card .work-day {
+  font-size: 15px;
+  color: var(--app-label-2);
+}
+.work-under {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 8px;
 }
 /* A work's sum, and under it what is left of it — or the day it was paid. */
 .work-sum {
@@ -8504,10 +8702,6 @@ html.desk .mark-layer-body {
   gap: 2px;
   flex-shrink: 0;
 }
-.months-open-title {
-  margin: 0 4px 12px;
-}
-
 /* v0.70: a part whose name asks for more than its quantity («LEFT & RIGHT» × 1) — asked in orange, two answers. */
 .qty-warn {
   display: flex;
@@ -11332,12 +11526,6 @@ html.desk .wa-pane-foot {
 /* The suggestion ↑ ↓ reached (v0.99, audit К20): Enter takes it. */
 .qa-row[data-cursor] {
   background: var(--app-press);
-}
-
-/* Who the sum is (v0.99, audit Ф38). */
-.kpi-tab-who {
-  font-size: 13px;
-  color: var(--app-label-2, var(--mantine-color-dimmed));
 }
 
 /* ---------- v1.05: «Инвойсы поставщиков» — the multi-scanner (features/money/Papers.tsx) ---------- */
