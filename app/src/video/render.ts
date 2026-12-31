@@ -1,8 +1,9 @@
-import { AudioBufferSource, BufferTarget, canEncodeAudio, canEncodeVideo, CanvasSource, Mp4OutputFormat, Output, Quality } from 'mediabunny';
+import { BufferTarget, canEncodeVideo, CanvasSource, EncodedAudioPacketSource, Mp4OutputFormat, Output, Quality } from 'mediabunny';
 import i500 from '@fontsource/inter/files/inter-latin-500-normal.woff2?url';
 import i600 from '@fontsource/inter/files/inter-latin-600-normal.woff2?url';
 import i700 from '@fontsource/inter/files/inter-latin-700-normal.woff2?url';
 import oswald from '@fontsource/oswald/files/oswald-latin-600-normal.woff2?url';
+import { encodeSound } from './aac';
 import { CAR, drawFrame, FPS, H, heroKey, PAPER, TILE, tileKey, W, type Pictures } from './draw';
 import { mix, RATE, turnOf } from './sound';
 import { carsIn, leftWords, spokenLines, timeline, type Scene, type Story } from './story';
@@ -126,8 +127,6 @@ const breathe = () =>
   });
 
 export async function renderVideo(r: Reel, onProgress: (p: number) => void = () => undefined, signal?: AbortSignal): Promise<Blob> {
-  // An iPhone before iOS 26 makes no AAC itself: the encoder comes with the app (loaded only there).
-  if (!(await canEncodeAudio('aac', { numberOfChannels: 1, sampleRate: RATE, bitrate: 128_000 }))) (await import('@mediabunny/aac-encoder')).registerAacEncoder();
   signal?.throwIfAborted();
   const canvas = document.createElement('canvas');
   canvas.width = W;
@@ -140,14 +139,22 @@ export async function renderVideo(r: Reel, onProgress: (p: number) => void = () 
   const fine = r.total > 120 ? 24 : 22;
   let bytes = 0;
   const video = new CanvasSource(canvas, { codec: 'avc', onEncodedPacket: (q) => void (bytes += q.byteLength), quality: new Quality({ quantizer: fine, bitrate: Math.round(Math.min(2_400_000, (HEAVY * 8) / r.total - 128_000)) }), keyFrameInterval: 6 });
-  const audio = new AudioBufferSource({ codec: 'aac', bitrate: 128_000 });
+  const audio = new EncodedAudioPacketSource('aac');
   output.addVideoTrack(video, { frameRate: FPS });
   output.addAudioTrack(audio);
+  // (called off, or the picture gone wrong: the sound stops too)
+  const stop = new AbortController();
+  const off = () => stop.abort(signal!.reason);
+  signal?.addEventListener('abort', off);
   try {
     await output.start();
-    const sound = audio.add(r.sound).then(() => audio.close());
-    // (failed while the frames are still drawn: said by `await` below, not as an error of nobody's)
-    sound.catch(() => undefined);
+    const sound = encodeSound(r.sound, stop.signal).then(async (packets) => {
+      for (const { packet, meta } of packets) await audio.add(packet, meta);
+      audio.close();
+    });
+    // Failed while the frames are still drawn: no more of them.
+    let mute: { why: unknown } | undefined;
+    sound.catch((why: unknown) => (mute = { why }));
     const frames = Math.ceil(r.total * FPS);
     for (let i = 0; i < frames; i++) {
       drawFrame(c, r.story, r.scenes, r.total, i / FPS, r.pics);
@@ -157,6 +164,7 @@ export async function renderVideo(r: Reel, onProgress: (p: number) => void = () 
       onProgress(i / frames);
       await breathe();
       signal?.throwIfAborted();
+      if (mute) throw mute.why;
     }
     video.close();
     await sound;
@@ -165,6 +173,8 @@ export async function renderVideo(r: Reel, onProgress: (p: number) => void = () 
     await output.cancel().catch(() => undefined);
     throw e;
   } finally {
+    signal?.removeEventListener('abort', off);
+    stop.abort();
     canvas.width = canvas.height = 0;
   }
   return new Blob([target.buffer!], { type: 'video/mp4' });
