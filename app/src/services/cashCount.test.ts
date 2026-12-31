@@ -116,6 +116,74 @@ describe.each([['2027-03-02'], ['2027-02-27'], ['2026-12-30']])('cash and its co
     await agree(150_000 + sign * 10_000);
   });
 
+  it('yesterday’s box counted in the evening: a forgotten expense of the very day it was counted on, written the next morning, is in it', async () => {
+    at(1, '19:00');
+    const c = await closeCashDay(140_000, 'not written');
+    expect([c.date, c.diffFils]).toEqual([d(0), -10_000]);
+    at(2, '09:00');
+    expect(await cashBoxFor(d(1))).toBeUndefined();
+    const e = await spend(1, 10_000);
+    expect(await closing(c.id)).toMatchObject({ diffFils: 0, date: d(1), dayWas: d(0) });
+    expect(await asks()).toEqual({ state: 'closed', day: d(1) });
+    await agree(140_000);
+    for (const n of [0, 1, 2]) expect((await report(n)).asked).toBe(false);
+    expect((await report(1)).cash).toMatchObject({ closings: 1, end: 140_000 });
+    const gone = await removeEntry({ source: 'expense', id: e.id });
+    expect(await closing(c.id)).toMatchObject({ diffFils: -10_000, date: d(0) });
+    await agree(140_000);
+    await restoreEntry(gone);
+    expect(await closing(c.id)).toMatchObject({ diffFils: 0, date: d(1) });
+    await agree(140_000);
+    // One of today — after it.
+    await spend(2, 1_000);
+    await agree(139_000);
+  });
+
+  it('…counted in the morning, with the day still ahead: the expense came after — the box is less by it', async () => {
+    at(1, '09:00');
+    const c = await closeCashDay(150_000);
+    at(2, '09:00');
+    expect(await cashBoxFor(d(1))).toBe(150_000);
+    await spend(1, 10_000);
+    expect(await closing(c.id)).toMatchObject({ diffFils: 0, date: d(0) });
+    expect(await asks()).toEqual({ state: 'ask', day: d(1) });
+    await agree(140_000);
+  });
+
+  it('a count taken back and back again: cash open before it went stays open, what is moved while it is gone goes by its new day', async () => {
+    const id = (await db.incomes.filter((i) => i.date === d(0)).first())!.id;
+    const held = async () => (await db.cashMovements.filter((m) => m.incomeId === id).first())!.closingId;
+    at(0, '19:00');
+    const c1 = await closeCashDay(150_000);
+    at(1, '12:00');
+    const e = await spend(1, 1_000);
+    at(1, '19:00');
+    const c2 = await closeCashDay(149_000);
+    // Yesterday's income was today's — not counted yet.
+    at(1, '20:00');
+    await updateEntry({ source: 'income', id }, { date: d(1) });
+    await agree(199_000);
+    const rows = async () => (await db.cashClosings.orderBy('id').toArray()).map((c) => ({ ...c, _t: 0 }));
+    const before = await rows();
+    // The next day the count is taken back, and back at once.
+    at(2, '09:00');
+    await restoreEntry(await removeEntry({ source: 'closing', id: c2.id }));
+    expect(await held()).toBeUndefined();
+    expect(await rows()).toEqual(before);
+    await agree(199_000);
+    // Moved back to its day while the count is gone — in the count of that day, as with it there.
+    const gone = await removeEntry({ source: 'closing', id: c2.id });
+    await updateEntry({ source: 'income', id }, { date: d(0) });
+    await updateEntry({ source: 'expense', id: e.id }, { date: d(2) });
+    await restoreEntry(gone);
+    expect(await held()).toBe(c1.id);
+    expect(await closing(c1.id)).toMatchObject({ diffFils: 0, date: d(0) });
+    // …and the expense moved to today meanwhile is not in it: not counted yet.
+    expect((await db.cashMovements.filter((m) => m.expenseId === e.id).first())!.closingId).toBeUndefined();
+    expect((await closing(c2.id)).diffFils).toBe(-1_000);
+    await agree(148_000);
+  });
+
   it('forgotten yesterday, counted this morning; what is written for yesterday before the count and after it', async () => {
     at(1, '08:30');
     await spend(0, 2_000);

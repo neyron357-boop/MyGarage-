@@ -1,4 +1,4 @@
-import { dubaiDate } from './dates';
+import { dubaiDate, dubaiTime } from './dates';
 import type { CashClosing, CashMovement, Payment } from './types';
 
 export function cashTotals(movements: CashMovement[]): { inFils: number; outFils: number } {
@@ -57,23 +57,29 @@ export function boxDay(days: readonly string[], last: { date: string } | undefin
   return { state: 'ask', day, ...(last && days.some((d) => d > last.date && d < day) ? { since: last.date } : {}) };
 }
 
+/** From this time (Dubai) a working day is mostly behind: a count made then had the day's cash, though nobody knows its hour. */
+const DAY_BEHIND = '14:00';
+
 /**
  * Which count (its id) held the money of an operation of `day` typed at `typedAt` (v0.23.1); none — not counted yet. `counts` — in the order
  * they were made.
  * - typed on its own day: the first count made after it was typed (two counts of one day keep their order);
- * - typed on a later day, or moved to an earlier one: that day's own count — the last one written on it, else the first one made after that
- *   day. Its time of day is not known, and is not guessed from the clock it was typed at;
+ * - typed on a later day, or moved to an earlier one: that day's own count — the last one written on it or made on its evening (`DAY_BEHIND`),
+ *   whichever day that one is written on; else the first one made after that day. Its time of day is not known, and is not guessed from the
+ *   clock it was typed at;
  * - dated today but typed on another day (moved to today): not counted yet — as one typed now.
  *
  * v1.154.1: whether the cash box had the cash is told by the moment of the count (`closedAt`), not by the day it is written on: counted on the
  * 4th as the 2nd's (`boxDay`), it saw the cash of the 3rd and of this morning too — until then such cash was taken off the box a second time.
+ * Yesterday's box counted tonight saw today's cash as well: what is forgotten of today and written tomorrow is in it. Counted in the morning —
+ * the day was still ahead: it is not.
  * `card` — a payment by card or transfer: no box had it, it stands in the total of a count written on its day or later (a count of
  * yesterday's box made this morning does not take today's card payment).
  */
 export function countedBy(day: string, typedAt: string, counts: readonly Pick<CashClosing, 'id' | 'date' | 'closedAt'>[], now: string, money: 'cash' | 'card' = 'cash'): string | undefined {
   if (dubaiDate(typedAt) === day) return counts.find((c) => c.closedAt > typedAt && (money === 'cash' || c.date >= day))?.id;
   if (day >= dubaiDate(now)) return counts.find((c) => c.closedAt > now)?.id;
-  const own = counts.filter((c) => c.date === day).at(-1);
+  const own = counts.filter((c) => c.date === day || (money === 'cash' && dubaiDate(c.closedAt) === day && dubaiTime(c.closedAt) >= DAY_BEHIND)).at(-1);
   return (own ?? counts.find((c) => c.date > day || (money === 'cash' && dubaiDate(c.closedAt) > day)))?.id;
 }
 

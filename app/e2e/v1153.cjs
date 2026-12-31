@@ -7,6 +7,7 @@ const { chromium } = require('playwright');
  * №20 «Одна цифра»: the job for the owner — the profit without VAT and its part, the line with no cost by its name (a tap — its price), the PDF with the message through
  * «Проверить и отправить» (the words put right there), and once it went — on the job's «История».
  * v1.154.1 — an expense forgotten, written after the count: the count had it gone — the box, the report, the owner's summary (the finding «проверка сведения»).
+ * …and one of the very day an earlier day's box was counted on in the evening; a count taken back and back again leaves the cash as it was.
  * WhatsApp is played in the page — nothing goes out; no server needed.
  *   node e2e/v1153.cjs [base]        ONLY=390|390en|320|desk — one of them
  * Shots — test-results/v1153/. Invented data only.
@@ -246,7 +247,7 @@ async function screen(browser, S) {
     const day = (n) => db(async ([n, from]) => (await import('/src/domain/dates.ts')).shiftDay(from, n), [n, y.day]);
     const clock = (d, hhmm) => db(([d, hhmm]) => void (window.__shift += new Date(`${d}T${hhmm}:00+04:00`).getTime() - Date.now()), [d, hhmm]);
     const ddmm = (d) => `${d.slice(8)}/${d.slice(5, 7)}`;
-    const [d3, d4, d5, d6, d7] = await Promise.all([3, 4, 5, 6, 7].map(day));
+    const [d3, d4, d5, d6, d7, d8, d9, d10, d11] = await Promise.all([3, 4, 5, 6, 7, 8, 9, 10, 11].map(day));
     const spend = (d, fils, method = 'cash') => db(async ([d, fils, method]) => {
       const { db: x } = await import('/src/db/db.ts');
       const cat = (await x.expenseCategories.where('code').equals('parts').first()).id;
@@ -316,6 +317,56 @@ async function screen(browser, S) {
     await page.locator('[data-day-report]').waitFor({ state: 'detached' });
     const evening = await db(async () => (await import('/src/services/dailySummary.ts')).dayToSummarize(undefined, ''));
     check(evening === d7, 'no cash today: the owner’s summary is ready from 20:00', evening);
+
+    // Cash on day 8, counted on the evening of day 9 — 50.00 short; the next morning the forgotten expense of day 9: the count had it gone.
+    const refresh = async () => (await go('#/money?tab=ledger'), await go('#/money?tab=cash'));
+    await clock(d8, '15:00');
+    const sale = await db(async () => (await (await import('/src/services/ledger.ts')).addIncome({ category: 'sales', amountFils: 10000, method: 'cash' })).id);
+    await clock(d9, '19:00');
+    await refresh();
+    await page.locator(`[data-cash-ask="ask"][data-cash-day="${d8}"]:visible`).waitFor();
+    await press(card.locator('[data-cash-other]'));
+    await card.locator('input').first().fill('1754');
+    await press(card.locator('[data-cash-close]'));
+    await card.locator('[data-diff-reasons]').waitFor();
+    await press(card.locator('[data-diff-reasons] .chip').nth(1));
+    await wait(900);
+    await press(card.locator('[data-cash-close]'));
+    await page.locator(`[data-cash-ask="closed"][data-cash-day="${d8}"]:visible`).waitFor();
+    check((await card.locator('[data-cash-diff="short"]').count()) === 1, 'yesterday’s box counted in the evening, 50.00 short', await card.innerText());
+    await clock(d10, '09:00');
+    await refresh();
+    await spend(d9, 5000);
+    await page.locator(`[data-cash-ask="closed"][data-cash-day="${d9}"]:visible`).waitFor();
+    await wait(500);
+    const evened = await card.innerText();
+    check(/1,754\.00/.test(evened) && !(await card.locator('[data-cash-diff]').count()), 'the expense of the day it was counted on, written the next morning: the same sum, no difference, not asked again', evened);
+    check(JSON.stringify(await remarks(d8, d9, d10)) === '[0,0,0]', 'no report of these days asks for a count', await remarks(d8, d9, d10));
+    await fits('[data-cash-ask]:visible', 'closed, an expense of the day of the count');
+    await shot('8c-cash-evening-forgotten');
+
+    // Counted; an earlier income moved to that day after it — open; the next day the count is taken back and back again: nothing has moved.
+    await spend(d10, 1000);
+    await clock(d10, '19:00');
+    const count = await db(async () => (await (await import('/src/services/money.ts')).closeCashDay(174400)).id);
+    await clock(d10, '20:00');
+    await db(async ([id, date]) => (await import('/src/services/entries.ts')).updateEntry({ source: 'income', id }, { date }), [sale, d10]);
+    await clock(d11, '09:00');
+    await refresh();
+    const box = () => db(async (id) => {
+      const st = await (await import('/src/services/money.ts')).cashState();
+      const c = await (await import('/src/db/db.ts')).db.cashClosings.get(id);
+      return [st.expected, c?.diffFils, st.lines.length];
+    }, count);
+    const stood = await box();
+    check(stood[0] === 184400 && stood[1] === 0 && /1,844\.00/.test(await card.innerText()), 'an income moved to the day after its count is in the box', stood);
+    await db(async (id) => {
+      const { removeEntry, restoreEntry } = await import('/src/services/entries.ts');
+      await restoreEntry(await removeEntry({ source: 'closing', id }));
+    }, count);
+    await wait(700);
+    check(JSON.stringify(await box()) === JSON.stringify(stood) && /1,844\.00/.test(await card.innerText()), 'the count taken back and back again: the box and its difference as they were', await box());
+    await shot('8d-count-back');
 
     /* ---------- №20 ---------- */
     const openCheck = async () => {

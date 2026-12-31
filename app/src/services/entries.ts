@@ -87,6 +87,8 @@ export interface RemovedEntry {
   closingsLeft: string[];
   /** The closing each deleted closing came after (none — the first): it comes back only after that one. */
   after: Record<string, string | undefined>;
+  /** A closing deleted: the cash left open by it and the cash it held, each as it stood by its day (`cashStood`) — only what changed since is placed anew. */
+  stood?: Record<string, string>;
   /** The closings whose figures it changed and the jobs whose payments went: worked out again after "Undo". */
   closings: string[];
   orders: string[];
@@ -130,7 +132,9 @@ class Touch {
     const left = await db.cashClosings.toArray();
     const closedAt = Object.fromEntries(left.map((c) => [c.id, c.closedAt]));
     for (const c of (gone.cashClosings ?? []) as CashClosing[]) closedAt[c.id] = c.closedAt;
-    return { gone, changed: this.changed, closedAt, closingsLeft: left.map((c) => c.id), after: this.after, closings: [...this.closings], orders: [...this.orders] };
+    const freed = new Set(this.changed.filter((c) => c.table === 'cashMovements').map((c) => c.id));
+    const stood = gone.cashClosings ? Object.fromEntries((await cashStood((m) => !m.closingId || freed.has(m.id))).map((s) => [s.m.id, s.key])) : undefined;
+    return { ...(stood ? { stood } : {}), gone, changed: this.changed, closedAt, closingsLeft: left.map((c) => c.id), after: this.after, closings: [...this.closings], orders: [...this.orders] };
   }
 }
 
@@ -508,7 +512,7 @@ export async function restoreEntry(r: RemovedEntry): Promise<void> {
     for (const c of r.changed) if (!skip.has(c) && (await unchanged(c))) await db.table(c.table).update(c.id, c.before);
     for (const m of back.get('cashMovements')!.values() as Iterable<CashMovement>) if (m.closingId) closings.add(m.closingId);
     // A closing back: cash of its days written down while it was gone — it held that too (else it is taken off the box a second time).
-    if (back.get('cashClosings')!.size) await holdSince(back.get('cashClosings')!);
+    if (back.get('cashClosings')!.size) await holdSince(back.get('cashClosings')!, r.stood ?? {}, closings);
     for (const c of r.changed) if (c.table === 'cashClosings') closings.add(c.id);
     for (const c of back.get('cashClosings')!.keys()) closings.add(c);
     for (const p of back.get('payments')!.values() as Iterable<Payment>) {
@@ -521,16 +525,31 @@ export async function restoreEntry(r: RemovedEntry): Promise<void> {
   for (const id of orders) await settleIfPaid(id);
 }
 
-/** Cash still open that one of these closings, back again, had counted (`closingFor`): into it. */
-async function holdSince(counts: ReadonlyMap<string, Rec>) {
-  const open = await db.cashMovements.filter((m) => !m.closingId).toArray();
-  const entries = await entriesOf(open);
-  for (const m of open) {
+/** Cash movements by the day of their operation and when it was typed — what decides which closing counted them (`closingFor`). */
+async function cashStood(which: (m: CashMovement) => boolean) {
+  const list = await db.cashMovements.filter(which).toArray();
+  const entries = await entriesOf(list);
+  const payments = new Map((await db.payments.bulkGet(list.map((m) => m.paymentId).filter((id): id is string => !!id))).filter((p): p is Payment => !!p).map((p) => [p.id, p]));
+  return list.map((m) => {
     const e = entryOf(m, entries);
-    const p = m.paymentId ? await db.payments.get(m.paymentId) : undefined;
-    const { day, typedAt } = p ? paymentDay(p) : { day: e?.date ?? dubaiDate(m.at), typedAt: e?.createdAt ?? m.at };
+    const p = m.paymentId ? payments.get(m.paymentId) : undefined;
+    const { day, typedAt } = p ? paymentDay(p) : { day: e?.date ?? dubaiDate(m.at), typedAt: e?.createdAt ?? m.writtenAt ?? m.at };
+    return { m, day, typedAt, key: `${day} ${typedAt}` };
+  });
+}
+
+/**
+ * These closings are back: the cash written down, or moved to another day, while they were gone goes where it would have gone with them there.
+ * What stands as it stood when they went (`stood`) is left as it was — open cash stays open: «moved to today — not counted yet» is known of it
+ * only on that day, and asked again the next day it would be put into the count it came after.
+ */
+async function holdSince(counts: ReadonlyMap<string, Rec>, stood: Record<string, string>, closings: Set<string>) {
+  for (const { m, day, typedAt, key } of await cashStood((x) => !x.closingId || counts.has(x.closingId))) {
+    if (stood[m.id] === key || (m.closingId && !stood[m.id])) continue;
     const closingId = await closingFor(day, typedAt);
-    if (closingId && counts.has(closingId)) await db.cashMovements.update(m.id, { closingId });
+    if (closingId === m.closingId || (!m.closingId && !counts.has(closingId!))) continue;
+    await db.cashMovements.update(m.id, { closingId });
+    if (closingId) closings.add(closingId);
   }
 }
 
