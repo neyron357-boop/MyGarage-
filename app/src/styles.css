@@ -2188,6 +2188,13 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
+/* Several actions side by side (v1.145): 76 px each, their words small. */
+.swipe-action.many > .swipe-btn {
+  width: 76px;
+  min-width: 76px;
+  padding: 0 4px;
+  font-size: 12px;
+}
 .swipe-btn > svg {
   transition: transform var(--dur-3) var(--spring);
 }

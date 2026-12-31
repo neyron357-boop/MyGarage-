@@ -11,7 +11,21 @@ export interface SwipeSpec {
   onCommit: () => void;
   /** A long swipe does it at once (default). `false` — the swipe only uncovers the button (no way back after it). */
   full?: boolean;
+  /** The ground of the button, when it is not the colour's own (v1.145, several side by side: graphite, lighter and lighter). */
+  ground?: string;
 }
+
+/** One action or several side by side (v1.145, the owner's №22 and №26: «ведёте влево и видите три дела»): several only uncover — a long swipe has no one of them to do. */
+export type SwipeSide = SwipeSpec | SwipeSpec[];
+export const swipeSpecs = (side?: SwipeSide): SwipeSpec[] => (side ? (Array.isArray(side) ? side : [side]) : []);
+/** How far a row opens: one button — 88 px, several — 76 px each (a tap needs 44). */
+export const swipeWidth = (n: number): number => (n > 1 ? n * 76 : 88);
+/** What the finger's hook needs of a side: several — no action of a long swipe. */
+export const swipeEnd = (side?: SwipeSide): SwipeEnd | undefined => {
+  const list = swipeSpecs(side);
+  return list.length ? { onCommit: list[0].onCommit, full: list.length > 1 ? false : list[0].full, width: swipeWidth(list.length) } : undefined;
+};
+type SwipeEnd = Pick<SwipeSpec, 'onCommit' | 'full'> & { width?: number };
 
 /*
  * Swipe a row, like the iPhone's lists. To the left it uncovers the trailing action, to the right the
@@ -59,7 +73,7 @@ export function ownsSideways(target: EventTarget | null, x: number, selector: st
 }
 
 export function useSwipeRow(
-  spec: { trailing?: Pick<SwipeSpec, 'onCommit' | 'full'>; leading?: Pick<SwipeSpec, 'onCommit' | 'full'> },
+  spec: { trailing?: SwipeEnd; leading?: SwipeEnd },
   actionWidth = 88,
   opts: { edge?: number } = {},
 ) {
@@ -170,7 +184,8 @@ export function useSwipeRow(
       if (side.full !== false && far && !back) commit(Math.sign(v) * s.w);
       else {
         setPast(false);
-        setDx(!back && Math.abs(ahead) > actionWidth / 2 && Math.sign(ahead) === Math.sign(v) ? Math.sign(v) * actionWidth : 0);
+        const wide = side.width ?? actionWidth;
+        setDx(!back && Math.abs(ahead) > wide / 2 && Math.sign(ahead) === Math.sign(v) ? Math.sign(v) * wide : 0);
       }
     },
     onTouchCancel: () => {

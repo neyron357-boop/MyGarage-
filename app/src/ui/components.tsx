@@ -42,7 +42,7 @@ import { actionStart, tapSettled } from './tapGuard';
 import { telegramChatUrl, whatsappUrl } from '../services/messages';
 import { useLang, usePhone } from './hooks';
 import { useScreen, useScreenTitle, useStack } from './stack';
-import { useSwipeRow, type SwipeSpec } from './swipe';
+import { swipeEnd, swipeSpecs, useSwipeRow, type SwipeSide, type SwipeSpec } from './swipe';
 import { useDesk, useDeskHotkeys, useDeskPane } from './desk';
 import { deskTabs, noteTab, useDeskTab } from './deskTabs';
 import { onCelebrate, useAutoAnimate, useRolling } from './motion';
@@ -717,10 +717,10 @@ export function ListRow({
   handlers?: HTMLAttributes<HTMLDivElement>;
   /** Picked in a selection (the row is tinted). */
   selected?: boolean;
-  /** What a swipe to the left uncovers (delete, take off), as in the iPhone's lists. */
-  trailing?: SwipeSpec;
+  /** What a swipe to the left uncovers (delete, take off), as in the iPhone's lists; several — side by side (v1.145). */
+  trailing?: SwipeSide;
   /** What a swipe to the right uncovers (done, agreed). */
-  leading?: SwipeSpec;
+  leading?: SwipeSide;
   /** Finished with (work done): the row steps back so what is left stands out. */
   dim?: boolean;
   /** The handle that moves the row in edit mode (≡, `ui/sortable.ts`), at its very end. */
@@ -732,10 +732,10 @@ export function ListRow({
   /** The screen the row opens (v0.89): on a PC a right click opens it in a new tab (App.tsx `DeskRouteMenu`). */
   'data-route'?: string;
 }) {
-  const sw = useSwipeRow({ trailing, leading });
+  const sw = useSwipeRow({ trailing: swipeEnd(trailing), leading: swipeEnd(leading) });
   // On a PC (v0.41) there is no finger to swipe with: the same actions are buttons that show under the mouse.
   const desk = useDesk();
-  const swipes = !!(trailing || leading);
+  const swipes = swipeSpecs(trailing).length + swipeSpecs(leading).length > 0;
   // A long press and a swipe on the same row: both see the finger.
   const h = handlers as Partial<Record<'onTouchStart' | 'onTouchMove' | 'onTouchEnd' | 'onTouchCancel', (e: React.TouchEvent<HTMLDivElement>) => void>> | undefined;
   const touch = swipes
@@ -746,23 +746,33 @@ export function ListRow({
         onTouchCancel: (e: React.TouchEvent<HTMLDivElement>) => (h?.onTouchCancel?.(e), sw.handlers.onTouchCancel()),
       }
     : undefined;
-  const action = (s: SwipeSpec, lead: boolean) => (
-    <span className={`swipe-action${lead ? ' lead' : ''}`} style={{ background: `var(--mantine-color-${s.color}-${s.color === 'green' ? 'filled' : '6'})` }} aria-hidden={sw.open !== (lead ? 'leading' : 'trailing')}>
-      <button
-        type="button"
-        className="swipe-btn"
-        tabIndex={sw.open === (lead ? 'leading' : 'trailing') ? 0 : -1}
-        onClick={(e) => {
-          e.stopPropagation();
-          sw.close();
-          s.onCommit();
-        }}
-      >
-        <s.icon size={22} stroke={1.9} aria-hidden />
-        <span>{s.label}</span>
-      </button>
-    </span>
-  );
+  const ground = (s: SwipeSpec) => s.ground ?? `var(--mantine-color-${s.color}-${s.color === 'green' ? 'filled' : '6'})`;
+  const action = (side: SwipeSide, lead: boolean) => {
+    const list = swipeSpecs(side);
+    const open = sw.open === (lead ? 'leading' : 'trailing');
+    if (!list.length) return null;
+    return (
+      <span className={`swipe-action${lead ? ' lead' : ''}${list.length > 1 ? ' many' : ''}`} style={{ background: ground(list[lead ? list.length - 1 : 0]) }} aria-hidden={!open}>
+        {list.map((s) => (
+          <button
+            key={s.label}
+            type="button"
+            className="swipe-btn"
+            style={list.length > 1 ? { background: ground(s) } : undefined}
+            tabIndex={open ? 0 : -1}
+            onClick={(e) => {
+              e.stopPropagation();
+              sw.close();
+              s.onCommit();
+            }}
+          >
+            <s.icon size={22} stroke={1.9} aria-hidden />
+            <span>{s.label}</span>
+          </button>
+        ))}
+      </span>
+    );
+  };
   const click = onClick && (() => !(swipes && sw.consumeClick()) && onClick());
   // PC (v0.63.3, the owner: «часто случайно нажимаю и удаляется»): an action the phone does only by a tap on the button its
   // swipe uncovered (`full: false` — deleting a line, dropping it) takes a second click here — the first one turns the
@@ -817,9 +827,7 @@ export function ListRow({
       {below && <div className="row-below">{below}</div>}
       {desk && swipes && (
         <span className="row-hover">
-          {[leading, trailing]
-            .filter((s): s is SwipeSpec => !!s)
-            .map((s) => (
+          {[...swipeSpecs(leading), ...swipeSpecs(trailing)].map((s) => (
               <button
                 key={s.label}
                 type="button"
