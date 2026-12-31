@@ -134,6 +134,15 @@ describe('the AI looks at a part', () => {
     expect(asked).toHaveLength(0);
   });
 
+  it('v1.143.2: a name of the history with a word in brackets is kept whole', async () => {
+    const o = await car('Toyota', 'Corolla');
+    const it1 = await addItem(o.id, { kind: 'part', block: 'A', titleRu: 'Колодки передние (комплект)', titleEn: 'Front brake pads (set)', qty: 1, unitPriceFils: 0 });
+    expect(await aiFixPartName(it1.id)).toBe(false);
+    const i = (await db.items.get(it1.id))!;
+    expect([i.titleRu, i.titleEn]).toEqual(['КОЛОДКИ ПЕРЕДНИЕ (КОМПЛЕКТ)', 'FRONT BRAKE PADS (SET)']);
+    expect([asked.length, notices.length]).toEqual([0, 0]);
+  });
+
   it('a name the dictionary does not know goes to the AI; a line typed the same later takes that answer without asking', async () => {
     const o = await car('Toyota', 'Corolla');
     answers['part-name'] = { fixed: 'флюгер карбюратора', english: 'CARBURETTOR VANE', isPart: true, confidence: 0.9 };

@@ -31,6 +31,17 @@ describe('the dictionary of part names', () => {
     expect(matchPartName('комплект сцепления').english).toBe('CLUTCH KIT');
   });
 
+  it('leaves the marks written round a word — a bracket or a comma is no typing mistake', () => {
+    expect(matchPartName('КОЛОДКИ ПЕРЕДНИЕ (КОМПЛЕКТ)')).toEqual({ fixed: 'КОЛОДКИ ПЕРЕДНИЕ (КОМПЛЕКТ)', english: 'FRONT BRAKE PADS KIT', known: true, changed: false });
+    expect(matchPartName('Front brake pads (set)')).toEqual({ fixed: 'FRONT BRAKE PADS (SET)', english: 'FRONT BRAKE PADS SET', known: true, changed: false });
+    expect(matchPartName('water pump, belt')).toMatchObject({ fixed: 'WATER PUMP, BELT', changed: false });
+    // A mistake inside the marks is still put right, the marks stay.
+    expect(matchPartName('колодки (пердние)')).toMatchObject({ fixed: 'КОЛОДКИ (ПЕРЕДНИЕ)', english: 'FRONT BRAKE PADS', changed: true });
+    expect(matchPartName('belt (alternater)')).toMatchObject({ fixed: 'BELT (ALTERNATOR)', changed: true });
+    // Marks alone are no word of the dictionary.
+    expect(matchPartName('колодки ()').known).toBe(false);
+  });
+
   it('does not know what it does not know — the AI’s turn — and never renames', () => {
     expect(matchPartName('флюгер карбюратора').known).toBe(false);
     expect(matchPartName('xyzzy bracket').known).toBe(false);

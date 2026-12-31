@@ -603,6 +603,10 @@ function nearRu(typed) {
   if (!best) return { stem: "", exact: false, fixed: typed };
   return { stem: best, exact: false, fixed: best + w.slice(cut3) };
 }
+function unwrapped(w) {
+  const m = /^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/su.exec(w);
+  return [m[1], m[2], m[3]];
+}
 var sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x));
 function matchPartName(typed) {
   const words = typed.trim().split(/\s+/).filter(Boolean);
@@ -612,9 +616,11 @@ function matchPartName(typed) {
   const fixedWords = [];
   const parts = [];
   let changed = false;
-  for (const w of words) {
+  for (const typedWord of words) {
+    const [before, w, after] = unwrapped(typedWord);
+    if (!w) return none;
     if (/\d/.test(w) || /^[a-z]$/i.test(w)) {
-      fixedWords.push(w);
+      fixedWords.push(typedWord);
       continue;
     }
     if (russian && cyr(w)) {
@@ -622,7 +628,7 @@ function matchPartName(typed) {
       const r = nearRu(w);
       if (!r.stem && mod === void 0) return none;
       if (r.stem && !r.exact) changed = true;
-      fixedWords.push(r.stem ? r.fixed : w);
+      fixedWords.push(r.stem && !r.exact ? before + r.fixed + after : typedWord);
       parts.push({ key: r.stem || void 0, mod });
     } else {
       const lw = w.toLowerCase();
@@ -630,7 +636,7 @@ function matchPartName(typed) {
       const r = mod === void 0 ? nearEn(w) : { word: EN_WORDS.has(enWord(lw)) ? enWord(lw) : "", exact: true };
       if (!r.word && mod === void 0) return none;
       if (r.word && !r.exact) changed = true;
-      fixedWords.push(r.word && !r.exact ? r.word : w);
+      fixedWords.push(r.word && !r.exact ? before + r.word + after : typedWord);
       parts.push({ key: r.word || void 0, mod });
     }
   }

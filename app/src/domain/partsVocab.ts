@@ -303,6 +303,15 @@ export interface PartNameMatch {
   changed: boolean;
 }
 
+/**
+ * A word and the marks written round it («(КОМПЛЕКТ)», «PUMP,»): the word alone is looked up, the marks stay as typed. A bracket
+ * counted as a letter too many was «put right»: «КОЛОДКИ ПЕРЕДНИЕ (КОМПЛЕКТ)» became «КОЛОДКИ ПЕРЕДНИЕ КОМПЛЕКТ)» (v1.143.2).
+ */
+function unwrapped(w: string): [before: string, word: string, after: string] {
+  const m = /^([^\p{L}\p{N}]*)(.*?)([^\p{L}\p{N}]*)$/su.exec(w)!;
+  return [m[1], m[2], m[3]];
+}
+
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 /**
@@ -319,9 +328,11 @@ export function matchPartName(typed: string): PartNameMatch {
   /** Each word's part in the name: a key word (its stem / English word), a side or kit word (`mod`), or both («комплект» names a kit and is one). */
   const parts: { key?: string; mod?: string }[] = [];
   let changed = false;
-  for (const w of words) {
+  for (const typedWord of words) {
+    const [before, w, after] = unwrapped(typedWord);
+    if (!w) return none;
     if (/\d/.test(w) || /^[a-z]$/i.test(w)) {
-      fixedWords.push(w);
+      fixedWords.push(typedWord);
       continue;
     }
     if (russian && cyr(w)) {
@@ -329,7 +340,7 @@ export function matchPartName(typed: string): PartNameMatch {
       const r = nearRu(w);
       if (!r.stem && mod === undefined) return none;
       if (r.stem && !r.exact) changed = true;
-      fixedWords.push(r.stem ? r.fixed : w);
+      fixedWords.push(r.stem && !r.exact ? before + r.fixed + after : typedWord);
       parts.push({ key: r.stem || undefined, mod });
     } else {
       const lw = w.toLowerCase();
@@ -337,7 +348,7 @@ export function matchPartName(typed: string): PartNameMatch {
       const r = mod === undefined ? nearEn(w) : { word: EN_WORDS.has(enWord(lw)) ? enWord(lw) : '', exact: true };
       if (!r.word && mod === undefined) return none;
       if (r.word && !r.exact) changed = true;
-      fixedWords.push(r.word && !r.exact ? r.word : w);
+      fixedWords.push(r.word && !r.exact ? before + r.word + after : typedWord);
       parts.push({ key: r.word || undefined, mod });
     }
   }
