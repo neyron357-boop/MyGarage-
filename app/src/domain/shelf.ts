@@ -205,18 +205,23 @@ function detailLitres(i: Pick<OrderItem, 'detail'>): number | undefined {
 function rolesOfLine(i: OrderItem): ShelfNeed[] {
   const w = ` ${wordsOf(i)} `;
   const out: ShelfNeed[] = [];
-  const litres = i.unit === 'l' && i.qty > 0 ? i.qty : detailLitres(i);
+  const litres = (role: ShelfRole) => (i.unit === 'l' && i.qty > 0 ? i.qty : (detailLitres(i) ?? i.ownCost?.find((c) => c.role === role)?.qty));
+  /** A role in litres, with as many as the line says (or its card was told — v1.150). */
+  const pour = (role: ShelfRole): ShelfNeed => {
+    const qty = litres(role);
+    return { role, ...(qty ? { qty } : {}) };
+  };
   const pieces = i.kind === 'part' && i.qty > 0 ? i.qty : 1;
   const filter = (re: RegExp) => re.test(w) && !NOT_FILTER.test(w);
   if (filter(OIL_FILTER) && !(i.kind === 'labor' && OIL_CHANGE.test(w.replace(OIL_FILTER, '')))) out.push({ role: 'oilFilter', qty: pieces });
   else if (OIL_CHANGE.test(w) && !NOT_OIL.test(w)) {
-    out.push({ role: 'engineOil', ...(litres ? { qty: litres } : {}) });
+    out.push(pour('engineOil'));
     // An oil change takes its filter (the garage's «ENGINE OIL CHANGE + FILTER»), unless it says not; an oil sold alone does not.
     if (i.kind === 'labor' && !NO_FILTER.test(w)) out.push({ role: 'oilFilter', qty: 1 });
   }
-  if (GEAR.test(w) && !NOT_GEAR.test(w)) out.push({ role: 'gearOil', ...(litres ? { qty: litres } : {}) });
-  if (COOLANT.test(w) && !NOT_COOLANT.test(w)) out.push({ role: 'coolant', ...(litres ? { qty: litres } : {}) });
-  if (BRAKE_FLUID.test(w)) out.push({ role: 'brakeFluid', ...(litres ? { qty: litres } : {}) });
+  if (GEAR.test(w) && !NOT_GEAR.test(w)) out.push(pour('gearOil'));
+  if (COOLANT.test(w) && !NOT_COOLANT.test(w)) out.push(pour('coolant'));
+  if (BRAKE_FLUID.test(w)) out.push(pour('brakeFluid'));
   if (filter(CABIN_FILTER)) out.push({ role: 'cabinFilter', qty: pieces });
   else if (filter(AIR_FILTER)) out.push({ role: 'airFilter', qty: pieces });
   if (filter(FUEL_FILTER)) out.push({ role: 'fuelFilter', qty: pieces });
@@ -248,12 +253,13 @@ export function boughtRoles(expenses: Pick<Expense, 'id' | 'splitId' | 'lines' |
 }
 
 /**
- * What a line took off the shelf cost, with VAT (v1.140): the product's price then, else today's (`costs`); one with a purchase price of its
+ * What a line took off the shelf cost, with VAT (v1.140): the product's price then, else today's (`costs`), else the one typed in the line's card
+ * for a product without a price (v1.150); one with a purchase price of its
  * own — in it already; one the app took by itself, though a receipt of the job bought it (`bought`: recorded after «Готово») — in that receipt.
  */
 export function shelfCost(i: OrderItem, costs?: ReadonlyMap<string, number>, bought?: ReadonlySet<ShelfRole>): number {
   if (!i.shelf?.length || !holdsShelf(i) || (i.costPriceFils ?? 0) > 0) return 0;
-  return i.shelf.reduce((s, u) => s + (u.id && u.out && (u.by === 'hand' || !bought?.has(u.role)) ? itemCostPaid({ kind: 'part', qty: u.qty, costPriceFils: u.costFils ?? costs?.get(u.id) ?? 0, vatRateBp: i.vatRateBp }) : 0), 0);
+  return i.shelf.reduce((s, u) => s + (u.id && u.out && (u.by === 'hand' || !bought?.has(u.role)) ? itemCostPaid({ kind: 'part', qty: u.qty, costPriceFils: u.costFils ?? costs?.get(u.id) ?? i.ownCost?.find((c) => c.role === u.role)?.costFils ?? 0, vatRateBp: i.vatRateBp }) : 0), 0);
 }
 
 /** What a line is to the shelf by its own words (v1.80, domain/groupPhotos.ts: the job's oil change, its gear oil). */
@@ -405,39 +411,42 @@ const keptUse = (i: OrderItem, role: ShelfRole): ShelfUse | undefined => i.shelf
  * standing stock, the history of uses. A role no product of the shelf is for — nothing (the garage does not keep it).
  */
 export function planJob(lines: OrderItem[], car: ShelfCar, products: StockPart[], past: ShelfPast[], bought?: ReadonlySet<ShelfRole>): PlannedUse[] {
+  const live = liveLines(lines);
+  return live.flatMap((i) => planLine(i, live, car, products, past, bought));
+}
+
+/** One line of the job's plan (`live` — the lines that count). */
+export function planLine(i: OrderItem, live: OrderItem[], car: ShelfCar, products: StockPart[], past: ShelfPast[], bought?: ReadonlySet<ShelfRole>): PlannedUse[] {
   const shelf = products.filter((p) => p.role && !p.goneAt);
   const roles = new Set(shelf.map((p) => p.role!));
   const out: PlannedUse[] = [];
-  const live = liveLines(lines);
-  for (const i of live) {
-    const needs = needsOf(i, live, bought);
-    // A use by hand or taken stays, even if the line's words no longer say it (the manager's word).
-    const kept = (i.shelf ?? []).filter((u) => !needs.some((n) => n.role === u.role));
-    for (const u of kept) out.push(planKept(i, u));
-    for (const n of needs) {
-      const k = keptUse(i, n.role);
-      if (k) {
-        out.push(planKept(i, k));
-        continue;
-      }
-      if (!roles.has(n.role)) continue;
-      // The line says its grade, and all the shelf has of the role is of others — it is not kept here, as a role with nothing (v1.150).
-      const ofRole = shelf.filter((p) => p.role === n.role);
-      if (inLitres(n.role) && lineGrade(n.role, i) && !fitGrade(n.role, i, ofRole).length && ofRole.every(productGrade)) continue;
-      const pick = pickProduct(n.role, i, car, shelf, past);
-      const product = pick.id ? shelf.find((p) => p.id === pick.id) : undefined;
-      let qty = n.qty;
-      let litres: LitresFrom | undefined;
-      if (inLitres(n.role)) {
-        if (qty) litres = 'line';
-        else {
-          const l = litresFor(n.role, car, past);
-          if (l) ((qty = l.qty), (litres = l.from));
-          else ((qty = product?.packL ?? 4), (litres = 'pack'));
-        }
-      }
-      out.push({ lineId: i.id, role: n.role, ...(pick.id ? { id: pick.id } : {}), qty: roundQty(qty ?? 1), from: pick.from, ...(litres ? { litres } : {}) });
+  const needs = needsOf(i, live, bought);
+  // A use by hand or taken stays, even if the line's words no longer say it (the manager's word).
+  const kept = (i.shelf ?? []).filter((u) => !needs.some((n) => n.role === u.role));
+  for (const u of kept) out.push(planKept(i, u));
+  for (const n of needs) {
+    const k = keptUse(i, n.role);
+    if (k) {
+      out.push(planKept(i, k));
+      continue;
     }
+    if (!roles.has(n.role)) continue;
+    // The line says its grade, and all the shelf has of the role is of others — it is not kept here, as a role with nothing (v1.150).
+    const ofRole = shelf.filter((p) => p.role === n.role);
+    if (inLitres(n.role) && lineGrade(n.role, i) && !fitGrade(n.role, i, ofRole).length && ofRole.every(productGrade)) continue;
+    const pick = pickProduct(n.role, i, car, shelf, past);
+    const product = pick.id ? shelf.find((p) => p.id === pick.id) : undefined;
+    let qty = n.qty;
+    let litres: LitresFrom | undefined;
+    if (inLitres(n.role)) {
+      if (qty) litres = 'line';
+      else {
+        const l = litresFor(n.role, car, past);
+        if (l) ((qty = l.qty), (litres = l.from));
+        else ((qty = product?.packL ?? 4), (litres = 'pack'));
+      }
+    }
+    out.push({ lineId: i.id, role: n.role, ...(pick.id ? { id: pick.id } : {}), qty: roundQty(qty ?? 1), from: pick.from, ...(litres ? { litres } : {}) });
   }
   return out;
 }

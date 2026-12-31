@@ -896,11 +896,11 @@ async function launchBrowser() {
     await front('.list-row').filter({ hasText: 'RTA TEST FEE' }).first().click();
     await dlg.getByLabel(/^Цена клиенту/).fill('100');
     // v0.32: the line's money at a glance — what the customer pays, the VAT in it.
-    await dlg.locator('.line-sum [data-sum="total"]').filter({ hasText: '105.00' }).filter({ hasText: 'VAT 5.00' }).waitFor();
-    // v1.44: how VAT is counted — its pill, the three ways under it
-    await dlg.locator('[data-line-vat]').click();
+    await dlg.locator('[data-sum="total"]').filter({ hasText: '105.00' }).filter({ hasText: 'VAT 5.00' }).waitFor();
+    // v1.150: how VAT is counted — in «Ещё» of a service's card (a part's and a labour charge's: its pill, v1.44)
+    await dlg.locator('.svc-more-row').click();
     await dlg.getByText('Без VAT', { exact: true }).click();
-    await dlg.locator('.line-sum [data-sum="total"]').filter({ hasText: '100.00' }).filter({ hasText: 'без VAT' }).waitFor();
+    await dlg.locator('[data-sum="total"]').filter({ hasText: '100.00' }).filter({ hasText: 'без VAT' }).waitFor();
     await shot('31a-line-no-vat');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await page.getByText('320.50').first().waitFor(); // 220.50 + 100 without VAT
@@ -1677,6 +1677,8 @@ async function launchBrowser() {
     await addLine('service', 'Bumper paint');
     await front('.list-row').filter({ hasText: 'Bumper paint' }).first().click();
     await dlg.getByLabel(/^Цена клиенту/).fill('500');
+    // v1.150: a service is the garage's own until it is handed out — «На стороне», nobody known for this work yet
+    await dlg.locator('[data-who="outside"]').click();
     await dlg.getByLabel('Платим').fill('300');
     await shot('34c-outside');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();

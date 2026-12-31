@@ -1433,6 +1433,12 @@ export interface OrderItem {
    * off the shelf; a line refused or cancelled gives it back by itself). Planned uses are not kept: domain/shelf.ts says them.
    */
   shelf?: ShelfUse[];
+  /**
+   * v1.150: what the garage's own work takes that is not off the shelf (or is there without a price) — the oil to buy for it: litres when its
+   * words do not say them, one litre's (or piece's) cost without VAT, as typed in its card. Only its card counts it («Останется»): the job's
+   * profit takes the oil from its receipt or from the shelf (services/jobReceipts.ts), never from here as well.
+   */
+  ownCost?: { role: ShelfRole; qty?: number; costFils?: number }[];
   /** v1.79: the products of `shelf` (an index — a product's uses found by it). */
   shelfIds?: string[];
   createdAt: string;

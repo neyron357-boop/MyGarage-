@@ -1,5 +1,6 @@
 ---
 paths:
+  - "app/src/domain/lineMaterials.ts"
   - "app/src/domain/partLabel.ts"
   - "app/src/domain/shelf.ts"
   - "app/src/domain/shelfRead.ts"

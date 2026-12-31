@@ -7806,6 +7806,232 @@ button.hf-round-title::after {
   overflow-wrap: anywhere;
 }
 
+/* ---------------- v1.150 (№23 «Тот же лист, другой порядок», №24 «Прямо в «Платим»»): a service's card — features/job/ServiceCard.tsx ----------------
+   Who does it over the money, a row for each figure typed, what it comes to; the rare ones in one row of their own. */
+.svc-money .ios-row.svc-who {
+  gap: 4px;
+  min-height: 0;
+  padding: 10px 10px 6px 0;
+}
+.svc-who-names {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  padding-inline: 16px;
+  scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
+}
+.svc-who-names::-webkit-scrollbar {
+  display: none;
+}
+.svc-who .chip {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding-inline: 14px;
+  border-radius: 22px;
+  font-weight: 600;
+}
+.svc-who .chip-note {
+  flex: 0 0 auto;
+  font-weight: 500;
+}
+/* A long name gives way to his price: it is what he is picked by (the whole name — on a hold). */
+.svc-who .chip.chip-supplier {
+  max-width: min(152px, 40vw);
+}
+.svc-who-find.chip > svg:first-child {
+  margin: 0;
+}
+.chip.svc-who-find {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+}
+.svc-money .ios-row.svc-who + .svc-row::before {
+  display: none;
+}
+.line-sheet .ios-row.svc-row {
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 60px;
+  padding-block: 8px;
+}
+.svc-money label.svc-row {
+  cursor: text;
+}
+.svc-row-name {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+}
+button.svc-row-name {
+  min-height: 44px;
+  justify-content: center;
+  cursor: pointer;
+}
+.svc-row-word {
+  font-size: 16px;
+  line-height: 20px;
+  overflow-wrap: break-word;
+}
+.svc-row-word > svg {
+  display: inline-block;
+  margin-left: 2px;
+  vertical-align: -2px;
+  opacity: 0.45;
+}
+.svc-row-sub {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--app-label-2);
+}
+/* to buy, too little of it, which one — not known: the only word of the row to act on */
+.svc-row:is([data-state='none'], [data-state='short'], [data-state='pick']) .svc-row-sub {
+  color: var(--mantine-color-orange-8);
+}
+[data-mantine-color-scheme='dark'] .svc-row:is([data-state='none'], [data-state='short'], [data-state='pick']) .svc-row-sub {
+  color: var(--mantine-color-orange-4);
+}
+.svc-row-sum {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+.svc-row-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.svc-row-fixed {
+  min-width: 60px;
+  font-family: var(--font-rounded);
+  font-size: 17px;
+  font-weight: 600;
+  text-align: right;
+}
+.svc-field {
+  flex: 0 0 auto;
+  width: 96px;
+}
+.svc-field[data-wide] {
+  width: 132px;
+}
+.svc-money .svc-litres {
+  width: 48px;
+}
+.svc-money :is(.svc-field, .svc-litres) .mantine-Input-input {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 12px;
+  font-family: var(--font-rounded);
+  font-size: 17px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  background: var(--app-fill);
+}
+.svc-money .svc-litres .mantine-Input-input {
+  padding: 0 4px;
+  text-align: center;
+}
+.svc-money .pb-results {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 8px;
+}
+.svc-more-row {
+  width: 100%;
+  border: 0;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: none;
+  cursor: pointer;
+}
+.line-sheet .ios-row.svc-more-row {
+  gap: 8px;
+  min-height: 52px;
+}
+.svc-more-hint {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 15px;
+  text-align: right;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--app-label-2);
+}
+.svc-more-hint[data-set] {
+  color: var(--mantine-color-text);
+}
+.svc-more-row[data-open] .line-opt-more {
+  transform: rotate(180deg);
+}
+.line-sheet .ios-row.svc-opt {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding-block: 10px;
+}
+.svc-opt-word {
+  font-size: 13px;
+  color: var(--app-label-2);
+}
+.svc-opt .chip {
+  min-height: 44px;
+}
+.svc-opt-chips {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+.svc-opt-chips .chip {
+  padding-inline: 4px;
+  text-align: center;
+}
+.line-name-photo.svc-photo {
+  overflow: hidden;
+}
+.svc-photo > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+@media (max-width: 359px) {
+  .svc-money .svc-field {
+    width: 84px;
+  }
+  .svc-money .svc-field[data-wide] {
+    width: 116px;
+  }
+  .svc-more-hint {
+    font-size: 13px;
+  }
+  /* five in a row are narrower than their words there: two rows of whole ones */
+  .svc-opt-chips,
+  .svc-opt .line-off-chips {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 /* ---------------- The parts' confirmations (v1.133, features/job/PartsCheck.tsx) ---------------- */
 .pc-badge,
 .pc-seal {

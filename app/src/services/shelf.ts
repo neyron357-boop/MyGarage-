@@ -18,6 +18,7 @@ import {
   type ShelfPace,
   type ShelfPast,
 } from '../domain/shelf';
+import type { MaterialsFrom } from '../domain/lineMaterials';
 import { productOf, seenAmount, type ShelfSeen } from '../domain/shelfRead';
 import type { OrderItem, ShelfRole, ShelfUse, StockMove, StockPart } from '../domain/types';
 import { AppError } from './errors';
@@ -93,10 +94,13 @@ export interface JobShelf {
   left: Map<string, number>;
 }
 
-/** A job's plan of the shelf (nothing when the garage keeps no standing stock, or its lines use none). */
-export async function shelfForJob(orderId: string): Promise<JobShelf | undefined> {
+/** All that says what a job's lines take: the shelf, its history, what the job's receipts bought — read once, planned from as the lines change (v1.150: a line's card plans as it is typed). */
+export interface ShelfKit extends MaterialsFrom {
+  left: Map<string, number>;
+}
+
+export async function shelfKit(orderId: string): Promise<ShelfKit | undefined> {
   const products = await shelfProducts();
-  if (!products.length) return undefined;
   const order = await db.orders.get(orderId);
   if (!order || order.stage === 'cancelled') return undefined;
   const [items, vehicle, past, left, bought] = await Promise.all([
@@ -106,18 +110,30 @@ export async function shelfForJob(orderId: string): Promise<JobShelf | undefined
     shelfLefts(products),
     boughtForJob(order),
   ]);
-  const plan = planJob(
-    items.sort((a, b) => (a.position ?? 0) - (b.position ?? 0)),
-    { vehicleId: order.vehicleId, ...(vehicle?.make ? { make: vehicle.make } : {}), ...(vehicle?.model ? { model: vehicle.model } : {}) },
+  return {
+    lines: items.sort((a, b) => (a.position ?? 0) - (b.position ?? 0)),
+    car: { vehicleId: order.vehicleId, ...(vehicle?.make ? { make: vehicle.make } : {}), ...(vehicle?.model ? { model: vehicle.model } : {}) },
     products,
     past,
+    left,
     bought,
-  );
-  if (!plan.length) return undefined;
+  };
+}
+
+/** A plan with the products to show and to pick from. */
+export function shelfWith(plan: PlannedUse[], { products, left }: Pick<ShelfKit, 'products' | 'left'>): JobShelf {
   const byRole = new Map<ShelfRole, StockPart[]>();
   for (const p of products) byRole.set(p.role!, [...(byRole.get(p.role!) ?? []), p]);
   for (const list of byRole.values()) list.sort((a, b) => (left.get(b.id) ?? 0) - (left.get(a.id) ?? 0) || a.name.localeCompare(b.name));
   return { plan, products: new Map(products.map((p) => [p.id, p])), byRole, left };
+}
+
+/** A job's plan of the shelf (nothing when the garage keeps no standing stock, or its lines use none). */
+export async function shelfForJob(orderId: string): Promise<JobShelf | undefined> {
+  if (!(await shelfProducts()).length) return undefined;
+  const kit = await shelfKit(orderId);
+  const plan = kit ? planJob(kit.lines, kit.car, kit.products, kit.past, kit.bought) : [];
+  return kit && plan.length ? shelfWith(plan, kit) : undefined;
 }
 
 const idsOf = (uses: ShelfUse[]) => [...new Set(uses.flatMap((u) => (u.id ? [u.id] : [])))];

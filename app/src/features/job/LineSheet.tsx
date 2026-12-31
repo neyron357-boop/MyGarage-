@@ -50,7 +50,12 @@ import { cleanOff, type LineOff } from './LineOff';
 import { PriceBlock } from './PriceBlock';
 import { qtyShort } from '../../domain/sides';
 import { cleanDetail, tidyDetail } from '../../domain/lineDetail';
-import { DetailField, DetailRow } from './LineDetail';
+import { DetailField, DetailMove, DetailRow } from './LineDetail';
+import { lineMakers, type LineMaker } from '../../domain/lineMakers';
+import { lastOwnCosts, lineMaterials, ownCostOf, type LineMaterial } from '../../domain/lineMaterials';
+import { shelfKit, shelfWith } from '../../services/shelf';
+import { GroupPhoto, ServiceMoney, ServiceMore, type ServiceCardProps } from './ServiceCard';
+import { ShelfUseSheetFor } from './ShelfUse';
 
 /**
  * What is added: work (the labour charge), a part, or a service — anything done to the car (a change of oil, a wash),
@@ -207,6 +212,12 @@ export function LineSheet({
   const [who, setWho] = useState<string>();
   const [outsource, setOutsource] = useState<Outsource>();
   const [outDays, setOutDays] = useState<number>();
+  // v1.150 (№23, №24): what the garage's own work takes, as typed here; what a name's tap put into the empty cost and price — another name
+  // (or «Сами») puts its own there, never over what was typed; its quantity stands in sight if it opened other than one.
+  const [ownCost, setOwnCost] = useState<OrderItem['ownCost']>();
+  const [put, setPut] = useState<{ cost?: number; price?: number }>({});
+  const [qtyTop, setQtyTop] = useState(false);
+  const [shelfRole, setShelfRole] = useState<LineMaterial['role'] | null>(null);
   const [picked, setPicked] = useState<Suggestion>();
   const [qty, setQty] = useState<number>(1);
   // The price said to be for all the name asks for (v0.70, «LEFT & RIGHT» × 1): kept with the line.
@@ -249,15 +260,17 @@ export function LineSheet({
     // Again once the keyboard has come up (its own slide).
     window.setTimeout(go, 380);
   };
+  /** v1.150: a service is the garage's own until it is handed out or has a cost (it stood «На стороне, кому — не сказано» at once). */
+  const outOf = (it: OrderItem | undefined): Outsource | undefined => it?.outsource ?? (service && (it?.costPriceFils ?? 0) > 0 ? { state: 'todo' } : undefined);
   /** The sheet as it opens: the line's own values (now, or as it was — `it`), or empty for a new one — what «typed and not saved» is
    *  measured against. */
   const startOf = (it: OrderItem | undefined = item) => {
     const m = vatModeOf(it, incl);
     const rate = it?.vatRateBp ? it.vatRateBp : b.settings.vatRateBp;
-    return { title: it ? itemTitle(it, lang) : '', qty: it?.qty ?? 1, noted: it?.qtyNoted, mode: m, price: it ? enteredPrice(it, rate, m) : undefined, cost: it?.costPriceFils, noBuyVat: it?.purchaseVatFils === 0, off: it?.lineOff, part: it ? partStateOf(it) : ('needed' as PartState), supplierId: it?.supplierId, partNumber: it?.partNumber ?? '', detail: tidyDetail(it?.detail) ?? '', offers: it?.offers ?? [], who: it?.employeeId, outsource: it?.outsource ?? (service ? ({ state: 'todo' } as Outsource) : undefined), kept: it?.mediaIds ?? [] };
+    return { title: it ? itemTitle(it, lang) : '', qty: it?.qty ?? 1, noted: it?.qtyNoted, mode: m, price: it ? enteredPrice(it, rate, m) : undefined, cost: it?.costPriceFils, noBuyVat: it?.purchaseVatFils === 0, off: it?.lineOff, part: it ? partStateOf(it) : ('needed' as PartState), supplierId: it?.supplierId, partNumber: it?.partNumber ?? '', detail: tidyDetail(it?.detail) ?? '', offers: it?.offers ?? [], who: it?.employeeId, outsource: outOf(it), ownCost: it?.ownCost, kept: it?.mediaIds ?? [] };
   };
   /** What the sheet holds now, field by field as `startOf` says them. */
-  const typedNow = { title, qty, noted, mode, price, cost, noBuyVat, off, part, supplierId, partNumber, detail, offers, who, outsource, kept };
+  const typedNow = { title, qty, noted, mode, price, cost, noBuyVat, off, part, supplierId, partNumber, detail, offers, who, outsource, ownCost, kept };
   /**
    * The same line changed while its card is open — a supplier's reply put its cost and offers, the AI its name, another device its
    * words (v1.95): a field typed here stays as typed, one not touched follows the line (and is saved as the line has it); a photo
@@ -283,6 +296,7 @@ export function LineSheet({
     if (same('offers')) setOffers(now.offers);
     if (same('who')) setWho(now.who);
     if (same('outsource')) setOutsource(now.outsource);
+    if (same('ownCost')) setOwnCost(now.ownCost);
     if (same('kept')) setKept(now.kept);
   };
   /** The sheet as it opens: the line's own values, or empty for a new one. */
@@ -308,7 +322,11 @@ export function LineSheet({
     setTook(undefined);
     setDraft(null);
     setWho(item?.employeeId);
-    setOutsource(item?.outsource ?? (service ? { state: 'todo' } : undefined));
+    setOutsource(outOf(item));
+    setOwnCost(item?.ownCost);
+    setPut({});
+    setQtyTop((item?.qty ?? 1) !== 1);
+    setShelfRole(null);
     setOutDays(undefined);
     setKept(item?.mediaIds ?? []);
     setFresh((prev) => {
@@ -385,12 +403,14 @@ export function LineSheet({
         if (!own && took && cost === took.costFils && (supplierId ?? undefined) === (took.supplierId ?? undefined)) Object.assign(patch, historyPick({ partNumber: patch.partNumber, supplierId }, took));
       } else {
         patch.employeeId = who;
-        // Work outside: to whom, back when; what they charge is the line's cost. A service is done outside only when it
-        // says by whom or what we pay (v0.68): a change of oil, a wash done here is the garage's own work.
-        const outside = service ? !!outsource && (!!outsource.supplierId || (cost ?? 0) > 0 || outsource.state !== 'todo') : !!outsource;
+        // Work outside: to whom, back when; what they charge is the line's cost. A service — by its card's chips (v1.150): «Сами», a
+        // name, «На стороне» with nobody named yet.
+        const outside = !!outsource;
         patch.outsource = outside && outsource ? { ...outsource, dueAt: outDays !== undefined ? shiftDay(dubaiDate(), outDays) : outsource.dueAt } : undefined;
         patch.costPriceFils = outside ? cost : undefined;
         patch.purchaseVatFils = outside ? buyVatFor(lineQty) : undefined;
+        // v1.150: what its own work takes — the litres and prices typed here, for its card alone (domain/lineMaterials.ts)
+        if (service) patch.ownCost = outside ? undefined : kit ? ownCostOf(materials) : ownCost;
       }
       let itemId = item?.id;
       if (item) {
@@ -428,6 +448,96 @@ export function LineSheet({
   const out = lineKind === 'labor' && !!outsource;
   // The line's money (the line-items rework, 18/12: one count for the card and «+ Цена» — domain/lineFigures.ts).
   const figures = lineFigures({ kind: lineKind, outsource: out ? outsource : undefined, qty: lineQty, priced, lineOff: cleanOff(off), costs: kind === 'part' || out, cost, purchaseVatFils: buyVatFor(lineQty) });
+  // v1.150 (№24 «Прямо в «Платим»»): who did this work before, and for how much; (№23) what the garage's own work takes. Read when a
+  // service's card opens to be filled — from what the suggestions keep (`suggestionSources`), the last read at once.
+  const asked = opened && service && !locked;
+  const [past, setPast] = useState<Sources | undefined>(() => (service ? sources : undefined));
+  useEffect(() => {
+    if (!asked) return;
+    let alive = true;
+    void suggestionSources().then((x) => alive && setPast(x));
+    return () => {
+      alive = false;
+    };
+  }, [asked, item?.id]);
+  const nameNow = lineName(title.trim());
+  const makers = useMemo(() => {
+    if (!asked || !past || !nameNow) return [];
+    const ctx: PriceContext = { lang, orderId: b.order.id, vehicleId: b.vehicle.id, customerId: b.order.customerId, make: b.vehicle.make, model: b.vehicle.model, type: b.vehicle.type };
+    return lineMakers({ titleEn: nameNow }, past.items, past.jobs, ctx, new Set(suppliers.map((x) => x.id)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, past, nameNow, suppliers, b.order.id]);
+  const lastCosts = useMemo(() => (asked && past ? lastOwnCosts(past.items) : undefined), [asked, past]);
+  const kit = useCalmQuery(['stock', 'stockMoves', 'items', 'expenses'], () => (asked ? shelfKit(b.order.id) : Promise.resolve(undefined)), [asked, b.order.id], 600) ?? undefined;
+  // The line as it is typed now, done by the garage itself.
+  const materials = asked
+    ? lineMaterials(
+        { ...(live ?? item ?? { id: 'new', orderId: b.order.id, block: 'A', unit: 'pcs', approvalState: 'draft', done: false }), kind: 'labor', titleEn: nameNow, titleRu: undefined, detail: cleanDetail(detail), qty: lineQty, ...priced, ownCost } as OrderItem,
+        kit ?? { lines: b.items, car: { vehicleId: b.vehicle.id, make: b.vehicle.make, model: b.vehicle.model }, products: [], past: [], left: new Map() },
+        lastCosts,
+      )
+    : [];
+  /** A name tapped (or «Сами», «На стороне»): his last price into an empty cost, the customer's — with the garage's usual markup — into an
+   *  empty price; what another name's tap put before goes with that name. What was typed by hand stays. */
+  const handTo = (to: Outsource | undefined, m?: LineMaker) => {
+    const costFree = cost === undefined || cost === put.cost;
+    const priceFree = (!price && !item?.zeroByHand && !(byHand && price === 0)) || (put.price !== undefined && price === put.price);
+    const c = costFree ? m?.costFils : cost;
+    // (No price of his: the customer's is left as it was — empty.)
+    const sale = priceFree && to ? fromCost(c) : undefined;
+    if (costFree) {
+      setCost(c);
+      setNoBuyVat(!!m?.noVat);
+    }
+    if (priceFree) setPrice(sale);
+    setPut({ cost: costFree ? c : undefined, price: priceFree ? sale : undefined });
+    setOutsource(to);
+  };
+  const card: ServiceCardProps = {
+    outside: !!outsource,
+    supplierId: outsource?.supplierId,
+    paid: !!outsource?.expenseId,
+    makers,
+    onOwn: () => handTo(undefined),
+    onMaker: (id: string, m?: LineMaker) => handTo({ ...(outsource ?? { state: 'todo' }), supplierId: id }, m),
+    onNoName: () => handTo({ ...(outsource ?? { state: 'todo' }), supplierId: undefined }),
+    materials,
+    shelfRead: !!kit,
+    onMaterial: (role, patch) =>
+      setOwnCost((list) => {
+        const was = materials.find((m) => m.role === role);
+        // (Emptied — 0: the last price, the car's last litres do not jump back into a field being typed in.)
+        const now = { role, qty: 'qty' in patch ? (patch.qty ?? 0) : was?.qtyTyped ? was.qty : undefined, costFils: 'costFils' in patch ? (patch.costFils ?? 0) : was?.costFrom === 'shelf' ? undefined : was?.costFils };
+        return [...(list ?? []).filter((c) => c.role !== role), now];
+      }),
+    onShelf: item ? (m) => setShelfRole(m.role) : undefined,
+    cost,
+    onCost: (c) => {
+      if (ruled) {
+        setPrice(fromCost(c));
+        setPut((x) => ({ price: price && x.price !== price ? undefined : fromCost(c) }));
+      } else setPut((x) => ({ price: x.price }));
+      setCost(c);
+    },
+    price,
+    onPrice: (p) => (setByHand(true), setPrice(p)),
+    mode,
+    usualMode: incl ? 'incl' : 'add',
+    onMode: setMode,
+    rate,
+    vatRateBp: priced.vatRateBp,
+    qty,
+    onQty: setQty,
+    qtyTop,
+    off,
+    onOff: setOff,
+    figures,
+    noBuyVat,
+    onNoBuyVat: setNoBuyVat,
+    detail,
+    onDetail: setDetail,
+  };
+  const shelfUse = shelfRole ? materials.find((m) => m.role === shelfRole)?.use : undefined;
   const nameLabel = service ? t('qi.serviceName') : kind === 'labor' ? t('qi.workName') : t('qi.partName');
   /** An offer taken: its seller and cost on the line, the price from the cost with the garage's markup. */
   const takeOffer = (o: PartOffer) => {
@@ -546,6 +656,17 @@ export function LineSheet({
     window.addEventListener('keydown', on);
     return () => window.removeEventListener('keydown', on);
   }, [opened]);
+  /** The oil's photo off the work group — while the line says what it said (as its mark on the job, `AppSet`). */
+  const groupPhoto = service && item?.fromPhoto?.kind === 'oil' && item.fromPhoto.detail && item.detail === item.fromPhoto.detail ? item.fromPhoto : undefined;
+  /** Into the archive and back, at once — the card stays (as its tile did); with «Отменить», as from the job's list. */
+  const toArchive = () =>
+    void run(async () => {
+      const on = !live?.unconfirmed;
+      await setUnconfirmed([item!.id], on);
+      haptic(on ? 'light' : 'success');
+      if (on) undoToast(t('job.archive.done', { name: itemTitle(item!, lang) }), t('common.undo'), () => void run(() => setUnconfirmed([item!.id], false)));
+    });
+  const withGroupPhoto = (add: React.ReactNode) => (groupPhoto ? <GroupPhoto key={groupPhoto.msg} from={groupPhoto} title={title}>{add}</GroupPhoto> : add);
   const sheetTitle = item ? t(service ? 'job.addService' : kind === 'labor' ? 'job.addWork' : 'job.addPart') : service ? t('qi.addService') : kind === 'labor' ? t('qi.addWork') : t('qi.addPart');
   return (
     <Modal
@@ -563,7 +684,7 @@ export function LineSheet({
           a slip of the finger from it): back on the shelf (v1.24), «В корзину» apart, red, with «Отменить». */}
       <SheetHeadTools>
         {stepper}
-        {item && ((item.fromStock && !item.done) || onDelete || locked) && (
+        {item && ((item.fromStock && !item.done) || onDelete || locked || service) && (
           <Menu position="bottom-end" width={240} shadow="md" radius="lg">
             <Menu.Target>
               <ActionIcon size={36} radius="xl" variant="subtle" color="gray" className="sheet-head-tool" aria-label={t('nav.more')} loading={busy} data-line-more>
@@ -598,7 +719,18 @@ export function LineSheet({
                   {t('stock.returnTo')}
                 </Menu.Item>
               )}
-              {onDelete && item.fromStock && !item.done && <Menu.Divider />}
+              {/* v1.150: a service's card has no tools' row — its photo (the oil's stands in its place) and the archive are here. */}
+              {service && !locked && !!groupPhoto && !pictured && (
+                <Menu.Item leftSection={<IconCameraPlus size={20} stroke={1.9} />} onClick={() => pickPhoto.current?.()} data-line-photo-more>
+                  {t('photos.addAria')}
+                </Menu.Item>
+              )}
+              {service && draftLine && live?.unconfirmed !== 'group' && (
+                <Menu.Item leftSection={<IconArchive size={20} stroke={1.9} />} onClick={toArchive} data-line-archive>
+                  {live?.unconfirmed ? t('job.archive.backFull') : t('job.archive.put')}
+                </Menu.Item>
+              )}
+              {onDelete && ((item.fromStock && !item.done) || (service && !locked)) && <Menu.Divider />}
               {onDelete && (
                 <Menu.Item color="red" leftSection={<IconTrash size={20} stroke={1.9} />} onClick={onDelete} data-line-delete>
                   {t('job.toBin')}
@@ -656,11 +788,11 @@ export function LineSheet({
         {/* What it is: its photo, its name and — a part's — its number under it, as a contact's card; then its description. */}
         {!locked && <div className="ios-group">
           <div className="ios-row left line-name" data-with-photo={!pictured || undefined} data-with-no={kind === 'part' || undefined}>
-            {!pictured && (
+            {!pictured && withGroupPhoto(
               // v1.22.2: its first photo — a square beside its name, as the job's line shows it (the «Фото» pill stood alone above).
               <button type="button" className="line-name-photo" aria-label={t('photos.addAria')} onMouseDown={(e) => e.preventDefault()} onClick={() => pickPhoto.current?.()} data-line-photo-add>
                 <IconCameraPlus size={22} stroke={1.8} aria-hidden />
-              </button>
+              </button>,
             )}
             <div className="line-name-col">
               <div className="line-title-field">
@@ -743,7 +875,11 @@ export function LineSheet({
           </div>
           {/* v1.19.4: its description — what it is, its warranty — printed small under its name on the quote and the invoice */}
           <DetailField detail={detail} onDetail={setDetail} />
-          <DetailRow part={kind === 'part'} detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
+          {service ? (
+            <DetailMove detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
+          ) : (
+            <DetailRow part={kind === 'part'} detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
+          )}
           {followFor.length > 0 && (
             <div className="ios-row left line-follow-why" data-follow-why>
               <IconWand size={18} stroke={1.9} aria-hidden />
@@ -765,7 +901,13 @@ export function LineSheet({
             under it — and what stays; then how many, and its VAT and discount as pills (set rarely: their choices a tap away). */}
         {/* The money (v1.44 its columns; the line-items rework, 18/12 — one block with «+ Цена», `PriceBlock`): what is typed per one,
             the markups and the round sums, what it comes to; how many, VAT and the discount as pills. */}
-        {!own && (
+        {service && !locked && (
+          <>
+            <ServiceMoney {...card} />
+            <ServiceMore key={item?.id ?? 'new'} {...card} />
+          </>
+        )}
+        {!own && !(service && !locked) && (
           <PriceBlock
             key={item?.id ?? 'new'}
             look="full"
@@ -832,16 +974,6 @@ export function LineSheet({
             </div>
           </div>
         )}
-        {!locked && service && outsource && (
-          // A service: who does it (a wash, a tow, a paint shop — a supplier that serves).
-          <div className="ios-group">
-            <div className="ios-row">
-              <span className="label">{t('outsource.who')}</span>
-              <SupplierChips service value={outsource.supplierId} onChange={(s) => setOutsource({ ...outsource, supplierId: s })} label={t('outsource.who')} />
-            </div>
-          </div>
-        )}
-
         {/* The line's tools (v1.44): four abreast, in the thumb's reach — what they open comes under them. */}
         {(() => {
           const tools: React.ReactNode[] = [];
@@ -854,7 +986,7 @@ export function LineSheet({
           if (kind === 'part') tools.push(<ToolTile key="cats" icon={IconBook} label={t('vinCats.short')} aria={t('vinCats.title')} on={cats} onClick={() => (haptic('selection'), setCats((o) => !o))} data-line-tool="catalogs" />);
           // Work handed outside (paint, machining, alignment, a mobile electrician): who, what they charge, back when.
           if (kind === 'labor' && !locked) tools.push(<ToolTile key="out" icon={IconBuildingFactory2} label={t('outsource.title')} on={out} onClick={() => (haptic('selection'), setOutsource(out ? undefined : { state: 'todo' }))} data-line-tool="outside" />);
-          if (draftLine && !locked && live?.unconfirmed !== 'group')
+          if (!service && draftLine && !locked && live?.unconfirmed !== 'group')
             // Set aside (v0.88 «не подтверждена»; v1.72, the owner's note #53: «заменить кнопку на не подтвержденные на архивировать»):
             // a tap, at once — into its group's archive, out of the quote and the invoice; again — back among the lines. (Not a line
             // of a group aside: its group keeps it out.)
@@ -1040,6 +1172,7 @@ export function LineSheet({
           )}
         </div>}
       </Stack>
+      {service && kit && <ShelfUseSheetFor use={shelfUse ?? null} js={shelfUse ? shelfWith([shelfUse], kit) : undefined} onClose={() => setShelfRole(null)} />}
       <SendDialog customer={b.customer} request={optionsSend} onClose={() => setOptionsSend(null)} />
     </Modal>
   );

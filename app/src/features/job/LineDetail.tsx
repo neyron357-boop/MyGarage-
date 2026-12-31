@@ -96,6 +96,58 @@ export function DetailField({ detail, onDetail }: { detail: string; onDetail: (d
   );
 }
 
+/** Words of the name that are its description («… USED»): a chip under it moves them there (v1.150: on its own — a service's card has its warranty in «Ещё»). */
+export function DetailMove({ detail, onDetail, name, onName }: { detail: string; onDetail: (d: string) => void; name: string; onName: (n: string) => void }) {
+  const { t } = useTranslation();
+  const inName = useMemo(() => detailInName(name), [name]);
+  if (!inName) return null;
+  return (
+    <div className="ios-row detail-move-row">
+      <button
+        type="button"
+        className="chip chip-find line-detail-move"
+        onClick={() => {
+          haptic('selection');
+          onName(inName.name);
+          onDetail([inName.detail, ...detail.split(/\s*·\s*/).filter((p) => p && !inName.detail.split(' · ').includes(p.toLocaleUpperCase('en')))].join(' · ').toLocaleUpperCase('en'));
+        }}
+        data-detail-move
+      >
+        <IconArrowDown size={15} stroke={2.2} aria-hidden />
+        {t('detail.fromName', { words: inName.detail })}
+      </button>
+    </div>
+  );
+}
+
+/** One of a group of the description's words by a tap (again — off): what the part is, its warranty. */
+export function DetailChips({ group, detail, onDetail, onPicked, className = 'detail-grid' }: { className?: string; group: DetailGroup; detail: string; onDetail: (d: string) => void; onPicked?: () => void }) {
+  const { t } = useTranslation();
+  const chips = detailChips(detail);
+  return (
+    <div className={className} data-group={group} role="group" aria-label={t(`detail.group.${group}`)}>
+      {DETAIL_CHIPS[group].map((c) => (
+        <button
+          key={c.key}
+          type="button"
+          className="chip"
+          data-active={chips[group] === c.key}
+          aria-pressed={chips[group] === c.key}
+          aria-label={t(`detail.chip.${c.key}`)}
+          onClick={() => {
+            haptic('selection');
+            onDetail(withChip(detail, group, chips[group] === c.key ? null : c.key));
+            onPicked?.();
+          }}
+          data-detail-chip={c.key}
+        >
+          {group === 'warranty' ? t(`detail.short.${c.key}`) : t(`detail.chip.${c.key}`)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * Under the description, in the same group: the name's words to move, then one row — what the part is (three) and its warranty
  * (v1.44, the part's card on one screen: the five warranties folded behind their chip, which says the one picked — «6 мес»; a
@@ -103,44 +155,13 @@ export function DetailField({ detail, onDetail }: { detail: string; onDetail: (d
  */
 export function DetailRow({ part, detail, onDetail, name, onName }: { part: boolean; detail: string; onDetail: (d: string) => void; name: string; onName: (n: string) => void }) {
   const { t } = useTranslation();
-  const chips = detailChips(detail);
-  const inName = useMemo(() => detailInName(name), [name]);
   const [warranty, setWarranty] = useState(false);
-  const toggle = (g: DetailGroup, key: string) => {
-    haptic('selection');
-    onDetail(withChip(detail, g, chips[g] === key ? null : key));
-    // A warranty picked: its row folds back — the chip says it.
-    if (g === 'warranty') setWarranty(false);
-  };
-  const chip = (g: DetailGroup, c: { key: string }) => (
-    <button key={c.key} type="button" className="chip" data-active={chips[g] === c.key} aria-pressed={chips[g] === c.key} aria-label={t(`detail.chip.${c.key}`)} onClick={() => toggle(g, c.key)} data-detail-chip={c.key}>
-      {g === 'warranty' ? t(`detail.short.${c.key}`) : t(`detail.chip.${c.key}`)}
-    </button>
-  );
-  const w = chips.warranty;
+  const w = detailChips(detail).warranty;
   return (
     <>
-      {inName && (
-        <div className="ios-row detail-move-row">
-          <button
-            type="button"
-            className="chip chip-find line-detail-move"
-            onClick={() => {
-              haptic('selection');
-              onName(inName.name);
-              onDetail([inName.detail, ...detail.split(/\s*·\s*/).filter((p) => p && !inName.detail.split(' · ').includes(p.toLocaleUpperCase('en')))].join(' · ').toLocaleUpperCase('en'));
-            }}
-            data-detail-move
-          >
-            <IconArrowDown size={15} stroke={2.2} aria-hidden />
-            {t('detail.fromName', { words: inName.detail })}
-          </button>
-        </div>
-      )}
+      <DetailMove detail={detail} onDetail={onDetail} name={name} onName={onName} />
       <div className="ios-row detail-pick detail-line" data-line-detail>
-        {part && <div className="detail-grid" data-group="kind" role="group" aria-label={t('detail.group.kind')}>
-          {DETAIL_CHIPS.kind.map((c) => chip('kind', c))}
-        </div>}
+        {part && <DetailChips group="kind" detail={detail} onDetail={onDetail} />}
         {/* the warranty: its chip says the one picked; a tap — the five */}
         <button
           type="button"
@@ -159,9 +180,8 @@ export function DetailRow({ part, detail, onDetail, name, onName }: { part: bool
       </div>
       <Fold open={warranty} className="detail-warranty-fold">
         <div className="ios-row detail-pick">
-          <div className="detail-grid" data-group="warranty" role="group" aria-label={t('detail.group.warranty')}>
-            {DETAIL_CHIPS.warranty.map((c) => chip('warranty', c))}
-          </div>
+          {/* A warranty picked: its row folds back — the chip says it. */}
+          <DetailChips group="warranty" detail={detail} onDetail={onDetail} onPicked={() => setWarranty(false)} />
         </div>
       </Fold>
     </>

@@ -127,17 +127,20 @@ export function SupplierChips({ value, onChange, make, service, label, findLabel
   );
 }
 
-function SupplierChip({ s, on, onTap, onHold }: { s: Supplier; on: boolean; onTap: () => void; onHold: () => void }) {
+/** `note` (v1.150) — a word after the name: what he took for this work before. */
+export function SupplierChip({ s, on, onTap, onHold, note }: { s: Supplier; on: boolean; onTap: () => void; onHold: () => void; note?: string }) {
   const press = useLongPress(onHold);
   return (
     <button type="button" className="chip chip-supplier" data-active={on} data-supplier={s.id} title={s.name} {...press.handlers} onClick={() => !press.consumeClick() && onTap()}>
       {on && <IconCheck size={15} stroke={2.6} aria-hidden />}
       <span className="chip-name">{shortSupplier(s.name)}</span>
+      {note && <span className="chip-note tnum">{note}</span>}
     </button>
   );
 }
 
-function SupplierPicker({ opened, onClose, list, onPick, service, make }: { opened: boolean; onClose: () => void; list: Supplier[]; onPick: (id: string) => void; service?: boolean; make?: string }) {
+/** `onNoName` (v1.150) — a service's card: done outside, by whom is not written yet. */
+export function SupplierPicker({ opened, onClose, list, onPick, service, make, onNoName }: { opened: boolean; onClose: () => void; list: Supplier[]; onPick: (id: string) => void; service?: boolean; make?: string; onNoName?: () => void }) {
   const { t } = useTranslation();
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState<Partial<Supplier> | null>(null);
@@ -174,6 +177,7 @@ function SupplierPicker({ opened, onClose, list, onPick, service, make }: { open
               }
             />
           )}
+          {onNoName && !typed && <ListRow title={t('svcCard.noName')} onClick={onNoName} />}
           {found.slice(0, 40).map((s) => {
             // v1.98 (note #86): its card says it is not for this car's make — said first, in orange
             const not = make ? notForMake(s, make) : undefined;

@@ -94,11 +94,7 @@ export function PriceBlock(p: {
   /** What a field is: «за шт. · без VAT» — always said, so a quantity changed does not change it. */
   // Each part whole when a narrow phone wraps it (320: «за шт. · без» / «VAT» before).
   const sub = (vat: string) => [each, vat].filter(Boolean).map((x) => x.replace(/ /g, '\u00a0')).join(' · ');
-  /** A figure's note — there always (a space when it has nothing to say): the row keeps its height. */
-  const note = (s?: string) => <span className="line-sum-note">{s || '\u00a0'}</span>;
   const ups = p.roundBase ? roundUps(p.roundBase) : [];
-  // The seller's VAT pill says it with its sum — as long as that is, its type follows (calm.css: «VAT 2,469.00» was clipped).
-  const buyVatText = f.cost ? (p.noBuyVat ? t('qi.buyVatAdd', { rate: p.rate }) : t('qi.sumVatShort', { vat: formatAed(f.cost.vat, lang, false) })) : '';
   return (
     <div className="ios-group price-block" data-look={p.look} data-kind={p.costs ? 'cost' : 'price'} data-read={p.read || undefined}>
       <div className="line-sum" role="group" aria-label={t('qi.money')}>
@@ -190,52 +186,7 @@ export function PriceBlock(p: {
             </div>
           </div>
         )}
-        {/* What it comes to — with VAT, as the job's documents and its profit count it. */}
-        <div className="pb-row pb-results">
-          {p.costs && (
-            <div className="line-sum-cell line-sum-res" data-sum="paid">
-              <span className="pb-res-label">{p.pays ? t('qi.resPaid') : t('qi.resCost')}</span>
-              <span className="pb-res-value tnum">{f.cost ? <Money fils={f.cost.gross} roll bare /> : '—'}</span>
-              {f.cost && vatOn && p.read ? (
-                note(p.noBuyVat ? t('qi.sumNoVat') : buyVatText)
-              ) : f.cost && vatOn ? (
-                // v1.87 (note #65): the seller's VAT on the cost — added (a tick), or none: a tap says which.
-                <button
-                  type="button"
-                  className="line-buy-vat"
-                  data-active={!p.noBuyVat || undefined}
-                  aria-pressed={!p.noBuyVat}
-                  aria-label={t('qi.buyVatAria')}
-                  onMouseDown={keep}
-                  onClick={() => {
-                    haptic('selection');
-                    p.onNoBuyVat(!p.noBuyVat);
-                  }}
-                  data-buy-vat
-                  data-tight={buyVatText.length >= 11 || undefined}
-                >
-                  {!p.noBuyVat && <IconCheck size={12} stroke={2.6} aria-hidden />}
-                  <span>{buyVatText}</span>
-                </button>
-              ) : (
-                note(f.cost ? t('qi.sumNoVat') : undefined)
-              )}
-            </div>
-          )}
-          <div className="line-sum-cell line-sum-res" data-sum="total">
-            <span className="pb-res-label">{t('qi.resClient')}</span>
-            <span className="pb-res-value tnum">{f.client ? <Money fils={f.client.gross} roll bare /> : '—'}</span>
-            {note(f.client ? (vatOn ? t('qi.sumVatShort', { vat: formatAed(f.client.vat, lang, false) }) : t('qi.sumNoVat')) : undefined)}
-          </div>
-          {p.costs && (
-            <div className="line-sum-cell line-sum-res" data-sum="margin" data-tone={f.profit ? (f.profit.fils >= 0 ? 'good' : 'bad') : undefined}>
-              {/* With VAT, as the job's profit (v0.22) — said, not left to guess: without VAT it is the price over the cost. */}
-              <span className="pb-res-label">{t(p.pays ? 'qi.resLeft' : 'qi.resMargin')}</span>
-              <span className="pb-res-value tnum">{f.profit ? <Money fils={f.profit.fils} signed roll bare /> : '—'}</span>
-              {note(f.profit?.pct !== undefined ? t('qi.marginPct', { n: f.profit.pct }) : undefined)}
-            </div>
-          )}
-        </div>
+        <PriceResults f={f} costs={p.costs} pays={p.pays} rate={p.rate} vatOn={vatOn} noBuyVat={p.noBuyVat} onNoBuyVat={p.read ? undefined : p.onNoBuyVat} />
       </div>
       {p.read ? (
         <div className="ios-row line-opts line-opts-read">
@@ -258,14 +209,7 @@ export function PriceBlock(p: {
       <Fold open={opt === 'vat'}>
         <div className="ios-row line-opt-row">
           {vatSeen.current && (
-            <SegmentedControl
-              fullWidth
-              value={p.mode}
-              onChange={(m) => (haptic('selection'), p.onMode(m as VatMode))}
-              aria-label={t('item.vatMode.label')}
-              data={(['add', 'incl', 'none'] as const).map((m) => ({ value: m, label: t(`item.vatShort.${m}`, { rate: p.rate }) }))}
-              style={{ flex: 1 }}
-            />
+            <VatSegment mode={p.mode} onMode={p.onMode} rate={p.rate} />
           )}
         </div>
       </Fold>
@@ -280,6 +224,105 @@ export function PriceBlock(p: {
         )}
       </Fold>
       </>
+      )}
+    </div>
+  );
+}
+
+/** How the line's VAT is counted: on top, inside, none. */
+export function VatSegment({ mode, onMode, rate }: { mode: VatMode; onMode: (m: VatMode) => void; rate: number }) {
+  const { t } = useTranslation();
+  return (
+    <SegmentedControl
+      fullWidth
+      value={mode}
+      onChange={(m) => (haptic('selection'), onMode(m as VatMode))}
+      aria-label={t('item.vatMode.label')}
+      data={(['add', 'incl', 'none'] as const).map((m) => ({ value: m, label: t(`item.vatShort.${m}`, { rate }) }))}
+      style={{ flex: 1 }}
+    />
+  );
+}
+
+/**
+ * What a line comes to — with VAT, as the job's documents and its profit count it: what we pay, what the customer pays, what stays
+ * (v1.150: the service's card has the same three — features/job/ServiceCard.tsx, with its own words for them).
+ */
+export function PriceResults({
+  f,
+  costs,
+  pays,
+  rate,
+  vatOn,
+  noBuyVat,
+  onNoBuyVat,
+  words,
+  costNote,
+}: {
+  f: LineFigures;
+  costs: boolean;
+  pays?: boolean;
+  rate: number;
+  vatOn: boolean;
+  noBuyVat: boolean;
+  /** The seller's VAT on the cost can be taken off (none — only read). */
+  onNoBuyVat?: (v: boolean) => void;
+  words?: { cost: string; client: string; left: string };
+  /** Under the cost, in place of its VAT. */
+  costNote?: string;
+}) {
+  const { t } = useTranslation();
+  const lang = useLang();
+  /** A figure's note — there always (a space when it has nothing to say): the row keeps its height. */
+  const note = (s?: string) => <span className="line-sum-note">{s || '\u00a0'}</span>;
+  // The seller's VAT pill says it with its sum — as long as that is, its type follows (calm.css: «VAT 2,469.00» was clipped).
+  const buyVatText = f.cost ? (noBuyVat ? t('qi.buyVatAdd', { rate }) : t('qi.sumVatShort', { vat: formatAed(f.cost.vat, lang, false) })) : '';
+  return (
+    <div className="pb-row pb-results">
+      {costs && (
+        <div className="line-sum-cell line-sum-res" data-sum="paid">
+          <span className="pb-res-label">{words?.cost ?? (pays ? t('qi.resPaid') : t('qi.resCost'))}</span>
+          <span className="pb-res-value tnum">{f.cost ? <Money fils={f.cost.gross} roll bare /> : '—'}</span>
+          {costNote !== undefined ? (
+            note(costNote)
+          ) : f.cost && vatOn && !onNoBuyVat ? (
+            note(noBuyVat ? t('qi.sumNoVat') : buyVatText)
+          ) : f.cost && vatOn ? (
+            // v1.87 (note #65): the seller's VAT on the cost — added (a tick), or none: a tap says which.
+            <button
+              type="button"
+              className="line-buy-vat"
+              data-active={!noBuyVat || undefined}
+              aria-pressed={!noBuyVat}
+              aria-label={t('qi.buyVatAria')}
+              onMouseDown={keep}
+              onClick={() => {
+                haptic('selection');
+                onNoBuyVat?.(!noBuyVat);
+              }}
+              data-buy-vat
+              data-tight={buyVatText.length >= 11 || undefined}
+            >
+              {!noBuyVat && <IconCheck size={12} stroke={2.6} aria-hidden />}
+              <span>{buyVatText}</span>
+            </button>
+          ) : (
+            note(f.cost ? t('qi.sumNoVat') : undefined)
+          )}
+        </div>
+      )}
+      <div className="line-sum-cell line-sum-res" data-sum="total">
+        <span className="pb-res-label">{words?.client ?? t('qi.resClient')}</span>
+        <span className="pb-res-value tnum">{f.client ? <Money fils={f.client.gross} roll bare /> : '—'}</span>
+        {note(f.client ? (vatOn ? t('qi.sumVatShort', { vat: formatAed(f.client.vat, lang, false) }) : t('qi.sumNoVat')) : undefined)}
+      </div>
+      {costs && (
+        <div className="line-sum-cell line-sum-res" data-sum="margin" data-tone={f.profit ? (f.profit.fils >= 0 ? 'good' : 'bad') : undefined}>
+          {/* With VAT, as the job's profit (v0.22) — said, not left to guess: without VAT it is the price over the cost. */}
+          <span className="pb-res-label">{words?.left ?? t(pays ? 'qi.resLeft' : 'qi.resMargin')}</span>
+          <span className="pb-res-value tnum">{f.profit ? <Money fils={f.profit.fils} signed roll bare /> : '—'}</span>
+          {note(f.profit?.pct !== undefined ? t('qi.marginPct', { n: f.profit.pct }) : undefined)}
+        </div>
       )}
     </div>
   );

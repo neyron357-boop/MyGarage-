@@ -126,8 +126,18 @@ async function check(browser, width) {
       await sheet.locator('.line-title-read').waitFor();
       await wait();
       assert.equal(await sheet.locator('[data-group=kind]').count(), i);
-      assert.ok(await sheet.locator('.detail-warranty').isVisible());
-      await shot(type);
+      // v1.150: a service's warranty is in «Ещё» of its card
+      if (type === 'service') {
+        await sheet.locator('.svc-more-row').click();
+        await wait();
+        assert.equal(await sheet.locator('[data-group=warranty] [data-detail-chip]').count(), 5);
+        await shot(type);
+        await sheet.locator('.svc-more-row').click();
+        await wait();
+      } else {
+        assert.ok(await sheet.locator('.detail-warranty').isVisible());
+        await shot(type);
+      }
       await sheet.locator('.line-name-input').click();
       assert.equal(await sheet.locator('.line-name-input').evaluate(e => document.activeElement === e), true);
       await sheet.getByRole('button', { name: 'Закрыть', exact: true }).click();
