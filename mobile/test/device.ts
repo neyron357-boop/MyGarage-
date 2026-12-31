@@ -6,6 +6,7 @@ import { openNodeSqlite } from '../src/db/idb/driverNode';
 import { IdbFactory, install } from '../src/db/idb/idb';
 import { earsOf } from '../src/platform/events';
 import { AppBlob, AppFile, AppFileReader, appBlobs } from '../src/platform/blob';
+import { carrying } from '../src/platform/handover';
 import { calmStorage, SYNC_STATE } from '../src/platform/storage';
 import { asked, onlyLocal, refused } from '../src/check/onlyLocal';
 
@@ -40,7 +41,8 @@ put('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto), randomUUID
 put('navigator', { userAgent: 'MyGarage (iPhone)', product: 'ReactNative' });
 put('window', g);
 Object.assign(g, earsOf());
-put('document', { ...earsOf(), documentElement: { lang: 'ru' }, visibilityState: 'visible', hidden: false });
+const page = { ...earsOf(), documentElement: { lang: 'ru' }, visibilityState: 'visible', hidden: false };
+put('document', page);
 install(idb);
 for (const [name, value] of Object.entries({ Blob: AppBlob, File: AppFile, FileReader: AppFileReader })) put(name, value);
 // `fetch` as Expo's: a Blob goes as its bytes, what comes is a Blob of the app's own.
@@ -50,6 +52,21 @@ put('fetch', async (to: string, init: RequestInit = {}) => {
   const res = await fetch(to, body instanceof AppBlob ? { ...init, body: (await body.arrayBuffer()) as BodyInit } : init);
   return Object.assign(res, { blob: async () => new AppBlob([await res.arrayBuffer()], { type: res.headers.get('content-type') ?? '' }) });
 });
+/** iOS's own sending, as far as Node can play it: a request of its own, nothing of its life after the app's. */
+let rested = 0;
+const sending = g.fetch;
+put(
+  'fetch',
+  carrying(sending, {
+    hidden: () => page.hidden,
+    left: () => (page.hidden ? 28 : 0),
+    onFront: (fn) => (page.addEventListener('visibilitychange', fn), () => page.removeEventListener('visibilitychange', fn)),
+    upload(bytes, url, headers) {
+      const ctl = new AbortController();
+      return { cancel: () => ctl.abort(), done: sending(url, { method: 'PUT', headers, body: bytes, signal: ctl.signal }).then(async (r: Response) => ({ status: r.status, body: await r.text() })) };
+    },
+  }),
+);
 onlyLocal();
 
 const { db } = await import('../../app/src/db/db');
@@ -58,12 +75,14 @@ const { subtleOf } = await import('../src/platform/subtle');
 Object.assign(g.crypto, { subtle: subtleOf(async (d) => crypto.subtle.digest('SHA-256', d as Uint8Array<ArrayBuffer>)) });
 const { syncConfig, syncState } = await import('../../app/src/services/sync/config');
 const { finishPairing, cancelPairing, forgetSync } = await import('../../app/src/services/sync/engine');
+const { addMedia } = await import('../../app/src/services/media');
+const { gate } = await import('../src/platform/handover');
 const { connect, openBase, startServer } = await import('../src/server');
 const { wholeJob } = await import('../src/check/history');
 const { serverCheck } = await import('../src/check/serverCheck');
 
 await openBase('ru', () => process.exit(3));
-void startServer('ru');
+void startServer('ru', { hidden: () => page.hidden, rest: () => void rested++, settle: () => idb.settle() });
 
 /** Pictures of no meaning: nothing here can make one smaller or look at it, the bytes are what is checked. */
 const eyes = {
@@ -79,6 +98,16 @@ const does: Record<string, (a: any) => unknown> = {
   job: ({ no }) => wholeJob(no),
   edit: ({ id, set }) => db.orders.update(id, set),
   drop: ({ t, id }) => db.table(t).delete(id),
+  see: ({ on }) => {
+    Object.assign(page, { hidden: !on, visibilityState: on ? 'visible' : 'hidden' });
+    page.dispatchEvent({ type: 'visibilitychange' } as Event);
+  },
+  /** A file of no meaning. */
+  file: async ({ owner, size, kind }) => {
+    const m = await addMedia({ ownerType: 'order', ownerId: owner, slot: 'note', kind, compress: false, file: new AppBlob([randomBytes(size)], { type: kind === 'video' ? 'video/mp4' : 'image/jpeg' }) as unknown as Blob });
+    return { id: m.id, sha: m.sha256 };
+  },
+  up: async ({ id }) => ({ up: (await db.mediaBlobs.get(id))?.up, rested, given: gate.given }),
   items: ({ id }) => db.items.where('orderId').equals(id).primaryKeys(),
   look: async () => ({
     paired: !!syncConfig(),

@@ -86,6 +86,11 @@ shot server "More Server"
 waits server-after.json '"ok"' 60
 cat "$docs/server-after.json"; cp "$docs/server-after.json" "$out/"
 grep -q '"ok": true' "$docs/server-after.json" || failed "after the restart"
+echo; echo "── put away, stopped, without a network while it sends"
+rm -f "$docs/open.txt"
+node ci/away.mjs "$udid" "$id" "$docs" $port || failed "put away while it sends"
+cp "$docs/away-result.json" "$out/"
+rm -f "$docs/away.txt"
 shot server-dark "More Server" dark
 shot address "More Server Connect"
 

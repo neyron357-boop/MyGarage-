@@ -14,12 +14,12 @@ const at = (p: string) => new URL(p, import.meta.url).pathname;
 const root = mkdtempSync(join(tmpdir(), 'mg-server-'));
 const children: ChildProcess[] = [];
 
-/** Seven ports in a row, free. */
+/** Eight ports in a row, free. */
 async function ports(): Promise<number> {
   const free = (p: number) => new Promise<boolean>((r) => { const s = createServer().once('error', () => r(false)).listen(p, '127.0.0.1', () => s.close(() => r(true))); });
   for (;;) {
     const p = 20000 + Math.floor(Math.random() * 30000);
-    if ((await Promise.all([0, 1, 2, 3, 4, 5, 6].map((n) => free(p + n)))).every(Boolean)) return p;
+    if ((await Promise.all([0, 1, 2, 3, 4, 5, 6, 7].map((n) => free(p + n)))).every(Boolean)) return p;
   }
 }
 async function garage(name: string) {
@@ -254,6 +254,67 @@ describe('the battery gone', () => {
     expect(await g.ask('counts')).toMatchObject(counts);
   });
 }, 180_000);
+
+describe('put away', () => {
+  let g: Awaited<ReturnType<typeof garage>>;
+  let a: Phone;
+  let job = '';
+  beforeAll(async () => {
+    g = await garage('away');
+    await g.ask('pair');
+    a = await new Phone('w').open();
+    job = await a.do('job', { no: 1 });
+    await a.do('connect', { url: `http://localhost:${g.port + 4}`, code: await g.code() });
+    await a.sees('sent', (l) => l.lastAt && !l.busy && l.live && !l.pending);
+  }, 60_000);
+
+  it('a job, a photo and a video begun, then put away: all of it there, then iOS may stop the app', async () => {
+    await a.do('edit', { id: job, set: { mileageKm: 900 } });
+    const photo = await a.do('file', { owner: job, size: 400_000 });
+    const video = await a.do('file', { owner: job, size: 7_000_000, kind: 'video' });
+    await a.do('see', { on: false });
+    await until('at rest', async () => (await a.do('up', { id: video.id })).rested === 1, 20_000);
+    for (const f of [photo, video]) {
+      expect((await g.ask('file', { id: f.id, variant: 'blob' })).sha).toBe(f.sha);
+      expect((await g.ask('get', { t: 'media', k: f.id })).row.sha256).toBe(f.sha);
+    }
+    expect((await g.ask('get', { t: 'orders', k: job })).row.mileageKm).toBe(900);
+    expect((await a.do('up', { id: video.id })).given).toBe(1);
+    await a.do('see', { on: true });
+  });
+
+  it('killed in the middle of a video: the next start goes on from where it stopped', async () => {
+    const size = 12_000_000;
+    await g.ask('road', { every: 0, pace: 3_000_000 });
+    const video = await a.do('file', { owner: job, size, kind: 'video' });
+    await until('half of it', async () => (await g.ask('road')).up > size / 2, 20_000);
+    await a.kill();
+    const { up } = await g.ask('road');
+    expect(up).toBeLessThan(size);
+    await a.open();
+    await a.sees('sent', async () => (await a.do('up', { id: video.id })).up === 1, 30_000);
+    expect((await g.ask('road')).up).toBeLessThan(size * 1.25);
+    expect((await g.ask('file', { id: video.id, variant: 'blob' })).sha).toBe(video.sha);
+    await until('its record', async () => (await g.ask('get', { t: 'media', k: video.id })).row?.sha256 === video.sha);
+    await g.ask('road', { every: 0 });
+  });
+
+  it('written on a line that takes nothing and does not say so, the battery gone a second later: still here', async () => {
+    await g.ask('road', { every: 0, pace: 1 });
+    for (let round = 1; round <= 4; round++) {
+      const mine = await a.do('job', { no: 10 + round });
+      await a.do('edit', { id: job, set: { mileageKm: 1000 + round } });
+      await new Promise((r) => setTimeout(r, 1000));
+      await a.powerOff();
+      await a.open();
+      const l = await a.look();
+      expect([l.orders[job][1], !!l.orders[mine]]).toEqual([1000 + round, true]);
+    }
+    await g.ask('road', { every: 0 });
+    await g.ask('drop');
+    await until('sent', async () => (await g.ask('get', { t: 'orders', k: job })).row.mileageKm === 1004, 45_000);
+  });
+}, 120_000);
 
 it('the check of the simulator (src/check/serverCheck.ts) passes here too', async () => {
   const g = await garage('check');

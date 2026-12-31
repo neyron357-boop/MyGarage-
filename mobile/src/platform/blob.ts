@@ -12,6 +12,7 @@ export class AppBlob {
   readonly size: number;
   readonly type: string;
   /** @internal */ _read: (from: number, to: number) => Uint8Array;
+  /** @internal A part of another: of which, and from where (handover.ts sends on what follows it). */ _of?: { whole: AppBlob; at: number };
 
   constructor(parts: Iterable<Part> = [], o: { type?: string } = {}) {
     const all = [...parts].map((p) => (p instanceof AppBlob ? p.bytesNow() : typeof p === 'string' ? new TextEncoder().encode(p) : viewOf(p)));
@@ -48,7 +49,8 @@ export class AppBlob {
     const a = at(from);
     const size = Math.max(0, at(to) - a);
     // (only its own part is read: a video goes to the server by parts)
-    return AppBlob.later((x, y) => (y > x ? this._read(a + x, a + y) : new Uint8Array(0)), size, type.toLowerCase());
+    const part = AppBlob.later((x, y) => (y > x ? this._read(a + x, a + y) : new Uint8Array(0)), size, type.toLowerCase());
+    return Object.assign(part, { _of: { whole: this._of?.whole ?? this, at: (this._of?.at ?? 0) + a } });
   }
   get [Symbol.toStringTag]() {
     return 'Blob';

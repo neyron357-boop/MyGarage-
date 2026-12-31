@@ -13,7 +13,7 @@ import { DIRS } from '../../server/src/store.mjs';
  * its address nowhere but in the stand-in of its relay here (RELAY_URL) and without a tunnel. And the garage's other device, invented: it
  * pairs, sends and takes by plain HTTP.
  *   node ci/server.mjs <empty folder> <port>     the API on <port>, the computer's page on +1, the orders of the check (below) on +2, the
- *   relay on +3, a bad road to the API on +4, the API's other address on +5, somebody else's server on +6
+ *   relay on +3, a bad road to the API on +4, the API's other address on +5, somebody else's server on +6, one that sends there on +7
  */
 const [dir, first] = [process.argv[2], Number(process.argv[3])];
 const local = (n) => `http://localhost:${first + n}`;
@@ -38,7 +38,7 @@ async function stop() {
   child.kill('SIGTERM');
   await gone;
 }
-const code = async () => (await (await fetch(`http://127.0.0.1:${first + 1}/code`, { method: 'POST' })).json()).code;
+const code = async () => (await (await fetch(`http://127.0.0.1:${first + 1}/code`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).json()).code;
 
 /** The other device: its key, what it has. */
 const other = { token: '', since: 0, has: new Map() };
@@ -71,8 +71,10 @@ createServer(async (req, res) => {
   res.end((left.get(topic) ?? []).map((message, i) => `${JSON.stringify({ id: String(i), event: 'message', topic, message })}\n`).join(''));
 }).listen(first + 3, '127.0.0.1');
 
-/** A road to the API that breaks each time `every` more bytes went up it. */
-const road = { up: 0, cuts: 0, every: 0 };
+/** A road to the API that breaks each time `every` more bytes went up it, and lets `pace` bytes a second up in all. */
+const road = { up: 0, cuts: 0, every: 0, pace: 0 };
+let free = 0;
+const roads = new Set();
 net.createServer((a) => {
   let mine = 0;
   const b = net.connect(port, '127.0.0.1');
@@ -84,15 +86,23 @@ net.createServer((a) => {
       road.cuts++;
       return end();
     }
-    if (!b.write(d)) (a.pause(), b.once('drain', () => a.resume()));
+    const full = !b.write(d);
+    free = Math.max(free, Date.now()) + (road.pace ? (d.length / road.pace) * 1000 : 0);
+    const wait = free - Date.now();
+    if (!full && wait < 5) return;
+    a.pause();
+    Promise.all([full && new Promise((r) => b.once('drain', r)), new Promise((r) => setTimeout(r, wait))]).then(() => a.resume());
   });
   b.on('data', (d) => a.write(d));
   for (const s of [a, b]) s.on('error', end).on('close', end);
-}).listen(first + 4, '127.0.0.1');
+}).on('connection', (s) => (roads.add(s), s.once('close', () => roads.delete(s)))).listen(first + 4, '127.0.0.1');
 
 /** Not this garage's server: it knows no key. */
 let strangers = 0;
-createServer((req, res) => (strangers++, req.resume(), res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"unknown"}'))).listen(first + 6, '127.0.0.1');
+let keyTold = false;
+createServer((req, res) => (strangers++, (keyTold ||= !!req.headers.authorization), req.resume(), res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"unknown"}'))).listen(first + 6, '127.0.0.1');
+let sentOn = 0;
+createServer((req, res) => (sentOn++, req.resume(), res.writeHead(307, { Location: local(6) + req.url }).end())).listen(first + 7, '127.0.0.1');
 
 const sha = (b) => createHash('sha256').update(b).digest('hex');
 const orders = {
@@ -124,7 +134,9 @@ const orders = {
     await send([{ t: 'media', k: id, d: { id, ownerType: 'order', ownerId: orderId, slot: 'front', kind: 'photo', mime: 'image/jpeg', size: blob.length, sha256: sha(blob), locked: false, createdAt: new Date().toISOString() } }]);
     return { id };
   },
-  road: async ({ every }) => (every === undefined ? { ...road } : Object.assign(road, { up: 0, cuts: 0, every })),
+  road: async ({ every, pace = 0 }) => (every === undefined ? { ...road } : Object.assign(road, { up: 0, cuts: 0, every, pace })),
+  /** Everything on the road now is cut off. */
+  drop: async () => ((free = 0), roads.forEach((s) => s.destroy()), {}),
   /** Started again, the server has another address; the one before leads nowhere. */
   move: async () => {
     await stop();
@@ -151,7 +163,7 @@ const orders = {
     }
     return { devices: prints.length };
   },
-  relay: () => ({ asked: relayAsked, strangers }),
+  relay: () => ({ asked: relayAsked, strangers, sentOn, keyTold }),
 };
 await start();
 createServer(async (req, res) => {

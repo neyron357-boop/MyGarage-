@@ -7,9 +7,11 @@ import { sha256Hex } from '../../../app/src/services/media';
 import { syncConfig, syncState } from '../../../app/src/services/sync/config';
 import type { Screens } from '../go';
 import { demoPhoto } from '../platform/demoPhotos';
-import { settles } from '../platform/install';
+import { onDisk, settles } from '../platform/install';
+import { hidden, rest } from '../platform/ios';
 import { encodeJpegs, openPicture } from '../platform/jpegEncode';
 import { openBase, startServer } from '../server';
+import { awayCheck } from './awayCheck';
 import { afterRestart, checkFile, CHECKING, dbCheck, report } from './dbCheck';
 import { onlyLocal, refused } from './onlyLocal';
 import { afterServer, serverCheck, type Eyes } from './serverCheck';
@@ -43,7 +45,7 @@ export async function start(): Promise<string> {
     }
     about.photos = await db.mediaBlobs.count();
   }
-  void startServer(lang);
+  void startServer(lang, { hidden, rest, settle: onDisk });
   if (CHECKING) void withServer();
   return 'ready';
 }
@@ -66,6 +68,7 @@ const eyes: Eyes = {
 
 /** CI has a server of its own beside the simulator (ci/server.mjs) and says its port in `server.txt`: the check; the start after it — what came of it. */
 async function withServer() {
+  if (checkFile('away.txt').exists) return awayCheck(JSON.parse(checkFile('away.txt').textSync()), eyes);
   if (!checkFile('server.txt').exists) return;
   if (!checkFile('server.json').exists) return serverCheck(Number(checkFile('server.txt').textSync()), 400, (r) => report('server.json', { ...r, settles }), eyes);
   const { left } = JSON.parse(checkFile('server.json').textSync()).about;

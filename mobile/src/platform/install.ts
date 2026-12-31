@@ -8,6 +8,8 @@ import { IdbFactory, install } from '../db/idb/idb';
 import { AppBlob, AppFile, AppFileReader, appBlobs } from './blob';
 import { earsOf, PlainEvent } from './events';
 import { blobUrl, emptyBlobFiles, forgetUrl } from './files';
+import { carrying } from './handover';
+import { hidden, ios } from './ios';
 import { openPicture } from './jpegEncode';
 import { calmStorage, SYNC_STATE } from './storage';
 
@@ -22,24 +24,28 @@ const put = (name: string, value: unknown) => Object.defineProperty(g, name, { v
  * How far the syncing is goes to the file only after what it speaks of is on the disk itself: the two are files apart, and with the power gone
  * the database could lose its last seconds while the cursor stood past them — the server would never give those records again. Do not weaken.
  */
-const onDisk = () => {
+export const onDisk = () => {
   let ok = false;
+  const t = performance.now();
   try {
     ok = garageIdb.settle();
   } catch (e) {
     settles.error = String(e);
   }
   settles[ok ? 'done' : 'not']++;
+  settles.most = Math.max(settles.most, performance.now() - t);
+  settles.all += performance.now() - t;
   return ok;
 };
-/** For the check: how often the disk had it, how often it had not yet. */
-export const settles: { done: number; not: number; error?: string } = { done: 0, not: 0 };
+/** For the check: how often the disk had it, how often it had not yet; the milliseconds of all of them and of the longest. */
+export const settles: { done: number; not: number; all: number; most: number; error?: string } = { done: 0, not: 0, all: 0, most: 0 };
 put('localStorage', calmStorage(g.localStorage, (key) => key !== SYNC_STATE || onDisk()));
 put('Blob', AppBlob);
 put('File', AppFile);
 put('FileReader', AppFileReader);
 emptyBlobFiles();
 put('createImageBitmap', openPicture);
+put('fetch', carrying(g.fetch, ios));
 g.URL.createObjectURL = blobUrl;
 g.URL.revokeObjectURL = forgetUrl;
 
@@ -56,10 +62,10 @@ const page = {
   ...earsOf(),
   documentElement: { lang: 'ru' },
   get visibilityState() {
-    return AppState.currentState === 'background' ? 'hidden' : 'visible';
+    return hidden() ? 'hidden' : 'visible';
   },
   get hidden() {
-    return AppState.currentState === 'background';
+    return hidden();
   },
 };
 // No `createElement` in it: by that the packages know there is no page.
