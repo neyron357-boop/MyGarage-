@@ -41,7 +41,7 @@ import type {
   Vehicle,
 } from '../domain/types';
 import { createCustomer, createVehicle, findCustomerByPhone, isNobody, settleLinks, updateCustomer, updateVehicle } from './customers';
-import { restoreEntry, takeJobPayments, type RemovedEntry } from './entries';
+import { restoreEntry, takeJobPayments, type EntryBack } from './entries';
 import { AppError } from './errors';
 import { assertDayOpen, assertJobOpen } from './monthLock';
 import { jobMadeHere } from './sync/numbers';
@@ -764,7 +764,7 @@ export interface DeletedJob {
     supplierReturns: SupplierReturn[];
     /** Claims whose warranty job this was: they forget it. */
     warrantyClaimIds: string[];
-    money: RemovedEntry;
+    money: EntryBack;
   };
 }
 

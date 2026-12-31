@@ -64,7 +64,7 @@ describe('countedBy', () => {
     ['on the morning of a count of an earlier day, before it', '2027-03-07', dubai('2027-03-07', '08:30'), 'b', 'c'],
     ['…after it', '2027-03-07', dubai('2027-03-07', '09:30'), 'c', 'c'],
     ['forgotten: the day has a count', '2027-03-02', late, 'a', 'a'],
-    ['forgotten: the day has two', '2027-03-08', late, 'd', 'd'],
+    ['forgotten: the day has two — its cash in the last, its card payment in the first', '2027-03-08', late, 'd', 'c'],
     ['forgotten: a day skipped, before the day the next count is of', '2027-03-04', late, 'b', 'b'],
     ['forgotten: a day between the count’s day and its moment', '2027-03-06', late, 'b', 'c'],
     ['forgotten: the day a count of an earlier day was made on in the morning — the day was still ahead', '2027-03-07', late, 'c', 'c'],
@@ -92,9 +92,14 @@ describe('countedBy', () => {
       // …its card payment is in no count written on the day before
       expect(held([count('a', before, day, hhmm)], 'card')).toBeUndefined();
     });
-    it('the last count of the day has it, whichever day that one is of', () => {
+    it('the last count made on the day has it, whichever day that one is of; one made the next morning takes nothing over', () => {
       expect(held([count('a', before, day, '18:00'), count('b', day, day, '21:00')])).toBe('b');
-      expect(held([count('a', before, day, '18:00'), count('b', day, after, '08:30')])).toBe('b');
+      expect(held([count('a', before, day, '18:00'), count('b', day, after, '08:30')])).toBe('a');
+      expect(held([count('a', day, day, '19:00'), count('b', day, after, '08:30')])).toBe('a');
+      expect(held([count('a', day, day, '10:00'), count('b', day, after, '08:30')])).toBe('a');
+      // …and the card payment of the day stands in the first count written on it: one more takes none from it
+      expect(held([count('a', day, day, '19:00'), count('b', day, after, '08:30')], 'card')).toBe('a');
+      expect(held([count('a', before, day, '18:00'), count('b', day, after, '08:30')], 'card')).toBe('b');
       expect(held([count('a', day, day, '15:00'), count('b', before, day, '21:00')])).toBe('b');
       // (in the morning — the next count: of tonight, or of tomorrow)
       expect(held([count('a', before, day, '09:00'), count('b', after, after, '08:30')])).toBe('b');

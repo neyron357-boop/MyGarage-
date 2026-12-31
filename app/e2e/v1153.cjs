@@ -7,7 +7,8 @@ const { chromium } = require('playwright');
  * №20 «Одна цифра»: the job for the owner — the profit without VAT and its part, the line with no cost by its name (a tap — its price), the PDF with the message through
  * «Проверить и отправить» (the words put right there), and once it went — on the job's «История».
  * v1.154.1 — an expense forgotten, written after the count: the count had it gone — the box, the report, the owner's summary (the finding «проверка сведения»).
- * …and one of the very day an earlier day's box was counted on in the evening; a count taken back and back again leaves the cash as it was.
+ * …and one of the very day an earlier day's box was counted on in the evening; a count taken back and back again leaves the cash as it was; so does
+ * a way changed in the operation's sheet and its «Отменить».
  * WhatsApp is played in the page — nothing goes out; no server needed.
  *   node e2e/v1153.cjs [base]        ONLY=390|390en|320|desk — one of them
  * Shots — test-results/v1153/. Invented data only.
@@ -367,6 +368,25 @@ async function screen(browser, S) {
     await wait(700);
     check(JSON.stringify(await box()) === JSON.stringify(stood) && /1,844\.00/.test(await card.innerText()), 'the count taken back and back again: the box and its difference as they were', await box());
     await shot('8d-count-back');
+
+    // Its way tapped by mistake on this next day, and «Отменить» at once: still not counted — not put into the count it came after.
+    await press(top('[data-cash-lines] .list-row, .list-row').filter({ hasText: '100.00' }).first());
+    const sheet = page.locator('.mantine-Modal-content:has([data-way="card"])');
+    await sheet.waitFor();
+    await wait(500);
+    await press(sheet.locator('[data-way="card"]'));
+    const toast = page.locator('.mantine-Notification-root').filter({ hasText: S.lang === 'ru' ? 'Отменить' : 'Undo' }).last();
+    await toast.waitFor();
+    await wait(500);
+    check((await box())[0] === 174400, 'the way changed to the card: out of the box', await box());
+    await shot('8e-way-changed');
+    await press(toast.locator('button').filter({ hasText: S.lang === 'ru' ? 'Отменить' : 'Undo' }));
+    await wait(900);
+    check(JSON.stringify(await box()) === JSON.stringify(stood), '«Отменить» of the way: the box and the count as they were', await box());
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+    await wait(400);
+    await shot('8f-way-back');
 
     /* ---------- №20 ---------- */
     const openCheck = async () => {

@@ -12,7 +12,7 @@ import { activeInvoice, amendingInvoice, chooseInvoiceType, formatDocNumber, inv
 import { formatAed } from '../domain/money';
 import { cleanPaperLines } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CashReason, Debt, Expense, ExpenseMethod, Invoice, InvoiceType, PaperLine, PartySnapshot, PayMethod, Payment, SalaryPayment } from '../domain/types';
-import { closingFor, countTables, entriesOf, entryOf, placeInDay, recountClosing } from './cashDays';
+import { closingFor, countTables, entriesOf, entryOf, placeInDay, recountClosings } from './cashDays';
 import { billedOnly, setDiscount } from './discount';
 import { AppError } from './errors';
 import { addSignature } from './payroll';
@@ -450,7 +450,7 @@ export async function closeCashDay(actualFils: number, comment?: string): Promis
     for (const m of st.movements) await db.cashMovements.update(m.id, { closingId: closing.id });
     // Card and transfer: the job payments this count counted (services/cashDays.ts) — not one typed for a day
     // counted before, nor one moved past this moment.
-    await recountClosing(closing.id);
+    await recountClosings([closing.id]);
   });
   return (await db.cashClosings.get(closing.id)) ?? closing;
 }

@@ -7,12 +7,12 @@ import { isOwnerSlot, OWNER_TABLES, ownerFeed, type OwnerRecords } from '../owne
 import { cashNow, newestFirst } from '../owner/sums';
 import { dayToSummarize } from './dailySummary';
 import { dayChecks, dayText, loadDay } from './dayReport';
-import { removeEntry, restoreEntry, updateEntry } from './entries';
+import { removeEntry, restoreEntry, splitExpense, undoSplitExpense, updateEntry, type EntryPatch, type EntryRef } from './entries';
 import { addItem } from './estimate';
 import { loadFinance, reportOf } from './finance';
 import { approveAll } from './flow';
 import { addIncome, loadLedger, setOpeningBalances } from './ledger';
-import { addExpense, addPayment, cashBoxFor, cashState, closeCashDay, quickInvoice } from './money';
+import { addCashMovement, addExpense, addPayment, cashBoxFor, cashState, closeCashDay, quickInvoice } from './money';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
 
@@ -72,6 +72,30 @@ afterAll(() => {
   vi.useRealTimers();
 });
 beforeEach(() => forgetLastNow());
+
+/** A job to be paid, invoiced. */
+async function job() {
+  const o = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '45454' }, make: 'Toyota', model: 'Camry', name: 'Saeed', phone: '050 765 4321', docLanguage: 'en', complaint: '', arrivedNow: true });
+  await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Repair', unitPriceFils: 60_000, vatRateBp: 0 });
+  await approveAll(o.id);
+  await quickInvoice(o.id);
+  return o.id;
+}
+/** All the money, field by field. */
+const all = async () => {
+  const out: Record<string, unknown> = {};
+  for (const t of ['expenses', 'incomes', 'payments', 'cashMovements', 'cashClosings']) out[t] = JSON.parse(JSON.stringify((await db.table(t).orderBy('id').toArray()).map((x) => ({ ...x, _t: undefined }))));
+  return out;
+};
+/** Changed and taken back at once: every field of the money as it was. Returns how the counted days moved. */
+async function andBack(ref: EntryRef, patch?: EntryPatch) {
+  const was = await all();
+  const back = patch ? await updateEntry(ref, patch) : await removeEntry(ref);
+  expect(await all()).not.toEqual(was);
+  await restoreEntry(back);
+  expect(await all()).toEqual(was);
+  return back.shifts;
+}
 
 /** A fresh book of 1,000.00; cash comes on day 0 (500.00), and is not counted that evening. */
 async function open(from: string) {
@@ -248,12 +272,9 @@ describe.each([['2027-03-02'], ['2027-02-27'], ['2026-12-30']])('cash and its co
   });
 
   it('a customer’s card this morning is in the count written on its day — once, whichever day the count moves to', async () => {
-    const o = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '45454' }, make: 'Toyota', model: 'Camry', name: 'Saeed', phone: '050 765 4321', docLanguage: 'en', complaint: '', arrivedNow: true });
-    await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Repair', unitPriceFils: 60_000, vatRateBp: 0 });
-    await approveAll(o.id);
-    await quickInvoice(o.id);
+    const id = await job();
     at(1, '08:30');
-    await addPayment(o.id, { kind: 'payment', method: 'card', amountFils: 60_000 });
+    await addPayment(id, { kind: 'payment', method: 'card', amountFils: 60_000 });
     const e = await spend(1, 10_000, 'card');
     at(1, '09:00');
     const c1 = await closeCashDay(140_000, 'not written');
@@ -341,5 +362,181 @@ describe.each([['2027-03-02'], ['2027-02-27'], ['2026-12-30']])('cash and its co
     // (it was in the count of its first day: that day's difference is its own again)
     expect(book.cash).toBe(147_000);
     await agree(147_000);
+  });
+
+  /** Counted in the evening 100.00 short, 50.00 more came after; the next morning the forgotten 100.00 is written — `before` the box is counted once more, or after. */
+  async function twice(before: boolean) {
+    at(0, '19:00');
+    const c1 = await closeCashDay(140_000, 'not written');
+    at(0, '20:30');
+    await sell(0, 5_000);
+    at(1, '09:00');
+    let e = before ? await spend(0, 10_000) : undefined;
+    at(1, '09:10');
+    const c2 = await closeCashDay(145_000);
+    at(1, '10:00');
+    e ??= await spend(0, 10_000);
+    const two = async () => [await closing(c1.id), await closing(c2.id)];
+    return { c1, c2, e: { source: 'expense', id: e.id } as EntryRef, two };
+  }
+
+  it.each([
+    ['before the second count', true],
+    ['after it', false],
+  ])('two counts of one day, the forgotten expense written %s: in the one made on that evening — both are right', async (_what, before) => {
+    const { e, two } = await twice(before);
+    expect((await two()).map((c) => [c.date, c.diffFils])).toEqual([[d(0), 0], [d(0), 0]]);
+    expect((await two())[0].moved).toMatchObject([{ byFils: 10_000 }]);
+    // Its way, its day, its sum changed, itself deleted — and back: all as it was, «what changed since» with its clock too.
+    expect((await andBack(e, { method: 'card' }))!.map((x) => [x.was, x.now])).toEqual([[0, -10_000]]);
+    // (written before the second count, moved to its own day: that count had the money gone)
+    expect((await andBack(e, { date: d(1) }))!.map((x) => [x.was, x.now])).toEqual(before ? [[0, -10_000], [0, 10_000]] : [[0, -10_000]]);
+    await andBack(e, { amountFils: 7_000 });
+    await andBack(e);
+    // …the way put back by hand, not by «Отменить» — the same count
+    await updateEntry(e, { method: 'card' });
+    await updateEntry(e, { method: 'cash' });
+    expect((await two()).map((c) => c.diffFils)).toEqual([0, 0]);
+    await agree(145_000);
+  });
+
+  it('a count written on another day by the change of one expense: the difference of both is told with its cause, and goes with it', async () => {
+    at(0, '19:00');
+    const c1 = await closeCashDay(150_000);
+    at(0, '20:30');
+    await sell(0, 5_000);
+    at(1, '08:30');
+    const e = { source: 'expense', id: (await spend(1, 10_000, 'card')).id } as EntryRef;
+    at(1, '09:00');
+    const c2 = await closeCashDay(145_000, 'short');
+    at(1, '10:00');
+    await updateEntry(e, { method: 'cash' });
+    expect([await closing(c1.id), await closing(c2.id)].map((c) => [c.date, c.diffFils, c.moved?.length ?? 0])).toEqual([[d(0), 0, 0], [d(1), 0, 1]]);
+    // Moved to the day before: out of the second count, into the first — both said at once, each with its line.
+    const moved = (await andBack(e, { date: d(0) }))!;
+    expect(moved.map((x) => [x.id, x.was, x.now])).toEqual([[c1.id, 0, 10_000], [c2.id, 0, -10_000]]);
+    await updateEntry(e, { date: d(0) });
+    expect([await closing(c1.id), await closing(c2.id)].map((c) => [c.diffFils, (c.moved ?? []).reduce((s, m) => s + m.byFils, 0)])).toEqual([[10_000, 10_000], [-10_000, 0]]);
+    await updateEntry(e, { date: d(1) });
+    expect((await closing(c1.id)).moved).toBeUndefined();
+    await agree(145_000);
+  });
+
+  it('a customer’s card of yesterday written this morning, then yesterday’s box counted once more: in one total', async () => {
+    const id = await job();
+    at(0, '19:00');
+    const c1 = await closeCashDay(150_000);
+    at(0, '20:30');
+    await sell(0, 5_000);
+    at(1, '09:00');
+    const p = await addPayment(id, { kind: 'payment', method: 'card', amountFils: 60_000, date: d(0) });
+    at(1, '09:10');
+    const c2 = await closeCashDay(155_000);
+    const cards = async () => [(await db.cashClosings.get(c1.id))?.cardTotalFils, (await db.cashClosings.get(c2.id))?.cardTotalFils];
+    expect(await cards()).toEqual([60_000, 0]);
+    // The first count taken back: the card is in the second; back again — in the first.
+    const gone = await removeEntry({ source: 'closing', id: c1.id });
+    expect(await cards()).toEqual([undefined, 60_000]);
+    await restoreEntry(gone);
+    expect(await cards()).toEqual([60_000, 0]);
+    await andBack({ source: 'payment', id: p.id }, { method: 'cash' });
+    await andBack({ source: 'payment', id: p.id }, { date: d(1) });
+    await andBack({ source: 'payment', id: p.id });
+    expect(await cards()).toEqual([60_000, 0]);
+  });
+
+  /** 300.00 in — as each kind of money. */
+  const comes = {
+    payment: async (id: string) => (await addPayment(id, { kind: 'payment', method: 'cash', amountFils: 30_000 })).id,
+    income: async () => (await sell(dubaiDate() === d(0) ? 0 : 1, 30_000)).id,
+    movement: () => addCashMovement({ direction: 'in', amountFils: 30_000, reason: 'other', note: 'Test' }),
+  };
+  it.each(['payment', 'income', 'movement'] as const)('%s after the count, moved to today and back — by «Отменить» or by hand: the box as it was', async (source) => {
+    const o = await job();
+    at(0, '19:00');
+    const c = await closeCashDay(150_000);
+    at(0, '20:30');
+    const ref = { source, id: await comes[source](o) };
+    at(1, '09:00');
+    await andBack(ref, { date: d(1) });
+    await updateEntry(ref, { date: d(1) });
+    await updateEntry(ref, { date: d(0) });
+    expect((await closing(c.id)).diffFils).toBe(0);
+    await agree(180_000);
+  });
+  it.each(['payment', 'income', 'movement'] as const)('%s counted today, moved to yesterday and back: in today’s count, not in the box a second time', async (source) => {
+    const o = await job();
+    at(0, '19:00');
+    const c1 = await closeCashDay(150_000);
+    at(1, '12:00');
+    const ref = { source, id: await comes[source](o) };
+    at(1, '19:00');
+    const c2 = await closeCashDay(180_000);
+    at(1, '19:30');
+    await andBack(ref, { date: d(0) });
+    await updateEntry(ref, { date: d(0) });
+    await updateEntry(ref, { date: d(1) });
+    expect([(await closing(c1.id)).diffFils, (await closing(c2.id)).diffFils]).toEqual([0, 0]);
+    await agree(180_000);
+  });
+
+  it('moved to today after today’s count: the next day its way changed, it split, it deleted — and back: still not counted', async () => {
+    at(0, '16:00');
+    const id = (await spend(0, 10_000)).id;
+    const e: EntryRef = { source: 'expense', id };
+    at(0, '19:00');
+    await closeCashDay(140_000);
+    at(1, '12:00');
+    await sell(1, 1_000);
+    at(1, '19:00');
+    const c = await closeCashDay(141_000);
+    at(1, '20:00');
+    await updateEntry(e, { date: d(1) });
+    await agree(131_000);
+    at(2, '09:00');
+    await andBack(e, { method: 'card' });
+    await andBack(e, { amountFils: 4_000 });
+    await andBack(e);
+    const was = await all();
+    await undoSplitExpense(await splitExpense(id, [{ method: 'credit', amountFils: 2_000 }, { method: 'card', amountFils: 8_000 }], { kind: 'new', name: 'Test Person' }));
+    expect(await all()).toEqual(was);
+    expect((await closing(c.id)).diffFils).toBe(0);
+    await agree(131_000);
+  });
+
+  it('«Отменить» with something done since: the box counted — that count takes it; the sum put right — the way alone goes back', async () => {
+    at(0, '19:00');
+    await closeCashDay(150_000);
+    at(1, '10:00');
+    const e: EntryRef = { source: 'expense', id: (await spend(1, 10_000)).id };
+    const back = await updateEntry(e, { method: 'card' });
+    at(1, '10:01');
+    await sell(1, 1_000);
+    const c = await closeCashDay(141_000, 'not written');
+    await restoreEntry(back);
+    expect(await closing(c.id)).toMatchObject({ diffFils: 0, cashOutFils: 10_000 });
+    await agree(141_000);
+    const again = await updateEntry(e, { method: 'card' });
+    await updateEntry(e, { amountFils: 9_000 });
+    await restoreEntry(again);
+    expect(await db.expenses.get(e.id)).toMatchObject({ method: 'cash', amountFils: 9_000 });
+    expect((await closing(c.id)).diffFils).toBe(-1_000);
+    await agree(141_000);
+  });
+
+  it('a count taken back, an operation deleted, both back: money that came after the count is not in it, money before it is', async () => {
+    const before: EntryRef = { source: 'income', id: (await db.incomes.toArray())[0].id };
+    at(0, '16:00');
+    const c = await closeCashDay(150_000);
+    at(0, '20:00');
+    const after: EntryRef = { source: 'income', id: (await sell(0, 8_000)).id };
+    for (const ref of [after, before]) {
+      const count = await removeEntry({ source: 'closing', id: c.id });
+      const gone = await removeEntry(ref);
+      await restoreEntry(count);
+      await restoreEntry(gone);
+      expect((await closing(c.id)).diffFils).toBe(0);
+      await agree(158_000);
+    }
   });
 });

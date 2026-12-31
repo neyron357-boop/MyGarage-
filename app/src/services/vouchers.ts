@@ -7,7 +7,7 @@ import type { CreditPayment, Expense } from '../domain/types';
 import { takeVouchers, voucherHolders, type VoucherHolder } from '../domain/voucher';
 import { placeInDay } from './cashDays';
 import { companyDebtOf, loadCredits, payCreditsNow, type CompanyDebt, type CreditPayInput } from './debts';
-import { removeEntry, removeSplit, updateEntry } from './entries';
+import { removeEntry, removeSplit, restoreEntry, updateEntry } from './entries';
 import { AppError } from './errors';
 import { paidFields } from './lenders';
 import { addExpense, type ExpenseInput } from './money';
@@ -164,9 +164,8 @@ export function payFromVoucher(expenseId: string): Promise<() => Promise<void>> 
   return oneAtATime('credit', async () => {
     const e = await db.expenses.get(expenseId);
     if (!e || e.voidedAt) throw new AppError('err.notFound');
-    const was = e.method;
-    if (was !== 'credit') await updateEntry({ source: 'expense', id: e.id }, { method: 'credit' });
-    const back = async () => (was === 'credit' ? undefined : updateEntry({ source: 'expense', id: e.id }, { method: was }));
+    const was = e.method === 'credit' ? undefined : await updateEntry({ source: 'expense', id: e.id }, { method: 'credit' });
+    const back = async () => (was ? restoreEntry(was) : undefined);
     try {
       const took = await takeNow([e.id]);
       return async () => {

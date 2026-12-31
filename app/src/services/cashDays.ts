@@ -1,5 +1,5 @@
 import { db } from '../db/db';
-import { countDay, countedBy, nonCashTotals } from '../domain/cash';
+import { cashTotals, countDay, countedBy, nonCashTotals } from '../domain/cash';
 import { noteMove, type ClosingShift } from '../domain/closingMoves';
 import { dubaiDate, nowIso } from '../domain/dates';
 import type { CashClosing, CashMovement, Expense, Payment } from '../domain/types';
@@ -48,39 +48,44 @@ export async function closingOfPayment(p: Pick<Payment, 'receivedAt' | 'typedAt'
 export const countTables = () => [db.cashClosings, db.cashMovements, db.payments, db.incomes, db.expenses, db.creditPayments];
 
 /**
- * A closing's figures from what it holds now — its movements; the job payments by card and transfer it counted — the
- * counted cash stays, the difference moves — by `cause`, kept with it (v1.140). Returns how it moved. (Call inside a
- * transaction over `countTables`.)
+ * The figures of these closings from what they hold now — their movements; the job payments by card and transfer they counted — the
+ * counted cash stays, the difference moves — by `cause`, kept with it (v1.140). Returns how each moved. The card totals are told of every
+ * closing from the first of these on: a payment is in one of them, and one gone, or written on another day now, passes it to a later one.
+ * (Call inside a transaction over `countTables`.)
  */
-export async function recountClosing(id: string, cause?: ClosingCause): Promise<ClosingShift | undefined> {
+export async function recountClosings(ids: Iterable<string>, cause?: ClosingCause): Promise<ClosingShift[]> {
+  const asked = new Set(ids);
   const sorted = (await db.cashClosings.toArray()).sort(byTime);
-  const c = sorted.find((x) => x.id === id);
-  if (!c) return undefined;
-  const held = await db.cashMovements.where('closingId').equals(id).toArray();
-  const entries = await entriesOf(held);
-  const asked = c.dayWas ?? c.date;
-  const date = countDay(c, held.map((m) => entryOf(m, entries)?.date ?? dubaiDate(m.at)));
-  const counts = sorted.map((x) => (x === c ? { ...c, date } : x));
-  let cashInFils = 0;
-  let cashOutFils = 0;
-  for (const m of held) {
-    if (m.direction === 'in') cashInFils += m.amountFils;
-    else cashOutFils += m.amountFils;
-  }
+  const first = sorted.findIndex((c) => asked.has(c.id));
+  if (first < 0) return [];
   const now = nowIso();
-  const counted = (await db.payments.filter((p) => p.method !== 'cash').toArray()).filter((p) => {
+  const counts = sorted.map((c) => ({ ...c }));
+  for (const c of counts.filter((x) => asked.has(x.id))) {
+    const held = await db.cashMovements.where('closingId').equals(c.id).toArray();
+    const entries = await entriesOf(held);
+    const { inFils: cashInFils, outFils: cashOutFils } = cashTotals(held);
+    const expectedFils = c.openingFils + cashInFils - cashOutFils;
+    const closedAs = c.dayWas ?? c.date;
+    const date = countDay(c, held.map((m) => entryOf(m, entries)?.date ?? dubaiDate(m.at)));
+    Object.assign(c, { cashInFils, cashOutFils, expectedFils, diffFils: c.actualFils - expectedFils, date, dayWas: date === closedAs ? undefined : closedAs });
+  }
+  const cards = new Map<string, Payment[]>(counts.slice(first).map((c) => [c.id, []]));
+  for (const p of await db.payments.filter((x) => x.method !== 'cash').toArray()) {
     const d = paymentDay(p);
-    return countedBy(d.day, d.typedAt, counts, now, 'card') === id;
-  });
-  const nonCash = nonCashTotals(counted);
-  const expectedFils = c.openingFils + cashInFils - cashOutFils;
-  const next = { cashInFils, cashOutFils, expectedFils, diffFils: c.actualFils - expectedFils, cardTotalFils: nonCash.card, transferTotalFils: nonCash.transfer, date, dayWas: date === asked ? undefined : asked };
-  if ((Object.keys(next) as (keyof typeof next)[]).every((k) => c[k] === next[k])) return undefined;
-  const by = next.diffFils - c.diffFils;
-  await db.cashClosings.update(id, { ...next, ...(by && cause ? { moved: noteMove(c.moved, { ...cause, at: now, byFils: by }) } : {}) });
-  // (written on another day now: the card payments of the days between are in its total, not in another's)
-  if (date !== c.date) for (const x of sorted) if (x !== c) await recountClosing(x.id);
-  return by ? { id, date, was: c.diffFils, now: next.diffFils } : undefined;
+    cards.get(countedBy(d.day, d.typedAt, counts, now, 'card') ?? '')?.push(p);
+  }
+  const shifts: ClosingShift[] = [];
+  for (const [i, c] of counts.entries()) {
+    if (i < first) continue;
+    const was = sorted[i];
+    const nonCash = nonCashTotals(cards.get(c.id)!);
+    Object.assign(c, { cardTotalFils: nonCash.card, transferTotalFils: nonCash.transfer });
+    const by = c.diffFils - was.diffFils;
+    if (by && cause) c.moved = noteMove(was.moved, { ...cause, at: now, byFils: by });
+    if ((Object.keys(c) as (keyof CashClosing)[]).some((k) => c[k] !== was[k])) await db.cashClosings.put(c);
+    if (by) shifts.push({ id: c.id, date: c.date, was: was.diffFils, now: c.diffFils });
+  }
+  return shifts;
 }
 
 /** An operation just typed into a day counted already: how that day's difference moved (v1.140) — read from what is kept with the count. */
@@ -118,6 +123,6 @@ export async function placeInDay(day: string, typedAt: string, movementId?: stri
     const cid = await closingFor(day, typedAt, movementId ? 'cash' : 'card');
     if (!cid) return;
     if (movementId) await db.cashMovements.update(movementId, { closingId: cid });
-    await recountClosing(cid, movementId ? await causeOf(await db.cashMovements.get(movementId)) : undefined);
+    await recountClosings([cid], movementId ? await causeOf(await db.cashMovements.get(movementId)) : undefined);
   });
 }

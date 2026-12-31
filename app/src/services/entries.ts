@@ -11,7 +11,7 @@ import { opKey, writtenAtOf } from '../domain/finance';
 import type { LedgerSource } from '../domain/ledger';
 import { cleanPaperLines, expenseNoteLine } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CreditPayment, Expense, ExpenseMethod, Income, Media, PaperLine, PayMethod, Payment } from '../domain/types';
-import { closingFor, closingOfPayment, entriesOf, entryOf, paymentDay, recountClosing, type ClosingCause } from './cashDays';
+import { closingFor, closingOfPayment, entriesOf, entryOf, paymentDay, recountClosings, type ClosingCause } from './cashDays';
 import { AppError } from './errors';
 import { owedFields } from './lenders';
 import { copyMedia } from './media';
@@ -26,9 +26,9 @@ import { logEvent } from './orders';
  *
  * A deletion takes the operation whole — its cash movements, its photos and what hangs on it: a debt payment's job
  * payments, an expense's payments of its credit and its salary payment; a contractor's line forgets it was paid.
- * "Undo" puts back what it took — each record only where what it hangs on is still there — and the few fields it
- * changed on records that stay, only where they are still as it left them; then everything that follows from them
- * is worked out again from what is there now (the day closings' figures, the jobs' debts), never written back.
+ * "Undo" — of a deletion or of a change (v1.154.1) — puts all back as it stood: each record only where what it hangs on is still
+ * there, a field only where it is still as it was left, the closings' figures among them; then everything that follows from them
+ * is worked out again from what is there now (the day closings' figures, the jobs' debts).
  *
  * Jobs follow their payments: one that owes again has its signed debt open again; one paid in full now is settled as
  * after any payment; one closed without payment lets go of what is unpaid now. A day closing counted the cash: a
@@ -76,18 +76,25 @@ interface Change {
   of?: string;
 }
 
-/** A deletion as it was — for "Undo". */
-export interface RemovedEntry {
+/** A deletion, or a change of an operation, as all stood before it — for "Undo" (`restoreEntry`). */
+export interface EntryBack {
   /** The records it took away, as they were. */
   gone: Partial<Record<Kept, Rec[]>>;
+  /** What it changed on the records that stay — the closings' figures too, as they stood (v1.154.1). */
   changed: Change[];
+  /** The records it made (the cash movement of one become cash). */
+  added: [Kept, string][];
+  /** When it was. */
+  at: string;
+  /** v1.154.1: a change, not a deletion — of what, and what to ask for when the operation was changed again since: decided anew then. */
+  edit?: { ref: EntryRef; was: EntryPatch };
   /** When each closing was made: a movement whose closing went since goes where that closing's movements went. */
   closedAt: Record<string, string>;
   /** The closings there were right after it (a closing it deleted comes back only into that same row). */
   closingsLeft: string[];
   /** The closing each deleted closing came after (none — the first): it comes back only after that one. */
   after: Record<string, string | undefined>;
-  /** A closing deleted: the cash left open by it and the cash it held, each as it stood by its day (`cashStood`) — only what changed since is placed anew. */
+  /** A closing deleted: the cash left open by it and the cash of the closing after it (its own went there), each as it stood by its day (`cashStood`) — only what changed since is placed anew. */
   stood?: Record<string, string>;
   /** The closings whose figures it changed and the jobs whose payments went: worked out again after "Undo". */
   closings: string[];
@@ -103,9 +110,17 @@ const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.s
 class Touch {
   readonly gone = new Map<Kept, Map<string, Rec>>();
   readonly changed: Change[] = [];
+  readonly added: [Kept, string][] = [];
   readonly closings = new Set<string>();
   readonly orders = new Set<string>();
   readonly after: Record<string, string | undefined> = {};
+
+  /** `counts` — every closing as it stands before the change. */
+  private constructor(private readonly counts: readonly CashClosing[]) {}
+
+  static async start(): Promise<Touch> {
+    return new Touch(await db.cashClosings.toArray());
+  }
 
   async drop(t: Kept, rec: Rec) {
     let m = this.gone.get(t);
@@ -121,20 +136,31 @@ class Touch {
     await db.table(t).update(rec.id, patch);
   }
 
+  async add(t: Kept, rec: Rec) {
+    this.added.push([t, rec.id]);
+    await db.table(t).add(rec);
+  }
+
   /** A closing whose figures follow (the one that holds a movement, or counted a job's card payment). */
   async dayOf(closingId: string | undefined) {
     if (closingId) this.closings.add(closingId);
   }
 
-  async removed(): Promise<RemovedEntry> {
-    const gone: RemovedEntry['gone'] = {};
+  async removed(): Promise<EntryBack> {
+    const gone: EntryBack['gone'] = {};
     for (const [t, m] of this.gone) gone[t] = [...m.values()];
     const left = await db.cashClosings.toArray();
+    // The closings' figures it moved: put back as they stood, not told again («what changed since» with its clock, the day it is written on).
+    for (const c of left as unknown as (Fields & Rec)[]) {
+      const was = this.counts.find((x) => x.id === c.id) as unknown as Fields | undefined;
+      const moved = was ? [...new Set([...Object.keys(was), ...Object.keys(c)])].filter((k) => k !== '_t' && !same(was[k], c[k])) : [];
+      if (moved.length) this.changed.push({ table: 'cashClosings', id: c.id, before: Object.fromEntries(moved.map((k) => [k, was![k]])), after: Object.fromEntries(moved.map((k) => [k, c[k]])) });
+    }
     const closedAt = Object.fromEntries(left.map((c) => [c.id, c.closedAt]));
     for (const c of (gone.cashClosings ?? []) as CashClosing[]) closedAt[c.id] = c.closedAt;
-    const freed = new Set(this.changed.filter((c) => c.table === 'cashMovements').map((c) => c.id));
-    const stood = gone.cashClosings ? Object.fromEntries((await cashStood((m) => !m.closingId || freed.has(m.id))).map((s) => [s.m.id, s.key])) : undefined;
-    return { ...(stood ? { stood } : {}), gone, changed: this.changed, closedAt, closingsLeft: left.map((c) => c.id), after: this.after, closings: [...this.closings], orders: [...this.orders] };
+    const next = new Set(this.changed.filter((c) => c.of).map((c) => c.id));
+    const stood = gone.cashClosings ? Object.fromEntries((await cashStood((m) => !m.closingId || next.has(m.closingId))).map((s) => [s.m.id, s.key])) : undefined;
+    return { ...(stood ? { stood } : {}), gone, changed: this.changed, added: this.added, at: nowIso(), closedAt, closingsLeft: left.map((c) => c.id), after: this.after, closings: [...this.closings], orders: [...this.orders] };
   }
 }
 
@@ -296,11 +322,7 @@ async function resettle(orderIds: Iterable<string>) {
 
 /** After money changed: the closings' figures, the jobs' debts — from what is there now. */
 async function followUp(closings: Iterable<string>, orders: Iterable<string>, cause?: ClosingCause): Promise<ClosingShift[]> {
-  const shifts: ClosingShift[] = [];
-  for (const id of closings) {
-    const s = await recountClosing(id, cause);
-    if (s) shifts.push(s);
-  }
+  const shifts = await recountClosings(closings, cause);
   await resettle(orders);
   return shifts;
 }
@@ -347,12 +369,12 @@ async function causeOf(ref: EntryRef): Promise<ClosingCause | undefined> {
  * proofs, the day closings' figures counted again. A debt payment stays (the money came): it pays less of the debts now.
  * Runs inside the caller's transaction (all tables); returns what went, for "Undo" (`restoreEntry`, after the job is back).
  */
-export async function takeJobPayments(orderId: string): Promise<RemovedEntry> {
-  const t = new Touch();
+export async function takeJobPayments(orderId: string): Promise<EntryBack> {
+  const t = await Touch.start();
   for (const p of await db.payments.where('orderId').equals(orderId).toArray()) await takePayment(t, p);
   const o = await db.orders.get(orderId);
   const cause = { key: `order:${orderId}`, what: o ? `№${o.number}` : undefined };
-  for (const id of t.closings) await recountClosing(id, cause);
+  await recountClosings(t.closings, cause);
   return { ...(await t.removed()), cause };
 }
 
@@ -378,18 +400,17 @@ export async function undoPaid(p: Pick<Payment, 'id' | 'orderId'>, signed: strin
 }
 
 /** Delete an operation of the money book — whatever it is, with everything that hangs on it. Returns it for "Undo". */
-export async function removeEntry(ref: EntryRef): Promise<RemovedEntry> {
-  const t = new Touch();
-  let removed: RemovedEntry | undefined;
-  await db.transaction('rw', db.tables, async () => {
+export async function removeEntry(ref: EntryRef): Promise<EntryBack> {
+  const removed = await db.transaction('rw', db.tables, async () => {
+    const t = await Touch.start();
     const cause = await causeOf(ref);
     await takeRef(t, ref);
     const shifts = await followUp(t.closings, t.orders, cause);
-    removed = { ...(await t.removed()), ...(cause ? { cause } : {}), ...(shifts.length ? { shifts } : {}) };
+    return { ...(await t.removed()), ...(cause ? { cause } : {}), ...(shifts.length ? { shifts } : {}) };
   });
   // A refund gone may leave a job paid in full: settled as after any payment.
-  for (const id of t.orders) await settleIfPaid(id);
-  return removed!;
+  for (const id of removed.orders) await settleIfPaid(id);
+  return removed;
 }
 
 /** What a record hangs on — "Undo" puts it back only where that is still there (or comes back with it). */
@@ -418,20 +439,33 @@ function parentOf(table: Kept, rec: Rec): [Kept, string][] {
 const OWNERS: Kept[] = ['payments', 'incomes', 'expenses', 'creditPayments', 'cashMovements', 'salaryPayments'];
 
 /**
- * "Undo": what the deletion took comes back — each record only where what it hangs on is still there; the fields it
- * changed come back only where they are still as it left them; the closings' figures and the jobs' debts are worked out
- * again from what is there now (a closing deleted since: its movements went to the next one — so do these).
+ * "Undo" of a deletion or a change: what it took comes back — each record only where what it hangs on is still there; the fields it
+ * changed come back only where they are still as it left them, the closings' figures among them; what it made goes. Then the closings'
+ * figures and the jobs' debts are worked out again from what is there now (a closing deleted since: its movements went to the next one —
+ * so do these).
+ *
+ * v1.154.1: a change is put back as it stood too — which closing held the cash, when the payment was typed — not decided a second time by
+ * `countedBy`: «moved to today — not counted yet» is known only that day, and a payment moved to today and back had lost its clock. Only an
+ * operation changed again since is asked anew, by the reverse change.
  */
-export async function restoreEntry(r: RemovedEntry): Promise<void> {
+export async function restoreEntry(r: EntryBack): Promise<void> {
   const orders = new Set(r.orders);
   const closings = new Set(r.closings);
+  let again = false;
   await db.transaction('rw', db.tables, async () => {
+    // What is still as it was left. (Which closing holds a movement counts only when closings were deleted: a count made since took it, that is all.)
+    const left = new Set<Change>();
+    for (const c of r.changed) {
+      const rec = (await db.table(c.table).get(c.id)) as Fields | undefined;
+      if (rec && Object.keys(c.after).every((f) => same(rec[f], c.after[f]) || (f === 'closingId' && !r.gone.cashClosings))) left.add(c);
+    }
+    if (r.edit) {
+      for (const c of r.changed) if (!left.has(c) && (c.table === TABLE_OF[r.edit.ref.source] || c.table === 'cashMovements')) again = true;
+      for (const [t, id] of r.added) if (!(await db.table(t).get(id))) again = true;
+      if (again) return;
+    }
     const back = new Map<Kept, Map<string, Rec>>(KEPT.map((k) => [k, new Map((r.gone[k] ?? []).map((x) => [x.id, x]))]));
     const there = async (t: Kept, id: string) => back.get(t)!.has(id) || !!(await db.table(t).get(id));
-    const unchanged = async (c: Change) => {
-      const rec = (await db.table(c.table).get(c.id)) as Fields | undefined;
-      return !!rec && Object.keys(c.after).every((f) => same(rec[f], c.after[f]));
-    };
     // A closing deleted comes back only into the row of closings it left — each starts where the one before ended:
     // after the same closing as before, still ending where it starts; none made after it since; its next one still
     // starting where it was left (else the book and the cash box part).
@@ -443,10 +477,10 @@ export async function restoreEntry(r: RemovedEntry): Promise<void> {
       const before = all.filter((x) => x.closedAt < c.closedAt).sort((a, b) => a.closedAt.localeCompare(b.closedAt)).at(-1);
       const starts = r.changed.filter((x) => x.of === c.id);
       let ok = later.every((x) => r.closingsLeft.includes(x.id)) && before?.id === r.after?.[c.id] && (before ? before.actualFils : cashStart) === c.openingFils;
-      for (const x of starts) if (!(await unchanged(x))) ok = false;
+      for (const x of starts) if (!left.has(x)) ok = false;
       if (ok) continue;
       back.get('cashClosings')!.delete(c.id);
-      for (const x of r.changed) if (x.of === c.id || (x.table === 'cashMovements' && x.before.closingId === c.id)) skip.add(x);
+      for (const x of r.changed) if (x.table === 'cashClosings' || (x.table === 'cashMovements' && x.before.closingId === c.id)) skip.add(x);
     }
     // A payment of a credit only while its debt still takes it: on credit, and no more paid than it is.
     const paidOf = new Map<string, number>();
@@ -491,28 +525,46 @@ export async function restoreEntry(r: RemovedEntry): Promise<void> {
         }
       }
     }
-    // A movement's closing deleted since: its movements went to the next closing (or the open cash box) — so does it.
-    const counts = [...(await db.cashClosings.toArray()), ...(back.get('cashClosings')!.values() as Iterable<CashClosing>)];
-    const madeSince = counts.filter((c) => !r.closingsLeft.includes(c.id) && !back.get('cashClosings')!.has(c.id)).sort((a, b) => a.closedAt.localeCompare(b.closedAt))[0];
-    for (const m of [...back.get('cashMovements')!.values()] as CashMovement[]) {
-      // Open when it went: a closing made since took all the open cash box — so it takes this one (as if it had stayed).
-      if (!m.closingId) {
-        if (madeSince) back.get('cashMovements')!.set(m.id, { ...m, closingId: madeSince.id } as Rec);
-        continue;
-      }
-      if (await there('cashClosings', m.closingId)) continue;
-      const at = r.closedAt[m.closingId] ?? '';
-      const next = counts.filter((c) => c.closedAt > at).sort((a, b) => a.closedAt.localeCompare(b.closedAt))[0];
-      back.get('cashMovements')!.set(m.id, { ...m, closingId: next?.id } as Rec);
-    }
+    // Where a movement goes back: into the closing that held it. That one deleted since: its movements went to the next closing (or the open
+    // cash box) — so does it. Open then: a closing made since took all the open cash box — so it takes this one (as if it had stayed).
+    const counts = [...(await db.cashClosings.toArray()), ...(back.get('cashClosings')!.values() as Iterable<CashClosing>)].sort((a, b) => a.closedAt.localeCompare(b.closedAt));
+    const heldBy = (id: string | undefined) => (id && counts.some((c) => c.id === id) ? id : counts.find((c) => c.closedAt > (id ? (r.closedAt[id] ?? '') : r.at))?.id);
+    for (const m of [...back.get('cashMovements')!.values()] as CashMovement[]) back.get('cashMovements')!.set(m.id, { ...m, closingId: heldBy(m.closingId) } as Rec);
     for (const k of KEPT) {
       const list = [...back.get(k)!.values()];
       if (list.length) await db.table(k).bulkPut(list);
     }
-    for (const c of r.changed) if (!skip.has(c) && (await unchanged(c))) await db.table(c.table).update(c.id, c.before);
+    for (const c of r.changed) {
+      if (skip.has(c) || !left.has(c)) continue;
+      const before = { ...c.before };
+      if (c.table === 'cashMovements') {
+        const now = (await db.cashMovements.get(c.id))!.closingId;
+        if ('closingId' in before) before.closingId = heldBy(before.closingId as string | undefined);
+        for (const id of [now, before.closingId as string | undefined]) if (id) closings.add(id);
+      }
+      // (a card payment — in the total of a count made since, too)
+      const card = async () => {
+        const by = c.table === 'payments' ? await closingOfPayment((await db.payments.get(c.id))!) : undefined;
+        if (by) closings.add(by);
+      };
+      await card();
+      await db.table(c.table).update(c.id, before);
+      await card();
+    }
+    for (const [t, id] of r.added) {
+      const held = ((await db.table(t).get(id)) as Partial<CashMovement> | undefined)?.closingId;
+      if (held) closings.add(held);
+      await db.table(t).delete(id);
+    }
     for (const m of back.get('cashMovements')!.values() as Iterable<CashMovement>) if (m.closingId) closings.add(m.closingId);
+    // A closing taken back then and here again: did it hold what was open without it? — by its day.
+    const cameBack = counts.filter((c) => c.closedAt < r.at && !r.closingsLeft.includes(c.id) && !back.get('cashClosings')!.has(c.id));
+    const mine = new Set([...back.get('cashMovements')!.keys(), ...r.changed.map((c) => c.id)]);
+    if (cameBack.length) await holdSince(new Set(cameBack.map((c) => c.id)), (m) => !m.closingId && mine.has(m.id), {}, closings);
     // A closing back: cash of its days written down while it was gone — it held that too (else it is taken off the box a second time).
-    if (back.get('cashClosings')!.size) await holdSince(back.get('cashClosings')!, r.stood ?? {}, closings);
+    const here = new Set(back.get('cashClosings')!.keys());
+    const around = new Set([...here, ...r.changed.filter((c) => c.of && !skip.has(c)).map((c) => c.id)]);
+    if (here.size) await holdSince(here, (m) => !m.closingId || around.has(m.closingId), r.stood ?? {}, closings);
     for (const c of r.changed) if (c.table === 'cashClosings') closings.add(c.id);
     for (const c of back.get('cashClosings')!.keys()) closings.add(c);
     for (const p of back.get('payments')!.values() as Iterable<Payment>) {
@@ -522,6 +574,7 @@ export async function restoreEntry(r: RemovedEntry): Promise<void> {
     }
     await followUp(closings, orders, r.cause);
   });
+  if (again) return void (await updateEntry(r.edit!.ref, r.edit!.was));
   for (const id of orders) await settleIfPaid(id);
 }
 
@@ -539,17 +592,17 @@ async function cashStood(which: (m: CashMovement) => boolean) {
 }
 
 /**
- * These closings are back: the cash written down, or moved to another day, while they were gone goes where it would have gone with them there.
- * What stands as it stood when they went (`stood`) is left as it was — open cash stays open: «moved to today — not counted yet» is known of it
- * only on that day, and asked again the next day it would be put into the count it came after.
+ * These closings are back: the cash (`which`) written down, or moved to another day, while they were gone goes where it would have gone with
+ * them there. What stands as it stood when they went (`stood`) is left as it was — open cash stays open: «moved to today — not counted yet» is
+ * known of it only on that day, and asked again the next day it would be put into the count it came after.
  */
-async function holdSince(counts: ReadonlyMap<string, Rec>, stood: Record<string, string>, closings: Set<string>) {
-  for (const { m, day, typedAt, key } of await cashStood((x) => !x.closingId || counts.has(x.closingId))) {
-    if (stood[m.id] === key || (m.closingId && !stood[m.id])) continue;
+async function holdSince(counts: ReadonlySet<string>, which: (m: CashMovement) => boolean, stood: Record<string, string>, closings: Set<string>) {
+  for (const { m, day, typedAt, key } of await cashStood(which)) {
+    if (stood[m.id] === key) continue;
     const closingId = await closingFor(day, typedAt);
     if (closingId === m.closingId || (!m.closingId && !counts.has(closingId!))) continue;
     await db.cashMovements.update(m.id, { closingId });
-    if (closingId) closings.add(closingId);
+    for (const id of [m.closingId, closingId]) if (id) closings.add(id);
   }
 }
 
@@ -590,7 +643,7 @@ async function syncCash(
   if (!want) {
     for (const m of had) {
       await t.dayOf(m.closingId);
-      await db.cashMovements.delete(m.id);
+      await t.drop('cashMovements', m);
     }
     return;
   }
@@ -598,7 +651,7 @@ async function syncCash(
   if (!m) {
     if (!opts.becameCash) return;
     const closingId = await closingFor(opts.day, opts.typedAt);
-    await db.cashMovements.add({ ...want, id: uid(), closingId });
+    await t.add('cashMovements', { ...want, id: uid(), closingId } as CashMovement);
     await t.dayOf(closingId);
     return;
   }
@@ -610,41 +663,42 @@ async function syncCash(
     await t.dayOf(closingId);
   }
   await t.dayOf(m.closingId);
-  await db.cashMovements.update(m.id, next);
+  await t.change('cashMovements', m, next as Fields);
 }
 
 const nameOf = (c?: { type: string; companyName?: string; name: string }) => (c ? (c.type === 'company' && c.companyName ? c.companyName : c.name) : '');
 
 /**
  * A job payment moved to another day: the same time of day on it (today — not later than now) — and, moved to today,
- * typed now (counted by the next count); moved to an earlier day — counted by that day's count (services/cashDays.ts).
+ * typed now (counted by the next count); moved to an earlier day, or to the very day it was written down on — by the clock it was
+ * written at, as any operation (services/cashDays.ts).
  */
 function movedPayment(p: Pick<Payment, 'receivedAt' | 'typedAt' | 'writtenAt'>, day: string): Pick<Payment, 'receivedAt' | 'typedAt' | 'writtenAt'> {
   if (day === dubaiDate(p.receivedAt)) return { receivedAt: p.receivedAt, typedAt: p.typedAt };
   const now = nowIso();
-  if (day >= dubaiDate(now)) {
-    const at = onDubaiDay(p.receivedAt, day);
-    // (v1.115, №136: when it was written down stays — the count's clock alone is of now)
-    return { receivedAt: at < now ? at : now, typedAt: now, writtenAt: p.writtenAt ?? p.typedAt ?? p.receivedAt };
-  }
-  return { receivedAt: onDubaiDay(p.receivedAt, day), typedAt: p.typedAt ?? p.receivedAt };
+  const at = onDubaiDay(p.receivedAt, day);
+  const written = p.writtenAt ?? p.typedAt ?? p.receivedAt;
+  // (v1.115, №136: when it was written down stays — the count's clock alone is of now)
+  if (day >= dubaiDate(now)) return { receivedAt: at < now ? at : now, typedAt: dubaiDate(written) === day ? written : now, writtenAt: written };
+  return { receivedAt: at, typedAt: written, writtenAt: p.writtenAt };
 }
 
 /**
  * Change an operation: its date, sum, way of payment, note — whatever it is (a job's payment, money in or out, a payment
  * of a credit, a movement of the cash box). Its cash movement follows; a job paid or owing again settles as it does
  * after a payment. A debt payment keeps its sum (its jobs were paid from it: delete it and take it again), and a
- * cancelled operation is only deleted.
+ * cancelled operation is only deleted. Returns how it all stood — for «Отменить» (`restoreEntry`) — and how the counted days moved.
  */
-export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<ClosingShift[]> {
+export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<EntryBack & { shifts: ClosingShift[] }> {
   if (patch.amountFils !== undefined && !(patch.amountFils > 0)) throw new AppError('err.amountRequired');
   if (patch.date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(patch.date)) throw new AppError('err.notFound');
   if (patch.date !== undefined && patch.date > dubaiDate()) throw new AppError('err.futureDate');
-  const t = new Touch();
-  let shifts: ClosingShift[] = [];
-  await db.transaction('rw', db.tables, async () => {
+  const back = await db.transaction('rw', db.tables, async () => {
+    const t = await Touch.start();
     const cause = await causeOf(ref);
     const gone = () => new AppError('err.notFound');
+    /** The reverse change: each asked field as it was. */
+    let was: EntryPatch = {};
     switch (ref.source) {
       case 'expense': {
         const e = await db.expenses.get(ref.id);
@@ -661,7 +715,8 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<Clo
         const lines = patch.lines !== undefined ? cleanPaperLines(patch.lines) : e.lines;
         // The seller's VAT was a part of the sum: a new sum carries its share.
         const vatFils = amountFils === e.amountFils || !e.vatFils ? e.vatFils : Math.round((e.vatFils * amountFils) / e.amountFils);
-        await db.expenses.update(e.id, { date, amountFils, vatFils, method, note, lines, ...(patch.method !== undefined && (e.wayAsk || patch.wayAsk) ? { wayAsk: patch.wayAsk } : {}) });
+        was = { date: e.date, amountFils: e.amountFils, method: e.method, note: e.note ?? '', lines: e.lines, ...(e.wayAsk ? { wayAsk: true as const } : {}) };
+        await t.change('expenses', e, { date, amountFils, vatFils, method, note, lines, ...(patch.method !== undefined && (e.wayAsk || patch.wayAsk) ? { wayAsk: patch.wayAsk } : {}) });
         await syncCash(t, 'expenseId', e.id, method === 'cash' ? { at: e.createdAt, direction: 'out', amountFils, reason: 'expense', expenseId: e.id, note: e.vendor ?? note } : null, {
           becameCash: e.method !== 'cash',
           day: date,
@@ -669,12 +724,12 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<Clo
           dayMoved: date !== e.date,
         });
         for (const s of await db.salaryPayments.filter((s) => s.expenseId === e.id).toArray()) {
-          await db.salaryPayments.update(s.id, method === 'credit' ? { amountFils } : { amountFils, method });
+          await t.change('salaryPayments', s, method === 'credit' ? { amountFils } : { amountFils, method });
         }
         // A contractor paid by it: the line's cost is what was paid.
         if (amountFils !== e.amountFils) {
           for (const it of await db.items.filter((i) => i.outsource?.expenseId === e.id).toArray()) {
-            await db.items.update(it.id, { costPriceFils: Math.round(amountFils / (it.qty || 1)) });
+            await t.change('items', it, { costPriceFils: Math.round(amountFils / (it.qty || 1)) });
           }
         }
         break;
@@ -688,7 +743,8 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<Clo
         const method = (patch.method as PayMethod | undefined) ?? i.method;
         const date = patch.date ?? i.date;
         const note = patch.note !== undefined ? clean(patch.note) : i.note;
-        await db.incomes.update(i.id, { date, amountFils, method, note });
+        was = { date: i.date, amountFils: i.amountFils, method: i.method, note: i.note ?? '' };
+        await t.change('incomes', i, { date, amountFils, method, note });
         const who = debt && i.customerId ? nameOf(await db.customers.get(i.customerId)) : '';
         const reason = debt ? 'debt_payment' : 'income';
         await syncCash(
@@ -703,7 +759,7 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<Clo
           const moved = date === i.date ? { receivedAt: p.receivedAt, typedAt: p.typedAt } : movedPayment(p, date);
           await t.dayOf(await closingOfPayment(p));
           await t.dayOf(await closingOfPayment(moved));
-          await db.payments.update(p.id, { method, ...moved });
+          await t.change('payments', p, { method, ...moved });
         }
         break;
       }
@@ -716,7 +772,8 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<Clo
         const moved = patch.date ? movedPayment(p, patch.date) : { receivedAt: p.receivedAt, typedAt: p.typedAt };
         const receivedAt = moved.receivedAt;
         const reference = patch.note !== undefined ? clean(patch.note) : p.reference;
-        await db.payments.update(p.id, { method, amountFils, ...moved, reference });
+        was = { date: dubaiDate(p.receivedAt), amountFils: p.amountFils, method: p.method, note: p.reference ?? '' };
+        await t.change('payments', p, { method, amountFils, ...moved, reference });
         const reason = p.kind === 'refund' ? 'refund' : p.kind === 'prepayment' ? 'prepayment' : 'order_payment';
         await syncCash(t, 'paymentId', p.id, method === 'cash' ? { at: receivedAt, direction: p.kind === 'refund' ? 'out' : 'in', amountFils, reason, orderId: p.orderId, paymentId: p.id } : null, {
           becameCash: p.method !== 'cash',
@@ -747,7 +804,8 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<Clo
         const method = (patch.method as PayMethod | undefined) ?? c.method;
         const date = patch.date ?? c.date;
         const note = patch.note !== undefined ? clean(patch.note) : c.note;
-        await db.creditPayments.update(c.id, { method, amountFils, date, note });
+        was = { date: c.date, amountFils: c.amountFils, method: c.method, note: c.note ?? '' };
+        await t.change('creditPayments', c, { method, amountFils, date, note });
         await syncCash(
           t,
           'creditPaymentId',
@@ -771,22 +829,25 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<Clo
         const next: Partial<CashMovement> = { amountFils, at, note };
         if (at !== m.at) {
           next.writtenAt = m.writtenAt ?? m.at;
-          const closingId = await closingFor(dubaiDate(at), m.at);
+          const closingId = await closingFor(dubaiDate(at), next.writtenAt);
           if (closingId !== m.closingId) next.closingId = closingId;
           await t.dayOf(closingId);
         }
         await t.dayOf(m.closingId);
-        await db.cashMovements.update(m.id, next);
+        was = { date: dubaiDate(m.at), amountFils: m.amountFils, note: m.note ?? '' };
+        await t.change('cashMovements', m, next as Fields);
         break;
       }
       default:
         throw gone();
     }
-    shifts = await followUp(t.closings, t.orders, cause);
+    const shifts = await followUp(t.closings, t.orders, cause);
+    const asked = Object.fromEntries(Object.entries(was).filter(([k]) => k in patch || k === 'wayAsk')) as EntryPatch;
+    return { ...(await t.removed()), cause, shifts, edit: { ref, was: asked } };
   });
   // Paid in full now: the job settles as after any payment (its debt paid; a car already gone — closed).
-  for (const id of t.orders) await settleIfPaid(id);
-  return shifts;
+  for (const id of back.orders) await settleIfPaid(id);
+  return back;
 }
 
 /**
@@ -805,9 +866,11 @@ export async function canSplitExpense(id: string): Promise<boolean> {
 /** What splitting an expense changed, for «Отменить». */
 export interface SplitBack {
   id: string;
-  was: Partial<Expense>;
+  sumFils: number;
   now: Partial<Expense>;
   added: string[];
+  /** The expense, its cash and the counted days as they stood. */
+  was: EntryBack;
   /** A day counted already: how its difference moved (v1.140). */
   shifts: ClosingShift[];
 }
@@ -822,8 +885,8 @@ const expenseCash = (e: Expense): Omit<CashMovement, 'id'> | null =>
  * The part on credit is owed to `owedTo`. The cash box and the day's count follow. All or nothing.
  */
 export async function splitExpense(id: string, parts: ExpensePart[], owedTo?: OwedPick): Promise<SplitBack> {
-  const t = new Touch();
   const back = await db.transaction('rw', db.tables, async () => {
+    const t = await Touch.start();
     const e = await db.expenses.get(id);
     if (!e || !(await canSplitExpense(id))) throw new AppError('err.notFound');
     if (!partsFit(e.amountFils, parts)) throw new AppError('err.partsSum');
@@ -840,15 +903,16 @@ export async function splitExpense(id: string, parts: ExpensePart[], owedTo?: Ow
       const x: Expense = i === own ? { ...e, ...mine } : { ...bought, ...mine, id: uid() };
       if (i === own) {
         now = mine;
-        await db.expenses.update(e.id, mine);
+        await t.change('expenses', e, mine);
       } else {
         added.push(x.id);
         await db.expenses.add(x);
       }
       await syncCash(t, 'expenseId', x.id, expenseCash(x), { becameCash: i !== own || e.method !== 'cash', day: x.date, typedAt: x.createdAt, dayMoved: false });
     }
-    const shifts = await followUp(t.closings, t.orders, await causeOf({ source: 'expense', id }));
-    return { id, shifts, was: { amountFils: e.amountFils, vatFils: e.vatFils, method: e.method, splitId: undefined, ...(e.wayAsk ? { wayAsk: e.wayAsk } : {}), ...owed }, now, added };
+    const cause = await causeOf({ source: 'expense', id });
+    const shifts = await followUp(t.closings, t.orders, cause);
+    return { id, shifts, sumFils: e.amountFils, was: { ...(await t.removed()), cause }, now, added };
   });
   // The receipt with each part, as `addExpense` keeps it: a part is an operation of its own (deleted with its photos).
   const photos = (await db.media.where('ownerId').equals(id).toArray()).filter((m) => m.kind === 'photo' && (m.slot === 'receipt' || m.slot === 'proof'));
@@ -865,18 +929,16 @@ export async function splitExpense(id: string, parts: ExpensePart[], owedTo?: Ow
 
 /** «Отменить» right after: one expense again — unless a part was changed or paid since (then all stays as it is now). */
 export async function undoSplitExpense(back: SplitBack): Promise<void> {
-  const t = new Touch();
   await db.transaction('rw', db.tables, async () => {
+    const t = await Touch.start();
     const e = await db.expenses.get(back.id);
     const others = (await db.expenses.bulkGet(back.added)).filter((x): x is Expense => !!x);
     const total = [e, ...others].reduce((s, x) => s + (x?.amountFils ?? 0), 0);
     if (await db.creditPayments.where('expenseId').anyOf([back.id, ...back.added]).filter((c) => !c.voidedAt).count()) throw new AppError('err.creditPaid');
-    if (!e || e.voidedAt || others.length !== back.added.length || total !== back.was.amountFils || !(Object.keys(back.now) as (keyof Expense)[]).every((k) => same(e[k], back.now[k]))) throw new AppError('err.notFound');
+    if (!e || e.voidedAt || others.length !== back.added.length || total !== back.sumFils || !(Object.keys(back.now) as (keyof Expense)[]).every((k) => same(e[k], back.now[k]))) throw new AppError('err.notFound');
     for (const x of others) await takeExpense(t, x);
-    await db.expenses.update(e.id, back.was);
-    const x = { ...e, ...back.was } as Expense;
-    await syncCash(t, 'expenseId', e.id, expenseCash(x), { becameCash: e.method !== 'cash', day: x.date, typedAt: x.createdAt, dayMoved: false });
-    await followUp(t.closings, t.orders, await causeOf({ source: 'expense', id: back.id }));
+    await restoreEntry(back.was);
+    await followUp(t.closings, t.orders, back.was.cause);
   });
 }
 
@@ -884,9 +946,9 @@ export async function undoSplitExpense(back: SplitBack): Promise<void> {
  * An expense paid in parts taken back whole (v1.18.3, stress audit 30/11, Д10: «Отменить» after «Частями» took nothing —
  * each part had to be found in «Учёт» and deleted): every part of `splitId`, as each is deleted.
  */
-export async function removeSplit(splitId: string): Promise<RemovedEntry[]> {
+export async function removeSplit(splitId: string): Promise<EntryBack[]> {
   const parts = (await db.expenses.toArray()).filter((e) => e.splitId === splitId || e.id === splitId);
-  const out: RemovedEntry[] = [];
+  const out: EntryBack[] = [];
   for (const e of parts) out.push(await removeEntry({ source: 'expense', id: e.id }));
   return out;
 }

@@ -303,9 +303,9 @@ export function EntryDetails({
   const undoable = (words: string, back: () => Promise<unknown>) => undoToast(words, t('common.undo'), () => void run(back));
   const change = (patch: EntryPatch) =>
     run(async () => {
-      const moved = await updateEntry(ref, patch);
-      if (patch.method) undoable(withShift(t('ledger.changedWay', { way: wayLabel(t, patch.method, entry.source === 'payment' ? 'in' : entry.kind) }), moved), () => updateEntry(ref, { method: entry.method ?? 'cash', ...(entry.wayAsk ? { wayAsk: true as const } : {}) }));
-      else if (patch.date) undoable(withShift(t('ledger.changedDay', { day: formatDate(patch.date) }), moved), () => updateEntry(ref, { date: entry.date }));
+      const back = await updateEntry(ref, patch);
+      if (patch.method) undoable(withShift(t('ledger.changedWay', { way: wayLabel(t, patch.method, entry.source === 'payment' ? 'in' : entry.kind) }), back.shifts), () => restoreEntry(back));
+      else if (patch.date) undoable(withShift(t('ledger.changedDay', { day: formatDate(patch.date) }), back.shifts), () => restoreEntry(back));
     });
   const linkTo = (l: Links) =>
     entry.source === 'income' ? updateIncome(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId }) : updateExpense(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId });
@@ -363,11 +363,11 @@ export function EntryDetails({
               onCancel={() => setPricing(false)}
               onSave={(amountFils) =>
                 run(async () => {
-                  const moved = await updateEntry(ref, { amountFils });
+                  const back = await updateEntry(ref, { amountFils });
                   haptic('light');
                   setPricing(false);
                   // v1.18.3, audit Д9: a new sum — with «Отменить», as the day and the way.
-                  undoable(withShift(t('ledger.changedAmount', { sum: formatAed(amountFils) }), moved), () => updateEntry(ref, { amountFils: entry.amountFils }));
+                  undoable(withShift(t('ledger.changedAmount', { sum: formatAed(amountFils) }), back.shifts), () => restoreEntry(back));
                 })
               }
             />

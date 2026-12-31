@@ -192,6 +192,15 @@ describe('deleting an operation takes it whole; «Отменить» puts it all
     await changeStage(b.id, 'closed');
     const { income } = await addDebtPayment({ customerId: a.customerId, amountFils: 100_000, method: 'cash' });
     expect([await due(a.id), await due(b.id)]).toEqual([0, 0]);
+    // Another day or way and «Отменить» (v1.154.1): the income, its cash and its jobs' payments as they stood, their clocks too.
+    const money = async () => JSON.stringify([await db.incomes.toArray(), await db.payments.orderBy('id').toArray(), await db.cashMovements.toArray()].map((l) => l.map((x) => Object.entries({ ...x, _t: 0 }).filter(([, v]) => v !== undefined).sort())));
+    const was = await money();
+    for (const patch of [{ date: '2026-11-10' }, { method: 'card' as const }]) {
+      const back = await updateEntry({ source: 'income', id: income.id }, patch);
+      expect(await money()).not.toBe(was);
+      await restoreEntry(back);
+      expect(await money()).toBe(was);
+    }
     // Its day moves its jobs' payments too; its sum stays (delete it and take it again).
     await updateEntry({ source: 'income', id: income.id }, { date: '2026-11-10' });
     expect((await db.payments.where('incomeId').equals(income.id).toArray()).map((p) => dubaiDate(p.receivedAt))).toEqual(['2026-11-10', '2026-11-10']);
@@ -325,11 +334,11 @@ describe('v1.140 (№28): a counted day that moves says by what', () => {
     await setOpeningBalances(10_000, 0);
     const inc = await addIncome({ category: 'sales', amountFils: 5_000, method: 'cash', note: 'Old tyres' });
     const c = await closeCashDay(15_000);
-    expect(await updateEntry({ source: 'income', id: inc.id }, { amountFils: 4_000 })).toEqual([{ id: c.id, date: c.date, was: 0, now: 1_000 }]);
+    expect((await updateEntry({ source: 'income', id: inc.id }, { amountFils: 4_000 })).shifts).toEqual([{ id: c.id, date: c.date, was: 0, now: 1_000 }]);
     expect((await db.cashClosings.get(c.id))!.moved).toMatchObject([{ key: `income:${inc.id}`, what: 'Old tyres', byFils: 1_000 }]);
     await updateEntry({ source: 'income', id: inc.id }, { amountFils: 5_000 });
     expect((await db.cashClosings.get(c.id))!.moved).toBeUndefined();
-    expect(await updateEntry({ source: 'income', id: inc.id }, { note: 'Tyres' })).toEqual([]);
+    expect((await updateEntry({ source: 'income', id: inc.id }, { note: 'Tyres' })).shifts).toEqual([]);
   });
   it('deleted and brought back; a day counted before, typed into after; a count deleted has no cause of its own', async () => {
     await setOpeningBalances(10_000, 0);
