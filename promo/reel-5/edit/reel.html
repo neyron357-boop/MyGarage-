@@ -1,0 +1,42 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><title>MyGarage — часть 5</title>
+<style>
+@font-face{font-family:Osw;src:url(../assets/fonts/oswald-cyrillic-700-normal.woff2);unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:Osw;src:url(../assets/fonts/oswald-latin-700-normal.woff2);unicode-range:U+0000-00FF,U+2000-206F}
+@font-face{font-family:One;font-weight:100 900;src:url(../assets/fonts/onest-cyrillic-wght-normal.woff2);unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:One;font-weight:100 900;src:url(../assets/fonts/onest-latin-wght-normal.woff2);unicode-range:U+0000-00FF,U+2000-206F}
+*{box-sizing:border-box;margin:0}body{width:1080px;height:1920px;overflow:hidden;background:#1c1c1e}
+#s{position:absolute;inset:0;overflow:hidden;font-family:One}#s>*,.abs{position:absolute}
+#hook{left:0;top:0;width:1080px;height:1920px}
+.t{font-family:Osw;text-transform:uppercase;line-height:1.08;letter-spacing:-.01em;white-space:nowrap;transform-origin:0 50%}
+#phone{left:0;top:0;width:1170px;height:2532px;transform-origin:0 0}
+#bez{left:-39px;top:-39px;width:1248px;height:2610px;border-radius:204px;background:#0b0b0c;box-shadow:0 0 0 5px #55555a,0 0 0 9px #18181a,0 90px 190px rgba(0,0,0,.34)}
+#scr{left:0;top:0;width:1170px;height:2532px;border-radius:165px;overflow:hidden;background:#f2f2f7}
+#scr img{position:absolute;left:0;top:0;width:1170px;height:2532px}
+#bar{left:0;top:0;width:1170px;height:160px;font:600 51px Inter,One;color:#111}
+#isl{left:396px;top:33px;width:378px;height:111px;border-radius:60px;background:#000}
+#home{left:383px;bottom:24px;width:404px;height:15px;border-radius:9px;background:#111}
+.fin{width:150px;height:150px;border-radius:50%;background:rgba(28,28,30,.34);border:6px solid rgba(255,255,255,.92);box-shadow:0 8px 34px rgba(0,0,0,.3)}
+.rip{width:150px;height:150px;border-radius:50%;border:9px solid rgba(28,28,30,.55)}
+#cap{left:0;width:1080px;display:flex;justify-content:center}
+#cap>div{padding:16px 34px 20px;border-radius:30px;background:rgba(20,20,22,.93);color:#fff;font:750 60px/1.15 One;letter-spacing:-.02em;white-space:nowrap;display:flex;gap:.27em}
+.ring{border:9px solid #1c1c1e;border-radius:45px}
+.chip{background:#ff9f2e;color:#1c1c1e;border-radius:34px;padding:20px 38px 26px;font:750 54px/1.15 One;letter-spacing:-.02em;white-space:nowrap}
+#cap>div.z{background:#ff9f2e;color:#1c1c1e}
+#bar.w{color:#fff}#bar.w svg{filter:invert(1)}
+#cap>div.e{background:#fff;color:#1c1c1e;gap:.3em}
+#rep{left:0;top:0;width:1080px;height:1920px;transform-origin:0 0;overflow:hidden;background:#000}#ri{width:1080px;height:1920px;display:block}
+#mark{border:9px solid #ff9f2e}#ring{border-color:#ff9f2e!important}
+#strip{left:26px;top:480px;width:1028px;height:126px;overflow:hidden;background:#000;border-radius:40px}#strip img{position:absolute;left:-26px;top:-480px;width:1080px;height:1920px}
+.card{border-radius:44px;background:#2c2c2e;color:#fff}
+#ai{left:70px;top:620px;width:480px;height:250px;padding:26px 36px;font:600 38px/1.2 One;color:#a9a9b0}#ai b{font:700 62px/1 Osw;color:#fff;display:block}.wv{height:84px;display:flex;align-items:center;gap:7px;margin:8px 0 6px}.wv i{width:9px;border-radius:5px;background:#ff9f2e}
+#book{left:70px;top:900px;width:480px;height:470px;padding:26px 22px;background:#fff;color:#1c1c1e}#book b{font:700 62px/1 Osw;display:block;padding:0 14px 8px}#book div{display:flex;justify-content:space-between;font:600 39px/70px One;padding:0 14px;border-radius:18px;margin-top:2px}#book em{font-style:normal;font-weight:750}
+#flow{left:0;top:0}#flow i{position:absolute;left:0;top:0}#flow .a{width:26px;height:26px;border-radius:50%;background:#ff9f2e}#flow .n{font:750 46px/1 One;font-style:normal;color:#1c1c1e;background:#ff9f2e;border-radius:22px;padding:12px 22px 16px}
+.ph{left:70px;width:940px;border-radius:44px;padding:30px 40px 38px;font:650 34px/1.3 One;color:#a9a9b0;background:#2c2c2e;border:6px solid transparent}.ph div{font:650 52px/1.25 One;color:#fff;margin-top:8px;letter-spacing:-.01em}.ph u{text-decoration:none;font-weight:800;color:#ff9f2e;font-size:66px}
+#sum{background:#fff;color:#77777d}#sum div{color:#1c1c1e;display:flex;justify-content:space-between;font-size:60px}#sum em{font-style:normal;font-weight:800}
+#ne{left:70px;top:980px;width:940px;text-align:center;font:700 150px/1 Osw;color:#ff453a}
+#yn>div{position:absolute;top:1150px;width:400px;height:220px;border-radius:60px;font:700 130px/206px Osw;text-align:center}
+#big,#yn,#end,#cap{z-index:2}
+</style><div id="s">
+<div id="bg" style="inset:0"></div><div id="ai" class="card"></div><div id="book" class="card"></div><div id="rep"><img id="ri"><div id="mark" class="abs ring"></div></div><div id="flow"></div><div id="own" class="ph" style="top:620px"></div><div id="bad" class="ph" style="top:620px"></div><div id="sum" class="ph" style="top:1180px"></div><div id="ne"></div><div id="big"></div><div id="yn"><div style="left:110px;background:#30d158;color:#0b2512">Да</div><div style="left:570px;background:#fff;color:#1c1c1e">Нет</div></div><div id="part" class="chip" style="left:70px;top:104px">Часть 5 · Видеоотчёт дня</div><div id="phone"><div id="bez" class="abs"></div><div id="scr" class="abs"><div id="fr"></div><div id="ring" class="abs ring"></div><div id="bar" class="abs"><span class="abs" style="left:108px;top:58px" id="clk"></span><svg class="abs" style="left:858px;top:66px" width="236" height="48" viewBox="0 0 78.7 16" fill="#111"><rect x="0" y="9" width="3.4" height="5" rx="1"/><rect x="5" y="6.6" width="3.4" height="7.4" rx="1"/><rect x="10" y="4" width="3.4" height="10" rx="1"/><rect x="15" y="1.4" width="3.4" height="12.6" rx="1"/><path d="M33 3.2c2.700 0 5.200 1 7.100 2.800l1.400-1.500A12.300 12.300 0 0 0 33 1.200c-3.300 0-6.300 1.300-8.500 3.300l1.400 1.500C27.800 4.200 30.300 3.200 33 3.200Zm0 4.300c1.600 0 3 .6 4.100 1.600l1.500-1.500A8.200 8.200 0 0 0 33 5.400c-2.200 0-4.100.8-5.600 2.200l1.500 1.500C30 8.100 31.400 7.500 33 7.500Zm0 3.100-2.500 2 2.500 2.500 2.500-2.500-2.500-2Z"/><rect x="48.500" y="1.700" width="25" height="12.600" rx="4" fill="none" stroke="#111" stroke-opacity=".4" stroke-width="1.200"/><rect x="50.500" y="3.700" width="21" height="8.600" rx="2.400"/><rect x="75" y="6" width="1.600" height="4" rx=".8" fill-opacity=".45"/></svg></div><div id="isl" class="abs"></div><div id="home" class="abs"></div></div><div id="rip" class="abs rip"></div><div id="fin" class="abs fin"></div></div>
+<div id="strip"><img></div><div id="end"></div><div id="cap"></div></div>
+<script src="reel.js"></script></html>
