@@ -4,6 +4,13 @@
  * `src/devtools/feedback/` and its own database; the app knows of it only by two lines (`App.tsx`, `ui/Appearance.tsx`).
  */
 
+/**
+ * What a place feels like when the owner cannot say what is wrong with it (v1.144) — a tap instead of a sentence, none needed:
+ * cramped, too much at once, dull, far for the thumb, slow, unclear, too loud, lost among the rest.
+ */
+export const FEELS = ['tight', 'much', 'dull', 'far', 'slow', 'unclear', 'loud', 'lost'] as const;
+export type FbFeel = (typeof FEELS)[number];
+
 /** A rectangle on the screen, CSS px. */
 export interface FbRect {
   x: number;
@@ -63,6 +70,32 @@ export interface FbElement {
   rect: FbRect;
 }
 
+/** An area drawn round: its box on the screen, and what stands in it, top to bottom. */
+export interface FbArea {
+  rect: FbRect;
+  inside: { description: string; selector: string }[];
+}
+
+/** The controls of a place, by the sign their taps are counted under. */
+export interface FbUses {
+  page: string;
+  items: { sig: string; description: string }[];
+}
+interface Count {
+  n: number;
+  /** On how many days. */
+  days: number;
+  last?: string;
+}
+/** How often they were tapped, on this device. */
+export interface FbUsed {
+  /** The first day counted; none — nothing is counted yet. */
+  since?: string;
+  screen: Count;
+  items: ({ sig: string; description: string } & Count)[];
+  most: { sig: string; n: number }[];
+}
+
 export interface FbViewport {
   width: number;
   height: number;
@@ -77,17 +110,25 @@ export interface FbNote {
   id: string;
   /** Its number: unique, never given again; its screenshot in the export is `screenshots/<n>.png`. */
   n: number;
-  /** An element picked, or the whole screen marked. */
-  kind: 'element' | 'screen';
+  /** An element picked, an area drawn round with the finger (v1.144), or the whole screen marked. */
+  kind: 'element' | 'area' | 'screen';
   /** The owner's words, as typed. */
   comment: string;
+  /** v1.144 — nothing to fix: ten other ways this place could stand, look and behave, shown before a line of code is changed. */
+  ask?: 'variants';
+  /** Its controls, for their taps to be counted when it goes out (`ask` only; usage.ts). */
+  uses?: FbUses;
+  /** What it feels like, when a chip was tapped (`ask` only). */
+  feel?: FbFeel[];
   status: 'new' | 'fixed';
   createdAt: string;
   updatedAt: string;
   /** When it last went out in an export (it stays). */
   exportedAt?: string;
   page: FbPage;
+  /** An area's `element` is what holds all of it. */
   element?: FbElement;
+  area?: FbArea;
   viewport: FbViewport;
   /** Its screenshot (`FbShot`). */
   shotId?: string;

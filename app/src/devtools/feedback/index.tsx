@@ -7,6 +7,7 @@ import { FormRow } from '../../ui/components';
 import './feedback.css';
 import { fbDb } from './store';
 import { useFbStrings } from './strings';
+import { countTaps } from './tapCount';
 
 /*
  * The developer's visual feedback tool (v0.39, temporary — see README.md here): a pencil on the screen; a tap — tap
@@ -225,6 +226,8 @@ export function FeedbackTool() {
     const t = window.setTimeout(() => setAwake(true), 2500);
     return () => window.clearTimeout(t);
   }, []);
+  // The owner's own taps are counted between his visits here — what he uses is what ten options of a place must serve (v1.144).
+  useEffect(() => (FEEDBACK_BUILT && shown && !mode ? countTaps() : undefined), [shown, mode]);
   const count = useLiveQuery(() => (awake && shown ? fbDb().notes.where('status').equals('new').count() : 0), [awake, shown]) ?? 0;
   useEffect(() => {
     if (!toast) return;

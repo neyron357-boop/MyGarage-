@@ -8,11 +8,11 @@ import { Annotator } from './annotator';
 import { fileToShot } from './capture';
 import { buildExport } from './exportZip';
 import { setFeedbackOn } from './index';
-import { Btn, sizeText, useEscape, useKeyboardInset, useObjectUrl } from './parts';
+import { Btn, Chip, sizeText, useEscape, useKeyboardInset, useObjectUrl } from './parts';
 import { canvasBlob, frameMark, renderAnnotated, thumbOf } from './render';
-import { deleteNotes, fbDb, replaceShot, updateNote } from './store';
+import { deleteNotes, fbDb, replaceShot, toSend, updateNote } from './store';
 import type { FbStrings } from './strings';
-import type { FbMark, FbNote, FbShot } from './types';
+import { FEELS, type FbMark, type FbNote, type FbShot } from './types';
 
 /*
  * «Мои замечания»: the notes, newest first — a small screenshot, the screen, the words, when, new or fixed; the round
@@ -144,7 +144,7 @@ function NoteView({ s, note, shot, onBack, onToast }: { s: FbStrings; note: FbNo
             {s.noShot}
           </div>
         )}
-        <div className="fb-row" style={{ justifyContent: 'center' }}>
+        <div className="fb-row" style={{ justifyContent: 'center', flexWrap: 'wrap' }}>
           {shot && (
             <Btn onClick={() => setAnnot(true)}>
               <IconPencil size={18} />
@@ -167,6 +167,21 @@ function NoteView({ s, note, shot, onBack, onToast }: { s: FbStrings; note: FbNo
             {note.status === 'fixed' ? s.markNew : s.markFixed}
           </Btn>
         </div>
+        {note.ask && (
+          <div className="fb-section">
+            <div className="fb-section-title">{`${s.variants} · ${s.feel.toLowerCase()}`}</div>
+            <div className="fb-scroll-row" data-wrap style={{ margin: 0, padding: 0 }}>
+              {FEELS.map((f) => {
+                const now = note.feel ?? [];
+                return (
+                  <Chip key={f} on={now.includes(f)} onClick={() => void updateNote(note.id, { feel: now.includes(f) ? now.filter((x) => x !== f) : [...now, f] })}>
+                    {s.feels[f]}
+                  </Chip>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <div className="fb-section">
           <div className="fb-section-title">{s.comment}</div>
           <textarea className="fb-text" style={{ marginTop: 0, background: 'var(--fb-card)' }} rows={2} value={comment} placeholder={s.placeholder} onChange={(e) => keepComment(e.currentTarget.value)} />
@@ -223,7 +238,7 @@ function NoteView({ s, note, shot, onBack, onToast }: { s: FbStrings; note: FbNo
   );
 }
 
-export function Panel({ s, onClose, onPick, onToast }: { s: FbStrings; onClose: () => void; onPick: () => void; onToast: (t: string) => void }) {
+export function Panel({ s, send, onClose, onPick, onToast }: { s: FbStrings; /** Opened by «Отправить · N»: the places asked for go at once. */ send?: boolean; onClose: () => void; onPick: () => void; onToast: (t: string) => void }) {
   const [root, setRoot] = useState<HTMLDivElement | null>(null);
   useKeyboardInset(root);
   const notes = useLiveQuery(() => fbDb().notes.orderBy('n').reverse().toArray(), []);
@@ -256,7 +271,7 @@ export function Panel({ s, onClose, onPick, onToast }: { s: FbStrings; onClose: 
   const ids = all.filter((n) => picked.has(n.id)).map((n) => n.id);
   const open = openId ? all.find((n) => n.id === openId) : undefined;
 
-  const runExport = async () => {
+  const runExport = async (ids: string[]) => {
     setExp({ state: 'busy', done: 0, of: ids.length });
     try {
       const r = await buildExport(ids, s, (done, of) => setExp({ state: 'busy', done, of }));
@@ -268,6 +283,17 @@ export function Panel({ s, onClose, onPick, onToast }: { s: FbStrings; onClose: 
       setExp(null);
     }
   };
+
+  // The ZIP is made at once; «Поделиться» waits for a tap (the iPhone shares a file only in one).
+  const sent = useRef(false);
+  useEffect(() => {
+    if (!send || sent.current || !notes) return;
+    sent.current = true;
+    const list = notes.filter(toSend).map((n) => n.id);
+    if (!list.length) return;
+    setChosen(new Set(list));
+    void runExport(list);
+  }, [send, notes]);
 
   return (
     <div className="fb-full" data-fb-ui ref={setRoot} style={{ paddingBottom: 'var(--fb-kb, 0px)' }} onTouchMove={(e) => e.stopPropagation()}>
@@ -344,14 +370,19 @@ export function Panel({ s, onClose, onPick, onToast }: { s: FbStrings; onClose: 
                     <span className="fb-item-text">
                       <span className="fb-item-head">
                         <b>№{n.n}</b>
-                        <span>{[n.page.name, n.element?.description].filter(Boolean).join(' · ')}</span>
+                        <span>{[n.page.name, n.area ? s.area : n.element?.description].filter(Boolean).join(' · ')}</span>
                       </span>
-                      <span className="fb-item-comment">{n.comment || n.marks.find((m) => m.comment)?.comment || '—'}</span>
+                      <span className="fb-item-comment">{n.comment || n.marks.find((m) => m.comment)?.comment || n.feel?.map((f) => s.feels[f]).join(', ') || (n.ask ? s.variants : '—')}</span>
                       <span className="fb-item-meta">
                         <span>{formatDateTime(n.createdAt)}</span>
                         <span className="fb-pill" data-fixed={n.status === 'fixed' || undefined}>
                           {s.status[n.status]}
                         </span>
+                        {n.ask && (n.comment || n.feel?.length) ? (
+                          <span className="fb-pill" data-ask>
+                            {s.variants}
+                          </span>
+                        ) : null}
                       </span>
                     </span>
                   </button>
@@ -382,7 +413,7 @@ export function Panel({ s, onClose, onPick, onToast }: { s: FbStrings; onClose: 
                 {s.selectNone}
               </Btn>
             </div>
-            <Btn primary wide disabled={!ids.length || exp?.state === 'busy'} onClick={() => void runExport()}>
+            <Btn primary wide disabled={!ids.length || exp?.state === 'busy'} onClick={() => void runExport(ids)}>
               {exp?.state === 'busy' ? <IconLoader2 size={20} className="fb-spin" /> : <IconFileZip size={20} />}
               {exp?.state === 'busy' ? s.exporting(exp.done, exp.of) : `${s.exportFor} · ${ids.length}`}
             </Btn>

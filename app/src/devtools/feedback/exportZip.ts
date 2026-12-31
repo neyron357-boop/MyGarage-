@@ -5,6 +5,7 @@ import { annotationsJson, shotFile, tasksMarkdown, type ExportItem } from './rep
 import { fbDb, markExported } from './store';
 import type { FbStrings } from './strings';
 import type { FbNote } from './types';
+import { countUses } from './usage';
 
 /*
  * «Экспорт для агента»: the notes chosen, in one ZIP made on the phone — TASKS.md, screenshots/<n>.png (each with its
@@ -19,16 +20,18 @@ export async function buildExport(ids: string[], s: FbStrings, onStep?: (done: n
   const notes = (await db.notes.bulkGet(ids)).filter((n): n is FbNote => !!n).sort((a, b) => a.n - b.n);
   const files: ZipFile[] = [];
   const items: ExportItem[] = [];
+  const rows = notes.some((n) => n.uses) ? await db.uses.toArray() : [];
   for (const [i, note] of notes.entries()) {
     onStep?.(i, notes.length);
+    const used = note.uses && countUses(note.uses, rows);
     const shot = note.shotId ? await db.shots.get(note.shotId) : undefined;
     if (shot) {
       const canvas = await renderAnnotated(shot, note.marks);
       const file = shotFile(note.n);
       const { width, height } = canvas;
       files.push({ name: file, data: await bytes(await canvasBlob(canvas, 'image/png')) });
-      items.push({ note, shot: { file, width, height } });
-    } else items.push({ note });
+      items.push({ note, used, shot: { file, width, height } });
+    } else items.push({ note, used });
     // Let the progress paint between pictures.
     await new Promise((r) => window.setTimeout(r, 0));
   }

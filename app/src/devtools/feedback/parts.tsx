@@ -38,9 +38,9 @@ export function Btn({
   );
 }
 
-export function Chip({ children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { children: ReactNode }) {
+export function Chip({ children, on, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { children: ReactNode; on?: boolean }) {
   return (
-    <button type="button" className="fb-chip" {...rest}>
+    <button type="button" className="fb-chip" data-on={on || undefined} aria-pressed={on} {...rest}>
       {children}
       <Tick />
     </button>
