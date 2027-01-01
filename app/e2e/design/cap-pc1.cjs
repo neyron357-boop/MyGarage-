@@ -77,7 +77,7 @@ const server = (page) => page.evaluate(async () => {
       await x.click();
       await p.wait(900);
     };
-    const extra = async (label) => { await page.locator(`.add-extra[aria-label="${label}"]`).first().click(); await page.locator('.mantine-Modal-content').last().waitFor(); await p.wait(900); };
+    const extra = async (label) => { await page.locator(`[data-line-act="${{ 'Скидка на всё': 'discount', Поставщики: 'suppliers', Заказать: 'buy', Владельцу: 'owner' }[label] ?? label}"]`).first().click(); await page.locator('.mantine-Modal-content').last().waitFor(); await p.wait(900); };
     const sh = (q) => page.locator('.mantine-Modal-content').last().locator(q);
     const LAYERS = '.mantine-Modal-content, .mantine-Menu-dropdown, .mantine-Popover-dropdown, .viewer, .jc-full, .pdfv, [data-client-view]';
     /** Closes what is open; «Закрыть без сохранения?» — yes. */
@@ -298,7 +298,7 @@ PARTS.wide = { seed: 'day', w: 1920, h: 1080, async run({ p, page, j, ev, s }) {
 /* ---- the order */
 const TILES = [['customer', 'pc-job-customer'], ['whatsapp', 'pc-wa-chat'], ['toWork', 'pc-wa-confirm'], ['driver', 'pc-job-driver'], ['docs', 'pc-job-docs'], ['due', 'pc-job-due'], ['remind', 'pc-job-remind'], ['day', 'pc-job-day'], ['invoice', 'pc-invoice'], ['quote', 'pc-pdf'], ['statement', 'pc-job-statement'], ['report', 'pc-job-report'], ['prepay', 'pc-prepay'], ['owner', 'pc-job-owner'], ['refuse', 'pc-job-refuse'], ['show', 'pc-job-show'], ['copy', 'pc-job-duplicate'], ['select', 'pc-job-pick'], ['bin', 'pc-job-bin'], ['remove', 'pc-job-delete'], ['claim', 'pc-claim'], ['carPage', 'pc-client-link']].map(([k, to]) => [`.job-desk-actions [data-tile="${k}"]`, to]);
 const HEADPC = [...SIDE, ['.desk-back', 'pc-board'], ['[data-job-lock-btn]', 'pc-job-locked'], ['[data-twin-btn]', 'pc-twin-orders'], ['.job-tabs [data-tab="notes"]', 'pc-job-notes'], ['.job-tabs [data-tab="expenses"]', 'pc-job-expenses'], ['.job-tabs [data-tab="main"]', 'pc-job'], ['.job-cover', 'pc-photo'], ['[data-job-status]', 'pc-job-status'], ['.job-complaint', 'pc-job-complaint'], ['.job-car-row-name', 'pc-job-customer'], ['.vin-chip:has(.tabler-icon-car-crash), .paper-row[aria-label="Job card"]', 'pc-jobcard'], ['.vin-chip[aria-label="Добавить фото VIN"]', 'pc-job-vin'], ['.odo-chip', 'pc-job-odometer'], ['.mechanic-chip', 'pc-job-mechanic'], ['[data-tiles-more]', 'pc-job-more'], ...TILES];
-const ADDS = [['[data-add-line]', 'pc-add-line'], ['.add-extra[aria-label="Скидка на всё"]', 'pc-job-discount'], ['.add-extra[aria-label="Поставщики"]', 'pc-suppliers-ask'], ['.add-extra[aria-label="Заказать"]', 'pc-buy'], ['.add-extra[aria-label="Владельцу"]', 'pc-job-owner'], ['.lg-tabs [role="tab"]:first-child, .lg-tabs button:first-of-type', 'pc-group']];
+const ADDS = [['[data-add-line]', 'pc-add-line'], ['[data-line-act="discount"]', 'pc-job-discount'], ['[data-line-act="suppliers"]', 'pc-suppliers-ask'], ['[data-line-act="buy"]', 'pc-buy'], ['[data-line-act="owner"]', 'pc-job-owner'], ['.lg-tabs [role="tab"]:first-child, .lg-tabs button:first-of-type', 'pc-group']];
 const MAINB = [['[data-to-client]', 'pc-quote-send'], ['[data-price-missing]', 'pc-price'], ['[data-done]', 'pc-job-done']];
 const LINES = (to) => [['.job-lines .list-row .body', to]];
 const JL = (to) => [...HEADPC, ...ADDS, ...MAINB, ...(to ? LINES(to) : [])];

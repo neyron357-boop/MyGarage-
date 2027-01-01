@@ -127,7 +127,7 @@ async function launch() {
     await open('#/orders/' + id);
     await until(async () => (await page.locator('[data-shop-now]:visible').count()) > 0);
     await wait(900);
-    await press(page.locator(`:is(button.add-extra[aria-label="${L === 'ru' ? 'Заказать' : 'Order'}"], [data-part-act="buy"]):visible`).first());
+    await press(page.locator(`:is([data-line-act="buy"], [data-part-act="buy"]):visible`).first());
     const said = page.locator('.mantine-Modal-content.buy-sheet [data-buy-old="new"]');
     check(await until(async () => (await said.count()) === 1), '«Заказать» says the new price too');
     check(/330/.test(await text(said)), 'which one', await text(said));

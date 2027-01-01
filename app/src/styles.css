@@ -6646,15 +6646,7 @@ html.desk .wa-pending {
 .add-row > .action-tile:active {
   background: var(--app-press);
 }
-/* The extras in a row of their own (a phone, three or more of them): equal tiles, lower. */
-.add-row.add-extras {
-  margin-top: 8px;
-}
-.add-row.add-extras > .add-extra {
-  flex: 1 1 0;
-  min-height: 62px;
-}
-/* An extra says its word only in a row of its own, as wide as the tiles above (v0.57); beside them it is too narrow. */
+/* An extra says its word only in a row of its own (v0.57); beside «Добавить позицию» it is too narrow. */
 .add-extra-word {
   color: var(--mantine-color-text);
   font-size: 13px;
@@ -12102,16 +12094,9 @@ button.supplier-papers .supplier-stats {
 .chip.quick-chip .chip-note {
   flex-shrink: 0;
 }
-/* The tiles under the lines: as wide as each other, all in sight, their words on two lines if they must; signs quiet. */
 .add-row.add-extras > .add-extra {
   min-width: 0;
   color: var(--app-label-2);
-}
-.add-row.add-extras .add-extra-word {
-  white-space: normal;
-  text-align: center;
-  font-size: 12px;
-  overflow-wrap: anywhere;
 }
 .add-row > .add-btn.add-one {
   min-height: 50px;

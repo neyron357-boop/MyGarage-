@@ -128,7 +128,7 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
   // that comes after the manager touched the list (picked, searched) does not move the rows under his finger: the next opening
   // shows it.
   const [aiPicks, setAiPicks] = useState<AiPicks | null>(null);
-  // Waiting for it (5 s at most) before the sheet picks the best by itself.
+  // Waiting for it (5 s at most) before the sheet picks the best by itself — from the opening, until it is known there is nothing to wait for.
   const [aiWait, setAiWait] = useState(false);
   const aiAsked = useRef(false);
   const touched = useRef(false);
@@ -147,7 +147,7 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
     setAll(false);
     setEdit(null);
     setAiPicks(null);
-    setAiWait(false);
+    setAiWait(true);
     aiAsked.current = false;
     touched.current = false;
   }, [opened]);
@@ -161,11 +161,11 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
     const kept = aiPicksKept(b.order.id, job, lang);
     if (kept) {
       setAiPicks(kept);
+      setAiWait(false);
       return;
     }
-    if (!job.parts.length || !aiOn()) return;
+    if (!job.parts.length || !aiOn()) return setAiWait(false);
     const gen = openGen.current;
-    setAiWait(true);
     const stop = setTimeout(() => setAiWait(false), 5000);
     void aiPickSuppliers(b.order.id, data.parts, job, lang)
       .then((p) => {
@@ -210,9 +210,11 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened, data, shelf, trio, aiWait]);
   // (picked while the garage's WhatsApp is here — it may come a moment after the sheet; picked or searched already in the whole window — his)
+  // No WhatsApp here — only those who sold such a part for this very model, as before.
+  const sold3 = useMemo(() => (trio ?? []).filter((id) => ranked.some((r) => r.supplier.id === id && r.why.some((w) => w.kind === 'sold' && !!w.model))).join(), [trio, ranked]);
   useEffect(() => {
-    if (opened && canSend && trio && !touched.current) setWho(new Set(trio));
-  }, [opened, canSend, trio]);
+    if (opened && trio && !touched.current) setWho(new Set(canSend ? trio : sold3.split(',').filter(Boolean)));
+  }, [opened, canSend, trio, sold3]);
   // Sellers of parts, the manager's «off» ones left out — all of them, the best first; the search finds any of them. v1.09:
   // those already asked on this job — their own group above, «Уже спрошены».
   const everyone = useMemo(() => ranked.filter((r) => r.supplier.mark !== 'off'), [ranked]);

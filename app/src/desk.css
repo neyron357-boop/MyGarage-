@@ -4430,6 +4430,15 @@ html.desk .jp-main > .add-row .add-extra-word {
   font-size: 13px;
   font-weight: 500;
 }
+/* (v1.158: how many of those asked have answered — after the word, not over it) */
+html.desk .add-row > .add-extra > .line-act-n {
+  position: static;
+}
+/* (v1.158: agreed to none of it yet — pale, its word too) */
+html.desk .jp-main > .add-row > .add-extra[data-pale],
+html.desk .jp-main > .add-row > .add-extra[data-pale] .add-extra-word {
+  color: var(--app-label-3);
+}
 html.desk .jp-main > .add-row > .add-btn > .tile-icon {
   width: 16px;
   height: 16px;

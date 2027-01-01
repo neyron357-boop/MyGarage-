@@ -22,13 +22,14 @@ export function shopPrice(i: Pick<Part, 'costPriceFils' | 'offers'>): number | u
   return said.length ? Math.min(...said) : undefined;
 }
 
-const bought = (i: Part) => !!i.procurementStatus && i.procurementStatus !== 'needed';
+/** Not ordered, not here: still to be found. */
+export const notBought = (i: Pick<Part, 'procurementStatus'>) => !i.procurementStatus || i.procurementStatus === 'needed';
 
 /** The parts to ask about by themselves: not bought, not on the garage's own shelf, no price of a shop's yet. `only` — the one it was opened on. */
 export function partsToAsk<T extends Part>(lines: T[], x: { onShelf?: (id: string) => boolean; only?: string } = {}): T[] {
   const one = x.only ? lines.filter((i) => i.id === x.only) : [];
   if (one.length) return one;
-  return lines.filter((i) => i.kind === 'part' && !i.customerSupplied && !bought(i) && !x.onShelf?.(i.id) && shopPrice(i) === undefined);
+  return lines.filter((i) => i.kind === 'part' && !i.customerSupplied && notBought(i) && !x.onShelf?.(i.id) && shopPrice(i) === undefined);
 }
 
 /**

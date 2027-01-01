@@ -320,9 +320,9 @@ async function run(dir, tables) {
       });
       await closed();
       for (const again of ['', ' again'])
-        if (await top('.add-extra[aria-label="Поставщики"]').count()) {
+        if (await top('[data-line-act="suppliers"]').count()) {
           await measure(`sheet: the suppliers${again}`, async () => {
-            await top('.add-extra[aria-label="Поставщики"]').click();
+            await top('[data-line-act="suppliers"]').click();
             await page.locator('.ask-sheet [data-ask-supplier]').first().waitFor();
           });
           await closed();

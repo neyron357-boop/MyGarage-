@@ -1482,29 +1482,20 @@ html:not(.kb) .app-root:has(> .stack > .screen[data-role='top'][data-tabbar='plu
 .chip-row.job-foot:empty {
   display: none !important;
 }
-/* З6 — the tiles under the lines: one grid of four, whatever their number (two wide tiles on a debt, four narrow ones while
-   waiting). */
+/* After the invoice (v1.158, №41 — before it nothing stands under the lines): «Скидка», «Изменить» — capsules, the word beside the sign. */
 html:not(.desk) .add-row.add-extras {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-/* (three — «Скидка» stands over the total, «Заказать» on the heading: the row full, no empty place at its end) */
-html:not(.desk) .add-row.add-extras:not([data-few]):not(:has(> :nth-child(4))) {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-/* v1.152 (№19): one or two of them — capsules, the word beside the sign: «Поставщики», «Владельцу». */
-html:not(.desk) .add-row.add-extras[data-few] {
   grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   margin-top: 12px;
 }
-html:not(.desk) .add-row.add-extras[data-few] > .add-extra {
+html:not(.desk) .add-row.add-extras > .add-extra {
   flex-direction: row;
   justify-content: center;
   gap: 8px;
   min-height: 44px;
   border-radius: 999px;
 }
-html:not(.desk) .add-row.add-extras[data-few] .add-extra-word {
+html:not(.desk) .add-row.add-extras .add-extra-word {
   font-size: 15px;
 }
 /* З7 — the profit hidden from a customer at the screen: an eye and dots, grey (a blurred green patch read as a glitch). */
@@ -2056,14 +2047,14 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented]) {
   padding-left: 0;
   scroll-padding-inline: 0 24px;
 }
-html:not(.desk) .lg-row:has(.lg-send) .scroll-tabs:not([data-segmented]) {
+html:not(.desk) .lg-row:has(.lg-send):not(:has(.line-acts)) .scroll-tabs:not([data-segmented]) {
   -webkit-mask-image: none;
   mask-image: none;
   padding-right: 2px;
   scroll-padding-inline: 0;
 }
 /* Scrolled from its start (ui/fadeRows.ts): the first tab fades out at the left edge, as every sideways row does (К8). */
-html:not(.desk) .lg-row:has(.lg-send) .scroll-tabs:not([data-segmented])[data-scrolled] {
+html:not(.desk) .lg-row:has(.lg-send):not(:has(.line-acts)) .scroll-tabs:not([data-segmented])[data-scrolled] {
   -webkit-mask-image: linear-gradient(to right, transparent, #000 24px);
   mask-image: linear-gradient(to right, transparent, #000 24px);
   padding-right: 2px;
@@ -2091,6 +2082,58 @@ html:not(.desk) .lg-row:has(.lg-send) .scroll-tabs:not([data-segmented])[data-sc
 }
 .lg-send {
   flex: 0 0 auto;
+}
+/* v1.158 (№41: «По своим местам»): the suppliers and the order — two signs at the end of the lines' tabs; the tabs scroll beside them. */
+.line-acts {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  margin-left: auto;
+}
+.line-act {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  cursor: pointer;
+}
+.line-act:active,
+.sum-act:active {
+  background: var(--app-press);
+}
+/* (agreed to none of it yet — it opens all the same) */
+.line-act[data-pale],
+.add-extra[data-pale] {
+  color: var(--app-label-3);
+}
+.add-extra[data-pale] .add-extra-word {
+  color: inherit;
+}
+/* How many of those asked have answered. */
+.line-act-n {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--mantine-color-cobalt-6);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  white-space: nowrap;
+}
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .line-act-n {
+  color: #000000;
 }
 .ask-row.lg-remove,
 .ask-row.lg-remove .ask-check {
@@ -4894,16 +4937,6 @@ html.desk .line-step-pos {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-}
-/* The tiles under a job's lines (З6): their words never broken inside — «Поставщик / и» stood on a narrow phone (the line-items
-   rework, 18/12): a step smaller as the tile narrows (12 → 9 px at 320 pt), whole. */
-html:not(.desk) .add-row.add-extras > .add-extra {
-  container-type: inline-size;
-}
-html:not(.desk) .add-row.add-extras .add-extra-word {
-  overflow-wrap: normal;
-  word-break: normal;
-  font-size: clamp(9px, 16cqi, 12px);
 }
 /* The offers of a part, none yet: what comes here (the line-items rework, 18/12). */
 .line-offers-none {
@@ -7885,6 +7918,36 @@ button.hf-round-title::after {
 .job-sums-warn {
   color: var(--mantine-color-orange-7);
 }
+/* v1.158 (№41): what is done with the total — under it, in its card. */
+.job-sums-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 16px;
+  padding: 12px 0;
+  border-top: 0.5px solid var(--app-hairline);
+}
+.job-sums-acts:first-child {
+  border-top: 0;
+}
+.sum-act {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
 .job-sums-earn {
   position: relative;
   display: grid;
@@ -7898,7 +7961,8 @@ button.hf-round-title::after {
   text-align: left;
   cursor: pointer;
 }
-.job-sums-total + .job-sums-earn::before {
+.job-sums-total + .job-sums-earn::before,
+.job-sums-acts + .job-sums-earn::before {
   content: '';
   position: absolute;
   top: 0;

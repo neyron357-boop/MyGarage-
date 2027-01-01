@@ -121,13 +121,13 @@ async function launch() {
     };
     const openDraft = async (x) => {
       await page.goto(BASE + `#/orders/${x.id}?group=${x.d}`);
-      await top(`:is(button.add-extra[aria-label="${T.order}"], [data-part-act="buy"])`).waitFor({ timeout: 20000 });
+      await top(`:is([data-line-act="buy"], [data-part-act="buy"])`).waitFor({ timeout: 20000 });
       await wait(700);
     };
     const buy = page.locator('.mantine-Modal-content.buy-sheet').filter({ visible: true });
     const step = (who) => buy.locator(`[data-buy-step="${who}"]`);
     const openBuy = async () => {
-      await press(top(`:is(button.add-extra[aria-label="${T.order}"], [data-part-act="buy"])`));
+      await press(top(`:is([data-line-act="buy"], [data-part-act="buy"])`));
       await buy.waitFor({ timeout: 8000 });
       await wait(700);
     };
@@ -135,7 +135,7 @@ async function launch() {
     // 1. the draft's tab: «Поставщики» and «Заказать» of its own
     await openDraft(j);
     await shot('1-draft');
-    await press(top(`button.add-extra[aria-label="${T.suppliers}"]`));
+    await press(top(`[data-line-act="suppliers"]`));
     const ask = page.locator('.mantine-Modal-content').filter({ has: page.locator('[data-ask-part]') });
     // (v1.157: it opens low — the whole window is behind «Другие»)
     await press(page.locator('[data-ask-more]'));

@@ -240,9 +240,9 @@ async function launch() {
       return { jobId: o.id, itemId: pads.id, cheap: b };
     });
     await page.goto(BASE + `#/orders/${buy.jobId}`);
-    await top(':is(button.add-extra[aria-label="Заказать"], [data-part-act="buy"])').waitFor({ timeout: 15000 });
+    await top(':is([data-line-act="buy"], [data-part-act="buy"])').waitFor({ timeout: 15000 });
     await settle(400);
-    await top(':is(button.add-extra[aria-label="Заказать"], [data-part-act="buy"])').click();
+    await top(':is([data-line-act="buy"], [data-part-act="buy"])').click();
     const sheet = page.locator('.mantine-Modal-content.buy-sheet');
     await sheet.waitFor({ timeout: 8000 });
     // (v1.108, the owner's note №118: the sheet made anew — the part's row says whom it is taken from and for how much)

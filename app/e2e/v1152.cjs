@@ -235,7 +235,7 @@ async function screen(browser, S) {
       const out = [];
       const seen = (e) => e.offsetParent !== null;
       for (const e of [...document.querySelectorAll('.part-head-name, .part-head-act .mantine-Button-label, .add-extra-word, .swipe-btn > span')].filter(seen)) if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') out.push(['cut', e.textContent]);
-      if (!desk) for (const e of [...document.querySelectorAll('.part-head-act, .job-lines .price-add, .add-extras > .add-extra')].filter(seen)) if (e.getBoundingClientRect().height < 43.5) out.push(['small', e.textContent, e.getBoundingClientRect().height]);
+      if (!desk) for (const e of [...document.querySelectorAll('.part-head-act, .job-lines .price-add, [data-line-act]')].filter(seen)) if (e.getBoundingClientRect().height < 43.5) out.push(['small', e.textContent, e.getBoundingClientRect().height]);
       for (const r of [...document.querySelectorAll('.job-lines > .list-row')].filter(seen)) {
         const body = r.querySelector('.body')?.getBoundingClientRect();
         const right = r.querySelector(':scope > .price-add, :scope > .price-tap-row, :scope > .money')?.getBoundingClientRect();
@@ -289,8 +289,9 @@ async function screen(browser, S) {
     const off = nums(await text(page.locator('.list-row:visible').filter({ has: page.locator('[data-line="discount"]') })))[0];
     check(sums.reduce((n, x) => n + x, 0) - Math.abs(off) === money, 'the parts with the discount come to the total, to the fils', [sums, off, money]);
     check((await page.locator('.line-mark, [data-line-state], [data-quote-state], [data-autopilot]').count()) === 0, 'no marks before the lines, no state rows under them');
-    const tiles = await page.locator('.add-row:visible .add-extra').allInnerTexts();
-    check(tiles.length === 2 && tiles.some((x) => x.includes(w.suppliers)), 'a thing in one place: no «Скидка», no «Заказать» among the tiles', tiles);
+    // (v1.158: a phone has no tiles — the suppliers by the lines' tabs, the profit for the owner in the total's card)
+    const tiles = await page.locator('[data-line-act]:visible').evaluateAll((l) => l.map((x) => x.dataset.lineAct));
+    check(tiles.slice().sort().join() === 'owner,suppliers', 'a thing in one place: no «Скидка», no «Заказать» among the tiles', tiles);
     check((await ugly()).length === 0 && (await fits()), 'nothing cut, small or over another', await ugly());
     // «≡» within its part, then the customer's yes: his lines go to «Согласовано» themselves.
     await page.locator('.job-sums:visible').first().scrollIntoViewIfNeeded();

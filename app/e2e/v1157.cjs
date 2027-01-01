@@ -118,7 +118,7 @@ async function screen(browser, S) {
   const low = sheet.locator('[data-ask-quick]');
   const order = (id) => page.evaluate(async (x) => (await import('/src/db/db.ts')).db.orders.get(x), id);
   const open = async () => {
-    await press(page.locator(`${S.desk ? '' : '.screen[data-role="top"] '}.add-extra[aria-label="${S.lang === 'ru' ? 'Поставщики' : 'Suppliers'}"]:visible`).first());
+    await press(page.locator(`${S.desk ? '' : '.screen[data-role="top"] '}[data-line-act="suppliers"]:visible`).first());
     await sheet.waitFor();
     await wait(900);
   };
@@ -148,7 +148,7 @@ async function screen(browser, S) {
   };
   const faces = () => low.locator('[data-ask-face]').evaluateAll((l) => l.map((x) => x.dataset.askFace));
   try {
-    await page.goto(BASE + '#/');
+    await page.goto(BASE + '#/', { timeout: 90000 });
     await wait(2500);
     const { one, many, sups } = await seed(page);
 

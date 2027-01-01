@@ -2135,6 +2135,7 @@ export const ru = {
     monthLocked: 'Месяц закрыт · {{month}}',
     changePrice: 'Изменить цену',
     accept: 'Принять',
+    ownerProfit: 'Прибыль владельцу',
     more: { prompt: 'Промпт для ИИ', parts: 'Детали', groups: 'Группы клиенту', statement: 'Выписка', quote: 'Смета', invoice: 'Инвойс', prepay: 'Предоплата', refund: 'Возврат', refuse: 'Отказ', customer: 'Клиент', car: 'Машина', claim: 'Гарантия', select: 'Выбрать', toBin: 'В корзину', amend: 'Изменить', scanner: 'Сканер', remove: 'Удалить', report: 'Отчёт', due: 'Срок', day: 'День', owner: 'Владельцу', driver: 'Водитель', bin: 'Корзина', remind: 'Напомнить', quiet: 'Тихо', lock: 'Блокировка', unlock: 'Разблокировать', show: 'Клиенту', loud: 'Напоминать', whatsapp: 'Чат', toWork: 'В группу', toClient: 'Группе клиента', copy: 'Дублировать', carPage: 'Страница авто', docs: 'Документы', diag: 'Диагностика', backToWork: 'Снова в работу', share: 'Поделиться' },
     // v1.101 (замечание №100): одна и та же строка дважды на заказе.
     twin: { in: 'Повтор · ещё в «{{name}}»', n: 'Повтор ×{{n}}', twice: 'Дважды: {{names}}', remove: 'Убрать повтор · {{n}}', removed_one: 'Повтор убран', removed_few: 'Убрано повторов: {{count}}', removed_many: 'Убрано повторов: {{count}}', removed_other: 'Убрано повторов: {{count}}' },

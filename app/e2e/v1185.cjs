@@ -115,7 +115,11 @@ async function seed(page) {
       if (phone) {
         await tap(page.locator('.screen[data-role="top"] .nav-bar .mantine-ActionIcon-root').last());
         await page.getByRole('dialog').getByRole('button', { name: 'Дублировать' }).click();
-      } else await page.locator('.action-tile', { hasText: 'Дублировать' }).first().click();
+      } else {
+        // (a PC keeps the rare ones folded: «Ещё · N»)
+        await page.locator('[data-tiles-more]:visible').first().click();
+        await page.locator('.action-tile:visible', { hasText: 'Дублировать' }).first().click();
+      }
       await page.locator('[data-job-copy]').waitFor();
       await page.waitForTimeout(400);
       check((await page.locator('[data-copy-line] [data-on]').count()) === 0, `${view} В4: nothing picked when the copy sheet opens`);

@@ -126,13 +126,13 @@ async function launch() {
     const sheet = page.locator('.mantine-Modal-content.buy-sheet');
     const row = (who) => sheet.locator(`[data-buy-step="${who}"]`);
     const open = async () => {
-      await press(top(`:is(button.add-extra[aria-label="${T.order}"], [data-part-act="buy"])`));
+      await press(top(`:is([data-line-act="buy"], [data-part-act="buy"])`));
       await sheet.waitFor({ timeout: 8000 });
       await wait(700);
     };
 
     await page.goto(BASE + `#/orders/${jobId}`);
-    await top(`:is(button.add-extra[aria-label="${T.order}"], [data-part-act="buy"])`).waitFor({ timeout: 15000 });
+    await top(`:is([data-line-act="buy"], [data-part-act="buy"])`).waitFor({ timeout: 15000 });
     await wait(500);
     await open();
     // 1. a part without a price: nobody is asked about «сколько-то»

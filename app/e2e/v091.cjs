@@ -280,9 +280,9 @@ async function playServer(page) {
 
   // 4. «Поставщики» of the Toyota job.
   await page.goto(BASE + `#/orders/${jobId}`);
-  await top('button.add-extra[aria-label="Поставщики"]').waitFor({ timeout: 15000 });
+  await top('[data-line-act="suppliers"]').waitFor({ timeout: 15000 });
   await settle(600);
-  await top('button.add-extra[aria-label="Поставщики"]').click();
+  await top('[data-line-act="suppliers"]').click();
   const ask = page.locator('.mantine-Modal-content.ask-sheet');
   // (v1.157: it opens low — the whole window is behind «Другие»)
   await ask.locator('[data-ask-more]').click();
@@ -299,7 +299,8 @@ async function playServer(page) {
   // The search goes through all of them: the one only in WhatsApp, by its name.
   await ask.locator('.search-field input').fill('desert');
   await ask.locator('[data-ask-chat-only]').waitFor();
-  await ask.locator('[data-ask-chat-only]').click();
+  // (v1.157: pinned on top — he may be among the three the sheet has picked already)
+  if ((await ask.locator('[data-ask-chat-only]').getAttribute('aria-pressed')) !== 'true') await ask.locator('[data-ask-chat-only]').click();
   await ask.locator('[data-ask-chat-only][aria-pressed="true"]').waitFor();
   await ask.locator('.search-field input').fill('');
   await settle(500);

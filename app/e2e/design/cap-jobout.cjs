@@ -6,7 +6,7 @@ const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const J = 'src/features/job/';
 const TABS = [['.job-tabs [data-tab="main"]', 'phone-job'], ['.job-tabs [data-tab="car"]', 'phone-job-car'], ['.job-tabs [data-tab="notes"]', 'phone-job-notes'], ['.job-tabs [data-tab="expenses"]', 'phone-job-expenses']];
 const HEAD = [...TABS, ['.nav-back', 'phone-board'], ['[data-job-status]', 'phone-job-status'], ['.nav-right button[aria-label="Ещё"]', 'phone-job-actions'], ['.job-head-who', 'phone-job-car'], ['.tab-plus', 'phone-add-line']];
-const MAIN = [...HEAD, ['.lg-tabs [data-active="true"]', 'phone-group'], ['.add-extra[aria-label="Скидка на всё"]', 'phone-job-discount'], ['.add-extra[aria-label="Поставщики"]', 'phone-suppliers-ask'], ['.add-extra[aria-label="Заказать"]', 'phone-buy'], ['.add-extra[aria-label="Владельцу"]', 'phone-job-owner'], ['[data-to-client]', 'phone-quote-send']];
+const MAIN = [...HEAD, ['.lg-tabs [data-active="true"]', 'phone-group'], ['[data-line-act="discount"]', 'phone-job-discount'], ['[data-line-act="suppliers"]', 'phone-suppliers-ask'], ['[data-line-act="buy"]', 'phone-buy'], ['[data-line-act="owner"]', 'phone-job-owner'], ['[data-to-client]', 'phone-quote-send']];
 const X = (to) => [['.mantine-Modal-close', to]];
 
 /** Chrome in Russian (24 h in the time fields, ДД.ММ.ГГГГ), with a drawn 3D (the car of the Job card). */
@@ -55,7 +55,7 @@ const launchRu = async () => {
     const line = (id) => p.sel(`[data-line="${id}"]`).first();
     const more = async () => { await p.sel('.nav-right button[aria-label="Ещё"]').click(); await page.locator('[data-job-acts]').waitFor(); await p.wait(550); };
     const tile = async (key) => { await more(); await page.locator(`[data-job-acts] [data-tile="${key}"]`).click(); await p.wait(900); };
-    const extra = async (label) => { await p.sel(`.add-extra[aria-label="${label}"]`).first().click(); await page.locator('.mantine-Modal-content').last().waitFor(); await p.wait(900); };
+    const extra = async (label) => { await p.sel(`[data-line-act="${{ 'Скидка на всё': 'discount', Поставщики: 'suppliers', Заказать: 'buy', Владельцу: 'owner' }[label] ?? label}"]`).first().click(); await page.locator('.mantine-Modal-content').last().waitFor(); await p.wait(900); };
     const sh = (q) => page.locator('.mantine-Modal-content').last().locator(q);
     /** Closes what is open; «Закрыть без сохранения?» — yes. */
     const shut = async () => {
@@ -410,7 +410,7 @@ const PARTS = {
     });
     await s('phone-invoice-discount', 'Скидка в готовом инвойсе', G, { code: 'src/features/money/DiscountSheet.tsx', links: X('phone-job-pay') }, async () => {
       await job(j.ready, '', 1500);
-      await p.sel('.add-extra[aria-label^="Скидка"]').first().click();
+      await p.sel('[data-line-act="discount"]').first().click();
       await p.wait(900);
       await page.locator('.mantine-Modal-content').last().getByText('%', { exact: true }).first().click();
       await p.wait(400);

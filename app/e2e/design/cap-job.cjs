@@ -5,7 +5,7 @@ const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const J = 'src/features/job/';
 const TABS = [['.job-tabs [data-tab="main"]', 'phone-job'], ['.job-tabs [data-tab="car"]', 'phone-job-car'], ['.job-tabs [data-tab="notes"]', 'phone-job-notes'], ['.job-tabs [data-tab="expenses"]', 'phone-job-expenses']];
 const HEAD = [...TABS, ['.nav-back', 'phone-board'], ['[data-job-status]', 'phone-job-status'], ['.nav-right button[aria-label="Ещё"]', 'phone-job-actions'], ['.job-head-who', 'phone-job-car'], ['.screen .tab-plus', 'phone-add-line'], ['.tab-plus', 'phone-add-line']];
-const MAIN = [...HEAD, ['.lg-tabs [data-active="true"]', 'phone-group'], ['.add-extra[aria-label="Скидка на всё"]', 'phone-job-discount'], ['.add-extra[aria-label="Поставщики"]', 'phone-suppliers-ask'], ['.add-extra[aria-label="Заказать"]', 'phone-buy'], ['.add-extra[aria-label="Владельцу"]', 'phone-job-owner']];
+const MAIN = [...HEAD, ['.lg-tabs [data-active="true"]', 'phone-group'], ['[data-line-act="discount"]', 'phone-job-discount'], ['[data-line-act="suppliers"]', 'phone-suppliers-ask'], ['[data-line-act="buy"]', 'phone-buy'], ['[data-line-act="owner"]', 'phone-job-owner']];
 const DRAFT = [...MAIN, ['.job-lines .price-tap-row', 'phone-price'], ['.job-lines .list-row .body', 'phone-line'], ['[data-to-client]', 'phone-quote-send'], ['[data-price-missing]', 'phone-price']];
 const SOLD = [...MAIN, ['.job-lines .list-row .body', 'phone-line-agreed'], ['[data-done]', 'phone-job-done']];
 const SHEET_LINKS = (to) => [['.mantine-Modal-close', to]];
@@ -233,7 +233,7 @@ const PARTS = {
       await job(j.work);
       await tile('bin');
     });
-    await s('phone-job-discount', 'Скидка на весь заказ', G, { code: 'src/features/money/DiscountSheet.tsx', links: [['.mantine-Modal-close', 'phone-job']] }, async () => { await job(j.price); await p.sel('.add-extra[aria-label="Скидка на всё"]').click(); await p.wait(900); await page.getByRole('button', { name: /350\.00/ }).last().click(); await p.wait(500); });
+    await s('phone-job-discount', 'Скидка на весь заказ', G, { code: 'src/features/money/DiscountSheet.tsx', links: [['.mantine-Modal-close', 'phone-job']] }, async () => { await job(j.price); await p.sel('[data-line-act="discount"]').click(); await p.wait(900); await page.getByRole('button', { name: /350\.00/ }).last().click(); await p.wait(500); });
     await s('phone-job-duplicate', 'Дублировать заказ', G, { code: 'Duplicate.tsx', links: [['.mantine-Modal-close', 'phone-job']] }, async () => { await job(j.work); await tile('copy'); });
   },
   /* ---- groups, the draft, the advice, the options */
@@ -340,7 +340,7 @@ const PARTS = {
       await car('docs');
       await p.wait(700);
     });
-    await s('phone-job-owner', 'Проверка владельцу', G, { code: 'OwnerCheck.tsx', links: back, h: 1000 }, async () => { await job(j.work); await p.sel('.add-extra[aria-label="Владельцу"]').click(); await page.locator('[data-owner-pdf]:not([disabled])').waitFor({ timeout: 30000 }); await p.wait(1500); });
+    await s('phone-job-owner', 'Проверка владельцу', G, { code: 'OwnerCheck.tsx', links: back, h: 1000 }, async () => { await job(j.work); await p.sel('[data-line-act="owner"]').click(); await page.locator('[data-owner-pdf]:not([disabled])').waitFor({ timeout: 30000 }); await p.wait(1500); });
     await s('phone-job-statement', 'Выписка клиенту', G, { code: 'src/features/money/Statement.tsx', links: [['.mantine-Modal-close', 'phone-job-debt']], h: 1000 }, async () => { await job(j.debt); await tile('statement'); await p.wait(900); });
   },
   /* ---- «Готово», the invoice changed, a refusal, «Показать клиенту», the evidence */

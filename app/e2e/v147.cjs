@@ -98,7 +98,7 @@ function newJob(page, plate, title) {
     const open = async (job) => {
       await page.goto(BASE + `#/orders/${job}`);
       await top().locator('.list-row').first().waitFor({ timeout: 15000 });
-      await top().getByRole('button', { name: 'Поставщики' }).first().click();
+      await top().locator('[data-line-act="suppliers"]').first().click();
       const sheet = page.getByRole('dialog');
       await sheet.locator('[data-ask-supplier]').first().waitFor({ timeout: 15000 });
       return sheet;
@@ -175,8 +175,8 @@ function newJob(page, plate, title) {
     await seed(p);
     const dj = await newJob(p, '14703', 'RADIATOR');
     await p.goto(BASE + `#/orders/${dj}`);
-    await p.getByRole('button', { name: 'Поставщики' }).first().waitFor({ timeout: 30000 });
-    await p.getByRole('button', { name: 'Поставщики' }).first().click();
+    await p.locator('[data-line-act="suppliers"]').first().waitFor({ timeout: 30000 });
+    await p.locator('[data-line-act="suppliers"]').first().click();
     const ds = p.getByRole('dialog');
     await ds.locator('[data-ask-supplier][data-ask-ai]').first().waitFor({ timeout: 10000 });
     await p.waitForTimeout(400);

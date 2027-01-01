@@ -758,7 +758,7 @@ let current = null;
   await go(`#/orders/${jobId}`, 1200);
   // v1.20.6 (design audit П1): «Владельцу» is under the lines while the job has parts; this job has only its work — so in «…».
   const ownerCheck = async () => {
-    check(!(await top().locator('.add-extra', { hasText: 'Владельцу' }).count()), 'v1.20.6: a job without parts — no «Владельцу» under its lines');
+    check(!(await top().locator('[data-line-act="owner"]').count()), 'v1.20.6: a job without parts — no «Владельцу» under its lines');
     // (v1.108: on a phone — in «＋» held, beside the customer, the work group and the chat)
     await page.locator('.tab-plus').click({ button: 'right' });
     await page.locator('.quick-item[data-quick="owner"]').click();

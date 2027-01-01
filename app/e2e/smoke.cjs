@@ -885,15 +885,19 @@ async function launchBrowser() {
     await page.locator('.list-row').filter({ hasText: 'CABIN FILTER' }).locator('.part-thumb:not([data-empty]) img').waitFor();
     // v0.82 (#22): «Поставщики» under the lines — the parts picked (those still to buy), the suppliers that fit; the copy
     // of the parts by name is there (it took «Копия»'s place).
-    await front('button.add-extra[aria-label="Поставщики"]').click();
+    await front('[data-line-act="suppliers"]').click();
     const ask = page.locator('.mantine-Modal-content.ask-sheet');
     await ask.locator('[data-ask-part]').first().waitFor();
-    if (!(await ask.locator('[data-ask-part][aria-pressed="true"]').count())) throw new Error('no part picked at first');
+    // (v1.157, №32: its cost is known — not ticked by itself, its price said; a tap asks about it)
+    await page.waitForTimeout(600);
+    if (await ask.locator('[data-ask-part][aria-pressed="true"]').count()) throw new Error('v1.157: a part with a price ticked by itself');
+    await ask.locator('[data-ask-part]').filter({ hasText: '20.00' }).first().click();
+    await ask.locator('[data-ask-part][aria-pressed="true"]').first().waitFor();
     await shot('31c-suppliers-sheet');
     await closeModal();
     await ask.waitFor({ state: 'detached' });
     // v1.93: a prompt for an AI agent (the car, its VIN, the parts; EPC, OEM numbers, diagrams, one PDF); v1.157 — in the job's «…».
-    await front('.job-head').getByRole('button', { name: 'Ещё' }).first().click();
+    await page.locator('button[aria-label="Ещё"]:visible').first().click();
     await page.locator('.mantine-Modal-content').getByText('Промпт для ИИ', { exact: true }).click();
     await page.getByText('Промпт для ИИ-агента скопирован').first().waitFor();
     await shot('31b-copy-lines');
@@ -942,7 +946,7 @@ async function launchBrowser() {
     await page.getByText(/INV-/).first().waitFor();
     // A discount after the invoice — «％» under the invoice's lines (v0.21; v1.107: written into the invoice itself —
     // 10 % of 320.50 = 32.05).
-    await front('button.add-extra[aria-label="Скидка на всё"]').click();
+    await front('[data-line-act="discount"]').click();
     await dlg.getByText('%', { exact: true }).click();
     await dlg.getByRole('button', { name: '10 %' }).click();
     await dlg.getByRole('button', { name: 'Оформить скидку' }).click();
@@ -3076,10 +3080,10 @@ async function launchBrowser() {
       },
       { job, b64: fs.readFileSync(FIXTURE).toString('base64') },
     );
-    // «Владельцу» (v0.82: a PDF with its message), then «Отправить» (a download on a PC). v1.20.6: a job with parts has it under
-    // its lines only, not again in «…».
+    // «Владельцу» (v0.82: a PDF with its message), then «Отправить» (a download on a PC). v1.20.6: a job with parts has it in
+    // the total's card (v1.158; under the lines before) only, not again in «…».
     await page.waitForTimeout(400);
-    await front('.add-extra').filter({ hasText: 'Владельцу' }).first().click();
+    await front('[data-line-act="owner"]').first().click();
     await page.locator('[data-owner-check]').waitFor({ timeout: 20000 });
     // v1.153: the profit alone, large; the words are put right in «Проверить и отправить».
     if (!/\d\.\d\d/.test(await page.locator('[data-owner-check] .owner-one-sum').innerText())) throw new Error('the owner’s figure');
@@ -3266,7 +3270,7 @@ async function launchBrowser() {
     if (!job) throw new Error('no open job with a supplier on a part');
     await page.goto(BASE + '#/orders/' + job.id);
     // v0.82 (#21, #22): no chip, no screen — «Поставщики» under the lines: the job's own supplier first (v1.157: known by its card, not by «На этом заказе»).
-    await front('button.add-extra[aria-label="Поставщики"]').click();
+    await front('[data-line-act="suppliers"]').click();
     const askSheet = page.locator('.mantine-Modal-content.ask-sheet');
     await askSheet.locator('[data-ask-supplier]').first().waitFor();
     const firstRow = await askSheet.locator('[data-ask-supplier]').first().getAttribute('data-ask-supplier');
@@ -3279,7 +3283,7 @@ async function launchBrowser() {
     await askSheet.waitFor({ state: 'detached' });
     // An old address of the screen shows the job.
     await page.goto(BASE + '#/orders/' + job.id + '/suppliers');
-    await front('button.add-extra[aria-label="Поставщики"]').waitFor();
+    await front('[data-line-act="suppliers"]').waitFor();
     // An invoice paid in full: its PDF says PAID; one still owed does not.
     const paid = await page.evaluate(async () => {
       const { db } = await import('/src/db/db.ts');

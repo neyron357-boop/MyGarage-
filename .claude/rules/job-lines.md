@@ -18,6 +18,7 @@ paths:
   - "app/src/domain/suppliers.ts"
   - "app/src/domain/workQueue.ts"
   - "app/src/features/board/QueueSheet.tsx"
+  - "app/src/features/job/LineActs.tsx"
   - "app/src/features/job/LineCheck.tsx"
   - "app/src/features/job/LineMedia.tsx"
   - "app/src/features/job/LineOff.tsx"

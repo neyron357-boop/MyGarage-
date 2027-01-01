@@ -170,7 +170,7 @@ async function playServer(page) {
   await ps.waitFor({ state: 'detached' });
 
   // 3. «Поставщики» — «Отправить» held: «Отправить позже», in an hour.
-  await top('button.add-extra[aria-label="Поставщики"]').click();
+  await top('[data-line-act="suppliers"]').click();
   const ask = page.locator('.mantine-Modal-content.ask-sheet');
   await ask.waitFor();
   // (v1.157: it opens low when there is somebody to offer)

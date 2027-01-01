@@ -128,7 +128,7 @@ async function seed(page) {
       await page.goto(BASE + `#/orders/${s.job}`);
       await top('.job-lines > .list-row').first().waitFor({ timeout: 30000 });
       await page.waitForTimeout(900);
-      const askTile = top('button.add-extra').filter({ hasText: /Поставщики/ }).first();
+      const askTile = top('[data-line-act="suppliers"]').first();
       await tap(askTile);
       await sheet().waitFor({ timeout: 10000 });
       await page.waitForTimeout(900);

@@ -80,7 +80,7 @@ import { IconArchive,
   IconFolder,
   type Icon,
 } from '@tabler/icons-react';
-import { Fragment, useCallback, Children, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
@@ -226,6 +226,9 @@ import { OutsourceActions, ReturnTerms } from './LineExtras';
 import { GiveSheet, RequestButton, SupplierChips, WhoChips } from './PartTools';
 import { ObdLine, useObdImport } from './ObdScan';
 import { JobSums, type SumsTotal } from './JobSums';
+import { LineAct, LineActs } from './LineActs';
+import { useAsked } from './useAsked';
+import { answersOf, notBought } from '../../domain/askPick';
 import { LineSheet, useSuggestions, type LineKind, type Suggestion } from './LineSheet';
 import { isLabourCharge } from '../../domain/linePrices';
 import { isService, servicePatch, servicePriceFor } from '../../domain/servicePrice';
@@ -332,16 +335,15 @@ function LineMeta({ parts }: { parts: ReactNode[] }) {
 
 /**
  * Under the job's lines: «Добавить позицию» (a PC; on a phone it is «＋» — v1.108, the owner's note №117) and, as narrow tiles, what
- * is done with the lines at once — the discount, the suppliers, the order, the owner.
+ * is done with the lines at once — the discount, the suppliers, the order, the owner. A phone (v1.158, №41): after the invoice alone,
+ * «Скидка» and «Изменить» — before it each of them stands in its own place (LineActs.tsx).
  */
 function AddBar({ onAdd, flush, children }: { onAdd: (kind: QuickKind) => void; flush?: boolean; children?: ReactNode }) {
   const { t } = useTranslation();
   const desk = useDesk();
-  const extras = Children.toArray(children).filter(Boolean).length;
   // v1.108 (№117: «по одному нажатию на плюс — добавить позиции; ту кнопку, которая раньше добавляла, убрать»): a phone's «＋»
-  // adds a line — here only the extras.
-  // (v1.152: one or two of them — capsules, their word beside their sign)
-  if (!desk) return extras ? <div className="add-row add-extras" data-few={extras < 3 || undefined}>{children}</div> : null;
+  // adds a line — here only the extras: capsules, their word beside their sign (v1.152).
+  if (!desk) return <div className="add-row add-extras">{children}</div>;
   // v0.91.7 (the owner: «оставить одну сплошную кнопку с автоопределением типа позиции… добавляю вперемешку запчасть, труд
   // или услугу»): one wide tile — the kind of each line is found as it is typed (QuickAdd.tsx, «Авто»).
   const one = (
@@ -367,20 +369,25 @@ function AddBar({ onAdd, flush, children }: { onAdd: (kind: QuickKind) => void; 
  * A narrow tile beside them: its symbol only (the name for screen readers). In a row of their own (a phone, three or
  * more) the extras are tiles as wide as the three above — and, as those, say their word under the symbol (v0.57).
  */
-function AddExtra({ icon: I, label, word, onClick }: { icon: Icon; label: string; word: string; onClick: () => void }) {
+function AddExtra({ act, icon: I, label, word, badge, pale, onClick }: { act: string; icon: Icon; label: string; word: string; /** v1.158: how many of those asked have answered. */ badge?: string; /** v1.158: the customer has agreed to none of it yet. */ pale?: boolean; onClick: () => void }) {
   return (
-    <button type="button" className="action-tile add-extra" aria-label={label} onClick={onClick}>
+    <button type="button" className="action-tile add-extra" aria-label={label} aria-description={badge} data-pale={pale || undefined} onClick={onClick} data-line-act={act}>
       <I size={21} stroke={1.9} aria-hidden />
       <span className="add-extra-word">{word}</span>
+      {badge && (
+        <span className="line-act-n tnum" aria-hidden data-line-act-n>
+          {badge}
+        </span>
+      )}
     </button>
   );
 }
 
 /**
  * The job's actions beside it on a PC (v1.70, PC audit З9: 14 tiles open, the red «Удалить» among the everyday ones): the
- * everyday ones open; the rare ones — «Дублировать», «День», «Выбрать», «Удалить» — under «Ещё», «Удалить» last.
+ * everyday ones open; the rare ones — «Промпт для ИИ» (v1.157), «Дублировать», «День», «Выбрать», «Удалить» — under «Ещё», «Удалить» last.
  */
-const RARE_TILES = ['copy', 'day', 'select', 'remove'];
+const RARE_TILES = ['prompt', 'copy', 'day', 'select', 'remove'];
 function DeskTiles({ tiles }: { tiles: Tile[] }) {
   const { t } = useTranslation();
   const [more, setMore] = useState(false);
@@ -1669,6 +1676,8 @@ export function JobPage() {
     return { job: of(b.items), draft: draftParts.length ? of(draftParts) : undefined };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [b, draftParts, held]);
+  // v1.158 (№41): whom the job's parts were asked of — how many answered stands on the truck.
+  const askedHere = useAsked(b, !!b?.order.asks?.length);
   const coming = useMemo(() => new Map(comingOf(b?.items ?? [], nowIso()).flatMap((c) => c.items.map((i) => [i.id, c] as const))), [b]);
   const shelfByLine = useMemo(() => {
     const m = new Map<string, PlannedUse[]>();
@@ -2280,6 +2289,21 @@ export function JobPage() {
   // What the job earns (with VAT: the total less parts as bought, work outside, expenses) — once some cost is known.
   const profit = jobProfit({ order: b.order, items: b.items, invoices: b.invoices, expenses: [], ...spending });
   // v1.126 (№145): the total, what the job costs the garage and what it earns — one block (JobSums.tsx).
+  const sumActs = () =>
+    canDiscount || canOwner ? (
+      <>
+        {canDiscount && (
+          <LineAct act="discount" icon={IconDiscount} label={t('discount.all')} onClick={() => setDiscountOpen(true)}>
+            {t('discount.title')}
+          </LineAct>
+        )}
+        {canOwner && (
+          <LineAct act="owner" icon={IconUserCheck} label={t('job.ownerProfit')} onClick={() => setOwnerOpen(true)}>
+            {t('job.ownerProfit')}
+          </LineAct>
+        )}
+      </>
+    ) : undefined;
   const sums = (total?: SumsTotal) => (
     <JobSums
       total={total}
@@ -2288,6 +2312,7 @@ export function JobPage() {
       whenPaid={!b.order.waived && !b.order.imported?.history && (inv ? due : sum.gross - paid) > 0}
       shown={profitShown}
       onShow={() => setProfitShown((s) => !s)}
+      actions={phone ? sumActs() : undefined}
     />
   );
   const hasAgreed = live.some((i) => i.kind !== 'discount' && i.approvalState === 'approved');
@@ -2418,7 +2443,6 @@ export function JobPage() {
   if (lines.some(canPick)) tiles.push({ key: 'select', icon: IconListCheck, onClick: () => setPicked(new Set()) });
   if (amendable && !inv) tiles.push({ key: 'amend', icon: IconPencil, onClick: () => setAmend({}) });
   // A copy of the job (v1.17, the owner: «разделить на два инвойса… кнопка, которая создаёт дубликат»): any job, not into a closed month.
-  if (open && parts.length) tiles.push({ key: 'prompt', icon: IconRobot, color: 'gray', onClick: () => void copyPrompt() });
   if (!lockedMonth) tiles.push({ key: 'copy', icon: IconCopy, color: 'cyan', onClick: () => setCopyOpen(true) });
   if (editable && (phase !== 'booked' || waiting.length > 0) && phase !== 'wait' && !reissue) tiles.push({ key: 'refuse', icon: IconUserX, color: 'gray', onClick: () => setRefuse(true) });
   if (binOf(b.order, b.items).length && !jobLocked) tiles.push({ key: 'bin', icon: IconArrowBackUp, color: 'gray', onClick: () => setBinOpen(true) });
@@ -2429,6 +2453,8 @@ export function JobPage() {
   if (phone || inPanel) tiles.push({ key: 'share', icon: IconShare2, onClick: share });
   // v1.143.5: the page is of the car's owner — not in a job of another person («Другой клиент», the car sold since): it would be sent to them.
   if (pagesOn() && b.order.customerId === b.vehicle.customerId) tiles.push({ key: 'carPage', icon: IconWorldShare, color: 'teal', onClick: () => setCarPageOpen(true) });
+  // (v1.157: once in a while — after the others, over none of them on a PC)
+  if (open && parts.length) tiles.push({ key: 'prompt', icon: IconRobot, color: 'gray', onClick: () => void copyPrompt() });
   if (!lockedMonth && !jobLocked) tiles.push({ key: 'remove', icon: IconTrash, color: 'red', onClick: () => setRemove(true) });
 
   // This job's «＋» (v0.85; v1.108, the owner's notes №116–№117): a tap adds a line — with the invoice out, once it is opened for
@@ -2969,6 +2995,23 @@ export function JobPage() {
         </Fold>
       </div>
     ) : null;
+  const agreedPart = parted.find((p) => p.key === 'agreed');
+  const buyInPart = editable && !!agreedPart && (!!buying || agreedPart.items.some(toBuy));
+  const buyAlone = editable && (onChosen || onDraft) && !onAdvice && !!buying && !buyInPart;
+  const buyOnHead = buyInPart || buyAlone;
+  // v1.158 (the owner's №41: «По своим местам» — no row of tiles under the lines on a phone): the suppliers and the order stand by the lines'
+  // tabs (LineActs.tsx), the discount and the profit for the owner — in the card of the total they are about.
+  const canAsk = editable && (onChosen || onDraft) && parts.length > 0;
+  // (one thing in one place, v1.152: «Закупка» on the lines' heading, a discount given — its row over the total)
+  const buyList = onDraft ? draftParts : parts;
+  const canBuy = editable && !buyOnHead && ((onChosen && !onAdvice) || onDraft) && buyList.some(toBuy);
+  // (a customer who is asked has agreed to none of what is to be bought: pale — it opens, and says what is missing)
+  const unagreed = ask && !buyList.some((i) => toBuy(i) && i.approvalState === 'approved') && !onDraft;
+  const answers = canAsk ? answersOf(askedHere, (onDraft ? draftParts : live.filter((i) => i.kind === 'part')).filter(notBought).map((i) => i.id), b.items, b.order.asks ?? []) : undefined;
+  const openAskHere = () => openAsk(onDraft ? 'draft' : 'job');
+  const lineActs = phone && (canAsk || canBuy) ? <LineActs onAsk={canAsk ? openAskHere : undefined} answers={answers} onBuy={canBuy ? openBuy : undefined} unagreed={unagreed} /> : undefined;
+  const canDiscount = editable && onChosen && !onAdvice && lines.length > 0 && !discounts.length;
+  const canOwner = editable && onChosen && !onAdvice && parts.length > 0;
   const groupsRow = groupsShown ? (
     <GroupTabs
       b={b}
@@ -2976,7 +3019,11 @@ export function JobPage() {
       onOpen={pickGroup}
       onEdit={(g) => (haptic('selection'), setGroupSheet(g))}
       onSendAll={canSendGroups ? sendGroups : undefined}
+      acts={lineActs}
     />
+  ) : lineActs ? (
+    // (options to choose between: no tabs over them, the signs stand alone)
+    <div className="lg-row">{lineActs}</div>
   ) : null;
 
   // The tabs and what they show: the job (its lines, money, next step), a phone's car and its customer (v1.108), its history — what
@@ -3005,21 +3052,17 @@ export function JobPage() {
     // Something forgotten or to change after the invoice: the same tiles, the invoice itself is opened (v1.107). "%" — a
     // discount on the invoice out, while money is due.
     <AddBar onAdd={(kind) => setAmend({ then: () => setQuick(kind) })}>
-      {due > 0 && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
-      <AddExtra icon={IconPencil} label={t('job.amend')} word={t('job.amend')} onClick={() => setAmend({})} />
+      {due > 0 && <AddExtra act="discount" icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
+      <AddExtra act="amend" icon={IconPencil} label={t('job.amend')} word={t('job.amend')} onClick={() => setAmend({})} />
     </AddBar>
     ) : null;
   // v1.152 (the owner's №19: «По частям»): a heading over each part of the lines — what it is, how many, how much, its one step. It says
   // what the state rows under the lines said («Смета отправлена · 5 д», «Не отправлены клиенту · 2», «Закупка»).
-  const agreedPart = parted.find((p) => p.key === 'agreed');
   const buyNote = buying && (
     <span className="part-head-note" data-buy-state-row={buying.state} data-tone={buying.state === 'asked' ? 'orange' : buying.state === 'ok' ? 'green' : undefined}>
       {[t(`buyOk.state.${buying.state}`), buying.at && whenShort(buying.at, nowIso()).replace(' ', NBSP)].filter(Boolean).join(' · ')}
     </span>
   );
-  const buyInPart = editable && !!agreedPart && (!!buying || agreedPart.items.some(toBuy));
-  const buyAlone = editable && (onChosen || onDraft) && !onAdvice && !!buying && !buyInPart;
-  const buyOnHead = buyInPart || buyAlone;
   const partFacts = (p: LinePart, since?: string) => [t('job.split.lines', { count: p.items.length }), p.gross > 0 && formatAed(p.gross, lang, false), since && shortDuration(hoursBetween(since), lang)];
   // The options or the groups went and none is chosen yet: the whole list waits for him — since when, how many.
   const awaited = !onChosen || !lines.length ? undefined : optionsSentAt ? { n: t('job.split.options', { count: sentOptions.length }), at: optionsSentAt } : groupsWait.length && b.order.groupsSent ? { n: t('job.split.groups', { count: groupsWait.length }), at: b.order.groupsSent.at } : undefined;
@@ -3046,17 +3089,16 @@ export function JobPage() {
         return { ...h, facts: [[...new Set(p.items.map((i) => groupOf(i, lgGroups)))].map(groupLabel).join(', '), ...(p.gross > 0 ? h.facts.slice(1) : h.facts)] };
       });
   const addBar =
-    editable ? (
-    // Under the lines: work, a part, a service (done by others, the garage pays) — then the discount and the copy.
+    editable && !phone ? (
+    // A PC — under the lines: a new line, then what is done with them, each in a word.
     <AddBar onAdd={openQuick} flush={!lines.length}>
       {/* v1.152 (№19): one thing in one place — a discount given stands over the total (a tap changes it), «Закупка» on the lines' heading. */}
-      {onChosen && !onAdvice && lines.length > 0 && !discounts.length && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
-      {/* v0.82 (#22, in «Копия»'s place — the copy is in its sheet): the parts to the suppliers that fit, by WhatsApp. */}
-      {(onChosen || onDraft) && parts.length > 0 && <AddExtra icon={IconTruck} label={t('ask.title')} word={t('ask.title')} onClick={() => openAsk(onDraft ? 'draft' : 'job')} />}
-      {/* Audit 27/11, v1.108 (№118): the parts still to buy — any of them, from whom is picked there («Заказать»). */}
-      {/* v1.118 (№137): from the draft too — its own parts. */}
-      {!buyOnHead && ((onChosen && !onAdvice && parts.some(toBuy)) || (onDraft && draftParts.some(toBuy))) && <AddExtra icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} onClick={openBuy} />}
-      {onChosen && !onAdvice && parts.length > 0 && <AddExtra icon={IconUserCheck} label={t('job.more.owner')} word={t('job.more.owner')} onClick={() => setOwnerOpen(true)} />}
+      {canDiscount && <AddExtra act="discount" icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
+      {/* v0.82 (#22, in «Копия»'s place): the parts to the suppliers that fit, by WhatsApp. */}
+      {canAsk && <AddExtra act="suppliers" icon={IconTruck} label={t('ask.title')} word={t('ask.title')} badge={answers && `${answers.answered}/${answers.of}`} onClick={openAskHere} />}
+      {/* Audit 27/11, v1.108 (№118): the parts still to buy — any of them, from whom is picked there («Заказать»); v1.118 (№137): of the draft too. */}
+      {canBuy && <AddExtra act="buy" icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} pale={unagreed} onClick={openBuy} />}
+      {canOwner && <AddExtra act="owner" icon={IconUserCheck} label={t('job.ownerProfit')} word={t('job.ownerProfit')} onClick={() => setOwnerOpen(true)} />}
       {/* v0.90 (#72) «Варианты» — the job's groups of lines since v1.45 (#40: «убрать кнопку «Варианты», вместо этого это группы»). */}
     </AddBar>
     ) : null;

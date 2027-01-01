@@ -1,5 +1,6 @@
 import { Text } from '@mantine/core';
 import { IconEye } from '@tabler/icons-react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { Profit } from '../../domain/profit';
 import { Money } from '../../ui/components';
@@ -20,11 +21,11 @@ export interface SumsTotal {
  * expenses (domain/profit.ts, with VAT) — and «Прибыль». A PC — three side by side; a phone — the total, the two under it. The cost and
  * the profit are the manager's: an eye and dots until tapped, both at once (a customer at the screen). No cost known — the total alone.
  */
-export function JobSums({ total, profit, whenPaid, shown, onShow }: { total?: SumsTotal; profit: Profit; whenPaid?: boolean; shown: boolean; onShow: () => void }) {
+export function JobSums({ total, profit, whenPaid, shown, onShow, actions }: { total?: SumsTotal; profit: Profit; whenPaid?: boolean; shown: boolean; onShow: () => void; /** v1.158 (№41): «Скидка» and «Прибыль владельцу», under the total they are about (a phone). */ actions?: ReactNode }) {
   const { t } = useTranslation();
   const groups = total?.groups?.length ? total.groups : undefined;
   const top = total && (total.fils !== undefined || groups) ? total : undefined;
-  if (!top && !profit.known) return null;
+  if (!top && !profit.known && !actions) return null;
   const parts = [
     { k: 'parts', fils: profit.parts },
     { k: 'shelf', fils: profit.shelf },
@@ -61,6 +62,7 @@ export function JobSums({ total, profit, whenPaid, shown, onShow }: { total?: Su
           )}
         </div>
       )}
+      {actions && <div className="job-sums-acts">{actions}</div>}
       {profit.known && (
         <button
           type="button"

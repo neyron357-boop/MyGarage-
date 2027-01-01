@@ -463,8 +463,7 @@ async function screen(browser, S) {
     const openCheck = async () => {
       await go(`#/orders/${job}`);
       await wait(600);
-      const b = top('.add-extra').filter({ has: page.locator('text=/Владельцу|Owner|owner/') }).first();
-      await ((await b.count()) ? press(b) : press(top('.add-extra[aria-label*="ладельцу"], .add-extra[aria-label*="wner"]').first()));
+      await press(top('[data-line-act="owner"]').first());
       await page.locator('[data-owner-check]').waitFor({ timeout: 40000 });
       await wait(700);
     };

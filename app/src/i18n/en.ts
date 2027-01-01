@@ -2082,6 +2082,7 @@ export const en: typeof ru = {
     monthLocked: 'Month closed · {{month}}',
     changePrice: 'Change the price',
     accept: 'Accept',
+    ownerProfit: 'Profit to owner',
     more: { prompt: 'AI prompt', parts: 'Parts', groups: 'Groups to the customer', statement: 'Statement', quote: 'Quote', invoice: 'Invoice', prepay: 'Prepayment', refund: 'Refund', refuse: 'Refused', customer: 'Customer', car: 'Car', claim: 'Warranty', select: 'Select', toBin: 'Move to bin', amend: 'Change', scanner: 'Scanner', remove: 'Delete', report: 'Report', due: 'Due', day: 'Day', owner: 'To the owner', driver: 'Driver', bin: 'Bin', remind: 'Reminder', quiet: 'Mute', lock: 'Lock', unlock: 'Unlock', show: 'To customer', loud: 'Unmute', whatsapp: 'Chat', toWork: 'To the group', toClient: 'Customer’s group', copy: 'Duplicate', carPage: 'Car page', docs: 'Documents', diag: 'Diagnostics', backToWork: 'Back to work', share: 'Share' },
     // v1.101 (note №100): the same line twice on a job.
     twin: { in: 'Twice · also in “{{name}}”', n: 'Twice ×{{n}}', twice: 'Twice: {{names}}', remove: 'Remove the repeat · {{n}}', removed_one: 'Repeat removed', removed_few: '{{count}} repeats removed', removed_many: '{{count}} repeats removed', removed_other: '{{count}} repeats removed' },

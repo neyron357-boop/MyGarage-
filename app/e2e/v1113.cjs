@@ -142,7 +142,7 @@ async function launch() {
     const sheet = page.locator('.mantine-Modal-content.buy-sheet');
     const line = (n) => sheet.locator(`[data-buy-part="${ids[n]}"]`);
     const open = async () => {
-      await press(top(`:is(button.add-extra[aria-label="${T.order}"], [data-part-act="buy"])`));
+      await press(top(`:is([data-line-act="buy"], [data-part-act="buy"])`));
       await sheet.waitFor({ timeout: 8000 });
       await wait(900);
     };
@@ -163,13 +163,13 @@ async function launch() {
 
     // 1. the request: the parts' photos go with it
     await page.goto(BASE + `#/orders/${jobId}`);
-    await top(`:is(button.add-extra[aria-label="${T.order}"], [data-part-act="buy"])`).waitFor({ timeout: 15000 });
+    await top(`:is([data-line-act="buy"], [data-part-act="buy"])`).waitFor({ timeout: 15000 });
     await wait(500);
-    await press(top(`button.add-extra[aria-label="${T.suppliers}"]`));
-    // (v1.157: it opens low, the photos said in it; taken off — in the whole window, behind «Другие»)
-    await page.locator('[data-ask-more]').waitFor({ timeout: 8000 });
+    await press(top(`[data-line-act="suppliers"]`));
+    // (v1.157: the photos are taken off in the whole window; the one shop asked already and both parts priced — it opens at once, nothing ticked)
+    await page.locator('[data-ask-all-window]').waitFor({ timeout: 8000 });
     await wait(600);
-    await press(page.locator('[data-ask-more]'));
+    await press(page.locator('[data-ask-all]'));
     const chip = page.locator('[data-ask-photos]');
     await chip.waitFor({ timeout: 8000 });
     await wait(700);
@@ -184,7 +184,7 @@ async function launch() {
     const costs = (list) => page.evaluate(async ([keys, fils]) => { const { db } = await import('/src/db/db.ts'); for (const [k, id] of keys.entries()) await db.items.update(id, { costPriceFils: fils[k] }); }, [ids, list]);
     await costs([21000, 8500]);
     await wait(700);
-    await press(top(`button.add-extra[aria-label="${T.discount}"]`));
+    await press(top(`[data-line-act="discount"]`));
     const profit = page.locator('[data-discount-profit]');
     await profit.waitFor({ timeout: 8000 });
     await wait(600);

@@ -127,7 +127,7 @@ function newJob(page, make, model, plate, title) {
     const sheetRows = async (job) => {
       await page.goto(BASE + `#/orders/${job}`);
       await top().locator('.list-row').first().waitFor({ timeout: 15000 });
-      await top().getByRole('button', { name: 'Поставщики' }).first().click();
+      await top().locator('[data-line-act="suppliers"]').first().click();
       const sheet = page.getByRole('dialog');
       await sheet.locator('[data-ask-supplier]').first().waitFor({ timeout: 15000 });
       await page.waitForTimeout(600);
@@ -195,8 +195,8 @@ function newJob(page, make, model, plate, title) {
     await seed(p);
     const mgDesk = await newJob(p, 'MG', 'ZS', '71531', 'FRONT BRAKE PADS');
     await p.goto(BASE + `#/orders/${mgDesk}`);
-    await p.getByRole('button', { name: 'Поставщики' }).first().waitFor({ timeout: 30000 });
-    await p.getByRole('button', { name: 'Поставщики' }).first().click();
+    await p.locator('[data-line-act="suppliers"]').first().waitFor({ timeout: 30000 });
+    await p.locator('[data-line-act="suppliers"]').first().click();
     const sheet = p.getByRole('dialog');
     await sheet.locator('[data-ask-supplier]').first().waitFor({ timeout: 15000 });
     await p.waitForTimeout(600);

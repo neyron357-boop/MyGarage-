@@ -244,9 +244,10 @@ async function playServer(page) {
     await top().locator('[data-vin-made="JP"]').waitFor({ timeout: 10000 });
     await shot('phone-05a-job-built-in');
     await go(`#/orders/${job.id}`, 900);
-    await top().locator('button.add-extra[aria-label="Поставщики"]').click();
+    await top().locator('[data-line-act="suppliers"]').click();
     const askSheet = page.locator('.mantine-Modal-content.ask-sheet');
     // (v1.157: it opens low — the whole window is behind «Другие»)
+    await askSheet.locator('[data-ask-face]').first().waitFor({ timeout: 10000 }).catch(() => undefined);
     check((await askSheet.locator('[data-ask-face]').count()) >= 1, 'it opens low: the best ones by their faces');
     await askSheet.locator('[data-ask-more]').click();
     await askSheet.locator('[data-ask-supplier]').first().waitFor();
@@ -312,7 +313,7 @@ async function playServer(page) {
     // v1.09: the sheet again — those asked in their own group above (when, the one that answered), not picked; a tap on one
     // asked about every part says it goes again; nothing sent here.
     {
-      await top().locator('button.add-extra[aria-label="Поставщики"]').click();
+      await top().locator('[data-line-act="suppliers"]').click();
       const again = page.locator('.mantine-Modal-content.ask-sheet');
       // (v1.157: it opens low, the next best ones picked — the whole window is behind «Другие»; here nobody of them)
       await settle(900);
@@ -337,7 +338,7 @@ async function playServer(page) {
     // v1.10: in turn — the two asked again, numbered in the order picked; the first now, the second at its time; the job's row
     // says whom it waits for, «Следующему» asks the next one at once.
     {
-      await top().locator('button.add-extra[aria-label="Поставщики"]').click();
+      await top().locator('[data-line-act="suppliers"]').click();
       const sheet = page.locator('.mantine-Modal-content.ask-sheet');
       // (v1.157: it opens low, the next best ones picked — the whole window is behind «Другие»; here nobody of them)
       await settle(900);
