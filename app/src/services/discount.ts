@@ -99,10 +99,9 @@ export interface FitDiscount {
  * force: the discount is the invoice's, whatever he answers on the lines beside it. True — something of it changed.
  */
 export async function fitDiscount(orderId: string, { changed, why, how, billed, look }: FitDiscount = {}): Promise<boolean> {
-  if (activeInvoice(await db.invoices.where('orderId').equals(orderId).toArray())) return false;
   let items = await db.items.where('orderId').equals(orderId).toArray();
   let off = discountLines(items);
-  if (!off.length) return false;
+  if (!off.length || activeInvoice(await db.invoices.where('orderId').equals(orderId).toArray())) return false;
   let kept: string[] | undefined;
   if (isOldDiscount(off)) {
     const [versions, decisions, order] = await Promise.all([db.versions.where('orderId').equals(orderId).toArray(), db.decisions.where('orderId').equals(orderId).toArray(), db.orders.get(orderId)]);
@@ -180,9 +179,26 @@ async function agreeDiscount(orderId: string, versionId: string | undefined, how
     if (itemAmounts(i).gross) await db.decisions.add({ id: uid(), versionId, itemId: i.id, orderId, decision: 'approve', via: yes?.via ?? 'in_person', decidedAt: how?.decidedAt ?? nowIso(), note: yes?.note, ...(how?.atInvoice ? { atInvoice: true as const } : {}) });
 }
 
-/** The discount as its lines are now, after lines were added, changed or removed (`fitDiscount`, in a transaction of its own — written only when it is off). */
+/**
+ * A change of a job's lines — added, taken off or back, at another price, quantity or discount of their own, another group's — and the job's
+ * discount put right by them, in one transaction: every write of `db.items` that changes what the lines come to goes through this (or calls
+ * `fitDiscount` in its own). Never left to a screen: written by the job's page, «Клиенту · 1,995.00» stood where 1,890.00 went (v1.154.1).
+ */
+export function changeLines<T>(orderId: string, change: () => Promise<T>): Promise<T> {
+  return db.transaction('rw', DISCOUNT_TABLES(), async () => {
+    const done = await change();
+    // (the lines that count, first: one put back among the lines of a group aside is aside again — not in the discount's base)
+    await settleGroups(orderId);
+    await fitDiscount(orderId);
+    return done;
+  });
+}
+
+/**
+ * The discount put right by itself (`fitDiscount`, in a transaction of its own — written only when it is off): before a quote or an invoice,
+ * and on a job whose lines came changed from elsewhere (another device, an older version).
+ */
 export async function syncDiscount(orderId: string, how: FitDiscount = {}): Promise<boolean> {
-  // (the lines that count, first: one put back among the lines of a group aside is aside again — not in the discount's base)
   await settleGroups(orderId);
   if (!(await fitDiscount(orderId, { ...how, look: true }))) return false;
   await assertUnlocked(orderId);

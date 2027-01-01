@@ -10,7 +10,7 @@ import { followOfLine } from '../domain/followUps';
 import { byPosition, canReprice, isAwaitingClient, itemAmounts, unitGrossPrice } from '../domain/items';
 import { canBackToWork, canCloseUnpaid, canReopen, checkTransition, LEAVES_FROM, partsReady, reopenStage } from '../domain/stages';
 import type { DecisionVia, Order, OrderItem, SendVia, Stage } from '../domain/types';
-import { DISCOUNT_TABLES, fitDiscount, syncDiscount } from './discount';
+import { changeLines, DISCOUNT_TABLES, fitDiscount, syncDiscount } from './discount';
 import { syncLabourNames } from './labourName';
 import { isCharge } from './labourLine';
 import { AppError } from './errors';
@@ -466,7 +466,7 @@ export async function setUnconfirmed(itemIds: string[], on: boolean): Promise<vo
   if (!items.length) return;
   const orderId = items[0].orderId;
   if (activeInvoice(await db.invoices.where('orderId').equals(orderId).toArray())) throw new AppError('err.invoiceExists');
-  await db.transaction('rw', db.items, db.events, async () => {
+  await changeLines(orderId, async () => {
     for (const i of items) await db.items.update(i.id, { unconfirmed: on ? true : undefined });
     await logEvent(orderId, on ? 'lines_unconfirmed' : 'lines_confirmed', { n: items.length });
   });
@@ -510,7 +510,7 @@ export async function restoreFromBin(orderId: string, ids: string[]): Promise<nu
   if (order.stage === 'closed' || order.stage === 'cancelled') await reopenJob(orderId, { stays: false });
   const job = (await db.orders.get(orderId)) ?? order;
   const now = nowIso();
-  await db.transaction('rw', db.orders, db.items, async () => {
+  await changeLines(orderId, async () => {
     for (const l of back)
       if (l.how === 'deleted') await db.items.put({ ...l.item, approvalState: 'draft' });
       else {

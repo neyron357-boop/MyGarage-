@@ -32,7 +32,7 @@ import type {
 } from '../domain/types';
 import { neverSent, saidNow, sameQuote, shownQuote, toldLines, toldNow, unsaidIn, wholeLines } from '../domain/wholeQuote';
 import type { LinePrice } from '../domain/vat';
-import { DISCOUNT_TABLES, fitDiscount, syncDiscount, tellDiscount } from './discount';
+import { changeLines, DISCOUNT_TABLES, fitDiscount, syncDiscount, tellDiscount } from './discount';
 import { oneAtATime } from './serial';
 import { AppError } from './errors';
 import { addMedia, deleteMedia } from './media';
@@ -87,7 +87,7 @@ export async function addItem(orderId: string, input: NewItem, { id }: { id?: st
     item.qty = said;
     item.qtyByName = said;
   }
-  await db.transaction('rw', db.items, db.events, async () => {
+  await changeLines(orderId, async () => {
     await db.items.add(item);
     const fils = itemAmounts(item).gross;
     await logEvent(orderId, 'item_added', { itemId: item.id, title: item.titleRu || item.titleEn, block: item.block, ...(fils ? { fils } : {}) });
@@ -155,7 +155,7 @@ export async function ensureFollowUps(orderId: string): Promise<OrderItem[]> {
     const binned = order.removedLines?.find((r) => r.item.follow?.id === s.want.id && r.item.approvalState === 'draft' && (r.item.group ?? '') === (s.want.group ?? ''));
     if (binned?.item.follow) {
       const item: OrderItem = { ...binned.item, qty: s.want.qty, follow: { ...binned.item.follow, qty: s.want.qty, for: s.want.causes } };
-      await db.transaction('rw', db.items, db.orders, async () => {
+      await changeLines(orderId, async () => {
         if (!(await db.items.get(item.id))) await db.items.add(item);
         await db.orders.update(orderId, { removedLines: (order.removedLines ?? []).filter((r) => r.item.id !== item.id) });
       });
@@ -274,11 +274,15 @@ export async function updateItem(id: string, patch: Partial<OrderItem>, opts: { 
   // (his own part, «0» by hand — nothing to price: settled as well)
   const settled = (i: Pick<OrderItem, 'unitPriceFils' | 'zeroByHand' | 'customerSupplied'>) => !!i.unitPriceFils || !!i.zeroByHand || !!i.customerSupplied;
   if (settled(item) !== settled({ ...item, ...next })) next.pricedAt = settled(item) ? undefined : nowIso();
-  await db.items.update(id, next);
-  if (opts.log !== false) {
-    const change = lineChangeOf(item, { ...item, ...next });
+  const change = opts.log === false ? undefined : lineChangeOf(item, { ...item, ...next });
+  const write = async () => {
+    await db.items.update(id, next);
     if (change) await logEvent(item.orderId, 'line_changed', { ...change });
-  }
+  };
+  // (what it comes to, and whether it counts, is as it was — the discount is too)
+  const sum = (i: OrderItem) => JSON.stringify([itemAmounts(i).gross, i.vatRateBp, i.kind, i.approvalState, i.unconfirmed, i.group]);
+  if (sum(item) === sum({ ...item, ...next })) await write();
+  else await changeLines(item.orderId, write);
   await syncLabourNames(item.orderId);
   // A part's offers (a supplier's answer read, a price typed on it): into the price book (v0.91.7).
   if ('offers' in patch) await notePrices(id);
@@ -322,7 +326,7 @@ export async function removeItem(id: string): Promise<OrderItem | undefined> {
   const item = await db.items.get(id);
   if (!item) return undefined;
   if (item.approvalState !== 'draft') throw new AppError('err.itemSent');
-  await db.items.delete(id);
+  await changeLines(item.orderId, () => db.items.delete(id));
   return item;
 }
 
@@ -330,7 +334,7 @@ export async function removeItem(id: string): Promise<OrderItem | undefined> {
 export async function restoreItem(item: OrderItem): Promise<void> {
   if (item.approvalState !== 'draft') throw new AppError('err.itemSent');
   if (await db.items.get(item.id)) return;
-  await db.items.add(item);
+  await changeLines(item.orderId, () => db.items.add(item));
 }
 
 function snapshotItem(i: OrderItem, lang: 'ru' | 'en', sections: ReturnType<typeof sectionsOf> = null): SnapshotItem {
@@ -358,6 +362,7 @@ function snapshotItem(i: OrderItem, lang: 'ru' | 'en', sections: ReturnType<type
     ...(tidyDetail(i.detail) ? { detail: tidyDetail(i.detail) } : {}),
     // v1.56: the job's part it is in (the quote prints a section each)
     ...(sections?.name(i) ? { section: sections.name(i) } : {}),
+    ...(i.discountOf ? { discountOf: i.discountOf } : {}),
   };
 }
 

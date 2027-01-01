@@ -12,6 +12,7 @@ import { likeJobs, type LearnJob, type LikeJob } from '../domain/labourLearn';
 import { isLabourCharge } from '../domain/linePrices';
 import type { Order, OrderItem, Vehicle } from '../domain/types';
 import { chosenGroup, groupsOf, hasGroups, linesByGroup } from '../domain/lineGroups';
+import { changeLines } from './discount';
 import { learntRates } from './labourLearn';
 import { getSettings, saveSettings } from './settings';
 
@@ -325,7 +326,7 @@ async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
   const lone = charges.length === 1 ? charges[0] : undefined;
   if (lone?.autoLabour && (!parts.length || ownWork(items) || freeOnly(items, (await getSettings()).labourRates)) && lone.approvalState === 'draft' && !lone.ownName && byHistory(lone) && !lone.mediaIds?.length) {
     // Into the job's bin, not gone for good (v1.18.4, Б4): back with «Отменить» as a line of the job's own.
-    await db.transaction('rw', db.items, db.orders, async () => {
+    await changeLines(orderId, async () => {
       await db.items.delete(lone.id);
       const { autoLabour: _own, labourGuess: _guess, ...kept } = lone;
       // (read again: another group's labour charge may have gone into the bin a moment ago)
@@ -341,11 +342,11 @@ async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
   if (!guess) {
     // What it was priced for is gone and nothing says the new work's labour (v1.85): no price of the other work left on it — «+ Цена».
     if (!lone.labourGuess || !lone.unitPriceFils) return false;
-    await db.items.update(lone.id, { unitPriceFils: 0, unitGrossFils: undefined, labourGuess: undefined, pricedAt: undefined });
+    await changeLines(orderId, () => db.items.update(lone.id, { unitPriceFils: 0, unitGrossFils: undefined, labourGuess: undefined, pricedAt: undefined }));
     return true;
   }
   if ((guess.fils === lone.unitPriceFils && guess.gross === lone.unitGrossFils && JSON.stringify(guess) === JSON.stringify(lone.labourGuess))) return false;
-  await db.items.update(lone.id, { unitPriceFils: guess.fils, unitGrossFils: guess.gross, labourGuess: guess, ...(lone.unitPriceFils ? {} : { pricedAt: nowIso() }) });
+  await changeLines(orderId, () => db.items.update(lone.id, { unitPriceFils: guess.fils, unitGrossFils: guess.gross, labourGuess: guess, ...(lone.unitPriceFils ? {} : { pricedAt: nowIso() }) }));
   return true;
 }
 

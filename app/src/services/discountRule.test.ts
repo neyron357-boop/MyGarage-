@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { STAMP } from '../db/syncHooks';
 import { db, GarageDB, setDb, uid } from '../db/db';
+import { pageQuotes } from '../domain/clientQuotes';
 import { discountLines, grossOf, type DiscountSpec } from '../domain/discount';
 import { liveLines } from '../domain/flow';
 import { groupGross, groupsOf } from '../domain/lineGroups';
@@ -9,10 +10,11 @@ import { optionGross } from '../domain/quoteOptions';
 import { toInvoice } from '../domain/oldDiscount';
 import type { OrderItem } from '../domain/types';
 import { setDiscount, syncDiscount } from './discount';
-import { addItem, recordDecisions, sendVersion, updateItem } from './estimate';
-import { answerLines, approveAll, dropLine, editInvoice, refuseAll, removeLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setLineQty, takeBack } from './flow';
+import { addItem, ensureLabourLine, recordDecisions, removeItem, restoreItem, sendVersion, updateItem } from './estimate';
+import { answerLines, approveAll, dropLine, editInvoice, refuseAll, removeLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setLineQty, setUnconfirmed, takeBack } from './flow';
 import { withUndo } from './jobUndo';
-import { addLineGroup, chooseLineGroup, markGroupsSent, takeGroupAnswer } from './lineGroups';
+import { syncLabourNames } from './labourName';
+import { addLineGroup, chooseLineGroup, copyToGroup, dropCopies, markGroupsSent, moveToGroup, takeGroupAnswer } from './lineGroups';
 import { addPayment, discountInInvoice, quickInvoice } from './money';
 import { bundleAmountDue, checkIn, loadOrderBundle } from './orders';
 import { addQuoteOption, chooseQuoteOption, markOptionsSent, toggleOptionLine } from './quoteOptions';
@@ -412,6 +414,63 @@ it('an amount off goes whole: with a line of it back in the draft and another wa
   expect((await quickInvoice(q.id)).totalFils).toBe(210000);
 });
 
+describe('a draft’s line changed — the discount with it, in the same write: nothing is left to the screen', () => {
+  type Ids = { id: string; a: string; b: string };
+  const cases: [string, (j: Ids) => Promise<unknown>, number][] = [
+    ['× 2', (j) => updateItem(j.a, { qty: 2 }), 283500],
+    ['a price', (j) => updateItem(j.a, { unitPriceFils: 50000 }), 141750],
+    ['its own discount', (j) => updateItem(j.a, { lineOff: { pctBp: 2000 } }), 170100],
+    ['without VAT', (j) => updateItem(j.a, { vatRateBp: 0 }), 184500],
+    ['a line added', (j) => fee(j.id, 'Check C', 50000), 236250],
+    ['taken off', (j) => removeItem(j.a), 94500],
+    ['taken off and back', async (j) => restoreItem((await removeItem(j.a))!), 189000],
+    ['not confirmed yet', (j) => setUnconfirmed([j.a], true), 94500],
+    ['moved to the draft', async (j) => moveToGroup([j.a], (await addLineGroup(j.id, 'draft')).id), 94500],
+    ['copied into an addition, and the copy dropped', async (j) => dropCopies((await copyToGroup([j.a], (await addLineGroup(j.id, 'parts')).id))!), 189000],
+  ];
+  it.each(cases)('%s', async (_name, change, sum) => {
+    const { id } = await job();
+    const a = await fee(id, 'Check A', 100000);
+    const b = await fee(id, 'Check B', 100000);
+    await setDiscount(id, { pctBp: 1000 });
+    await change({ id, a, b });
+    expect(await total(id)).toBe(sum);
+    expect(await syncDiscount(id)).toBe(false);
+    expect(await send(id)).toBe(sum);
+    await approveAll(id);
+    expect([await due(id), (await quickInvoice(id)).totalFils]).toEqual([sum, sum]);
+  });
+
+  it('one line × 2, as its sheet saves it: 1,890.00 at once, and the quote the same', async () => {
+    const { id } = await job();
+    const a = (await addItem(id, { kind: 'part', block: 'A', titleEn: 'Alternator', unitPriceFils: 100000 })).id;
+    await setDiscount(id, { pctBp: 1000 });
+    expect(await total(id)).toBe(94500);
+    await updateItem(a, { qty: 2 });
+    expect([await total(id), await off(id)]).toEqual([189000, ['draft -21000']]);
+    expect(await send(id)).toBe(189000);
+  });
+
+  it('the labour charge the app prices itself: its new price with the discount', async () => {
+    const { id } = await job();
+    await addItem(id, { kind: 'part', block: 'A', titleEn: 'BRAKE PADS FRONT', unitPriceFils: 20000 });
+    await ensureLabourLine(id);
+    await setDiscount(id, { pctBp: 1000 });
+    const rule = async () => {
+      const l = (await items(id)).filter((i) => i.kind !== 'discount' && i.approvalState === 'draft' && !i.unconfirmed);
+      expect(await total(id)).toBe(grossOf(l) - Math.round(grossOf(l) / 10));
+      return grossOf(l);
+    };
+    const one = await rule();
+    const p = await addItem(id, { kind: 'part', block: 'A', titleEn: 'TIMING CHAIN KIT', unitPriceFils: 50000 });
+    await ensureLabourLine(id);
+    expect(await rule()).toBeGreaterThan(one);
+    await removeItem(p.id);
+    await syncLabourNames(id);
+    expect(await rule()).toBe(one);
+  });
+});
+
 /* ---------------- Random jobs ---------------- */
 
 /** What a line, a quote or a job is, the moment it was written aside. */
@@ -426,7 +485,7 @@ function random(seed: number) {
   return { next, int: (n: number) => Math.floor(next() * n), pick: <T,>(l: readonly T[]) => l[Math.floor(next() * l.length)] };
 }
 
-const ACTS = ['add', 'send', 'send', 'send', 'yes', 'yes', 'yesAll', 'no', 'no', 'drop', 'revise', 'price', 'price', 'qty', 'takeBack', 'bin', 'remove', 'refuseAll', 'again'] as const;
+const ACTS = ['add', 'send', 'send', 'send', 'yes', 'yes', 'yesAll', 'no', 'no', 'drop', 'revise', 'price', 'price', 'qty', 'takeBack', 'bin', 'remove', 'refuseAll', 'again', 'edit', 'edit'] as const;
 
 /** One job: the percentage by the rule from the test's own notes (its lines by name) against the app after every step. */
 async function play(seed: number): Promise<number> {
@@ -441,8 +500,6 @@ async function play(seed: number): Promise<number> {
   const add = async () => {
     const name = `L${n++}`;
     await fee(id, name, 100 * (1 + r.int(3000)) + r.pick([0, 0, 33]), { qty: r.pick([1, 1, 3]), vatRateBp: r.pick([500, 500, 0]) });
-    // (as the job screen does with every draft line)
-    await syncDiscount(id);
     log.push(`add ${name}`);
   };
   const lines = async () => (await items(id)).filter((i) => i.kind !== 'discount' && ['draft', 'pending', 'approved'].includes(i.approvalState));
@@ -534,6 +591,11 @@ async function play(seed: number): Promise<number> {
       log.push(`remove, undo ${name(i)}`);
       await restoreLines(await removeLines([i.id]));
       expect(await total(id), say('removed and back')).toBe(before);
+    } else if (act === 'edit' && draft.length) {
+      // a draft as its sheet saves it: its price, how many, its own discount
+      const i = r.pick(draft);
+      log.push(`edit ${name(i)}`);
+      await updateItem(i.id, r.pick<Partial<OrderItem>>([{ unitPriceFils: 100 * (1 + r.int(3000)), unitGrossFils: undefined }, { qty: (i.qty || 1) + 1 }, { lineOff: i.lineOff ? undefined : { pctBp: 1500 } }]));
     } else if (act === 'revise' && agreed.length) {
       const i = r.pick(agreed);
       log.push(`revise ${name(i)}`);
@@ -626,6 +688,56 @@ describe('random jobs against the rule', () => {
       expect((await quickInvoice(q.id)).totalFils, say('«Готово»')).toBe(button);
     }
   });
+
+  it('the customer’s page: what he agreed to there is what the job has', async () => {
+    const page = async (id: string) => {
+      const b = (await loadOrderBundle(id))!;
+      return pageQuotes({ items: b.items, versions: b.versions, decisions: b.decisions, payments: [], invoices: [], pdfs: new Map() }).at(-1)?.total;
+    };
+    // the two found: 1,000.00 and 1,449.00 on the page
+    const one = await asked([100000, 100000], { grossFils: 10000 });
+    await answerLines([one.b], 'decline');
+    await answerLines([one.a], 'approve');
+    expect([await page(one.id), (await quickInvoice(one.id)).totalFils]).toEqual([95000, 95000]);
+    const two = await asked([100000, 100000]);
+    const c = await fee(two.id, 'Check C', 50000);
+    await send(two.id);
+    await answerLines([two.b], 'decline');
+    await answerLines([two.a, c], 'approve');
+    expect([await page(two.id), (await quickInvoice(two.id)).totalFils]).toEqual([147000, 147000]);
+    let steps = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const r = random(seed * 6700417);
+      const { id } = await job();
+      const log: string[] = [`seed ${seed}`];
+      const add = (k: string) => fee(id, `Check ${k}`, 100 * (100 + r.int(3000)), { vatRateBp: r.pick([500, 500, 0]) });
+      for (const k of ['A', 'B', 'C']) await add(k);
+      const spec = r.int(3) ? { pctBp: r.pick([1000, 750, 333]) } : { grossFils: 100 * (1 + r.int(150)) };
+      await setDiscount(id, spec);
+      log.push(JSON.stringify(spec));
+      await send(id);
+      for (let k = 0; k < 7; k++) {
+        const l = (await items(id)).filter((i) => i.kind !== 'discount');
+        const [waits, yes] = ['pending', 'approved'].map((x) => l.filter((i) => i.approvalState === x));
+        const act = r.int(8);
+        if (act < 3 && waits.length) await answerLines([r.pick(waits).id], 'approve');
+        else if (act < 5 && waits.length) await answerLines([r.pick(waits).id], 'decline');
+        else if (act === 5) (await add(`L${k}`), await send(id));
+        else if (act === 6 && yes.length) await repriceLine(r.pick(yes).id, 52500 + 100 * r.int(900));
+        else if (act === 7 && yes.length > 1) {
+          // (off the job — and a quote after it)
+          await dropLine(r.pick(yes).id);
+          await add(`N${k}`);
+          await send(id);
+          await answerLines((await items(id)).filter((i) => i.approvalState === 'pending' && i.kind !== 'discount').map((i) => i.id), 'approve');
+        } else continue;
+        log.push(String(act));
+        steps++;
+        expect((await page(id)) ?? 0, log.join(' | ')).toBe(await due(id));
+      }
+    }
+    expect(steps).toBeGreaterThan(150);
+  }, 30000);
 
   it('groups sent, one taken and then another: the sum on the tab is the total, the quote and the invoice', async () => {
     for (let seed = 1; seed <= 12; seed++) {

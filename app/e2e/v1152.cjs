@@ -5,7 +5,7 @@ const { chromium } = require('playwright');
  * v1.152 — a job's lines: in parts («Согласовано · Ждёт клиента · Новое», №19), the pill of a line without a price says its own state («Ждём · Спросить · + Цена», №17), a line to
  * the left — «Мы сами · Отдать · Фото», its sign and second line say who does it (№22). Real fingers (CDP), what the base says after each; invented data only.
  * v1.154.1 — «Мы сами» and «Отдать» take the contractor's price with him; what is new or waits on another tab is said on this one; the discount of
- * a quote agreed by a swipe goes with it; «выбрать» of the shelf's oil is whole, 44 pt under the finger.
+ * a quote agreed by a swipe goes with it, and a draft's follows its line (× 2 in the sheet); «выбрать» of the shelf's oil is whole, 44 pt under the finger.
  *   node e2e/v1152.cjs [base]        ONLY=390|en|320|320ru|desk — one of them
  * Shots — test-results/v1152/.
  */
@@ -160,6 +160,12 @@ const seed = async () => {
   await sendVersion(f.id, { via: 'whatsapp' });
   await answerLines([brake.id], 'approve');
   await syncStage(f.id);
+  // …a draft with 10 % off: what its sheet changes.
+  const q = await job('41965', 'Toyota', 'Fortuner');
+  await db.orders.update(q.id, { labourOff: true });
+  const alt = await line(q, 'ALTERNATOR', 100000);
+  await setDiscount(q.id, { pctBp: 1000 });
+  await syncStage(q.id);
   const k = await job('41962', 'Toyota', 'Corolla');
   await db.orders.update(k.id, { labourOff: true });
   for (const n of ['A', 'B']) await countShelf((await addShelfProduct({ name: `SAMPLELUBE ${n} 5W-30 4L`, role: 'engineOil', brand: `SAMPLELUBE ${n}` })).id, 20);
@@ -167,7 +173,7 @@ const seed = async () => {
   const change = await labour(k, 'ENGINE OIL CHANGE', 0);
   const gear = await labour(k, 'GEAR OIL CHANGE', 0);
   await syncStage(k.id);
-  return { e: e.id, cheap: cheap.id, dear: dear.id, f: f.id, brake: brake.id, u: u.id, more: more.id, d: d.id, disk: disk.id, k: k.id, change: change.id, gear: gear.id, r: r.id, a: a.id, fresh: fresh.id, p: p.id, pads: pads.id, disc: disc.id, belt: belt.id, wash: wash.id, g: g.id, oil: oil.id, align: align.id, skim: skim.id, clean: clean.id, filter: filter.id };
+  return { q: q.id, alt: alt.id, e: e.id, cheap: cheap.id, dear: dear.id, f: f.id, brake: brake.id, u: u.id, more: more.id, d: d.id, disk: disk.id, k: k.id, change: change.id, gear: gear.id, r: r.id, a: a.id, fresh: fresh.id, p: p.id, pads: pads.id, disc: disc.id, belt: belt.id, wash: wash.id, g: g.id, oil: oil.id, align: align.id, skim: skim.id, clean: clean.id, filter: filter.id };
 };
 
 async function screen(browser, S) {
@@ -404,6 +410,57 @@ async function screen(browser, S) {
     check(await until(async () => (await live(s.f)) === 28350), '«Отменить» — 283.50 again', await live(s.f));
     await wait(500);
     await shot('1n-back');
+
+    // …a draft × 2 in its sheet: one sum on the button, in the message, in «Согласовано лично», in «Готово» and in the invoice.
+    await open(s.q);
+    const toClient = page.locator('[data-to-client]:visible');
+    check((await toClient.innerText()).includes('945.00'), 'a draft with 10 % — 945.00 to the customer', await toClient.innerText());
+    // (changed on another device by an older version, the discount left as it was: the open job puts it right, outside the live query that drew it)
+    for (const [n, sum] of [[3, '2,835.00'], [1, '945.00']]) {
+      await page.evaluate(async ([id, qty]) => (await import('/src/db/db.ts')).db.items.update(id, { qty }), [s.alt, n]);
+      check(await until(async () => (await toClient.innerText()).includes(sum)), `come from elsewhere × ${n} — ${sum}`, await toClient.innerText());
+    }
+    const inSheet = async (change) => {
+      const title = row(s.alt).locator('.title').first();
+      await (S.desk ? title.click({ position: { x: 24, y: 8 } }) : title.tap());
+      await card.waitFor();
+      await wait(600);
+      await change();
+      await press(card.getByRole('button', { name: S.lang === 'ru' ? 'Сохранить' : 'Save' }).last());
+      await card.waitFor({ state: 'hidden' });
+    };
+    await inSheet(async () => {
+      const fold = card.locator('.qty-step[aria-label="+"]:visible');
+      if (!(await fold.count())) await press(card.locator('[data-sum="qty"]:visible').first());
+      await press(fold.first());
+    });
+    await wait(900);
+    const offRow = async () => nums(await text(page.locator('.list-row:visible').filter({ has: page.locator('[data-line="discount"]') })))[0];
+    check((await toClient.innerText()).includes('1,890.00') && Math.abs(await offRow()) === 21000, '× 2 — 1,890.00, 210.00 off, not 1,995.00', [await toClient.innerText(), await offRow()]);
+    await shot('1o-two');
+    await press(toClient);
+    await card.waitFor();
+    check(await until(async () => (await card.locator('textarea').first().inputValue()).includes('1,890.00')), 'the message — the same sum', await card.locator('textarea').first().inputValue().catch(() => ''));
+    await wait(400);
+    await shot('1p-message');
+    await page.keyboard.press('Escape');
+    await card.waitFor({ state: 'hidden' });
+    await wait(400);
+    if (await page.locator('[data-agreed-in-person]:visible').count()) {
+      await press(page.locator('[data-agreed-in-person]:visible'));
+      await press(page.locator('[data-agreed-in-person-sure]:visible'));
+      check(await until(async () => (await doneBtn.count()) === 1 && (await doneBtn.innerText()).includes('1,890.00')), '«Согласовано лично» — «Готово · 1,890.00»', await doneBtn.allInnerTexts());
+      await wait(500);
+      await press(doneBtn);
+      await card.waitFor();
+      await wait(600);
+      check((await card.innerText()).includes('1,890.00'), 'the window of the invoice — 1,890.00', await card.innerText());
+      await shot('1q-two-invoice');
+      await press(card.getByRole('button', { name: L.make }).last());
+      const made = () => page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.invoices.where('orderId').equals(id).toArray()).map((i) => i.totalFils), s.q);
+      check(await until(async () => (await made()).length === 1) && (await made())[0] === 189000, 'the invoice — 1,890.00', await made());
+      await wait(800);
+    } else check(false, '«Согласовано лично» is there');
 
     // v1.154.1: nothing picked for the oil — what to do is read whole, 44 pt under the finger, each use its own.
     await open(s.k);

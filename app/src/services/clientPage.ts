@@ -413,6 +413,7 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
       decisions: answers.filter((x) => x.orderId === order.id),
       team: teamOf(order),
       money: {
+        items: items.filter((i) => i.orderId === order.id),
         versions: told.filter((x) => x.orderId === order.id),
         decisions: answers.filter((x) => x.orderId === order.id),
         payments: payments.filter((x) => x.orderId === order.id),
@@ -651,9 +652,9 @@ async function carsOf(writes: LocalWrite[]): Promise<Set<string> | 'all'> {
  * What a page carries, by version: a new one — the pages this device left are made again once, one at a time (v1.46.4: the
  * warranty on the work taken off the page — the pages left before still had it, and the assistant read it from them; v1.52 — «ждём
  * запчасти» only when the manager said a part is on its way; v1.52.1 — no parts ordered / received, nothing «Готово» wrote; v1.63 —
- * the agreed quotes and the recommendations, the garage's WhatsApp number).
+ * the agreed quotes and the recommendations, the garage's WhatsApp number; v1.154.1 — a quote agreed in part: its discount as the job's).
  */
-const PAGE_V = 5;
+const PAGE_V = 6;
 const PAGE_V_KEY = 'mygarage.pagesV';
 let again = false;
 const pagesV = () => {

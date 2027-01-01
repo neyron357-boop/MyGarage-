@@ -1839,6 +1839,8 @@ export interface SnapshotItem {
   detail?: string;
   /** v1.56: the job's part it belongs to — the quote prints a section each (domain/lineGroups.ts `sectionsOf`). */
   section?: string;
+  /** v1.154.1: a discount told before — of which lines (`OrderItem.discountOf`); none — of those this quote shows. */
+  discountOf?: string[];
 }
 
 export interface EstimateVersion {

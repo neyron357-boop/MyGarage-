@@ -44,7 +44,9 @@ const said = (versionId: string, itemId: string, decision: ItemDecision['decisio
   decidedAt: at,
   ...extra,
 });
-const none = { payments: [], invoices: [], pdfs: new Map<string, string>() };
+const none = { items: [], payments: [], invoices: [], pdfs: new Map<string, string>() };
+/** The job's lines as they are now (none said — gone off it). */
+const now = (approvalState: OrderItem['approvalState'], ...ids: string[]) => ids.map((id) => ({ id, approvalState }));
 
 describe('pageQuotes', () => {
   it('shows a quote only once the customer agreed and the app was told so', () => {
@@ -95,19 +97,58 @@ describe('pageQuotes', () => {
       said('v2', 'c', 'approve', '2026-12-02T10:00:00.000Z'),
       said('v2', 'b', 'decline', '2026-12-02T10:00:01.000Z'),
     ];
-    const q = pageQuotes({ versions: [v1, v2], decisions, ...none });
+    const q = pageQuotes({ versions: [v1, v2], decisions, ...none, items: now('approved', 'a', 'c') });
     expect(q[1].lines.map((l) => l.name)).toEqual(['BELT', 'PADS']);
     expect(q[1].removed).toEqual(['BULB']);
   });
 
-  it('the discount — its share of what was agreed, and the total after it', () => {
-    const v1 = version('v1', 1, [snap('a', 'PADS', 40000), snap('b', 'DISCS', 60000), snap('d', 'DISCOUNT', -10000, { kind: 'discount', vat: -476 })]);
-    const decisions = [said('v1', 'a', 'approve', '2026-12-01T10:00:00.000Z'), said('v1', 'b', 'decline', '2026-12-01T10:00:00.000Z')];
-    const [q] = pageQuotes({ versions: [v1], decisions, ...none });
-    expect(q.before).toBe(40000);
-    expect(q.discount).toBe(4000);
-    expect(q.total).toBe(36000);
-    expect(q.lines.some((l) => l.name.includes('DISCOUNT'))).toBe(false);
+  const off = (gross: number, title = 'Discount', extra: Partial<SnapshotItem> = {}) => snap('d', title, -gross, { kind: 'discount', ...extra });
+  const whole = (items: SnapshotItem[]) => ({ whole: { items, fixedGross: items.reduce((n, s) => n + s.gross, 0), maxGross: 0, recommendedGross: 0 } });
+  const [a, b, c] = [snap('a', 'PADS', 105000), snap('b', 'DISCS', 105000), snap('c', 'BELT', 52500)];
+  const at = (d: number) => `2026-12-0${d}T10:00:00.000Z`;
+
+  it('an amount off is off what he agreed to, whole — once nothing of it waits', () => {
+    const v1 = version('v1', 1, [a, b, off(10000)]);
+    const yes = [said('v1', 'a', 'approve', at(1))];
+    const [q] = pageQuotes({ versions: [v1], decisions: [...yes, said('v1', 'b', 'decline', at(1))], ...none, items: [...now('approved', 'a'), ...now('declined', 'b')] });
+    expect(q).toMatchObject({ before: 105000, discount: 10000, total: 95000, vat: 4524 });
+    expect(q.lines.map((l) => l.name)).toEqual(['PADS']);
+    // he has not answered the other — the discount is not agreed yet, as «к оплате» of the job
+    const [open] = pageQuotes({ versions: [v1], decisions: yes, ...none, items: [...now('approved', 'a'), ...now('pending', 'b')] });
+    expect([open.total, open.discount]).toEqual([105000, undefined]);
+    // taken off the job without his answer — nothing waits
+    expect(pageQuotes({ versions: [v1], decisions: yes, ...none, items: [...now('approved', 'a'), ...now('cancelled', 'b')] })[0].total).toBe(95000);
+    // more than the line left: no discount of it
+    const big = version('v1', 1, [snap('e', 'BULB', 5000), b, off(10000)]);
+    expect(pageQuotes({ versions: [big], decisions: [said('v1', 'e', 'approve', at(1)), said('v1', 'b', 'decline', at(1))], ...none, items: now('approved', 'e') })[0].total).toBe(5000);
+  });
+
+  it('a percentage is of its own lines: one told after it is at its full price', () => {
+    const v1 = version('v1', 1, [a, b, off(21000, 'Discount 10%')]);
+    const decisions = [said('v1', 'a', 'approve', at(2)), said('v1', 'b', 'decline', at(2)), said('v2', 'c', 'approve', at(2))];
+    for (const d of [off(21000, 'Discount 10%', { discountOf: ['a', 'b'] }), off(21000, 'Discount 10%')]) {
+      const q = pageQuotes({ versions: [v1, version('v2', 2, [c], whole([a, b, c, d]))], decisions, ...none, items: now('approved', 'a', 'c') });
+      expect(q.map((x) => [x.before, x.discount, x.total])).toEqual([
+        [105000, 10500, 94500],
+        [157500, 10500, 147000],
+      ]);
+    }
+    // told anew in the second one — of all its lines
+    const all = pageQuotes({ versions: [v1, version('v2', 2, [b, c, off(26250, 'Скидка 10 %')], whole([a, b, c, off(26250, 'Скидка 10 %')]))], decisions, ...none, items: now('approved', 'a', 'c') });
+    expect(all[1].total).toBe(141750);
+  });
+
+  it('agreed to all of it — the sum the quote said, whatever its discount was counted from', () => {
+    const v1 = version('v1', 1, [a, b, off(20000, 'Discount 10%')]);
+    const decisions = ['a', 'b'].map((id) => said('v1', id, 'approve', at(1)));
+    expect(pageQuotes({ versions: [v1], decisions, ...none })[0].total).toBe(190000);
+  });
+
+  it('a line taken off the job before the next quote is not in it', () => {
+    const v1 = version('v1', 1, [a, b]);
+    const decisions = [said('v1', 'a', 'approve', at(1)), said('v1', 'b', 'approve', at(1)), said('v2', 'c', 'approve', at(2))];
+    const q = pageQuotes({ versions: [v1, version('v2', 2, [c], whole([b, c]))], decisions, ...none, items: [...now('approved', 'b', 'c'), ...now('cancelled', 'a')] });
+    expect([q[1].total, q[1].removed]).toEqual([157500, ['PADS']]);
   });
 
   it('a hidden quote is off the page; the next is numbered and compared with the one the customer sees', () => {
@@ -115,7 +156,7 @@ describe('pageQuotes', () => {
     const v2 = version('v2', 2, [snap('b', 'OIL', 15000)]);
     const v3 = version('v3', 3, [snap('c', 'AIR FILTER', 5000)]);
     const decisions = [said('v1', 'a', 'approve', '2026-12-01T10:00:00.000Z'), said('v2', 'b', 'approve', '2026-12-02T10:00:00.000Z'), said('v3', 'c', 'approve', '2026-12-03T10:00:00.000Z')];
-    const q = pageQuotes({ versions: [v1, v2, v3], decisions, ...none }, new Set(['v2']));
+    const q = pageQuotes({ versions: [v1, v2, v3], decisions, ...none, items: now('approved', 'a', 'b', 'c') }, new Set(['v2']));
     expect(q.map((x) => [x.id, x.n])).toEqual([
       ['v1', 1],
       ['v3', 2],
@@ -125,7 +166,7 @@ describe('pageQuotes', () => {
 
   it('gives the kept PDF of the version', () => {
     const v1 = version('v1', 1, [snap('a', 'PADS', 40000)]);
-    const [q] = pageQuotes({ versions: [v1], decisions: [said('v1', 'a', 'approve', '2026-12-01T10:00:00.000Z')], payments: [], invoices: [], pdfs: new Map([['v1', 'm-pdf']]) });
+    const [q] = pageQuotes({ versions: [v1], decisions: [said('v1', 'a', 'approve', '2026-12-01T10:00:00.000Z')], ...none, pdfs: new Map([['v1', 'm-pdf']]) });
     expect(q.file).toBe('m-pdf');
   });
 });

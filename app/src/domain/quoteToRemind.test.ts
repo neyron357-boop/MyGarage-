@@ -43,7 +43,7 @@ describe('a quote going again — the job as he is told it now', () => {
     expect(ids(saidNow(v, [told({ id: 'a' }), off({ id: 'd', unitPriceFils: -1050 })]))).toEqual(['a', 'd']);
   });
   it('beside something new: the lines he was told, the percentage of them alone — and none he was not told of', () => {
-    const items = [told({ id: 'a' }), line({ id: 'n', unitPriceFils: 50000 }), off({ id: 'd', unitPriceFils: 6300 })];
+    const items = [told({ id: 'a' }), line({ id: 'n', unitPriceFils: 50000 }), off({ id: 'd', vatRateBp: 500, unitPriceFils: 6000 })];
     const again = saidNow(v, items);
     expect(ids(again)).toEqual(['a', 'd']);
     expect(again.reduce((n, i) => n + itemAmounts(i).gross, 0)).toBe(10500 - 1050);

@@ -20,6 +20,7 @@ import { activeInvoice } from '../domain/invoice';
 import type { HistJob } from '../domain/linePrices';
 import type { Invoice, Order, OrderItem } from '../domain/types';
 import { netFromGross } from '../domain/vat';
+import { changeLines } from './discount';
 import { getSettings, saveSettings } from './settings';
 
 /*
@@ -58,7 +59,7 @@ export async function settleFollowUps(orderId: string, read?: { order?: Order; i
   const fixes = now.steps.filter((s): s is Exclude<FollowStep, { do: 'add' }> => s.do !== 'add');
   if (!fixes.length) return false;
   const gone = fixes.filter((s): s is Extract<FollowStep, { do: 'off' }> => s.do === 'off').map((s) => s.item);
-  await db.transaction('rw', db.items, db.orders, async () => {
+  await changeLines(orderId, async () => {
     for (const s of fixes)
       if (s.do === 'qty') {
         const item = now.items.find((i) => i.id === s.id);
@@ -138,7 +139,7 @@ export async function saveFollowUps(next: FollowSettings): Promise<void> {
       const rate = i.vatRateBp ?? settings.vatRateBp;
       const price = settings.pricesIncludeVat && rate > 0 ? { unitGrossFils: fixed, unitPriceFils: netFromGross(fixed, rate) } : { unitPriceFils: fixed, unitGrossFils: undefined };
       if (price.unitPriceFils === i.unitPriceFils && price.unitGrossFils === i.unitGrossFils) continue;
-      await db.items.update(i.id, { ...price, histPrice: undefined, ...(i.unitPriceFils ? {} : { pricedAt: nowIso() }), follow: { ...i.follow!, fils: price.unitPriceFils } });
+      await changeLines(orderId, () => db.items.update(i.id, { ...price, histPrice: undefined, ...(i.unitPriceFils ? {} : { pricedAt: nowIso() }), follow: { ...i.follow!, fils: price.unitPriceFils } }));
     }
     await settleFollowUps(orderId);
   }

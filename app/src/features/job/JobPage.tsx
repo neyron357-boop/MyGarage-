@@ -1681,12 +1681,16 @@ export function JobPage() {
 
   const orderId = b?.order.id;
   const phase: Phase | undefined = b ? phaseOf(b) : undefined;
-  // A percentage discount follows the lines (it writes only when it is off). The stage is moved by the
+  // A percentage discount follows the lines: what changes them writes it with them (`changeLines`, services/discount.ts). Here — only for
+  // lines changed elsewhere (another device, an older version); it writes only when it is off. The stage is moved by the
   // actions that change the job (services/flow.ts), never by opening it: a look changes nothing.
   const baseKey = b ? discountBase(b.items).map((i) => `${i.id}:${itemAmounts(i).gross}`).join('|') : '';
   const pctDiscount = !!b?.items.some((i) => i.kind === 'discount' && i.approvalState === 'draft' && i.discountPctBp);
   useEffect(() => {
-    if (orderId && pctDiscount) syncDiscount(orderId).catch((e) => console.error(e));
+    if (!orderId || !pctDiscount) return;
+    // (after the live query that drew this: nothing may be written from inside one — Dexie refuses)
+    const wait = window.setTimeout(() => void syncDiscount(orderId).catch((e) => console.error(e)));
+    return () => window.clearTimeout(wait);
   }, [orderId, baseKey, pctDiscount]);
   // Once on a device: the first line peeks to the left — lines can be swiped.
   useSwipeHint(!!b && !activeInvoice(b.invoices) && !['closed', 'cancelled'].includes(b.order.stage) && jobLines(b.items).some((i) => i.kind !== 'discount'));

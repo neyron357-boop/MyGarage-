@@ -1,4 +1,5 @@
 import { orderDue } from './debts';
+import { discountOn, discountPctLabel, settledDiscount } from './discount';
 import { paidNet } from './invoice';
 import { adviceLines } from './lineGroups';
 import { tidyDetail } from './lineDetail';
@@ -16,7 +17,7 @@ import { shownQuote } from './wholeQuote';
  * A quote is on the page once the customer agreed to it and the manager said so in the app: a version (not withdrawn, not written by
  * «Готово» at the invoice) with an agreement of its own (`approve` or `do_if_needed`, not at the invoice). It shows what was agreed
  * by then — every line agreed in it or before it and not refused since (as each line was priced in the latest quote that showed it),
- * the job's discount on them, the VAT and the total — and, from the second on, what came, went or changed its price since the one
+ * the job's discount on them (`discountThen`: by the job's own rule, v1.154.1), the VAT and the total — and, from the second on, what came, went or changed its price since the one
  * before. The customer's prices only: never a cost, a supplier, a part's brand or number. The visit's money said once, under its
  * quotes: what was paid and what is left (the app's own `orderDue`).
  */
@@ -63,6 +64,8 @@ export interface PageAdvice {
 
 /** What a visit's quotes are made of. */
 export interface QuoteInput {
+  /** The job's lines as they are: whether one he has not answered in a quote still waits, or is off the job. */
+  items: Pick<OrderItem, 'id' | 'approvalState'>[];
   versions: EstimateVersion[];
   decisions: ItemDecision[];
   payments: Payment[];
@@ -79,10 +82,43 @@ export function agreedVersions(versions: EstimateVersion[], decisions: ItemDecis
   return versions.filter((v) => !v.atInvoice && v.status !== 'withdrawn' && own.has(v.id)).sort((a, b) => a.number - b.number || a.sentAt.localeCompare(b.sentAt));
 }
 
+/** A frozen line as one of a job: what its discount is counted on. (Quotes before v0.5.1 kept no rate: with VAT — the 5 % there was.) */
+const asLine = (s: SnapshotItem, approvalState: OrderItem['approvalState'], more: Partial<OrderItem> = {}): OrderItem => {
+  const vatRateBp = s.vatRateBp ?? (s.vat ? 500 : 0);
+  const gross = Math.abs(s.gross);
+  return { id: s.itemId, orderId: '', kind: s.kind, block: s.block, qty: 1, unit: s.unit, unitPriceFils: vatRateBp ? Math.abs(s.net) : gross, ...(vatRateBp ? { unitGrossFils: gross } : {}), vatRateBp, approvalState, done: false, createdAt: '', ...more };
+};
+
+/**
+ * The discount of what he agreed to by this quote — the job's own rule (domain/discount.ts, v1.154.1; a share of the quote's whole discount
+ * said 1,000.00 where the job and the invoice had 950.00): a percentage — of its own lines among those agreed; an amount — whole, once
+ * nothing it was told with waits for his answer. Everything the quote showed agreed — as it is printed there. `own` — the lines it was told
+ * of, `waits` — those he has not answered.
+ */
+function discountThen(shown: SnapshotItem[], yes: SnapshotItem[], waits: SnapshotItem[], own: ReadonlySet<string>): { gross: number; vat: number } {
+  const sum = (l: { gross: number; vat: number }[]) => ({ gross: l.reduce((x, s) => x + s.gross, 0), vat: l.reduce((x, s) => x + s.vat, 0) });
+  const off = shown.filter((s) => s.kind === 'discount' && s.gross);
+  if (!off.length) return sum([]);
+  const ids = new Set(yes.map((s) => s.itemId));
+  const base = shown.filter((s) => s.kind !== 'discount');
+  if (base.length === ids.size && base.every((s) => ids.has(s.itemId))) return sum(off);
+  const agreed = yes.map((s) => asLine(s, 'approved'));
+  const lines = [...agreed, ...waits.map((s) => asLine(s, 'pending'))];
+  const pct = discountPctLabel(off.map((s) => s.title));
+  const discounts = off.map((s) => asLine(s, 'approved', { discountOf: [...own], ...(pct ? { discountPctBp: Math.round(parseFloat(pct) * 100) } : {}) }));
+  const items = [...lines, ...discounts];
+  if (!pct) {
+    const mine = lines.filter((i) => own.has(i.id));
+    if (settledDiscount(items, mine.length ? mine : lines, true).state !== 'approved') return sum([]);
+  }
+  return sum(discountOn(items, agreed).map(itemAmounts));
+}
+
 /** The quotes of a visit as the page shows them (`hidden` — versions the manager took off it). */
 export function pageQuotes(q: QuoteInput, hidden: ReadonlySet<string> = new Set()): PageQuote[] {
   const all = [...q.versions].sort((a, b) => a.number - b.number || a.sentAt.localeCompare(b.sentAt));
   const agreed = agreedVersions(all, q.decisions);
+  const now = new Map(q.items.map((i) => [i.id, i.approvalState]));
   const out: PageQuote[] = [];
   let prev: Map<string, PageQuoteLine> | undefined;
   for (const v of agreed) {
@@ -95,7 +131,9 @@ export function pageQuotes(q: QuoteInput, hidden: ReadonlySet<string> = new Set(
     const snap = new Map<string, SnapshotItem>();
     for (const x of all.filter((x) => upTo.has(x.id))) for (const s of shownQuote(x).items) if (s.kind !== 'discount') snap.set(s.itemId, s);
     const shown = shownQuote(v).items;
-    const order = [...shown.filter((s) => s.kind !== 'discount').map((s) => s.itemId), ...[...snap.keys()]].filter((id, k, a) => a.indexOf(id) === k);
+    // (a quote of the whole job — v1.51 — has every line there was: one not in it was off the job by then; before — those the job still has)
+    const before = v.whole ? [] : [...snap.keys()].filter((id) => now.get(id) === 'approved');
+    const order = [...shown.filter((s) => s.kind !== 'discount').map((s) => s.itemId), ...before].filter((id, k, a) => a.indexOf(id) === k);
     const lines = new Map<string, PageQuoteLine>();
     for (const id of order) {
       const s = snap.get(id);
@@ -105,13 +143,12 @@ export function pageQuotes(q: QuoteInput, hidden: ReadonlySet<string> = new Set(
     if (!lines.size) continue;
     const gross = [...lines.values()].reduce((x, l) => x + l.gross, 0);
     const vatOf = [...lines.keys()].reduce((x, id) => x + (snap.get(id)?.vat ?? 0), 0);
-    // The job's discount of this quote — on what was agreed of it (a part agreed: its share).
+    // The job's discount of this quote, on what was agreed of it: of the lines it was told with — written on it, else those of the quote that told it.
     const disc = shown.filter((s) => s.kind === 'discount');
-    const all0 = shown.filter((s) => s.kind !== 'discount').reduce((x, s) => x + s.gross, 0);
-    const mine = shown.filter((s) => s.kind !== 'discount' && lines.has(s.itemId)).reduce((x, s) => x + s.gross, 0);
-    const share = all0 > 0 ? Math.min(1, mine / all0) : 1;
-    const dGross = Math.round(disc.reduce((x, s) => x + s.gross, 0) * share);
-    const dVat = Math.round(disc.reduce((x, s) => x + s.vat, 0) * share);
+    const told = all.filter((x) => upTo.has(x.id) && x.items.some((s) => disc.some((d) => d.itemId === s.itemId))).pop() ?? v;
+    const own = new Set(disc.find((s) => s.discountOf)?.discountOf ?? shownQuote(told).items.map((s) => s.itemId));
+    const open = (id: string) => !last.has(id) && ['draft', 'pending', 'approved'].includes(now.get(id) ?? '');
+    const off = discountThen(shown, [...lines.keys()].map((id) => snap.get(id)!), shown.filter((s) => s.kind !== 'discount' && !lines.has(s.itemId) && open(s.itemId)), own);
     const agreedAt = q.decisions
       .filter((d) => d.versionId === v.id && !d.atInvoice && AGREE.has(d.decision))
       .map((d) => d.decidedAt)
@@ -122,9 +159,9 @@ export function pageQuotes(q: QuoteInput, hidden: ReadonlySet<string> = new Set(
       n: 0,
       at: agreedAt,
       lines: [...lines.values()],
-      ...(dGross < 0 ? { before: gross, discount: -dGross } : {}),
-      vat: vatOf + dVat,
-      total: gross + dGross,
+      ...(off.gross < 0 ? { before: gross, discount: -off.gross } : {}),
+      vat: vatOf + off.vat,
+      total: gross + off.gross,
       ...(q.pdfs.get(v.id) ? { file: q.pdfs.get(v.id) } : {}),
     };
     if (hidden.has(v.id)) {

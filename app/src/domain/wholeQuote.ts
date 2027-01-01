@@ -1,4 +1,4 @@
-import { discountGross, discountLines, discountOn, discountPrice, grossOf, splitDiscount } from './discount';
+import { discountLines, discountOn } from './discount';
 import { isAside, isToSend, liveLines, newLines } from './flow';
 import { byPosition, itemAmounts, itemTitle } from './items';
 import { draftGroup } from './lineGroups';
@@ -53,23 +53,18 @@ export function toldNow(items: OrderItem[]): OrderItem[] {
 }
 
 /**
- * The job as a quote that goes again (`v`) tells it now, its discount with it (v1.154.1). A discount counted anew when a line of the quote went
- * (10 % of what is left — a draft nobody sends by itself) is the customer's too: with nothing new on the job — as it is, so the reminder names
- * the job's own total; beside new lines — a percentage he was told, of the lines he was told. No line of it counts — nothing.
+ * The job as a quote that goes again (`v`) tells it now, its discount with it (v1.154.1). Nothing new on the job — the job itself: the reminder
+ * names the sum on its card, whatever was refused, taken off or agreed at another price, and however its discount was counted anew. Beside new
+ * lines — what he was told of (`toldNow`), a percentage of his quote with it when its lines are not written on it (told before v1.154.1). No
+ * line of it counts — nothing.
  */
 export function saidNow(v: Pick<EstimateVersion, 'items' | 'fixedGross' | 'maxGross' | 'recommendedGross' | 'whole' | 'language'>, items: OrderItem[]): OrderItem[] {
+  if (!newLines(items).length) return [...liveLines(items)].sort(byPosition);
   const told = toldNow(items);
-  const lines = told.filter((i) => i.kind !== 'discount');
-  if (!lines.length) return [];
-  // (its own lines are written on it — `toldNow` has counted it of what is left; below — a discount of a job begun before v1.154.1)
-  if (told.length > lines.length) return told;
-  const off = liveLines(items).filter((i) => i.kind === 'discount' && isToSend(i));
-  if (!off.length) return told;
-  if (!newLines(items).length) return [...told, ...off].sort(byPosition);
-  const pct = off.find((i) => i.discountPctBp && shownQuote(v).items.some((s) => s.kind === 'discount' && s.title === itemTitle(i, v.language)));
-  if (!pct) return told;
-  const parts = splitDiscount(lines, discountGross({ pctBp: pct.discountPctBp! }, grossOf(lines)));
-  return [...told, ...parts.map((p, k) => ({ ...(off[k] ?? { ...pct, id: `${pct.id}:${k}` }), ...discountPrice(p) }))].sort(byPosition);
+  if (told.every((i) => i.kind === 'discount')) return [];
+  if (told.some((i) => i.kind === 'discount')) return told;
+  const his = (i: OrderItem) => !!i.discountPctBp && shownQuote(v).items.some((s) => s.kind === 'discount' && s.title === itemTitle(i, v.language));
+  return discountLines(items).some(his) ? [...told, ...discountOn(items, told).filter((i) => itemAmounts(i).gross !== 0)].sort(byPosition) : told;
 }
 
 /**

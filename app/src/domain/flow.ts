@@ -1,3 +1,4 @@
+import { discountOutgrows } from './discount';
 import { activeInvoice } from './invoice';
 import { isAwaitingClient, itemAmounts } from './items';
 import type { Invoice, Order, OrderItem, Stage } from './types';
@@ -58,10 +59,11 @@ export const newLines = (items: OrderItem[]): OrderItem[] => liveLines(items).fi
 
 /**
  * The quote he can be reminded of (v1.154.1): the last one with lines that wait for his answer — none while the job has something new, or
- * a line priced anew: the reminder asks for a «yes» to the old sum (v1.152 on the job; the customer's card and «Зам» ask here too).
+ * a line priced anew: the reminder asks for a «yes» to the old sum (v1.152 on the job; the customer's card and «Зам» ask here too) — nor
+ * while an amount off is more than what is left of it: there is no sum to say until the discount is put right.
  */
 export function quoteToRemind<V extends { id: string }>(items: OrderItem[], versions: V[]): V | undefined {
-  if (newLines(items).length) return undefined;
+  if (newLines(items).length || discountOutgrows(items)) return undefined;
   const waiting = new Set(items.filter(isAwaitingClient).map((i) => i.lastVersionId));
   return versions.filter((v) => waiting.has(v.id)).at(-1);
 }

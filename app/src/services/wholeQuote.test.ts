@@ -4,6 +4,7 @@ import { jobAmount } from '../features/board/jobFacts';
 import { jobDocs, quoteReminderOf } from '../features/job/jobDocs';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { markRemote } from '../db/syncHooks';
+import type { DiscountSpec } from '../domain/discount';
 import { liveLines } from '../domain/flow';
 import { itemAmounts } from '../domain/items';
 import type { OrderItem } from '../domain/types';
@@ -12,8 +13,9 @@ import { createCustomer, createVehicle } from './customers';
 import { setDiscount } from './discount';
 import { versionPdf } from './documents';
 import { addItem, quoteAgain, recordDecisions, sendVersion, withdrawItems } from './estimate';
-import { answerLines, removeLines, repriceLine, setUnconfirmed, takeBack } from './flow';
+import { answerLines, approveAll, removeLines, repriceLine, setUnconfirmed, takeBack } from './flow';
 import { quoteReminder, versionMessage } from './messages';
+import { quickInvoice } from './money';
 import { createOrder, loadOrderBundle } from './orders';
 import { ensureSeed } from './seed';
 
@@ -165,15 +167,16 @@ describe('every quote shows the whole job (v1.51)', () => {
 
 /* v1.154.1: a line of it refused or gone since — the reminder asked for a «yes» to 2,415.00 of which 2,205.00 nobody asked any more. */
 describe('a quote going again after its lines changed', () => {
-  async function asked(discount?: number) {
+  let plate = 44010;
+  async function asked(discount?: number, spec?: DiscountSpec) {
     const c = await createCustomer({ name: 'Omar Test', phone: '+971500000001', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual' });
-    const car = await createVehicle(c.id, { plate: { emirate: 'DXB', code: 'K', number: '44010' }, make: 'Toyota', model: 'Camry' });
+    const car = await createVehicle(c.id, { plate: { emirate: 'DXB', code: 'K', number: `${plate++}` }, make: 'Toyota', model: 'Camry' });
     const o = await createOrder({ customerId: c.id, vehicleId: car.id, complaint: '', arrivedNow: true });
     const line = (titleEn: string, unitPriceFils: number) => addItem(o.id, { kind: 'labor', block: 'A', titleEn, qty: 1, unitPriceFils });
     const pads = await line('BRAKE SERVICE', 20000);
     const box = await line('GEARBOX REPAIR', 210000);
     const oil = await line('OIL CHANGE', 10000);
-    if (discount) await setDiscount(o.id, { pctBp: discount });
+    if (discount || spec) await setDiscount(o.id, spec ?? { pctBp: discount! });
     const v = await sendVersion(o.id, { via: 'whatsapp' });
     return { o, pads, box, oil, v };
   }
@@ -233,5 +236,44 @@ describe('a quote going again after its lines changed', () => {
     await answerLines([j.oil.id], 'decline');
     const b = (await loadOrderBundle(j.o.id))!;
     expect(quoteReminderOf(b)!.text).toContain(aed(jobAmount(b)));
+  });
+
+  // The one sum (v1.154.1): the reminder's words, the paper's total, the job's card and what he comes to agree to — whatever changed beside.
+  it.each([
+    ['10 %', { pctBp: 1000 }],
+    ['an amount', { grossFils: 10000 }],
+  ] as const)('with %s off: refused, taken off, a new price in person, new lines beside — the reminder is the card, his «yes» and the invoice', async (_name, spec) => {
+    const acts = [
+      (j: Awaited<ReturnType<typeof asked>>) => answerLines([j.box.id], 'decline'),
+      (j: Awaited<ReturnType<typeof asked>>) => removeLines([j.box.id]),
+      async (j: Awaited<ReturnType<typeof asked>>) => (await answerLines([j.pads.id], 'approve'), await repriceLine(j.pads.id, 30000)),
+      async (j: Awaited<ReturnType<typeof asked>>) => (await addItem(j.o.id, { kind: 'labor', block: 'A', titleEn: 'ALIGNMENT', qty: 1, unitPriceFils: 5000 }), await sendVersion(j.o.id, { via: 'whatsapp' })),
+      async (j: Awaited<ReturnType<typeof asked>>) => (await setUnconfirmed([(await addItem(j.o.id, { kind: 'labor', block: 'A', titleEn: 'POLISH', qty: 1, unitPriceFils: 7000 })).id], true)),
+    ];
+    for (let mask = 0; mask < 32; mask++) {
+      if ((mask & 3) === 3) continue;
+      const j = await asked(undefined, spec);
+      for (const [k, act] of acts.entries()) if (mask & (1 << k)) await act(j);
+      const b = (await loadOrderBundle(j.o.id))!;
+      const card = jobAmount(b);
+      expect([mask, quoteReminderOf(b)!.text.includes(`: ${aed(card)}.`)]).toEqual([mask, true]);
+      // (something new and not sent — there is nothing to remind of, and what he was told stays the same)
+      const extra = await addItem(j.o.id, { kind: 'labor', block: 'A', titleEn: 'BULB', qty: 1, unitPriceFils: 1000 });
+      const more = (await loadOrderBundle(j.o.id))!;
+      expect(quoteReminderOf(more)).toBeUndefined();
+      expect([mask, quoteAgain(b.versions.at(-1)!, more.items, more)].map((x) => (typeof x === 'number' ? x : shownQuote(x).fixedGross))).toEqual([mask, card]);
+      await removeLines([extra.id]);
+      await approveAll(j.o.id);
+      expect([mask, (await quickInvoice(j.o.id)).totalFils]).toEqual([mask, card]);
+    }
+  }, 60_000);
+
+  it('an amount off bigger than what is left — no reminder of a sum below nothing until it is put right', async () => {
+    const j = await asked(undefined, { grossFils: 100000 });
+    await answerLines([j.box.id], 'decline');
+    expect(quoteReminderOf((await loadOrderBundle(j.o.id))!)).toBeUndefined();
+    await setDiscount(j.o.id, { grossFils: 10000 });
+    expect(shownQuote(await sendVersion(j.o.id, { via: 'whatsapp' })).fixedGross).toBe(21500);
+    expect(quoteReminderOf((await loadOrderBundle(j.o.id))!)!.text).toContain(aed(21500));
   });
 });

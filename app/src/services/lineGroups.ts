@@ -6,7 +6,7 @@ import { byPosition } from '../domain/items';
 import { lineCopy } from '../domain/jobCopy';
 import { adviceGroup, canBeChoice, chosenGroup, copyable, draftGroup, emptyAddition, draftLines, FIRST_GROUP, groupLines, groupOf, groupsChoice, groupsOf, groupTitle, hasGroups, isApart, isWork, movable, movedTo, switchOf } from '../domain/lineGroups';
 import type { LineGroup, Order, OrderItem } from '../domain/types';
-import { DISCOUNT_TABLES, syncDiscount, tellDiscount } from './discount';
+import { changeLines, DISCOUNT_TABLES, syncDiscount, tellDiscount } from './discount';
 import { AppError } from './errors';
 import { oneAtATime } from './serial';
 import { ensureLabourLine, removeItem } from './estimate';
@@ -185,7 +185,7 @@ export async function moveToGroup(itemIds: string[], to: string): Promise<LinesW
   const wanted = new Set(itemIds);
   const moving = items.filter((i) => wanted.has(i.id) && movable(i, order, to) && groupOf(i, groups) !== to);
   if (!moving.length) return null;
-  await db.transaction('rw', db.items, db.events, async () => {
+  await changeLines(order.id, async () => {
     for (const i of moving) await db.items.update(i.id, movedTo(order, i, to));
     await logEvent(order.id, 'lines_moved', { n: moving.length, name: nameOf(order, to) });
   });
@@ -195,7 +195,7 @@ export async function moveToGroup(itemIds: string[], to: string): Promise<LinesW
 
 /** «Отменить» of a move: each line back in its group (its flags settle by the group chosen now). */
 export async function putLinesBack(u: LinesWere): Promise<void> {
-  await db.transaction('rw', db.items, async () => {
+  await changeLines(u.orderId, async () => {
     for (const l of u.lines) if (await db.items.get(l.id)) await db.items.update(l.id, { group: l.group, unconfirmed: l.unconfirmed });
   });
   await after(u.orderId);
@@ -222,7 +222,7 @@ export async function copyToGroup(itemIds: string[], to: string): Promise<{ orde
     delete c.fromStock;
     return { ...c, ...movedTo(order, { unconfirmed: i.unconfirmed === true && i.approvalState === 'draft' ? true : undefined }, to) };
   });
-  await db.transaction('rw', db.items, db.events, async () => {
+  await changeLines(order.id, async () => {
     await db.items.bulkAdd(copies);
     await logEvent(order.id, 'lines_copied', { n: copies.length, name: nameOf(order, to) });
   });
@@ -233,7 +233,7 @@ export async function copyToGroup(itemIds: string[], to: string): Promise<{ orde
 /** «Отменить» of a copy: the copies go (those still drafts). */
 export async function dropCopies(u: { orderId: string; ids: string[] }): Promise<void> {
   const left = (await db.items.bulkGet(u.ids)).filter((i): i is OrderItem => !!i && i.approvalState === 'draft');
-  await db.items.bulkDelete(left.map((i) => i.id));
+  await changeLines(u.orderId, () => db.items.bulkDelete(left.map((i) => i.id)));
   await after(u.orderId);
 }
 
