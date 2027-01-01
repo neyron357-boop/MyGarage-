@@ -57,6 +57,11 @@ describe('the invoices with their photo and lines (v1.77)', () => {
     expect(docs.map((d) => d.key)).toEqual(['expense:e1', 'expense:e5', 'paper:p2', 'paper:p1', 'expense:e2']);
   });
 
+  it('a paper with no day of its own: the garage’s day it came, not the UTC one (after midnight)', () => {
+    const [d] = invoiceDocs({ papers: [paper('n1', { createdAt: '2026-11-01T21:30:00.000Z', lines: [line('OIL FILTER')] })], expenses: [], suppliers: new Map(), cars: new Map() });
+    expect(d.date).toBe('2026-11-02');
+  });
+
   it('a paper: its seller from the base, its photo, its prices; an expense: its receipt, its number from the note, old positions from the note', () => {
     const p1 = docs.find((d) => d.key === 'paper:p1')!;
     expect(p1).toMatchObject({ mediaId: 'm-p1', seller: 'EMIRATES AUTO PARTS', date: '2026-10-05', invoiceNo: 'INV-98352' });

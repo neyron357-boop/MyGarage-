@@ -23,6 +23,7 @@ import { bodyShapeOf } from '../../domain/carBody';
 import { paintOf } from '../../domain/carColor';
 import { dubaiDate, dueShort, formatDate, nowIso, shiftDay } from '../../domain/dates';
 import { visitsBefore } from '../../domain/jobCopy';
+import { jobDay } from '../../domain/jobDay';
 import { expiryState } from '../../domain/mulkiya';
 import type { Employee, Lang } from '../../domain/types';
 import { formatPhone } from '../../domain/phone';
@@ -328,7 +329,7 @@ export function CarTab({
         {booked && order.bookedFor ? (
           <CarRow icon={IconCalendarTime} color="orange" label={t('job.state.booked')} value={dueShort(order.bookedFor, lang)} data="booked" />
         ) : (
-          <CarRow icon={IconCalendar} color="indigo" label={t('job.carTab.came')} value={<span data-job-day={(order.arrivedAt ?? order.createdAt).slice(0, 10)}>{formatDate(order.arrivedAt ?? order.createdAt)}</span>} onClick={acts.day} data="day" />
+          <CarRow icon={IconCalendar} color="indigo" label={t('job.carTab.came')} value={<span data-job-day={jobDay(order)}>{formatDate(order.arrivedAt ?? order.createdAt)}</span>} onClick={acts.day} data="day" />
         )}
         {acts.due && <CarRow icon={IconClock} color="yellow" label={t('job.due')} value={due ? dueLabel(due, lang) : t('job.carTab.set')} due={due && due < nowIso() ? 'past' : undefined} onClick={acts.due} data="due" />}
         <PrevVisit order={order} settings={b.settings} lang={docLang} />

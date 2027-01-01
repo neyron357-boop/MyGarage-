@@ -1,3 +1,4 @@
+import { dubaiDate } from './dates';
 import { payerAsShop } from './debts';
 import { paperOf } from './paperLines';
 import { pnMatch } from './partNumbers';
@@ -95,7 +96,7 @@ export function invoiceDocs(input: {
       source: 'paper',
       id: p.id,
       mediaId: p.mediaId,
-      date: p.date ?? p.createdAt.slice(0, 10),
+      date: p.date ?? dubaiDate(p.createdAt),
       ...(seller ? { seller } : {}),
       ...(p.invoiceNo ? { invoiceNo: p.invoiceNo } : {}),
       ...(p.totalFils ? { totalFils: p.totalFils } : {}),

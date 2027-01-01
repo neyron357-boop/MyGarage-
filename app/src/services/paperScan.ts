@@ -1,4 +1,5 @@
 import { db } from '../db/db';
+import { dubaiDate } from '../domain/dates';
 import type { Quad } from '../domain/paperScan';
 import { SCAN_PDF_HEAD, scanPdf, scanPdfImage, scanPdfPages, type ScanPage } from '../domain/scanPdf';
 import type { Media } from '../domain/types';
@@ -260,7 +261,7 @@ export async function scanOf(photoId: string): Promise<Media | undefined> {
 
 /** The name of a scan's PDF: what the paper is, its day, whose. */
 async function scanTitle(photo: Media): Promise<string> {
-  let day = (photo.takenAt ?? photo.createdAt).slice(0, 10);
+  let day = dubaiDate(photo.takenAt ?? photo.createdAt);
   let who = '';
   let what = photo.slot === 'proof' ? 'Proof' : 'Receipt';
   if (photo.ownerType === 'expense') {

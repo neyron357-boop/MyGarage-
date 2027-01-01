@@ -72,7 +72,7 @@ export function DocRowView({ r, onOpen, whose = true }: { r: DocRow; onOpen: () 
   const { t } = useTranslation();
   const words = useDocWords();
   const said = words.state(r.d);
-  const added = dayShort(r.d.createdAt.slice(0, 10));
+  const added = dayShort(dubaiDate(r.d.createdAt));
   const sub = [
     r.d.title ? words.kind(r.d.kind) : '',
     whose ? [r.vehicle ? [r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ') : '', r.customer?.companyName || r.customer?.name || ''].filter(Boolean).join(`${NBSP}· `) : r.vehicle ? [r.vehicle.make, r.vehicle.model].filter(Boolean).join(' ') : '',
