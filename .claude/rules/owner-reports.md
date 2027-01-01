@@ -21,6 +21,7 @@ paths:
   - "app/src/services/accountantCsv.ts"
   - "app/src/services/dailySummary.ts"
   - "app/src/services/dayReport.ts"
+  - "app/src/services/daySent.ts"
   - "app/src/services/finance.ts"
   - "app/src/services/financeDocs.ts"
   - "app/src/services/financeExcel.ts"

@@ -48,6 +48,8 @@ import { SimpleGrid } from '../../ui/SimpleGrid';
 import { EntrySheet, PURSE_ICON, wayLabel } from './MoneyEntry';
 import { MoneySheetActions } from './MoneySheetActions';
 import { MoneyOverview } from './MoneyOverview';
+import { MoneyTill } from './MoneyTill';
+import { OpeningRow } from './OpeningSheet';
 import { OwedName } from './OwedTo';
 import { SalariesTab } from './Salaries';
 import { expenseCatName } from '../../domain/expenseCats';
@@ -76,7 +78,7 @@ function CashTab() {
   const data = useScreenLiveQuery(async () => {
     const [st, book, cats] = await Promise.all([cashState(), loadLedger(), db.expenseCategories.toArray()]);
     const lines = withEntries(st.lines, book.entries).reverse();
-    return { st, lines, cats, photos: await proofIndex(lines.map((l) => l.entry.id)) };
+    return { st, lines, cats, book, photos: await proofIndex(lines.map((l) => l.entry.id)) };
   }, []);
   const closings = useScreenLiveQuery(async () => (await db.cashClosings.toArray()).sort((a, b) => b.closedAt.localeCompare(a.closedAt)).slice(0, 30), []);
   const label = useCategoryLabel(data?.cats);
@@ -215,6 +217,7 @@ function CashTab() {
           </List>
         </Section>
       )}
+      <OpeningRow cash={data.book.cashStartFils} card={data.book.cardStartFils} locked={data.book.cashStartLocked} />
       <Modal opened={moveOpen} onClose={keepMove.close} closeOnClickOutside={keepMove.outside} title={t('cash.addMovement')}>
         {keepMove.ask}
         <Stack>
@@ -499,7 +502,8 @@ export function MoneyPage() {
   return (
     <>
       <PageHeader
-        title={t('nav.money')}
+        // v1.164 (№38): on a phone the cash itself is the title; on a PC it is the first tile of the glance under the bar.
+        title={phone ? <MoneyTill here={tab === 'cash'} onOpen={() => setParams({ tab: 'cash' }, { replace: true })} /> : t('nav.money')}
         corner={<ZamCorner />}
         right={
           <Group gap={8} wrap="nowrap">

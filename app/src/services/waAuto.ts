@@ -23,6 +23,7 @@ import { owedNames, sellerName } from './lenders';
 import { bundleAmountDue, loadOrderBundle } from './orders';
 import { getSettings, saveSettings } from './settings';
 import { buyStands, keepSentOwnerAsks } from './buyOk';
+import { keepSentDays } from './daySent';
 import { keepSentOwnerChecks } from './ownerCheck';
 import { keepSentBuys } from './supplierOrder';
 import { keepSentStills } from './shopAnswers';
@@ -252,13 +253,14 @@ export async function writeSentMarks(items: OutItem[]): Promise<void> {
   await keepSentOwnerChecks(items);
   await keepSentStills(items);
   await keepSentToday(items);
+  await keepSentDays(items);
 }
 setMarkWriter(writeSentMarks);
 
 /** What really went (v0.85: tapped «Отправить» after seeing it): kept on its job — not what was only prepared. */
 export async function rememberSent(items: OutItem[]): Promise<void> {
   // (v1.122: heard hours later — the phone was closed — the record is read again first: put right on the PC meanwhile, it is not undone)
-  if (items.some((it) => it.boss || it.told || it.note || (it.self && it.today)) && !(await recordsFresh())) throw new SyncError(0, 'not in step with the garage yet');
+  if (items.some((it) => it.boss || it.told || it.note || it.day || (it.self && it.today)) && !(await recordsFresh())) throw new SyncError(0, 'not in step with the garage yet');
   for (const it of items) {
     if (it.note) await remember(it.note.orderId, { kind: it.note.kind, at: nowIso(), key: it.key, trigger: it.note.trigger });
     // The agreed lines the work group heard of (v1.18.7, Е10: written when prepared — a report dropped in the review left them «told»).

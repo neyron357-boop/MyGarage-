@@ -431,3 +431,47 @@ export function periodTotals(entries: LedgerEntry[], from: string, to: string): 
   }
   return t;
 }
+
+/** The cash in the box when the day began (YYYY-MM-DD): after the last cash line before it, the count's difference in it; none — what the book began with. */
+export function cashBefore(entries: readonly Pick<LedgerEntry, 'date' | 'purse' | 'cashAfter'>[], cashStartFils: number, day: string): number {
+  let start = cashStartFils;
+  for (const e of entries) if (e.purse === 'cash' && e.date < day) start = e.cashAfter;
+  return start;
+}
+
+/**
+ * The cash box now and by how much it changed since the day began (v1.164, №38 «Касса в заголовке»): what came and went in cash today, put in
+ * and taken out, a count's difference. Cash of an earlier day written down today moved that day, not this one; a card moves nothing.
+ */
+export function cashToday(book: Pick<LedgerResult, 'entries' | 'cash'> & { cashStartFils: number }, today: string): { nowFils: number; sinceFils: number } {
+  return { nowFils: book.cash, sinceFils: book.cash - cashBefore(book.entries, book.cashStartFils, today) };
+}
+
+/** A month of the book: what came and went by each way, the cash box at its start and at its end (now — for the month not over). */
+export interface BookMonth {
+  month: string;
+  totals: Record<Purse, PurseTotals>;
+  startFils: number;
+  endFils: number;
+}
+
+/** The months that have operations, the newest first (v1.164); `also` — months to be there with none (this one, the one asked for). */
+export function bookMonths(book: Pick<LedgerResult, 'entries'> & { cashStartFils: number }, also: readonly string[] = []): BookMonth[] {
+  const lines = new Map<string, LedgerEntry[]>(also.map((m) => [m, []]));
+  for (const e of book.entries) {
+    const m = e.date.slice(0, 7);
+    const had = lines.get(m);
+    if (had) had.push(e);
+    else lines.set(m, [e]);
+  }
+  let box = book.cashStartFils;
+  return [...lines.keys()]
+    .sort()
+    .map((month) => {
+      const list = lines.get(month)!;
+      const startFils = box;
+      for (const e of list) if (e.purse === 'cash') box = e.cashAfter;
+      return { month, totals: periodTotals(list, `${month}-01`, `${month}-31`), startFils, endFils: box };
+    })
+    .reverse();
+}

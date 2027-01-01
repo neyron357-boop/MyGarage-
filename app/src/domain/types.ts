@@ -101,6 +101,8 @@ export interface Settings {
    * requests to suppliers and their answers. Missing — the defaults (`waAutoOf`); written only by `saveWaAuto`.
    */
   waAuto?: { [K in keyof WaAuto]?: Partial<WaAuto[K]> };
+  /** v1.164: the last day whose report went to the owner (YYYY-MM-DD) — from any device, once WhatsApp had it (services/daySent.ts). */
+  dayReportSent?: string;
   /**
    * The statuses the manager gave WhatsApp chats by hand (v0.81, domain/whatsapp.ts `WaTag`): by chat id. Written only by
    * `tagChats` (services/whatsapp.ts).

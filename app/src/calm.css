@@ -162,24 +162,6 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 [data-mantine-color-scheme='dark'] .paper-square[style*='cobalt'] {
   --c: var(--mantine-color-gray-6) !important;
 }
-/* The cash card: one flat ink, no gradient, no coloured glow, no light from the corner — a bank card held flat. Cash below
-   zero keeps its warning colour, flat too. */
-.money-card,
-[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'] {
-  background: #1c1c1e;
-  box-shadow: none;
-}
-[data-mantine-color-scheme='dark'] .money-card {
-  background: #1c1c1e;
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
-}
-.money-card[data-purse='cash'][data-negative],
-[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'][data-negative] {
-  background: #a33a12;
-}
-.money-card::after {
-  content: none;
-}
 /* My own notes: a light grey bubble (as one's own words in the owner's messengers), not a black block; the AI's stay white
    with a hairline. */
 .note-bubble:not([data-note-ai]),
@@ -1135,19 +1117,6 @@ html.desk .money-glance-tile[data-active] {
   box-shadow: 0 0 0 1px var(--mantine-color-text);
 }
 
-/* Ф1 — the cash card below zero stays the graphite card (it was filled rust red — the loudest block of the app); the sum and
-   its line say it in red. */
-.money-card[data-purse='cash'][data-negative],
-[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'][data-negative] {
-  background: #1c1c1e;
-}
-.money-card[data-negative] .money-card-balance {
-  color: #ff6961;
-}
-.money-card[data-negative] .money-card-at {
-  color: #ffa39c;
-}
-
 /* Л10 — the action tiles of «…» and «＋» on a phone: one graphite symbol on the grey fill, as on a PC — not a rainbow of twelve
    colours that meant nothing (and «Клиент» in the forbidden blue). Red stays for «Удалить» alone. */
 .action-tile:not([data-tone='red']) > .tile-icon {
@@ -1304,7 +1273,7 @@ html:not(.desk) body[data-sheet-up] .mantine-Notifications-root[data-position^='
 .money[data-zero] {
   color: var(--mantine-color-text);
 }
-:is(.money-card, .chip[data-active='true'], .mantine-Button-root, .mantine-Badge-root, .job-mini-step) .money[data-zero] {
+:is(.chip[data-active='true'], .mantine-Button-root, .mantine-Badge-root, .job-mini-step) .money[data-zero] {
   color: inherit;
 }
 
@@ -6620,20 +6589,11 @@ html.desk .dpart-list {
   background: var(--app-soft);
 }
 
-/* ---- The book: the month under the cash — one line (note №125), by the way it went on a tap ---- */
-.money-card:has(> .money-card-month) {
-  gap: 8px;
-  padding-bottom: 8px;
-}
-.money-card-month {
-  position: relative;
-  z-index: 1;
-  border-top: 0.5px solid rgba(255, 255, 255, 0.18);
-}
-.money-card-sum {
+/* ---- «Деньги» (v1.164, №38): the cash is the screen's title, under it the change since the morning ---- */
+.money-till {
   display: flex;
-  align-items: center;
-  gap: 16px;
+  flex-direction: column;
+  justify-content: center;
   width: 100%;
   min-height: 44px;
   padding: 0;
@@ -6641,71 +6601,143 @@ html.desk .dpart-list {
   background: none;
   color: inherit;
   font: inherit;
+  text-align: start;
+  container-type: inline-size;
+}
+button.money-till {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: opacity var(--dur-1) var(--ease-ios);
 }
-.money-card-sum > svg {
-  margin-left: auto;
-  opacity: 0.6;
-  transition: transform var(--dur-2) var(--ease-ios);
-}
-.money-card-sum[aria-expanded='true'] > svg {
-  transform: rotate(180deg);
-}
-.money-card-in,
-.money-card-out {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 20px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.money-card-in > svg,
-.money-card-out > svg {
-  flex: none;
-  opacity: 0.6;
-}
-.money-card-month .money .cur {
-  display: none;
-}
-.money-card-ways {
-  padding-bottom: 8px;
-}
-.money-card-purse {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(92px, auto);
-  align-items: center;
-  gap: 12px;
-  min-height: 32px;
-}
-.money-card-purse-name {
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  opacity: 0.78;
-}
-.money-card-purse > :is(.money-card-in, .money-card-out) {
-  justify-content: flex-end;
-  font-size: 13px;
-  font-weight: 500;
-}
-.money-card-purse > [data-zero] {
+button.money-till:active {
   opacity: 0.5;
 }
+.money-till-sum,
+.money-till-name {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  font-size: 22px;
+  line-height: 24px;
+}
+.money-till-name {
+  font-size: min(20px, calc(100cqi / 3.7));
+}
+/* Whatever the sum, it is whole: smaller once it is longer than the room between «Зам» and the buttons. */
+.money-till-sum .money {
+  font-size: min(22px, calc(100cqi / (var(--chars, 6) * 0.56))) !important;
+}
+.money-till[data-negative] .money-till-sum {
+  color: var(--mantine-color-red-6);
+}
+/* One line: with no room for both, the change itself stays and the word goes (wrapped under it, out of sight) — a sum is never cut. */
+.money-till-day {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-content: flex-end;
+  column-gap: 4px;
+  height: 16px;
+  overflow: hidden;
+  font-family: var(--mantine-font-family);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--app-label-2);
+}
+.money-till-day > * {
+  height: 16px;
+  line-height: 16px;
+}
+.money-till-day .money {
+  font-size: min(13px, calc(100cqi / (var(--chars, 6) * 0.61))) !important;
+}
+
+/* ---- «Учёт» (v1.164, №38): what is added in one row, the month the first of the filters ---- */
+.ledger-adds {
+  display: flex;
+  gap: 8px;
+  max-width: 560px;
+}
+.ledger-adds > .mantine-Button-root {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 52px;
+  padding-inline: 12px;
+}
+.ledger-adds > .day-report-sign {
+  flex: none;
+}
 @media (max-width: 359px) {
-  .money-card-sum {
-    gap: 10px;
+  .ledger-adds .mantine-Button-section {
+    margin-inline-end: 6px;
   }
-  .money-card-in,
-  .money-card-out {
-    font-size: 14px;
-  }
+}
+/* Today's report did not go yet: a dot on its sign. */
+.day-report-sign[data-waits]::after {
+  content: '';
+  position: absolute;
+  inset: 11px 12px auto auto;
+  transform: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mantine-color-orange-6);
+  box-shadow: 0 0 0 2px var(--app-canvas);
+}
+.ledger-filters .chip > svg.chip-more {
+  margin: 0 -2px 0 6px;
+}
+/* The months: what came and went in each; under the one open — by each way, and the cash box from its start to its end. */
+.month-row-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.month-row-name > svg {
+  flex: none;
+}
+.month-sums {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+  padding-block: 8px;
+  white-space: nowrap;
+}
+.list-row[data-below] > .row-below:has(> .month-ways) {
+  padding-left: 0;
+}
+.month-way {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(84px, auto);
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.month-way > :first-child {
+  color: var(--app-label-2);
+}
+.month-way > :not(:first-child) {
+  text-align: end;
+  white-space: nowrap;
+}
+.month-way > .month-box {
+  grid-column: 2 / -1;
+}
+.ledger-month {
+  padding: 8px 16px 12px;
+}
+/* «Начало учёта» counted from already: its sum and a lock. */
+.cash-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.cash-start > svg {
+  color: var(--app-label-3);
 }
 
 /* The same four in a row in WhatsApp's sheets (the chat's card, «＋» of a chat) — white sheets: the block is grey there. */

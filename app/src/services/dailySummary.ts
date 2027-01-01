@@ -3,6 +3,7 @@ import { boxDay } from '../domain/cash';
 import { dubaiDate, formatDate, nowIso, shiftDay } from '../domain/dates';
 import { waAutoOf } from '../domain/waAuto';
 import { DAY_LANG, dayText, loadDay } from './dayReport';
+import { noteSentByHand, sentByHand } from './daySent';
 import { cashState } from './money';
 import { tFor } from '../i18n';
 import { getSettings } from './settings';
@@ -35,6 +36,7 @@ export async function sendDailySummary(day = dubaiDate(), made?: number): Promis
       // v1.97: the money book in Excel with it, every day (the manager's note #82) — made when it goes, as the PDF.
       parts: [{ text: dayText(data) }, { name, mime: 'application/pdf', doc: true, remake: { kind: 'day', id: day } }, { name: bookName(day), mime: XLSX, doc: true, remake: { kind: 'book', id: day } }],
       title: s.boss.to.name,
+      day,
     },
     { face: formatDate(day), made, still: () => Promise.resolve(!byHand(day)) },
   );
@@ -50,9 +52,7 @@ const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 export const bookName = (day: string) => `Money Tracker — ${day}.xlsx`;
 
 const LAST = 'mygarage.daily.at';
-/** The last day whose report went by hand from here. */
-const HAND = 'mygarage.daily.hand';
-const byHand = (day: string) => globalThis.localStorage?.getItem(HAND) === day;
+const byHand = (day: string) => sentByHand() === day;
 const isMain = () => {
   const cfg = syncConfig();
   const main = syncState().main;
@@ -97,7 +97,7 @@ export async function dayToSummarize(now = nowIso(), last = globalThis.localStor
 export function markDaySent(day: string): void {
   const last = globalThis.localStorage?.getItem(LAST) ?? '';
   if (day > last) globalThis.localStorage?.setItem(LAST, day);
-  globalThis.localStorage?.setItem(HAND, day);
+  noteSentByHand(day);
   dropTodo(`daily:${day}`);
   void stopSoon(goingSelf((key) => key === keyOf(day)).map((m) => m.item.key));
 }

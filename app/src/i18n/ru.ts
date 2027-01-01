@@ -2668,7 +2668,7 @@ export const ru = {
     createWarranty: 'Создать гарантийный заказ',
     outcome: { rejected: 'Не обоснована', warranty: 'Гарантийный ремонт', goodwill: 'Пошли навстречу' },
   },
-  money: { book: 'Учёт', cash: 'Касса', expenses: 'Расходы', salaries: 'Зарплаты', debts: 'Долги' },
+  money: { book: 'Учёт', cash: 'Касса', expenses: 'Расходы', salaries: 'Зарплаты', debts: 'Долги', sinceMorning: 'с утра' },
   // v1.19.6: деньги одним взглядом (ПК).
   glance: {
     title: 'Деньги одним взглядом',
@@ -2701,9 +2701,10 @@ export const ru = {
     // v0.68: операция владельцу — текст, фото (чек) и инвойс заказа одним «Поделиться».
     shareOwed: 'Должны: {{name}}',
     sharePaidTo: 'Кому: {{name}}',
-    cashBalance: 'Наличные',
-    start: 'начало',
-    opening: 'Начальные остатки',
+    month: 'Месяц',
+    monthOpen: 'открыт',
+    monthBox: 'В кассе',
+    opening: 'Начало учёта',
     openingHint: 'Сколько было наличных в кассе, когда начали вести учёт (Cash Start в таблице). Дальше остаток считается сам.',
     cashStart: 'Наличные на начало',
     cashStartLocked: 'День уже закрывали с пересчётом наличных — дальше наличные считаются от пересчёта, начало менять нельзя.',
@@ -2774,7 +2775,6 @@ export const ru = {
     arrivedMark: 'пришёл?',
     arrived: 'пришёл на счёт',
     arrivedDone: 'Перевод пришёл на счёт',
-    atDay: 'на {{day}}',
     cashMinus: 'Касса в минусе — проверьте последние наличные',
     found: 'Найдено {{n}}',
     changedDay: 'День: {{day}}',
@@ -3451,6 +3451,7 @@ export const ru = {
   dayReport: {
     title: 'Отчёт дня',
     open: 'Отчёт дня',
+    notSent: 'ещё не отправлен',
     message: 'Сообщение',
     openPdf: 'Открыть PDF',
     // v1.146: the head — the cash; the one button says to whom and what goes.

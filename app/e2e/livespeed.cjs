@@ -350,7 +350,7 @@ async function run(dir, tables) {
     for (const t of ['expenses', 'debts', 'salaries']) {
       await measure(`money: ${t}`, async () => {
         await go(`#/money?tab=${t}`);
-        await shown('/money', '.list-row, .empty, .money-card, .kpi');
+        await shown('/money', '.list-row, .empty, .kpi');
       });
     }
     await measure('customers', async () => {

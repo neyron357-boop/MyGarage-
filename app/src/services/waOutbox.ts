@@ -70,6 +70,8 @@ export interface OutItem {
   boss?: { expenseId: string; orderId?: string; fils?: number; said?: string; v?: number };
   /** v1.122: a payment or other money in, to the boss — its `toBoss` once it went, never sent to the server. */
   told?: { table: 'payments' | 'incomes'; id: string; fils: number; said: string; v?: number };
+  /** v1.164: the day's report — which day; known to have gone once it went (services/daySent.ts), never sent to the server. */
+  day?: string;
   /** v1.122: it goes by itself (services/waSelf.ts) — of which operation; never sent to the server. */
   self?: SelfOp;
   /**
@@ -145,7 +147,7 @@ export async function queueWa(raw: OutItem[], { confirmed = false, auto = false,
     askToSend(raw, { auto });
     return raw.map((it) => ({ key: it.key, state: 'confirm' as const }));
   }
-  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ownerBuy: _ownerBuy, ownerCheck: _ownerCheck, still: _still, told: _told, self: _self, ...item }) => item);
+  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ownerBuy: _ownerBuy, ownerCheck: _ownerCheck, still: _still, told: _told, day: _day, self: _self, ...item }) => item);
   try {
     // One of these keys taken back with no connection: that copy off the server first — else this one is taken off instead (v1.122).
     const stop = readStop().filter((k) => items.some((it) => it.key === k));

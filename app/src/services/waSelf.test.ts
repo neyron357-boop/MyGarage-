@@ -17,6 +17,7 @@ import { SyncError } from './sync/api';
 import { expenseGoes, expenseTold, saveWaAuto, sendAsked, sendAskedAt, sendExpenseToBoss, setCustomerGroup, setSelfMode, setSelfRule, setWaAutoDelays, startWaAuto } from './waAuto';
 import { resetWaAsks, waAsks, editAsk } from './waConfirm';
 import { sendDailySummary, markDaySent } from './dailySummary';
+import { getSettings } from './settings';
 import { doTodo, doTodos, keepTodo, resetSelf } from './waSelf';
 import { heldMarks, resetMarks, settleMarks } from './waSentMarks';
 import type { OutItem } from './waOutbox';
@@ -119,7 +120,7 @@ async function played(path: string, init: WaCallInit) {
     await slowPost;
     const answer = {
       items: (init.body as { items: OutItem[] }).items.map((x) => {
-        for (const k of ['self', 'told', 'boss', 'note']) expect(x).not.toHaveProperty(k);
+        for (const k of ['self', 'told', 'boss', 'note', 'day']) expect(x).not.toHaveProperty(k);
         const had = find(x.key);
         if (had) return { key: had.key, state: had.state, at: had.at };
         const it: Kept = { ...x, state: 'queued', at: Date.now() + ahead };
@@ -585,6 +586,39 @@ describe('the other operations', () => {
     markDaySent(next);
     await until(() => queue.length === 0);
     expect(sent).toHaveLength(1);
+  });
+
+  it('which day’s report went (v1.164) — known once WhatsApp has it: not prepared, not queued; only forward', async () => {
+    const day = dubaiDate();
+    const before = shiftDay(day, -1);
+    const kept = async () => (await getSettings()).dayReportSent;
+    // «Проверить и отправить»: waiting there — not gone; «Отправить», the server took it — not gone yet; «sent» — gone.
+    await sendDailySummary(day);
+    await until(() => waAsks().some((a) => a.item.key === `boss:daily:${day}`));
+    expect(await kept()).toBeUndefined();
+    idle = true;
+    await sendAsked(waAsks());
+    await until(() => queue.length === 1);
+    await calm();
+    expect(await kept()).toBeUndefined();
+    await deliver();
+    await until(async () => (await kept()) === day);
+    // By hand, an earlier day after it: this one still went.
+    markDaySent(before);
+    await calm();
+    expect(await kept()).toBe(day);
+  });
+
+  it('a day’s report the server could not send did not go', async () => {
+    const day = dubaiDate();
+    await sendDailySummary(day);
+    await until(() => waAsks().length === 1);
+    idle = true;
+    await sendAsked(waAsks());
+    await until(() => queue.length === 1);
+    await settleMarks([{ key: `boss:daily:${day}`, state: 'failed' as const, error: 'not in WhatsApp' }]);
+    await calm();
+    expect((await getSettings()).dayReportSent).toBeUndefined();
   });
 
   it('a company’s group when the car is ready — by itself, without a paper', async () => {

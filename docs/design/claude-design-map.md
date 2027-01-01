@@ -337,9 +337,9 @@
 **Учёт**
 
 - `Main` Деньги · Учёт — `features/money/MoneyPage.tsx`, `features/money/LedgerTab.tsx`
-- `phone-money-moves` Месяц по способам оплаты — `features/money/LedgerTab.tsx`
+- `phone-money-moves` Месяц по способам оплаты — `features/money/MonthPick.tsx`
 - `phone-money-found` Поиск и фильтры — `features/money/LedgerTab.tsx`
-- `phone-money-start` Начальный остаток — `features/money/LedgerTab.tsx`
+- `phone-money-start` Начало учёта — `features/money/OpeningSheet.tsx`
 - `phone-money-day-report` Отчёт дня — `features/money/DayReport.tsx`
 - `phone-money-excel` Excel книги денег — `features/money/MoneySheetActions.tsx`
 - `phone-money-empty` Пустой месяц — `features/money/LedgerTab.tsx`
@@ -951,9 +951,8 @@
 **Деньги · Учёт**
 
 - `Main` Деньги · Учёт — `features/money/MoneyPage.tsx`, `features/money/MoneyOverview.tsx`, `features/money/LedgerTab.tsx`
-- `pc-money-moves` Приход и расход по способам — `features/money/LedgerTab.tsx`
 - `pc-money-found` Поиск и фильтры — `features/money/LedgerTab.tsx`
-- `pc-money-start` Начальный остаток — `features/money/LedgerTab.tsx`
+- `pc-money-start` Начало учёта — `features/money/OpeningSheet.tsx`
 - `pc-money-day-report` Отчёт дня владельцу — `features/money/DayReport.tsx`
 - `pc-money-excel` Excel книги денег — `features/money/MoneySheetActions.tsx`
 

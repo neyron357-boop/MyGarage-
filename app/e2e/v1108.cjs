@@ -372,14 +372,12 @@ fs.mkdirSync(OUT, { recursive: true });
 
     await part('№125', async () => {
       await go('#/money', 1500);
-      const sum = top('[data-month-moves]');
-      check((await sum.getAttribute('aria-expanded')) === 'false', '№125: the month under the cash — one line');
-      const card = await top('.money-card').boundingBox();
-      check(card.height < 190, `№125: the card is ${Math.round(card.height)} px high (it was 224)`);
+      // v1.164 (№38): the card is gone — the month is the first chip, each way under it in its sheet.
+      check((await top('.money-card').count()) === 0, '№125: no card over the book');
       await shot('22-book');
-      await sum.tap();
-      await wait(500);
-      check((await sum.getAttribute('aria-expanded')) === 'true' && (await top('[data-month-purse]').count()) >= 2, '№125: a tap — by the way it went');
+      await top('[data-month-chip]').tap();
+      await wait(700);
+      check((await page.locator('.mantine-Modal-content [data-month-purse]').count()) >= 2, '№125: a tap — by the way it went');
       await shot('23-book-open');
     });
     await ctx.close();

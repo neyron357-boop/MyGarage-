@@ -223,8 +223,7 @@ const TAPPABLE = [
   'button.entry-way',
   'button.accent-swatch',
   'button.garage-card',
-  'button.money-card-main',
-  'button.money-card-sum',
+  'button.money-till',
   'button.job-card-open',
   'button.action-tile',
   // v1.115: the model's example photo and the camera on it

@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { dubaiDate } from '../../domain/dates';
-import { carryWords, cashSince, saidAfter, tallyChecks } from '../../domain/dayReport';
+import { carryWords, cashSince, reportWaits, saidAfter, tallyChecks } from '../../domain/dayReport';
 import type { LedgerEntry } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import type { WaTarget } from '../../domain/waAuto';
 import { markDaySent } from '../../services/dailySummary';
+import { sentByHand } from '../../services/daySent';
 import { dayChecks, dayReportFile, dayText, dayToReport, loadDay, type DayCheck, type DayData } from '../../services/dayReport';
 import { openPdf, type PdfFile } from '../../services/documents';
 import { exportMoneySheet } from '../../services/moneySheet';
@@ -19,7 +20,7 @@ import { DayPill } from '../../ui/DateFields';
 import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
 import { LazySheet, SheetFor } from '../../ui/lazy';
-import { useAction, useLang } from '../../ui/hooks';
+import { useAction, useLang, useSettings } from '../../ui/hooks';
 import { useLongPress } from '../../ui/longPress';
 import { downloadFile } from '../../ui/share';
 import { useWaSel } from '../../ui/waSel';
@@ -321,23 +322,22 @@ function Remarks({ list, open, onOpen, onFix }: { list: DayCheck[]; open: boolea
   );
 }
 
-/** «Отчёт дня» — a button that opens the sheet: in «Учёт», as its «Приход»/«Расход». */
-export function DayReportButton() {
+/**
+ * «Отчёт дня» in «Учёт» — a round sign beside «Расход» and «Приход» (v1.164, №38: it was the widest button there and did not say whether it
+ * went): an orange dot while today has something for the owner and its report did not go yet.
+ */
+export function DayReportButton({ entries }: { entries: readonly LedgerEntry[] }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
+  const settings = useSettings();
+  // (read anew with every look: sent by hand, the sheet closes — and this is drawn again)
+  const waits = !!settings && reportWaits(entries, dubaiDate(), [settings.dayReportSent, sentByHand()]);
+  const name = waits ? `${t('dayReport.open')} — ${t('dayReport.notSent')}` : t('dayReport.open');
   return (
     <>
-      <Button
-        size="md"
-        color="gray"
-        variant="light"
-        fullWidth
-        leftSection={<IconReportMoney size={19} />}
-        onClick={() => setOpen(true)}
-        data-day-report-open
-      >
-        {t('dayReport.open')}
-      </Button>
+      <ActionIcon size={52} radius={26} variant="light" color="gray" className="day-report-sign" aria-label={name} title={name} onClick={() => setOpen(true)} data-day-report-open data-waits={waits || undefined}>
+        <IconReportMoney size={24} stroke={1.9} />
+      </ActionIcon>
       <LazySheet opened={open}>{(o) => <DayReportSheet opened={o} onClose={() => setOpen(false)} />}</LazySheet>
     </>
   );

@@ -2607,7 +2607,7 @@ export const en: typeof ru = {
     createWarranty: 'Create warranty job',
     outcome: { rejected: 'Not justified', warranty: 'Warranty repair', goodwill: 'Goodwill' },
   },
-  money: { book: 'Book', cash: 'Cash', expenses: 'Expenses', salaries: 'Salaries', debts: 'Debts' },
+  money: { book: 'Book', cash: 'Cash', expenses: 'Expenses', salaries: 'Salaries', debts: 'Debts', sinceMorning: 'today' },
   glance: {
     title: 'Money at a glance',
     box: 'In the cash box',
@@ -2639,9 +2639,10 @@ export const en: typeof ru = {
     // v0.68: an operation to the owner — the text, the photos (a receipt) and the job's invoice in one «Share».
     shareOwed: 'Owed to: {{name}}',
     sharePaidTo: 'Paid to: {{name}}',
-    cashBalance: 'Cash',
-    start: 'start',
-    opening: 'Opening balances',
+    month: 'Month',
+    monthOpen: 'open',
+    monthBox: 'Cash box',
+    opening: 'Opening cash',
     openingHint: 'Cash in the box when the book was started (Cash Start of the sheet). The balance is counted from here.',
     cashStart: 'Cash start',
     cashStartLocked: 'A day was already closed with counted cash — cash is counted from there, the cash start can no longer change.',
@@ -2706,7 +2707,6 @@ export const en: typeof ru = {
     arrivedMark: 'arrived?',
     arrived: 'in the account',
     arrivedDone: 'The transfer is in the account',
-    atDay: 'on {{day}}',
     cashMinus: 'The cash is below zero — check the last cash entries',
     found: 'Found {{n}}',
     changedDay: 'Day: {{day}}',
@@ -3377,6 +3377,7 @@ export const en: typeof ru = {
   dayReport: {
     title: 'Day report',
     open: 'Day report',
+    notSent: 'not sent yet',
     message: 'Message',
     openPdf: 'Open PDF',
     // v1.146: the head — the cash; the one button says to whom and what goes.

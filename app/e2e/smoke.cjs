@@ -507,11 +507,19 @@ async function launchBrowser() {
     await front('.debt-card').filter({ hasText: 'Rashid Debtor' }).filter({ hasText: '750.00' }).waitFor();
     // Money in as a debt payment with nobody picked: in the cash, no debt touched.
     await page.goto(BASE + '#/money?tab=book');
-    // v0.22: the month's money in and out sit on the cash card (no month block); the month row above the card.
-    const cashIn = async () => Number(await front('.money-card [data-month-purse="cash"]').getAttribute('data-in'));
+    // v1.164 (№38): no cash card — the cash is the screen's title, the month the first chip: what came and went by each way under it in its sheet.
+    const cashIn = async () => {
+      await front('[data-month-chip]').click();
+      const way = page.locator('.mantine-Modal-content [data-month-purse="cash"]');
+      await way.waitFor();
+      const fils = Number(await way.getAttribute('data-in'));
+      await page.keyboard.press('Escape');
+      await way.waitFor({ state: 'detached' });
+      return fils;
+    };
     const in0 = await cashIn();
-    if (await front('.surface .month-field').count()) throw new Error('the month block is still there');
-    if ((await front('.month-field').boundingBox()).y >= (await front('.money-card').boundingBox()).y) throw new Error('the month row is not above the cash card');
+    if (await front('.month-field, .money-card').count()) throw new Error('the month row or the cash card is still there');
+    if (!(await page.locator('[data-money-till]').locator('visible=true').count())) throw new Error('no cash in the title of «Деньги»');
     before = await cashNow();
     await front('button').filter({ hasText: /^Приход$/ }).first().click();
     await dlg.getByLabel('Сумма').fill('100');
@@ -525,10 +533,10 @@ async function launchBrowser() {
     await dlg.getByRole('button', { name: /^Записать приход/ }).click();
     await dlg.waitFor({ state: 'hidden' });
     if ((await cashNow()) - before !== 10000) throw new Error('money in with no customer: the cash moved by ' + ((await cashNow()) - before));
-    await page.waitForFunction(
-      (want) => Number(document.querySelector('.screen[data-role="top"] .money-card [data-month-purse="cash"]')?.getAttribute('data-in')) === want,
-      in0 + 10000,
-    );
+    for (let n = 0, is = 0; (is = await cashIn()) !== in0 + 10000; n++) {
+      if (n > 9) throw new Error('the month’s cash in: ' + is + ', not ' + (in0 + 10000));
+      await page.waitForTimeout(300);
+    }
     // The garage on credit: 1 000 of parts, nothing paid — the cash stays, the company owes 1 000.
     before = await cashNow();
     await front('button').filter({ hasText: /^Расход$/ }).first().click();
@@ -2636,13 +2644,15 @@ async function launchBrowser() {
     await sheet.getByRole('button', { name: /^Записать приход/ }).click();
     await sheet.waitFor({ state: 'detached' });
     if ((await cashNow()) !== before) throw new Error('money past the cash box moved the cash by ' + ((await cashNow()) - before));
-    // In the book: lines of their own, the month's row of them on the card (under its one line — v1.108), a filter.
+    // In the book: lines of their own, the month's row of them in its sheet (the first chip — v1.164), a filter.
     await front('.list-row').filter({ hasText: 'Не из кассы' }).filter({ hasText: '70.00' }).first().waitFor();
     await front('.list-row').filter({ hasText: 'Забрал владелец' }).filter({ hasText: '50.00' }).first().waitFor();
-    const row = front('.money-card [data-month-purse="outside"]');
-    await front('.money-card [data-month-moves]').click();
+    const row = page.locator('.mantine-Modal-content [data-month-purse="outside"]');
+    await front('[data-month-chip]').click();
     await row.waitFor();
     if ((await row.getAttribute('data-in')) !== '5000' || (await row.getAttribute('data-out')) !== '7000') throw new Error('the month past the cash box: ' + (await row.getAttribute('data-in')) + ' / ' + (await row.getAttribute('data-out')));
+    await page.keyboard.press('Escape');
+    await row.waitFor({ state: 'detached' });
     await front('button.chip[data-purse="outside"]').click();
     await front('.list-row').filter({ hasText: 'Наличные' }).first().waitFor({ state: 'detached' });
     await shot('39b-book-outside');
@@ -3262,14 +3272,18 @@ async function launchBrowser() {
     await page.goBack();
     await player.waitFor({ state: 'detached' });
     if (!/tab=notes/.test(page.url())) throw new Error('Back from the player left the notes: ' + page.url());
-    // The cash card: the month in one line (v1.108, note №125) — a tap: by the way it went, each named.
+    // v1.164: the month — the first chip; its sheet: by the way it went, each named, the cash from its start to its end. The start of the book — «Касса».
     await page.goto(BASE + '#/money');
-    await front('.money-card [data-month-moves]').click();
-    const tiles = front('.money-card .money-card-purse');
+    await front('[data-month-chip]').click();
+    const tiles = page.locator('.mantine-Modal-content [data-month-purse]');
     await tiles.first().waitFor();
-    if (!(await tiles.first().locator('.money-card-purse-name').innerText()).trim()) throw new Error('a purse tile without its name');
-    await front('.money-card-start').waitFor();
-    await shot('43c-cash-card');
+    if (!(await tiles.first().locator('span').first().innerText()).trim()) throw new Error('a way without its name');
+    await page.locator('.mantine-Modal-content [data-month-box]').waitFor();
+    await shot('43c-cash-month');
+    await page.keyboard.press('Escape');
+    await tiles.first().waitFor({ state: 'detached' });
+    await page.goto(BASE + '#/money?tab=cash');
+    await front('[data-cash-start]').waitFor();
   });
   await step('v0.38: the job’s suppliers on their own screen, best fit first; a supplier’s stars; an invoice paid in full printed PAID; a job with its invoice and money deleted, confirmed, «Отменить» brings it back', async () => {
     // A job whose part has a supplier (v0.29 above): the chip «Поставщики» under it — that supplier first, «На этом заказе».
