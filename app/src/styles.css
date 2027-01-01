@@ -13614,9 +13614,116 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 .sig-thumb img {
   object-fit: contain !important;
 }
-/* An employee's buttons under his row: from where his name begins (the avatar is 40, its gap 12). */
-[data-salaries] .list-row[data-below] > .row-below {
-  padding-left: 52px;
+/* «Осталось раздать» (v1.161, №35 «Одна цифра»): one sum in the middle, and whether the cash box has it. */
+.pay-day {
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.pay-day-label {
+  color: var(--app-label-2);
+}
+.pay-day-sum {
+  margin: 2px 0 6px;
+  font-size: clamp(32px, 11.4vw, 44px);
+  line-height: 1.15;
+}
+.pay-day-cash {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 8px;
+}
+.pay-day-cash > * {
+  white-space: nowrap;
+}
+.pay-day-cash svg {
+  margin-right: 6px;
+  vertical-align: -4px;
+}
+.pay-day-cash > b {
+  font-weight: 650;
+  color: var(--mantine-color-green-7);
+}
+.pay-day-cash[data-pay-cash='short'] > b,
+.pay-unsigned {
+  color: var(--mantine-color-orange-7);
+}
+/* His face is a button of its own — his page; the rest of the row gives him money. */
+.pay-face {
+  display: flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+[data-salaries] .list-row {
+  min-height: 64px;
+}
+[data-salaries] .list-row .title {
+  font-weight: 600;
+}
+.pay-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.pay-left {
+  flex: none;
+  font-size: 18px;
+}
+.pay-faces {
+  display: flex;
+  flex: none;
+}
+.pay-faces > * + * {
+  margin-left: -10px;
+}
+.pay-done > .list-row[aria-expanded='true'] .chevron {
+  transform: rotate(180deg);
+}
+/* (the fold stands between its head and the first of them) */
+.pay-done .fold-in > .list-row:first-child > .body::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: -100vw;
+  border-top: 0.5px solid var(--app-hairline);
+}
+/* In the sheet: who he is and what he did not sign for, a line each — not cards. */
+html .mantine-Modal-content .list.pay-who {
+  margin: -6px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.pay-who > .list-row {
+  min-height: 44px;
+  padding: 0;
+}
+.pay-who > .list-row > .body {
+  padding: 6px 0;
+}
+.pay-who .title {
+  font-size: 15px;
+}
+.pay-who > .list-row:first-child .title {
+  color: var(--app-label-2);
+}
+.pay-who .chevron {
+  margin-right: 0;
+}
+.pay-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pay-when > .month-field {
+  flex: 1 1 210px;
 }
 
 /* v1.58.2 (the owner 09/12): a voice message written down — its point first, the words easy to read, «Дословно» a tap away. */

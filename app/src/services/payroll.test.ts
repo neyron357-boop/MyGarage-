@@ -5,8 +5,8 @@ import { dubaiDate, monthKey } from '../domain/dates';
 import { shiftMonth } from '../domain/payroll';
 import type { Employee } from '../domain/types';
 import { removeEntry, restoreEntry, updateEntry } from './entries';
-import { loadLedger } from './ledger';
-import { cashState, paySalary } from './money';
+import { loadLedger, setOpeningBalances } from './ledger';
+import { cashState, cashToGive, paySalary } from './money';
 import {
   addDeduction,
   addPosition,
@@ -238,6 +238,32 @@ describe('his month', () => {
     expect(m.carryFils).toBe(50_000);
     expect(m.leftFils).toBe(250_000);
     expect((await loadPayroll(month)).leftFils).toBe(250_000);
+  });
+});
+
+describe('«Зарплаты» opens on what is owed (v1.161)', () => {
+  it('the last month while it is owed for, this one once it is given; a month asked is that month', async () => {
+    const last = shiftMonth(month, -1);
+    const e = await ali({ since: last });
+    expect(await loadPayroll()).toMatchObject({ month: last, leftFils: 200_000 });
+    expect((await loadPayroll(month)).month).toBe(month);
+    const id = await paySalary({ employeeId: e.id, month: last, kind: 'salary', amountFils: 200_000, method: 'cash' });
+    expect(await loadPayroll()).toMatchObject({ month, leftFils: 200_000 });
+    await removeEntry({ source: 'expense', id });
+    expect((await loadPayroll()).month).toBe(last);
+  });
+
+  it('the cash there is to give — what «Касса» says; not known or below zero — nothing', async () => {
+    expect(await cashToGive()).toBeUndefined();
+    await setOpeningBalances(150_000, 0);
+    expect(await cashToGive()).toBe(150_000);
+    const e = await ali();
+    await paySalary({ employeeId: e.id, month, kind: 'salary', amountFils: 100_000, method: 'cash' });
+    expect(await cashToGive()).toBe((await cashState()).expected);
+    await paySalary({ employeeId: e.id, month, kind: 'salary', amountFils: 100_000, method: 'transfer' });
+    expect(await cashToGive()).toBe(50_000);
+    await paySalary({ employeeId: e.id, month, kind: 'advance', amountFils: 60_000, method: 'cash' });
+    expect(await cashToGive()).toBeUndefined();
   });
 });
 

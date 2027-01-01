@@ -6,8 +6,8 @@ const { chromium } = require('playwright');
  * v1.25 — salaries and staff (the owner: «доскональный качественный учёт зарплат, авансов… подпись сотрудника, чтобы он
  * поставил во время того, когда получит… разные должности есть, нужно чтобы можно было менять профессии, то есть
  * должности»). A phone 390×844 with touch, every name made up:
- * - «Деньги → Зарплаты → ＋ Сотрудник»: a name, «Помощник механика», a salary 2 000 — in the list, «к выплате 2 000»;
- * - «Аванс» 500 in cash: the button says «Нужна подпись» until he signs on the pad; signed — «Выдать · 500…» — given,
+ * - «Настройки → Сотрудники → ＋» (v1.161: not under the list any more): a name, «Помощник механика», a salary 2 000 — in «Зарплаты», 2 000 left;
+ * - his row, «Аванс» 500 in cash: the button says «Нужна подпись» until he signs on the pad; signed — «Выдать · 500…» — given,
  *   «Отменить» in the toast; the payment keeps his signature; «к выплате» 1 500;
  * - his page: the month (salary, given, to pay), the advance with his signature; «Зарплата» — 1 500 already in, by
  *   transfer no signature asked — all paid ✓; «Удержание» 100 «tool» — paid ahead 100;
@@ -86,8 +86,8 @@ async function sign(page, sheet) {
     await page.goto(BASE + '#/');
     await page.waitForTimeout(1500);
 
-    // 1. A new employee from «Зарплаты».
-    await page.goto(BASE + '#/money?tab=salaries');
+    // 1. A new employee from «Настройки → Сотрудники».
+    await page.goto(BASE + '#/settings?tab=staff');
     await top('[data-staff-add]').waitFor({ timeout: 20000 });
     await shot('01-tab-before');
     await top('[data-staff-add]').tap();
@@ -104,12 +104,16 @@ async function sign(page, sheet) {
       emp && emp.role === 'helper' && emp.monthlySalaryFils === 200000 && /^\d{4}-\d{2}$/.test(emp.since),
       `employee saved: ${JSON.stringify(emp && { role: emp.role, salary: emp.monthlySalaryFils, since: emp.since })}`,
     );
-    const row = () => top('.list-row').filter({ hasText: 'Rashid Khan' });
-    check(/Помощник механика/.test(await row().innerText()) && /2\s?000/.test(await row().innerText()), 'his row: the position and «к выплате 2 000»');
+    check(/Помощник механика/.test(await top('.list-row').filter({ hasText: 'Rashid Khan' }).innerText()), 'his row in the settings: the position');
+    await page.goto(BASE + '#/money?tab=salaries');
+    const row = () => top('[data-salaries] .list-row').filter({ hasText: 'Rashid Khan' });
+    await row().waitFor();
+    check(/2,000\.00/.test(await row().innerText()), 'his row: 2,000 left to give');
 
     // 2. An advance in cash: not without his signature.
-    await row().locator('[data-pay-advance]').tap();
+    await row().tap();
     await sheet().locator('[data-salary-sheet]').waitFor();
+    await sheet().locator('[data-kind="advance"]').tap();
     await page.waitForTimeout(400);
     await sheet().getByRole('textbox', { name: 'Сумма' }).fill('500');
     const give = sheet().locator('[data-salary-give]');
@@ -137,24 +141,24 @@ async function sign(page, sheet) {
     );
     const sigMedia = adv[0] && (await db((d, id) => d.media.get(id), adv[0].signatureMediaId));
     check(sigMedia && sigMedia.ownerType === 'salary' && sigMedia.kind === 'signature', 'the signature is kept as his payment’s');
-    check(/1\s?500/.test(await row().innerText()), 'his row: «к выплате 1 500»');
+    check(/1,500\.00/.test(await row().innerText()), 'his row: 1,500 left');
     await shot('04-tab-after-advance');
 
     // 3. His page.
-    await row().tap();
+    await row().locator('[data-pay-face]').tap();
     await top('[data-staff-page]').waitFor({ timeout: 10000 });
     await page.waitForTimeout(600);
-    check(/1\s?500/.test(await top('[data-staff-left]').innerText()), 'his page: to pay 1 500');
+    check(/1[,\s]?500/.test(await top('[data-staff-left]').innerText()), 'his page: to pay 1 500');
     check((await top('.sig-thumb').count()) === 1, 'the advance with his signature on his page');
     await shot('05-staff-page');
     await top('[data-pay-salary]').tap();
     await sheet().locator('[data-salary-sheet]').waitFor();
     await page.waitForTimeout(500);
     const typed = await sheet().getByRole('textbox', { name: 'Сумма' }).inputValue();
-    check(/1\s?500/.test(typed.replace(/[  ]/g, ' ')), `the salary: what is left already in (${typed})`);
+    check(/1[,\s]?500/.test(typed.replace(/[  ]/g, ' ')), `the salary: what is left already in (${typed})`);
     await sheet().locator('[data-purse="transfer"], button:has-text("Перевод")').first().tap();
     await page.waitForTimeout(200);
-    check(/Выдать · 1\s?500/.test(await sheet().locator('[data-salary-give]').innerText()), 'by transfer — no signature asked');
+    check(/Выдать · 1[,\s]?500/.test(await sheet().locator('[data-salary-give]').innerText()), 'by transfer — no signature asked');
     await sheet().locator('[data-salary-give]').tap();
     await gone();
     check(/0.00|Выплачено/.test(await top('[data-staff-left]').innerText()) || (await top('[data-staff-left]').innerText()).includes('0'), 'all paid');

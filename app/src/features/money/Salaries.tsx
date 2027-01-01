@@ -1,34 +1,36 @@
-import { Box, Button, Group, Modal, Progress, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
-import { IconCash, IconCheck, IconGift, IconMinus, IconPlus, IconSignature, IconTrash, IconWallet, type Icon } from '@tabler/icons-react';
+import { Box, Button, Group, Modal, Stack, Text, TextInput, ThemeIcon } from '@mantine/core';
+import { IconCash, IconCheck, IconChevronDown, IconGift, IconMinus, IconPlus, IconSignature, IconTrash, IconWallet, type Icon } from '@tabler/icons-react';
 import type { TFunction } from 'i18next';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
-import { dubaiDate, formatDate, formatDateTime, monthKey, monthWord } from '../../domain/dates';
+import { cashLeft } from '../../domain/cash';
+import { dubaiDate, formatDate, formatDateTime, monthWord } from '../../domain/dates';
 import type { LedgerEntry } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
-import { needsSignature, positionName, roleFor, toPay, type PayRow, type PayrollRow } from '../../domain/payroll';
+import { needsSignature, positionName, roleFor, sinceOf, splitPayroll, toPay, type PayRow, type PayrollRow } from '../../domain/payroll';
 import type { Employee, ExpenseMethod, Lang, SalaryPayment } from '../../domain/types';
 import { removeEntry } from '../../services/entries';
-import { paySalary } from '../../services/money';
+import { cashToGive, paySalary } from '../../services/money';
 import { addDeduction, loadPayroll, loadStaff, removeDeduction, restoreDeduction, salaryOfExpense, signSalary } from '../../services/payroll';
 import { EmptyState, List, ListRow, MediaImage, Money, MoneyInput, PageSkeleton, PersonAvatar, undoToast } from '../../ui/components';
 import { DayPill, MonthField } from '../../ui/DateFields';
 import { haptic } from '../../ui/haptics';
 import { DataTable, type Column } from '../../ui/DataTable';
+import { Fold } from '../../ui/Fold';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { useKeepTyped } from '../../ui/keepTyped';
 import { SheetFor } from '../../ui/lazy';
 import { SignatureBox, type SignatureHandle } from '../../ui/SignatureBox';
-import { SimpleGrid } from '../../ui/SimpleGrid';
 import { EmployeeSheet, newEmployee } from './Employee';
 import { PursePicker, wayLabel } from './MoneyEntry';
 
 /*
  * «Деньги → Зарплаты» (v1.25, the owner: «доскональный качественный учёт зарплат, авансов… подпись сотрудника, чтобы он
- * поставил во время того, когда получит»): the month of the staff — owed, given, to pay; each employee with what is left
- * of his month (what earlier months left included), an advance or the salary one tap away; his page — `StaffPage`.
+ * поставил во время того, когда получит»): the month of the staff. v1.161 (№35 «Одна цифра»): one sum — what is left to give — and
+ * whether the cash box has it; under it a row a person (what earlier months left included), a tap — the money, those settled folded.
+ * On a PC — the same sum over a table. His page — `StaffPage`.
  * Money given — `SalaryPaySheet`: the sum, for which month, the day, the way, and his signature (cash is not given
  * without it — «Подпишет позже» records it unsigned, orange until he signs). Held back — `DeductionSheet`.
  */
@@ -60,33 +62,38 @@ export function salaryLabel(t: TFunction, lang: Lang, s: NonNullable<LedgerEntry
 
 // ---------- the tab ----------
 
+/** How many faces «Рассчитаны» shows folded. */
+const FACES = 3;
+
 export function SalariesTab() {
   const { t } = useTranslation();
   const lang = useLang();
   const navigate = useNavigate();
-  const [month, setMonth] = useState(monthKey());
-  const data = useScreenLiveQuery(() => loadPayroll(month), [month]);
-  const [pay, setPay] = useState<{
-    employeeId: string;
-    kind: MoneyKind;
-  } | null>(null);
-  const [adding, setAdding] = useState<Employee | null>(null);
   const phone = usePhone();
+  // None picked — the one it opened on (`payMonth`): the last one while it is owed for. It stays as the last of it is given.
+  const [picked, setPicked] = useState<string>();
+  const first = useRef<string>();
+  const data = useScreenLiveQuery(async () => {
+    const [roll, cashFils] = await Promise.all([loadPayroll(picked ?? first.current), cashToGive()]);
+    if (!picked) first.current ??= roll.month;
+    return { ...roll, ...splitPayroll(roll.rows), cashFils };
+  }, [picked]);
+  const [pay, setPay] = useState<{ employeeId: string; kind: MoneyKind } | null>(null);
+  const [sign, setSign] = useState<{ row: PayRow; name: string } | null>(null);
+  const [adding, setAdding] = useState<Employee | null>(null);
+  const [done, setDone] = useState<boolean>();
   if (!data) return <PageSkeleton />;
-  const open = (id: string) => navigate(`/money/staff/${id}?month=${month}`);
+  const { waiting, settled } = data;
+  const month = picked ?? data.month;
+  const route = (id: string) => `/money/staff/${id}?month=${month}`;
+  const open = (id: string) => navigate(route(id));
   const roleOf = (e: Employee) => positionName(roleFor(e, month), data.positions, lang);
-  const buttons = (e: Employee, left: number) =>
-    e.active ? (
-      <Group gap={8} wrap="nowrap" onClick={(ev) => ev.stopPropagation()}>
-        <Button size="compact-md" variant="default" radius="xl" onClick={() => setPay({ employeeId: e.id, kind: 'advance' })} data-pay-advance>
-          {t('salary.kind.advance')}
-        </Button>
-        <Button size="compact-md" radius="xl" variant={left > 0 ? 'filled' : 'default'} onClick={() => setPay({ employeeId: e.id, kind: 'salary' })} data-pay-salary>
-          {t('salary.kind.salary')}
-        </Button>
-      </Group>
-    ) : null;
-  // On a PC the staff as a table (v1.25): a column a figure, the buttons at the row's end.
+  const addButton = (
+    <Button variant="light" leftSection={<IconPlus size={18} />} w="fit-content" onClick={() => setAdding(newEmployee())} data-staff-add>
+      {t('salary.add')}
+    </Button>
+  );
+  // On a PC the staff as a table (v1.25): a column a figure, the buttons at the row's end — «Зарплата» where there is some to give.
   const cols: Column<PayrollRow>[] = [
     {
       key: 'who',
@@ -123,13 +130,15 @@ export function SalariesTab() {
       label: t('salary.toPay'),
       align: 'right',
       width: 140,
-      sort: (r) => r.month.leftFils,
+      sort: (r) => r.leftFils || Math.min(0, r.month.leftFils),
       desc: true,
       cell: (r) =>
-        toPay(r.month) > 0 ? (
-          <Money fils={toPay(r.month)} size="sm" fw={700} c="orange.7" />
+        r.leftFils > 0 ? (
+          <Money fils={r.leftFils} size="sm" fw={700} c="orange.7" />
         ) : r.month.leftFils < 0 ? (
-          <Money fils={-r.month.leftFils} size="sm" c="violet.7" />
+          <span className="dt-sub" style={{ whiteSpace: 'nowrap' }}>
+            {t('salary.tookAhead')} <Money fils={-r.month.leftFils} bare c="violet.7" />
+          </span>
         ) : (
           <IconCheck size={18} color="var(--mantine-color-green-6)" aria-label={t('salary.allPaid')} />
         ),
@@ -138,113 +147,188 @@ export function SalariesTab() {
       key: 'sign',
       label: t('salary.unsigned'),
       align: 'right',
-      width: 120,
-      sort: (r) => r.unsigned,
+      width: 130,
+      sort: (r) => r.unsignedFils,
       desc: true,
-      cell: (r) =>
-        r.unsigned ? (
-          <Text span size="sm" c="orange.7" fw={600}>
-            {r.unsigned}
-          </Text>
-        ) : (
-          ''
-        ),
+      cell: (r) => (r.unsigned ? <Money fils={r.unsignedFils} size="sm" c="orange.7" /> : ''),
     },
     {
       key: 'do',
       label: '',
       align: 'right',
       width: 210,
-      cell: (r) => buttons(r.employee, toPay(r.month)),
+      cell: (r) => (
+        <Group gap={8} wrap="nowrap" onClick={(ev) => ev.stopPropagation()}>
+          {r.employee.active && (
+            <Button size="compact-md" variant="default" radius="xl" onClick={() => setPay({ employeeId: r.employee.id, kind: 'advance' })} data-pay-advance>
+              {t('salary.kind.advance')}
+            </Button>
+          )}
+          {r.leftFils > 0 && (
+            <Button size="compact-md" radius="xl" onClick={() => setPay({ employeeId: r.employee.id, kind: 'salary' })} data-pay-salary>
+              {t('salary.kind.salary')}
+            </Button>
+          )}
+        </Group>
+      ),
     },
   ];
+  // A tap — the money: what is left already in; nothing left and not signed — his signature; settled — his page (an advance is there).
+  // The face opens his page whatever the row does.
+  const personRow = (r: PayrollRow) => {
+    const e = r.employee;
+    const unsigned = r.month.rows.find(needsSignature);
+    const ahead = r.month.counted && r.month.leftFils < 0 ? -r.month.leftFils : 0;
+    const words = [
+      e.active ? null : <span key="gone">{t('salary.gone')}</span>,
+      ahead ? (
+        <span key="ahead" data-ahead>
+          {t('salary.tookAhead')} <Money fils={ahead} fw={400} bare />
+        </span>
+      ) : null,
+      e.active && !r.month.salaryFils && !r.month.rows.length && !r.leftFils ? <span key="none">{t('salary.noSalary')}</span> : null,
+      unsigned ? (
+        <span key="sign" className="pay-unsigned" data-unsigned>
+          {t('salary.didNotSign')} <Money fils={r.unsignedFils} fw={400} bare />
+        </span>
+      ) : null,
+    ].filter(Boolean);
+    return (
+      <ListRow
+        key={e.id}
+        onClick={() => (r.leftFils > 0 ? setPay({ employeeId: e.id, kind: 'salary' }) : unsigned ? setSign({ row: unsigned, name: e.name }) : open(e.id))}
+        left={
+          <button type="button" className="pay-face" aria-label={`${t('salary.page')} · ${e.name}`} onClick={(ev) => (ev.stopPropagation(), open(e.id))} data-pay-face>
+            <PersonAvatar name={e.name} size={44} muted={!e.active} />
+          </button>
+        }
+        title={e.name}
+        titleClamp={2}
+        subtitle={words.length ? <span className="pay-words">{words}</span> : undefined}
+        right={
+          r.leftFils > 0 ? (
+            <span className="pay-left" data-pay-left={r.leftFils}>
+              <Money fils={r.leftFils} fw={650} bare />
+            </span>
+          ) : r.month.paidFils > 0 ? (
+            <Money fils={r.month.paidFils} size="sm" fw={400} c="dimmed" bare />
+          ) : undefined
+        }
+      />
+    );
+  };
+  const doneOpen = done ?? !waiting.length;
   return (
-    <Stack gap="lg" data-salaries>
-      <MonthField value={month} onChange={setMonth} />
-      {data.rows.length > 0 && (
-        <SimpleGrid cols={3} spacing="xs" data-payroll-totals>
-          <Kpi label={t('salary.due')} fils={data.dueFils} />
-          <Kpi label={t('salary.paid')} fils={data.paidFils} />
-          <Kpi label={t('salary.toPay')} fils={data.leftFils} c={data.leftFils > 0 ? 'orange.7' : 'green.7'} />
-        </SimpleGrid>
-      )}
-      {data.rows.length && !phone ? (
-        <DataTable
-          rows={data.rows}
-          columns={cols}
-          rowKey={(r) => r.employee.id}
-          onRow={(r) => open(r.employee.id)}
-          rowRoute={(r) => `/money/staff/${r.employee.id}?month=${month}`}
-          sortId="salaries"
-          label={t('money.salaries')}
-        />
-      ) : data.rows.length ? (
-        <List>
-          {data.rows.map(({ employee: e, month: m, unsigned }) => {
-            const left = toPay(m);
-            const owed = m.carryFils + m.dueFils;
-            const pct = owed > 0 ? Math.min(100, (m.paidFils / owed) * 100) : m.paidFils > 0 ? 100 : 0;
-            const role = roleOf(e);
-            return (
-              <ListRow
-                key={e.id}
-                data-route={`/money/staff/${e.id}?month=${month}`}
-                onClick={() => open(e.id)}
-                left={<PersonAvatar name={e.name} muted={!e.active} />}
-                title={e.name}
-                subtitle={
-                  <Stack gap={4}>
-                    <span>
-                      {[role, e.active ? '' : t('salary.gone'), m.salaryFils ? `${t('salary.salary')} ${formatAed(m.salaryFils, lang, false)}` : ''].filter(Boolean).join(' · ')}
-                    </span>
-                    {owed > 0 && <Progress value={pct} size="sm" radius="xl" color={left === 0 ? 'green' : 'cobalt'} maw={220} aria-hidden />}
-                    {unsigned > 0 && (
-                      <Text span size="sm" c="orange.7" fw={600} data-unsigned>
-                        {t('salary.unsignedN', { count: unsigned })}
-                      </Text>
-                    )}
-                  </Stack>
-                }
-                right={
-                  <Stack gap={0} align="flex-end">
-                    {left > 0 ? (
-                      <Money fils={left} size="sm" fw={700} c="orange.7" />
-                    ) : m.leftFils < 0 ? (
-                      <Money fils={-m.leftFils} size="sm" c="violet.7" />
-                    ) : (
-                      <ThemeIcon size={26} radius="xl" color="green" variant="light" aria-label={t('salary.allPaid')}>
-                        <IconCheck size={16} />
-                      </ThemeIcon>
-                    )}
-                    <Text span size="xs" c="dimmed">
-                      {left > 0 ? t('salary.toPay') : m.leftFils < 0 ? t('salary.ahead') : ''}
-                    </Text>
-                  </Stack>
-                }
-                below={e.active ? <Box mt={8}>{buttons(e, left)}</Box> : undefined}
-              />
-            );
-          })}
-        </List>
+    <Stack gap="lg" data-salaries={month}>
+      <MonthField value={month} onChange={setPicked} />
+      {!data.rows.length ? (
+        <EmptyState title={t('salary.noStaff')} action={phone ? addButton : undefined} />
+      ) : !waiting.length && !settled.length ? (
+        <Text c="dimmed" ta="center" size="sm" py="sm">
+          {t('salary.monthEmpty')}
+        </Text>
       ) : (
-        <EmptyState title={t('salary.noStaff')} />
+        <ToGive leftFils={data.leftFils} cashFils={data.cashFils} given={data.paidFils > 0}>
+          {!phone && (
+            // All it is made of: accrued − given + what the months before left + taken ahead is the sum beside it.
+            <div className="pay-sums" data-payroll-totals>
+              {(
+                [
+                  ['due', data.dueFils],
+                  ['paid', data.paidFils],
+                  ['carry', data.rows.reduce((s, r) => s + r.month.carryFils, 0)],
+                  ['ahead', data.rows.reduce((s, r) => s + Math.max(0, r.month.counted ? -r.month.leftFils : 0), 0)],
+                ] as const
+              ).map(([k, fils]) =>
+                fils || k === 'due' || k === 'paid' ? (
+                  <span key={k}>
+                    {t(`salary.${k}`)} <Money fils={fils} bare />
+                  </span>
+                ) : null,
+              )}
+            </div>
+          )}
+        </ToGive>
       )}
-      <Button variant="light" leftSection={<IconPlus size={18} />} w="fit-content" onClick={() => setAdding(newEmployee())} data-staff-add>
-        {t('salary.add')}
-      </Button>
-      <SheetFor value={pay} keyboard={(p) => p.kind !== 'salary'}>{(p, o) => <SalaryPaySheet opened={o} employeeId={p.employeeId} kind={p.kind} month={month} onClose={() => setPay(null)} />}</SheetFor>
-      <SheetFor value={adding}>{(e, o) => <EmployeeSheet opened={o} employee={e} onClose={() => setAdding(null)} />}</SheetFor>
+      {!phone ? (
+        waiting.length + settled.length > 0 && (
+          <DataTable
+            rows={data.rows.filter((r) => waiting.includes(r) || settled.includes(r))}
+            columns={cols}
+            rowKey={(r) => r.employee.id}
+            onRow={(r) => open(r.employee.id)}
+            rowRoute={(r) => route(r.employee.id)}
+            sortId="salaries"
+            label={t('money.salaries')}
+          />
+        )
+      ) : (
+        <>
+          {waiting.length > 0 && <List animate>{waiting.map(personRow)}</List>}
+          {settled.length > 0 && (
+            <List className="pay-done">
+              <ListRow
+                onClick={() => (haptic('selection'), setDone(!doneOpen))}
+                handlers={{ 'aria-expanded': doneOpen }}
+                left={
+                  <span className="pay-faces" aria-hidden>
+                    {settled.slice(0, FACES).map((r) => (
+                      <PersonAvatar key={r.employee.id} name={r.employee.name} size={36} muted={!r.employee.active} />
+                    ))}
+                  </span>
+                }
+                title={`${t('salary.settled')} · ${settled.length}`}
+                right={<IconChevronDown size={20} stroke={2.2} className="chevron" aria-hidden />}
+              />
+              <Fold open={doneOpen} lazy>
+                {settled.map(personRow)}
+              </Fold>
+            </List>
+          )}
+        </>
+      )}
+      {!phone && addButton}
+      <SheetFor value={pay} keyboard={(p) => p.kind !== 'salary'}>
+        {(p, o) => <SalaryPaySheet opened={o} employeeId={p.employeeId} kind={p.kind} month={month} onClose={() => setPay(null)} onPerson={phone ? () => (setPay(null), open(p.employeeId)) : undefined} />}
+      </SheetFor>
+      <SheetFor value={sign}>{(s, o) => <SignSheet opened={o} paymentId={s.row.id} name={s.name} row={s.row} onClose={() => setSign(null)} />}</SheetFor>
+      <SheetFor value={adding}>
+        {/* (one counted from a later month is not in this one: the list goes to his) */}
+        {(e, o) => <EmployeeSheet opened={o} employee={e} onClose={() => setAdding(null)} onSaved={(x) => sinceOf(x) > month && setPicked(sinceOf(x))} />}
+      </SheetFor>
     </Stack>
   );
 }
 
-function Kpi({ label, fils, c }: { label: string; fils: number; c?: string }) {
+/**
+ * «Осталось раздать» (v1.161, №35 «Одна цифра»): one sum — that of the rows under it — and whether the cash box has it. The cash is not
+ * known (`cashToGive`) — not a word of it; all given — said so, the cash is nothing to ask about.
+ */
+function ToGive({ leftFils, cashFils, given, children }: { leftFils: number; cashFils?: number; given: boolean; children?: ReactNode }) {
+  const { t } = useTranslation();
+  const short = cashFils === undefined ? 0 : cashLeft(cashFils, leftFils).shortFils;
   return (
-    <div className="kpi">
-      <span className="eyebrow">{label}</span>
-      <Text span fz={17} fw={700} c={c} className="tnum">
-        <Money fils={fils} bare roll />
-      </Text>
+    <div className="pay-day" data-pay-day={leftFils}>
+      <div className="pay-day-label">{t('salary.leftAll')}</div>
+      <div className="pay-day-sum">
+        <Money fils={leftFils} display bare roll />
+      </div>
+      {leftFils > 0 && cashFils !== undefined ? (
+        <div className="pay-day-cash" data-pay-cash={short ? 'short' : 'enough'}>
+          <span>
+            <IconCash size={20} stroke={1.9} aria-hidden />
+            {t('salary.inCash')} <Money fils={cashFils} fw={400} bare />
+          </span>
+          <b>{short ? <>{t('salary.cashShort')} <Money fils={short} fw={650} bare /></> : t('salary.cashEnough')}</b>
+        </div>
+      ) : leftFils === 0 && given ? (
+        <div className="pay-day-cash" data-pay-cash="given">
+          <b>
+            <IconCheck size={18} stroke={2.6} aria-hidden /> {t('salary.allGiven')}
+          </b>
+        </div>
+      ) : null}
+      {children}
     </div>
   );
 }
@@ -262,14 +346,18 @@ export function SalaryPaySheet({
   kind: kind0,
   month: month0,
   onClose,
+  onPerson,
 }: {
   opened: boolean;
   employeeId: string;
   kind: MoneyKind;
   month: string;
   onClose: () => void;
+  /** From the list of «Зарплаты» (v1.161): who he is, what he got and did not sign — and his page. */
+  onPerson?: () => void;
 }) {
   const { t } = useTranslation();
+  const lang = useLang();
   const { run, busy } = useAction({ exclusive: true });
   const [kind, setKind] = useState<MoneyKind>(kind0);
   const [month, setMonth] = useState(month0);
@@ -319,6 +407,24 @@ export function SalaryPaySheet({
     <Modal opened={opened} onClose={keep.close} closeOnClickOutside={keep.outside} title={name ? `${t(`salary.kind.${kind}`)} · ${name}` : t(`salary.kind.${kind}`)}>
       {keep.ask}
       <Stack gap="md" data-salary-sheet>
+        {onPerson && view && (
+          <List className="pay-who">
+            <ListRow
+              chevron
+              onClick={onPerson}
+              left={<PersonAvatar name={name} size={32} muted={!view.employee.active} />}
+              title={
+                <span className="pay-words">
+                  <span>{`${t('salary.salary')} ${formatAed(view.month.salaryFils, lang, false)}`}</span>
+                  <span>{`${t('salary.paid')} ${formatAed(view.month.paidFils, lang, false)}`}</span>
+                </span>
+              }
+            />
+            {view.month.rows.filter(needsSignature).map((p) => (
+              <UnsignedRow key={p.id} row={p} name={name} />
+            ))}
+          </List>
+        )}
         <div className="chip-row" role="radiogroup" aria-label={t('salary.kind.salary')}>
           {MONEY_KINDS.map((k) => (
             <button key={k} type="button" className="chip" role="radio" aria-checked={kind === k} data-active={kind === k} data-kind={k} onClick={() => setKind(k)}>
@@ -336,10 +442,11 @@ export function SalaryPaySheet({
             </Button>
           </Group>
         )}
-        <MonthField value={month} onChange={setMonth} />
-        <Group gap="xs">
+        {/* (on one line, v1.161: the signature stands in view under them) */}
+        <div className="pay-when">
+          <MonthField value={month} onChange={setMonth} />
           <DayPill value={date} onChange={setDate} />
-        </Group>
+        </div>
         <PursePicker value={method} onChange={setMethod} kind="out" />
         {kind === 'bonus' && <TextInput label={t('salary.why')} value={note} onChange={(e) => setNote(e.currentTarget.value)} autoComplete="off" />}
         <div className={want ? 'sig-want' : undefined} data-salary-pad>
@@ -453,8 +560,37 @@ export function DeductionDetails({ opened, row, onClose }: { opened: boolean; ro
 
 // ---------- his signature ----------
 
-/** His signature given later, for money given unsigned (once: a signed one stays as signed). */
-export function SignSheet({ opened, paymentId, name, onClose }: { opened: boolean; paymentId: string; name: string; onClose: () => void }) {
+/** Money he got and did not sign for, in the sheet that gives him more (v1.161): a tap — his signature. */
+function UnsignedRow({ row, name }: { row: PayRow; name: string }) {
+  const { t } = useTranslation();
+  const [signing, setSigning] = useState(false);
+  return (
+    <>
+      <ListRow
+        onClick={() => setSigning(true)}
+        left={
+          <ThemeIcon variant="light" color="orange" size={32} radius="xl">
+            <IconSignature size={18} />
+          </ThemeIcon>
+        }
+        title={
+          <span className="pay-unsigned" data-sign-now>
+            {t('salary.didNotSignCap')} <Money fils={row.amountFils} bare />
+          </span>
+        }
+        right={
+          <Text span fw={600} size="sm">
+            {t('salary.signNow')}
+          </Text>
+        }
+      />
+      <SheetFor value={signing && row}>{(r, o) => <SignSheet opened={o} paymentId={r.id} name={name} row={r} onClose={() => setSigning(false)} />}</SheetFor>
+    </>
+  );
+}
+
+/** His signature given later, for money given unsigned (once: a signed one stays as signed). `row` — what he signs for, when the sheet under it does not say. */
+export function SignSheet({ opened, paymentId, name, row, onClose }: { opened: boolean; paymentId: string; name: string; row?: PayRow; onClose: () => void }) {
   const { t } = useTranslation();
   const { run, busy } = useAction({ exclusive: true });
   const sig = useRef<SignatureHandle>(null);
@@ -471,6 +607,16 @@ export function SignSheet({ opened, paymentId, name, onClose }: { opened: boolea
     <Modal opened={opened} onClose={keep.close} closeOnClickOutside={keep.outside} title={name ? `${t('salary.sign')} · ${name}` : t('salary.sign')}>
       {keep.ask}
       <Stack gap="md" data-sign-sheet>
+        {row && (
+          <Group justify="space-between" align="baseline" wrap="nowrap">
+            <Text fz={28} lh={1.1}>
+              <Money fils={row.amountFils} display />
+            </Text>
+            <Text size="sm" c="dimmed" ta="right">
+              {`${t(`salary.kind.${row.kind}`)} · ${formatDate(row.day)}`}
+            </Text>
+          </Group>
+        )}
         <SignatureBox ref={sig} height={180} onChange={setEmpty} />
       </Stack>
       <div className="sheet-footer">

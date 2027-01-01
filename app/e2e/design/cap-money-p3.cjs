@@ -10,17 +10,18 @@ module.exports = {
     const again = async (hash) => { await p.close(); await p.go('#/', 450); await p.go('#/money?tab=salaries', 700); if (!/^#\/money\?/.test(hash)) await p.go(hash, 1100); };
     const ROW = [['[data-pay-advance]', 'phone-money-salary-advance'], ['[data-pay-salary]', 'phone-money-salary-pay']];
     await p.go('#/money?tab=salaries', 1600);
-    await h.take('phone-money-salaries', 'Зарплаты', G, async () => ({ fit: true, links: [...TABS, ...HEAD, ...ROW, ['[data-staff-add]', 'phone-money-staff-new'], ['.list-row > .body', 'phone-money-staff']], code }));
+    await h.take('phone-money-salaries', 'Зарплаты', G, async () => ({ fit: true, links: [...TABS, ...HEAD, ['[data-pay-face]', 'phone-money-staff'], ['.list-row > .body', 'phone-money-salary-pay']], code }));
     await h.take('phone-money-salary-pay', 'Выдать зарплату', G, async () => {
-      await p.sel('.list-row, .card, .mantine-Stack-root').filter({ hasText: 'Imran Sabri' }).last().locator('[data-pay-salary]').click();
+      await p.sel('[data-salaries] .list-row').filter({ hasText: 'Imran Sabri' }).first().click();
       await p.page.locator('[data-salary-sheet]').waitFor();
       await p.wait(700);
       return { h: 1000, links: [['[data-salary-later]', 'phone-money-staff']], code };
     });
     await again('#/money?tab=salaries');
     await h.take('phone-money-salary-advance', 'Аванс с подписью', G, async () => {
-      await p.sel('[data-pay-advance]').first().click();
+      await p.sel('[data-salaries] .list-row').first().click();
       await p.page.locator('[data-salary-sheet]').waitFor();
+      await p.page.locator('[data-kind="advance"]').click();
       await h.sum(500);
       await h.blur();
       await p.page.setViewportSize({ width: 390, height: 1000 });
@@ -80,7 +81,7 @@ module.exports = {
     });
     await p.page.keyboard.press('Escape');
     await p.wait(500);
-    await again('#/money?tab=salaries');
+    await again('#/settings?tab=staff');
     await h.take('phone-money-staff-new', 'Новый сотрудник', G, async () => {
       await p.sel('[data-staff-add]').click();
       await p.page.locator('[data-employee-sheet]').waitFor();

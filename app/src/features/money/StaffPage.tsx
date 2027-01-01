@@ -95,6 +95,12 @@ export function StaffPage() {
           side={
             <Stack gap="lg">
               <MonthCard m={m} />
+              {!e.active && m.counted && toPay(m) > 0 && (
+                // Let go with something owed (v1.161): it is given from here as from the list.
+                <Button size="md" onClick={() => setPay('salary')} data-pay-salary>
+                  {t('salary.kind.salary')}
+                </Button>
+              )}
               {e.active && (
                 <SimpleGrid cols={2} spacing="xs" data-staff-actions>
                   <Button size="md" variant="default" onClick={() => setPay('advance')} data-pay-advance>

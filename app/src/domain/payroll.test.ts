@@ -4,6 +4,7 @@ import {
   isCrew,
   LEGACY_SINCE,
   needsSignature,
+  payMonth,
   payrollOf,
   positionName,
   positionNamed,
@@ -12,6 +13,7 @@ import {
   roleFor,
   salaryFor,
   shiftMonth,
+  splitPayroll,
   staffMonth,
   staffMonths,
   toPay,
@@ -311,6 +313,58 @@ describe('the staff’s month', () => {
         '2026-12',
       ).rows[0].month.leftFils,
     ).toBe(aed(1000));
+  });
+});
+
+describe('«Осталось раздать» (v1.161, №35 «Одна цифра»)', () => {
+  const ali = emp();
+  const bilal = emp({ id: 'e2', name: 'Bilal', monthlySalaryFils: aed(1000) });
+  const split = (emps: Employee[], pays: PayRow[], month = '2026-12') => {
+    const p = payrollOf(emps, pays, month);
+    const s = splitPayroll(p.rows);
+    return { all: p.leftFils, waiting: s.waiting.map((r) => [r.employee.name, r.leftFils]), settled: s.settled.map((r) => r.employee.name) };
+  };
+
+  it('the sum is the sum of the rows: what was left of the last month in it, one ahead takes from nobody', () => {
+    const p = split([ali, bilal], [pay({ kind: 'salary', amountFils: aed(1500) }), pay({ employeeId: 'e2', amountFils: aed(2200) })]);
+    expect(p.waiting).toEqual([['Ali', aed(2500)]]);
+    expect(p.settled).toEqual(['Bilal']);
+    expect(p.all).toBe(aed(2500));
+  });
+
+  it('all given and one not signed for — still waits, with nothing to give; signed, or not cash — settled', () => {
+    const given = { month: '2026-11', kind: 'salary' as const, amountFils: aed(2000) };
+    expect(split([ali], [pay(given)], '2026-11')).toEqual({ all: 0, waiting: [['Ali', 0]], settled: [] });
+    expect(payrollOf([ali], [pay(given), pay({ kind: 'bonus', amountFils: aed(100), signatureMediaId: 'm' })], '2026-11').rows[0].unsignedFils).toBe(aed(2000));
+    expect(split([ali], [pay({ ...given, signatureMediaId: 'm' })], '2026-11').settled).toEqual(['Ali']);
+    expect(split([ali], [pay({ ...given, method: 'transfer' })], '2026-11').settled).toEqual(['Ali']);
+  });
+
+  it('no salary set — nothing to give him; let go with something owed — waits', () => {
+    expect(split([emp({ monthlySalaryFils: 0 })], [])).toEqual({ all: 0, waiting: [], settled: ['Ali'] });
+    expect(split([emp({ active: false, until: '2026-11' })], [pay({ amountFils: aed(500) })])).toEqual({ all: aed(1500), waiting: [['Ali', aed(1500)]], settled: [] });
+  });
+
+  it('a month before he was counted is not owed: he is there only with what he got in it', () => {
+    const late = emp({ since: '2026-12' });
+    expect(split([late], [], '2026-11')).toEqual({ all: 0, waiting: [], settled: [] });
+    expect(split([late], [pay({ amountFils: aed(500), signatureMediaId: 'm' })], '2026-11')).toEqual({ all: 0, waiting: [], settled: ['Ali'] });
+  });
+
+  it('opens on the last month while it is owed for', () => {
+    expect(payMonth([ali], [pay({})], '2026-12')).toBe('2026-11');
+    // an advance of the new month does not close the last one
+    expect(payMonth([ali], [pay({ month: '2026-12' })], '2026-12')).toBe('2026-11');
+  });
+
+  it('…on this one: all given, paid ahead, a salary of this month given (the rest is carried into it), nobody counted then', () => {
+    const paid = (p: Partial<PayRow> = {}) => pay({ kind: 'salary', amountFils: aed(2000), ...p });
+    expect(payMonth([ali], [paid()], '2026-12')).toBe('2026-12');
+    expect(payMonth([ali], [paid({ amountFils: aed(2100) })], '2026-12')).toBe('2026-12');
+    expect(payMonth([ali], [pay({}), paid({ month: '2026-12' })], '2026-12')).toBe('2026-12');
+    expect(payMonth([emp({ since: '2026-12' })], [], '2026-12')).toBe('2026-12');
+    expect(payMonth([emp({ monthlySalaryFils: 0 })], [], '2026-12')).toBe('2026-12');
+    expect(payMonth([], [], '2026-12')).toBe('2026-12');
   });
 });
 

@@ -3645,6 +3645,16 @@ html.desk .payment-controls > * { margin: 0 !important; max-width: 100%; }
 html.desk .payment-controls > :has(> .month-field) { width: 254px; }
 /* v1.123: the same width where it stood across the window, an arrow at each edge; the tracker's days beside their kind. */
 html.desk :is([data-salaries], [data-staff-page]) > .month-field { width: 254px; }
+/* v1.161: one sum and the cash in a line over the table, what was accrued and given at its end. */
+html.desk .pay-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  text-align: left;
+}
+html.desk .pay-day-sum { margin: 0; font-size: 30px; }
+html.desk .pay-sums { display: flex; gap: 18px; margin-left: auto; color: var(--app-label-2); }
 html.desk .fin-period {
   flex-direction: row;
   flex-wrap: wrap;

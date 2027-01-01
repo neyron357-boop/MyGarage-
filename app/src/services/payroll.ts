@@ -9,6 +9,7 @@ import {
   positionsOf,
   staffMonth,
   staffMonths,
+  payMonth,
   payrollOf,
   withStep,
   type PayRow,
@@ -196,10 +197,11 @@ export async function payRows(employeeId?: string): Promise<PayRow[]> {
   });
 }
 
-/** The month of all the staff. */
-export async function loadPayroll(month: string): Promise<Payroll & { positions: Position[] }> {
+/** The month of all the staff; none asked — the one to open on (`payMonth`). */
+export async function loadPayroll(asked?: string): Promise<Payroll & { month: string; positions: Position[] }> {
   const [emps, rows, positions] = await Promise.all([db.employees.toArray(), payRows(), loadPositions()]);
-  return { ...payrollOf(emps, rows, month), positions };
+  const month = asked ?? payMonth(emps, rows, monthKey());
+  return { ...payrollOf(emps, rows, month), month, positions };
 }
 
 export interface StaffView {

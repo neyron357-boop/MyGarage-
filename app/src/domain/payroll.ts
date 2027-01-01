@@ -309,8 +309,11 @@ export function staffMonths(e: Pick<Employee, 'id' | 'monthlySalaryFils' | 'hist
 export interface PayrollRow {
   employee: Employee;
   month: StaffMonth;
-  /** Cash he got this month without signing. */
+  /** Still to give him, as the list and its sum say it (`owedFor`). */
+  leftFils: number;
+  /** Cash he got this month without signing: how many times, and how much. */
   unsigned: number;
+  unsignedFils: number;
 }
 
 export interface Payroll {
@@ -319,9 +322,12 @@ export interface Payroll {
   dueFils: number;
   /** Given for it. */
   paidFils: number;
-  /** Still to pay, everyone (paid ahead does not take from another's). */
+  /** Still to pay, everyone — the sum of the rows' (paid ahead does not take from another's). */
   leftFils: number;
 }
+
+/** What is owed him for a month the app counts; one before it began counting him is owed nothing (`sinceOf`: «старое должным не считается»). */
+const owedFor = (m: StaffMonth): number => (m.counted ? toPay(m) : 0);
 
 /**
  * The month of all the staff: those working, and those let go who have something in it or still owed; working first,
@@ -332,10 +338,13 @@ export function payrollOf(emps: readonly Employee[], pays: readonly PayRow[], mo
   for (const e of emps) {
     const m = staffMonth(e, pays, month);
     if (!e.active && !m.rows.length && !m.leftFils && !accrues(e, month)) continue;
+    const unsigned = m.rows.filter(needsSignature);
     rows.push({
       employee: e,
       month: m,
-      unsigned: m.rows.filter(needsSignature).length,
+      leftFils: owedFor(m),
+      unsigned: unsigned.length,
+      unsignedFils: unsigned.reduce((s, p) => s + p.amountFils, 0),
     });
   }
   rows.sort((a, b) => Number(b.employee.active) - Number(a.employee.active) || a.employee.name.localeCompare(b.employee.name));
@@ -343,8 +352,29 @@ export function payrollOf(emps: readonly Employee[], pays: readonly PayRow[], mo
     rows,
     dueFils: rows.reduce((s, r) => s + r.month.dueFils, 0),
     paidFils: rows.reduce((s, r) => s + r.month.paidFils, 0),
-    leftFils: rows.reduce((s, r) => s + toPay(r.month), 0),
+    leftFils: rows.reduce((s, r) => s + r.leftFils, 0),
   };
+}
+
+/**
+ * «Осталось раздать» (v1.161): whom something is still asked of — money to give him, or his signature for what he got — and those settled:
+ * all given, taken ahead, or nothing owed. One the app did not count yet that month and who got nothing in it is in neither.
+ */
+export function splitPayroll(rows: readonly PayrollRow[]): { waiting: PayrollRow[]; settled: PayrollRow[] } {
+  const there = rows.filter((r) => r.month.counted || r.month.rows.length > 0);
+  const waits = (r: PayrollRow) => r.leftFils > 0 || r.unsigned > 0;
+  return { waiting: there.filter(waits), settled: there.filter((r) => !waits(r)) };
+}
+
+/**
+ * The month «Зарплаты» opens on (v1.161, the owner's №35: on the 1st the new month opened — nothing given, and all of a month not worked
+ * yet «к выплате»): the last one while it is still owed for. Not once a salary of this month was given: what was left of the last one is
+ * carried into it, and was in that sum.
+ */
+export function payMonth(emps: readonly Employee[], pays: readonly PayRow[], thisMonth: string): string {
+  if (pays.some((p) => p.kind === 'salary' && p.month === thisMonth)) return thisMonth;
+  const last = shiftMonth(thisMonth, -1);
+  return payrollOf(emps, pays, last).leftFils > 0 ? last : thisMonth;
 }
 
 /** The legacy note a salary's expense was written with before v1.25 («advance 2026-11»): not the manager's words. */
