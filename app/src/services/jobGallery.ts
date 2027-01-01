@@ -2,7 +2,7 @@ import { db } from '../db/db';
 import { circleTitle } from '../domain/circleTitle';
 import { jobGallery, type GalleryItem } from '../domain/jobGallery';
 import type { Lang, Media } from '../domain/types';
-import { visitCovers } from './cover';
+import { isUnder, visitCovers } from './cover';
 import type { OrderBundle } from './orders';
 
 /**
@@ -20,7 +20,8 @@ export async function loadGallery(b: OrderBundle, lang: Lang): Promise<GalleryIt
   const shown = covers.get(b.order.id);
   // (a photo out of an older visit's check-in act stands for the car too — it is the picture the job shows)
   const act = shown && !car.some((m) => m.id === shown) && !b.media.some((m) => m.id === shown) ? await db.media.get(shown) : undefined;
-  const own = car.filter((m) => m.slot !== 'cover' || m.id === shown || m.visit === b.order.id);
+  // (one just taken again is under the new one, until it can no longer be brought back — not a second photo)
+  const own = car.filter((m) => !isUnder(m.id) && (m.slot !== 'cover' || m.id === shown || m.visit === b.order.id));
   const media = [...b.media, ...own, ...(act ? [act] : []), ...noted.filter((m): m is Media => !!m)];
   const titles = new Map(b.notes.filter((n) => n.round).flatMap((n) => {
     const title = circleTitle(n, b.items, lang);

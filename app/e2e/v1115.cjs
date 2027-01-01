@@ -164,7 +164,7 @@ async function seed(page) {
         await page.waitForTimeout(500);
         const v = await page.evaluate(() => {
           const img = document.querySelector('.viewer .viewer-img');
-          return { src: img?.getAttribute('src'), w: img?.getBoundingClientRect().width, share: document.querySelectorAll('.viewer .viewer-side')[1]?.querySelectorAll('button').length, text: document.querySelector('.viewer .viewer-bottom')?.textContent };
+          return { src: img?.getAttribute('src'), w: img?.getBoundingClientRect().width, share: document.querySelectorAll('.viewer :is([aria-label="Поделиться"], [aria-label="Share"], [aria-label="Сохранить"], [aria-label="Save"])').length, text: document.querySelector('.viewer .viewer-bottom')?.textContent };
         });
         check(/cars\/toyota-camry\.jpg/.test(v.src || '') && v.w > (phone ? W * 0.9 : 500), `${name} №129: the model's photo across the screen`, v);
         check(v.share === 0 && /Пример фото модели|Example photo/.test(v.text || ''), `${name} №129: said to be an example, not shared`, v);

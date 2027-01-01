@@ -100,6 +100,8 @@ export interface AddMediaInput {
   card?: Blob;
   /** The car's main photo: the job it was taken at (v1.107). */
   visit?: string;
+  /** Never added «before» this moment (v1.155): a photo that takes another's place is the newer of the two, whatever that device's clock said. */
+  after?: string;
 }
 
 /** A photo's own moment (its Exif) — none when it does not say or cannot be read. */
@@ -171,6 +173,7 @@ export async function addMedia(input: AddMediaInput): Promise<Media> {
       // keep the original if the browser cannot decode it
     }
   }
+  const now = nowIso();
   const media: Media = {
     id: uid(),
     ownerType: input.ownerType,
@@ -182,7 +185,7 @@ export async function addMedia(input: AddMediaInput): Promise<Media> {
     sha256: await sha256Hex(blob),
     name: input.name,
     locked: input.locked ?? false,
-    createdAt: nowIso(),
+    createdAt: input.after && input.after >= now ? new Date(Date.parse(input.after) + 1).toISOString() : now,
     ...(takenAt ? { takenAt } : {}),
     ...(kind === 'video' && thumb ? { poster: true as const } : {}),
     ...(input.scan ? { scan: input.scan } : {}),

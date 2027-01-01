@@ -1,7 +1,7 @@
 import { db, whereAnyOf } from '../db/db';
 import type { Media, Order } from '../domain/types';
 import { nowIso } from '../domain/dates';
-import { photoAt, photoOf, photosByVisit, visitAt, type CarPhoto } from '../domain/visitPhotos';
+import { photoAt, photoOf, photosByVisit, photoWhose, visitAt, type CarPhoto, type PhotoWhose } from '../domain/visitPhotos';
 import { AppError } from './errors';
 import { addMedia, deleteMedia, mediaBlob, putBackMedia, takeMedia, turnPhoto, type RemovedMedia } from './media';
 
@@ -97,11 +97,11 @@ export async function coverOf(vehicleId: string, visit?: Visit): Promise<string 
 /** The places of the car's own photos: its main photo, its VIN plate, the two sides of the Mulkiya. */
 export type CarSlot = 'cover' | 'vin' | MulkiyaSide;
 
-/** One photo the car keeps (its VIN plate, a side of its Mulkiya): a new one replaces the one before. */
-async function setCarPhoto(vehicleId: string, slot: Exclude<CarSlot, 'cover'>, file: Blob, thumb?: Blob, takenAt?: string): Promise<Media> {
-  const before = (await db.media.where('ownerId').equals(vehicleId).toArray()).filter((m) => m.slot === slot);
-  const media = await addMedia({ ownerType: 'vehicle', ownerId: vehicleId, slot, file, thumb, takenAt });
-  for (const m of before) await deleteMedia(m.id);
+/** One photo the car keeps (its VIN plate, a side of its Mulkiya): a new one replaces the one before (`instead` — only these go). */
+async function setCarPhoto(vehicleId: string, slot: Exclude<CarSlot, 'cover'>, file: Blob, opts: { thumb?: Blob; takenAt?: string; instead?: string[] } = {}): Promise<Media> {
+  const before = await standing({ vehicleId, slot });
+  const media = await addMedia({ ownerType: 'vehicle', ownerId: vehicleId, slot, file, thumb: opts.thumb, takenAt: opts.takenAt, after: before.at(-1)?.made });
+  for (const id of opts.instead ?? before.map((p) => p.id)) await deleteMedia(id);
   return media;
 }
 
@@ -116,7 +116,8 @@ export async function rotateCarPhoto(vehicleId: string, slot: CarSlot, mediaId: 
   // The turned copy keeps the moment the photo was taken (v0.88): its own, or when it was added.
   const was = await db.media.get(mediaId);
   const takenAt = was?.takenAt ?? was?.createdAt;
-  if (slot !== 'cover') return setCarPhoto(vehicleId, slot, turned.blob, turned.thumb, takenAt);
+  // (Only the one turned goes: the one under it may still be brought back — `swapCarPhoto`. A check-in act's stays.)
+  if (slot !== 'cover') return setCarPhoto(vehicleId, slot, turned.blob, { thumb: turned.thumb, takenAt, instead: was?.ownerType === 'vehicle' ? [mediaId] : [] });
   // The same photo of the same visit (v1.107) — whichever job it was turned on; an act's — a photo of this job.
   const own = was?.ownerType === 'vehicle' ? (await photosNow(vehicleId)).find((p) => p.id === mediaId) : undefined;
   return setCover(vehicleId, turned.blob, own ? own.visit : visit, { thumb: turned.thumb, takenAt, instead: own ? [mediaId] : undefined });
@@ -128,10 +129,13 @@ export async function carOwned(ids: (string | undefined)[]): Promise<Set<string>
   return new Set(list.filter((m) => m.ownerType === 'vehicle').map((m) => m.id));
 }
 
-/** A wrong photo of the car taken off (its own only) — kept to put back ("Undo"). */
-export async function removeCarPhoto(mediaId: string): Promise<RemovedMedia> {
+/**
+ * A wrong photo of the car taken off (its own only) — kept to put back ("Undo"). On a job (`visit`, v1.155) — not another visit's: that one
+ * was shown here for want of this visit's own, and «Удалить» took it off the old job too.
+ */
+export async function removeCarPhoto(mediaId: string, visit?: Visit): Promise<RemovedMedia> {
   const m = await db.media.get(mediaId);
-  if (!m || m.ownerType !== 'vehicle') throw new AppError('err.notFound');
+  if (!m || m.ownerType !== 'vehicle' || (visit && m.slot === 'cover' && !(await coverSeen(visit)).removable)) throw new AppError('err.notFound');
   const removed = await takeMedia(mediaId);
   if (!removed) throw new AppError('err.notFound');
   return removed;
@@ -155,9 +159,127 @@ export async function setCover(vehicleId: string, file: Blob, visit: string | un
   const of =
     visit ??
     (await db.orders.where('vehicleId').equals(vehicleId).toArray()).filter((o) => visitAt(o) <= now).sort((a, b) => visitAt(b).localeCompare(visitAt(a)) || b.createdAt.localeCompare(a.createdAt))[0]?.id;
-  const media = await addMedia({ ownerType: 'vehicle', ownerId: vehicleId, slot: 'cover', file, thumb: opts.thumb, takenAt: opts.takenAt, visit: of });
-  for (const id of opts.instead ?? had.filter((p) => p.visit === of).map((p) => p.id)) await deleteMedia(id);
+  const before = had.filter((p) => p.visit === of);
+  const media = await addMedia({ ownerType: 'vehicle', ownerId: vehicleId, slot: 'cover', file, thumb: opts.thumb, takenAt: opts.takenAt, visit: of, after: before.map((p) => p.made).sort().pop() });
+  for (const id of opts.instead ?? before.map((p) => p.id)) await deleteMedia(id);
   return media;
+}
+
+/** What a job's photo view needs (v1.155): the photo, whether it is the car's own, whose visit's it is, whether it may be taken off here. */
+export interface CoverSeen {
+  id?: string;
+  own: boolean;
+  whose?: PhotoWhose;
+  removable: boolean;
+}
+
+export async function coverSeen(order: Visit): Promise<CoverSeen> {
+  const id = await coverOf(order.vehicleId, order);
+  const m = id ? await db.media.get(id) : undefined;
+  if (!m) return { id, own: false, removable: false };
+  const visits = await db.orders.where('vehicleId').equals(order.vehicleId).toArray();
+  const own = m.ownerType === 'vehicle';
+  const visit = own ? photoOf(m, visits).visit : (await db.inspections.get(m.ownerId))?.orderId;
+  return { id, own, whose: photoWhose(visit, order, visits), removable: own && (!visit || visit === order.id) };
+}
+
+/* ---------- A photo taken again: the one before can be brought back (v1.155, the owner's choice of №29) ---------- */
+
+/** A place of a photo of the car: its main photo at a visit, its VIN, a side of its Mulkiya. */
+export interface CarPlace {
+  vehicleId: string;
+  slot: CarSlot;
+  /** The main photo: the job. */
+  visit?: string;
+}
+
+/** The car's own photos standing in a place, the oldest first — the last one is shown. */
+async function standing(at: CarPlace): Promise<{ id: string; made: string }[]> {
+  const list = at.slot === 'cover' ? (await photosNow(at.vehicleId)).filter((p) => p.visit === at.visit) : (await db.media.where('ownerId').equals(at.vehicleId).toArray()).filter((m) => m.slot === at.slot && m.kind === 'photo').map((m) => ({ id: m.id, made: m.createdAt }));
+  return list.sort((a, b) => a.made.localeCompare(b.made));
+}
+
+/** Photos under the one that took their place, until they can no longer be brought back: nobody shows them (services/jobGallery.ts). */
+const under = new Map<string, symbol>();
+export const isUnder = (id: string) => under.has(id);
+
+/** …and kept on this device, should the app be closed meanwhile: they go at the next time a photo is opened or taken. */
+const LEFT_KEY = 'mygarage.photosUnder';
+const LEFT_MS = 15 * 60_000;
+const readLeft = (): Record<string, number> => {
+  try {
+    return JSON.parse(localStorage.getItem(LEFT_KEY) ?? '{}') as Record<string, number>;
+  } catch {
+    return {};
+  }
+};
+function writeLeft(change: (left: Record<string, number>) => void) {
+  try {
+    const left = readLeft();
+    change(left);
+    if (Object.keys(left).length) localStorage.setItem(LEFT_KEY, JSON.stringify(left));
+    else localStorage.removeItem(LEFT_KEY);
+  } catch {
+    // no storage: they stay under, out of sight, until that place's next photo
+  }
+}
+
+/** Photos left under others by an app closed before they went. */
+export async function dropLeftUnder(now = Date.now()): Promise<void> {
+  const old = Object.entries(readLeft()).filter(([id, at]) => !under.has(id) && now - at > LEFT_MS);
+  if (old.length) await settleCarPhoto(old.map(([id]) => id));
+}
+
+/**
+ * A new photo in a place, the one before left under it as it was — its record, date, turn, file and all — until `settleCarPhoto`
+ * (a retake used to delete it at once). `kept` — what this view left under already; comes back with the last one added.
+ */
+export async function swapCarPhoto(at: CarPlace, file: Blob, kept: string[] = []): Promise<{ media: Media; kept: string[] }> {
+  const had = await standing(at);
+  const last = had.at(-1)?.id;
+  const stay = last ? [...kept.filter((id) => id !== last), last] : kept;
+  if (last) {
+    under.set(last, Symbol());
+    writeLeft((left) => void (left[last] = Date.now()));
+  }
+  try {
+    const media = at.slot === 'cover' ? await setCover(at.vehicleId, file, at.visit, { instead: [] }) : await setCarPhoto(at.vehicleId, at.slot, file, { instead: [] });
+    for (const p of had) if (!stay.includes(p.id)) await deleteMedia(p.id);
+    return { media, kept: stay };
+  } catch (e) {
+    // not taken: the one standing stands on
+    if (last) {
+      under.delete(last);
+      writeLeft((left) => void delete left[last]);
+    }
+    throw e;
+  }
+}
+
+/** «Вернуть»: the photo that stood there before is the one again, what was taken (and turned) since goes. Gives what is still under it. */
+export async function swapBack(at: CarPlace, kept: string[]): Promise<string[]> {
+  const had = await standing(at);
+  const back = had.find((p) => p.id === kept.at(-1));
+  if (!back) throw new AppError('err.notFound');
+  for (const p of had) if (p.made > back.made && !kept.includes(p.id)) await deleteMedia(p.id);
+  under.delete(back.id);
+  writeLeft((left) => void delete left[back.id]);
+  return kept.slice(0, -1);
+}
+
+/** The photo taken stays: those under it go for good. */
+export async function settleCarPhoto(kept: readonly string[]): Promise<void> {
+  for (const id of kept) {
+    await deleteMedia(id).catch(() => undefined);
+    under.delete(id);
+  }
+  writeLeft((left) => kept.forEach((id) => void delete left[id]));
+}
+
+/** The same once a toast's «Вернуть» is long gone (`undoToast`) — unless they were brought back, or left under once more, meanwhile. */
+export function settleCarPhotoLater(kept: readonly string[], ms = 60_000): void {
+  const was = kept.map((id) => [id, under.get(id)] as const);
+  setTimeout(() => void settleCarPhoto(was.filter(([id, mark]) => mark && under.get(id) === mark).map(([id]) => id)), ms);
 }
 
 /** The photo of the car's VIN (the plate on the body or the windscreen), kept with the car for every visit. */

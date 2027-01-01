@@ -2375,17 +2375,19 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 }
 .chip.vin-chip[data-held],
 .strip-tile[data-held],
-.add-side[data-held] {
+.add-side[data-held],
+.viewer-shot[data-held] {
   --held: 1.08;
   animation: photo-held var(--dur-3) var(--spring) forwards;
 }
 /* Held long enough on a chip (v0.21): a ring of the accent around it — seen past the thumb — "let go: the photos". */
 .chip.vin-chip[data-held],
-.add-side[data-held] {
+.add-side[data-held],
+.viewer-shot[data-held] {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--mantine-color-cobalt-6) 38%, transparent);
 }
 /* The pressed look (a little smaller) would cancel the swell out while the finger is still down. */
-:is(.chip.vin-chip, .strip-tile, .job-cover, .add-side)[data-held] {
+:is(.chip.vin-chip, .strip-tile, .job-cover, .add-side, .viewer-shot)[data-held] {
   transform: none;
 }
 .job-cover[data-held] {
@@ -5545,6 +5547,111 @@ html.kb .screen-bottom > .sticky-bar {
   align-items: center;
   gap: 12px;
   padding: 10px 16px 18px;
+}
+/* v1.155 (№29 «Одна рука», a phone): everything at the foot, under the thumb — close, turn, the big camera, share, «…»; the top only says
+   what the photo is. The home bar's room is the viewer's own (env above): with it the row stands 10 px over it, without — 24 px. */
+.viewer-top[data-hand] {
+  justify-content: center;
+  pointer-events: none;
+}
+.viewer-bottom[data-hand] {
+  position: relative;
+  padding: 12px 16px max(10px, calc(24px - env(safe-area-inset-bottom)));
+}
+.viewer-hand {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.viewer-hand > :is(.cam-icon, .viewer-hand-gap) {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+}
+.viewer-hand > .cam-icon {
+  background: rgba(255, 255, 255, 0.16);
+}
+.viewer-hand > .cam-icon:disabled {
+  opacity: 0.45;
+}
+.viewer-shot {
+  position: relative;
+  flex: 0 0 68px;
+  width: 68px;
+  height: 68px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #1c1c1e;
+  background: #fff;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.viewer-shot:active {
+  transform: scale(0.94);
+}
+.viewer-turn {
+  -webkit-touch-callout: none;
+}
+/* «Фото заменено · Вернуть», over the foot (on a PC too). Its place is kept under the photo, so nothing moves when it comes; with words
+   under the photo (VIN, Mulkiya) or on a low screen it stands over the photo's edge. */
+.viewer-bottom {
+  position: relative;
+}
+.viewer-note {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 100%;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+}
+.viewer-swapped {
+  width: 100%;
+  max-width: 440px;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px 0 18px;
+  border-radius: 26px;
+  font-size: 16px;
+  background: rgba(28, 28, 30, 0.94);
+  animation: mg-fade-in var(--dur-2) ease both;
+}
+.viewer .viewer-swapped button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 22px;
+  color: inherit;
+  font-weight: 600;
+  background: none;
+  cursor: pointer;
+}
+.viewer .viewer-swapped button:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+@media (min-height: 700px) {
+  .viewer-bottom[data-bare] {
+    margin-top: 56px;
+  }
+}
+/* «…» open: a tap on the photo closes it and does nothing else. */
+.viewer-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
 }
 .viewer-caption {
   font-size: 13px;

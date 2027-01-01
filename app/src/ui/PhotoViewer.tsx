@@ -1,12 +1,15 @@
-import { Loader } from '@mantine/core';
-import { IconChevronLeft, IconChevronRight, IconDownload, IconMinus, IconPhotoOff, IconPlus, IconRotate, IconShare2, IconX } from '@tabler/icons-react';
+import { Loader, Menu } from '@mantine/core';
+import { IconCamera, IconChevronLeft, IconChevronRight, IconDots, IconDownload, IconMinus, IconPhoto, IconPhotoOff, IconPlus, IconRotate, IconRotateClockwise, IconShare2, IconTrash, IconX } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { db } from '../db/db';
 import { formatDateTime } from '../domain/dates';
 import { cardUrl, forgetMediaUrl, mediaBlob, mediaSrc, mediaUrl } from '../services/media';
+import { usePhone } from './hooks';
 import { useHistoryLayer, useLockScroll } from './historyLayer';
+import { useLongPress } from './longPress';
+import type { usePhotoPick } from './photoPick';
 import { soundUrl } from './pictureLoad';
 import { canShareFile, shareOrDownload } from './share';
 
@@ -20,6 +23,16 @@ export interface ViewerItem {
   thumb?: string;
   /** Not a photo of the garage — the model's example (v1.115, №129): only looked at, never shared or saved from here. */
   example?: boolean;
+}
+
+/** What the phone's row at the foot can do with the photo shown (v1.155, `hand`). */
+export interface ViewerHand {
+  /** Taken again: a tap — the camera, a hold — the phone's photos (the same are a word in «…»). None — only looked at. */
+  pick?: ReturnType<typeof usePhotoPick>;
+  /** Nothing of the garage's own here yet (the model's example): «Снять», not «Переснять». */
+  first?: boolean;
+  /** «Удалить» in «…»; none — it is not taken off here. */
+  onDelete?: () => void;
 }
 
 /** The photo as a file, read ahead: sharing must start right in the tap (iOS refuses it after a wait). */
@@ -165,6 +178,9 @@ const ZOOM_STEP = 1.25;
  * zoom, drag down to close, tap to hide the bars. Back closes it too. With `onRotate` the photo can be
  * turned (a quarter to the left a tap, as in the phone's Photos): it turns at once, and its turned copy —
  * a new photo in its place — takes over when it is saved.
+ *
+ * v1.155 (the owner's choice of №29, «Одна рука»): with `hand`, on a phone all of it is at the foot, under the thumb — close, turn (a tap —
+ * left, a hold — right), the camera, share, «…» — and the top only says what the photo is. A PC keeps its bar and `actions`.
  */
 export function PhotoViewer({
   items,
@@ -172,6 +188,8 @@ export function PhotoViewer({
   onIndex,
   onClose,
   actions,
+  hand: handOf,
+  note,
   onRotate,
   paused: pausedByLayer,
   typing,
@@ -181,8 +199,12 @@ export function PhotoViewer({
   onIndex: (i: number) => void;
   onClose: () => void;
   actions?: (item: ViewerItem) => ReactNode;
-  /** Saves the photo turned a quarter to the left; the item then comes back as a new photo (a new id). */
-  onRotate?: (item: ViewerItem) => Promise<unknown>;
+  /** A phone: these at the foot in one row, in place of `actions` and the top's buttons. */
+  hand?: (item: ViewerItem) => ViewerHand;
+  /** What was just done to the photo, with its way back («Фото заменено · Вернуть») — over the foot. */
+  note?: ReactNode;
+  /** Saves the photo turned a quarter (−90 — to the left); the item then comes back as a new photo (a new id). */
+  onRotate?: (item: ViewerItem, turn: 90 | -90) => Promise<unknown>;
   /** A layer over the viewer has the keys (v0.64: outlining a diagram) — Escape and the arrows are its. */
   paused?: boolean;
   /**
@@ -193,8 +215,14 @@ export function PhotoViewer({
   typing?: boolean;
 }) {
   const { t } = useTranslation();
-  const paused = pausedByLayer || typing;
+  const [menu, setMenu] = useState(false);
+  // (The Escape that closes «…» is not the view's too: it reaches the window when the menu has gone already.)
+  const menuShut = useRef(0);
+  const paused = pausedByLayer || typing || menu;
   const item = items[index];
+  const phone = usePhone();
+  // (Typing the VIN: the bar at the top as it was — its × is what closes the view over the keyboard.)
+  const hand = phone && !typing && item ? handOf?.(item) : undefined;
   const strip = items.length > 1 && items.length <= 300 && items.every((it) => !!it.thumb) && document.documentElement.classList.contains('desk');
   const { shown: stored, failed } = useFullUrl(item?.src ? undefined : item?.id);
   const moment = usePhotoMoment(item?.id, !item?.src);
@@ -269,7 +297,7 @@ export function PhotoViewer({
   useEffect(() => {
     if (paused) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
+      if (e.defaultPrevented || performance.now() - menuShut.current < 100) return;
       if (e.key === 'Escape') closeRef.current();
       if (e.key === 'ArrowRight') go(1);
       if (e.key === 'ArrowLeft') go(-1);
@@ -289,11 +317,11 @@ export function PhotoViewer({
     if (turning && item?.id !== turning && stored?.id === item?.id) setTurning(null);
   }, [turning, item?.id, stored?.id]);
 
-  /** A quarter to the left at once (scaled to fit as the turned copy will be), the copy saved meanwhile. */
-  const rotate = () => {
+  /** A quarter at once — to the left, or to the right (scaled to fit as the turned copy will be), the copy saved meanwhile. */
+  const rotate = (by: 90 | -90 = -90) => {
     if (!onRotate || !item || item.src || turning) return;
     const id = item.id;
-    const deg = (turn?.id === id ? turn.deg : 0) - 90;
+    const deg = (turn?.id === id ? turn.deg : 0) + by;
     const el = img.current;
     const box = stage.current;
     const quarter = Math.abs(deg / 90) % 2 === 1;
@@ -301,7 +329,7 @@ export function PhotoViewer({
     setView({ scale: 1, x: 0, y: 0 });
     setTurn({ id, deg, fit });
     setTurning(id);
-    onRotate(item).then(
+    onRotate(item, by).then(
       // Should the photo not come back as a new one, the button is not kept waiting.
       () => window.setTimeout(() => setTurning((x) => (x === id ? null : x)), 4000),
       () => {
@@ -310,6 +338,8 @@ export function PhotoViewer({
       },
     );
   };
+
+  const turnHold = useLongPress(() => rotate(90));
 
   const clampView = (v: View): View => {
     const box = stage.current?.getBoundingClientRect();
@@ -449,14 +479,17 @@ export function PhotoViewer({
   const shrink = slide.y > 0 ? Math.max(0.82, 1 - slide.y / 1400) : 1;
   return createPortal(
     <div className="viewer" role="dialog" aria-modal="true" aria-label={item.title} style={{ background: `rgba(0, 0, 0, ${fade})` }} data-chrome={(chrome || !!typing) && slide.y === 0} data-typing={typing || undefined}>
-      <div className="viewer-top">
+      <div className="viewer-top" data-hand={!!hand || undefined}>
         {/* Both sides as wide, so the title stays in the middle. */}
-        <div className="viewer-side">
-          <button type="button" className="cam-icon" onClick={() => close()} aria-label={t('camera.close')}>
-            <IconX size={22} />
-          </button>
-          {onRotate && <span className="cam-icon-spacer" aria-hidden />}
-        </div>
+        {!hand && (
+          <div className="viewer-side">
+            <button type="button" className="cam-icon" onClick={() => close()} aria-label={t('camera.close')}>
+              <IconX size={22} />
+            </button>
+            {onRotate && <span className="cam-icon-spacer" aria-hidden />}
+            {onRotate && !phone && <span className="cam-icon-spacer" aria-hidden />}
+          </div>
+        )}
         <div className="cam-title">
           {item.title && <div className="cam-title-main">{item.title}</div>}
           {(items.length > 1 || moment) && (
@@ -465,14 +498,22 @@ export function PhotoViewer({
             </div>
           )}
         </div>
-        <div className="viewer-side">
-          {onRotate && (
-            <button type="button" className="cam-icon viewer-turn" onClick={rotate} disabled={!!turning || !!item.src} aria-label={t('photos.rotate')}>
-              <IconRotate size={21} />
-            </button>
-          )}
-          {item.example ? <span className="cam-icon-spacer" aria-hidden /> : <ShareButton item={item} />}
-        </div>
+        {!hand && (
+          <div className="viewer-side">
+            {onRotate && (
+              <button type="button" className="cam-icon viewer-turn" onClick={() => rotate()} disabled={!!turning || !!item.src} aria-label={t('photos.rotate')}>
+                <IconRotate size={21} />
+              </button>
+            )}
+            {/* v1.155: to the right too — a PC has no hold to hide it under */}
+            {onRotate && !phone && (
+              <button type="button" className="cam-icon viewer-turn" onClick={() => rotate(90)} disabled={!!turning || !!item.src} aria-label={t('photos.rotateRight')} data-turn-right>
+                <IconRotateClockwise size={21} />
+              </button>
+            )}
+            {item.example ? <span className="cam-icon-spacer" aria-hidden /> : <ShareButton item={item} />}
+          </div>
+        )}
       </div>
       <div className="viewer-stage" ref={stage} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} data-zoomed={view.scale > 1 || undefined}>
         <div className="viewer-slide" data-animate={slide.animate} style={{ transform: `translate3d(${slide.x}px, ${slide.y}px, 0) scale(${shrink})` }}>
@@ -530,13 +571,67 @@ export function PhotoViewer({
           ))}
         </div>
       )}
-      {(item.caption || actions) && (
-        <div className="viewer-bottom">
+      {(item.caption || actions || hand) && (
+        <div className="viewer-bottom" data-hand={!!hand || undefined} data-bare={(!!hand && !item.caption && !acts) || undefined}>
+          {note && !typing && <div className="viewer-note">{note}</div>}
           {item.caption && <div className="viewer-caption">{item.caption}</div>}
           {/* Typing in the view's own field (v0.73): the field alone at the foot. */}
-          {actions && !typing && <div className="viewer-actions">{acts}</div>}
+          {acts && !typing && <div className="viewer-actions">{acts}</div>}
+          {hand && (
+            <div className="viewer-hand" data-viewer-hand>
+              <button type="button" className="cam-icon" onClick={() => close()} aria-label={t('camera.close')}>
+                <IconX size={22} />
+              </button>
+              {onRotate ? (
+                <button type="button" className="cam-icon viewer-turn" {...turnHold.handlers} onClick={() => !turnHold.consumeClick() && rotate()} disabled={!!turning || !!item.src} aria-label={t('photos.rotate')}>
+                  <IconRotate size={22} />
+                </button>
+              ) : (
+                <span className="viewer-hand-gap" aria-hidden />
+              )}
+              {hand.pick ? (
+                <button type="button" className="viewer-shot" {...hand.pick.handlers} onClick={() => !hand.pick!.consumeClick() && hand.pick!.camera()} aria-label={t(hand.first ? 'job.takePhoto' : 'job.retakePhoto')} data-viewer-shot>
+                  <IconCamera size={30} stroke={1.9} />
+                </button>
+              ) : (
+                <span className="viewer-hand-gap" aria-hidden />
+              )}
+              {item.example ? <span className="viewer-hand-gap" aria-hidden /> : <ShareButton item={item} />}
+              {hand.pick || hand.onDelete ? (
+                // What a hold hides is a word here: nothing is found only by holding.
+                <Menu opened={menu} onChange={(on) => { if (!on) menuShut.current = performance.now(); setMenu(on); }} position="top-end" offset={20} width={236} shadow="md" radius="lg" zIndex={420}>
+                  <Menu.Target>
+                    <button type="button" className="cam-icon" aria-label={t('nav.more')} data-viewer-more>
+                      <IconDots size={22} />
+                    </button>
+                  </Menu.Target>
+                  <Menu.Dropdown>
+                    {hand.pick && (
+                      <Menu.Item leftSection={<IconPhoto size={20} stroke={1.9} />} onClick={hand.pick.gallery} data-viewer-gallery>
+                        {t('job.fromPhotos')}
+                      </Menu.Item>
+                    )}
+                    {onRotate && (
+                      <Menu.Item leftSection={<IconRotateClockwise size={20} stroke={1.9} />} onClick={() => rotate(90)} disabled={!!turning} data-viewer-right>
+                        {t('photos.rotateRight')}
+                      </Menu.Item>
+                    )}
+                    {hand.onDelete && (
+                      <Menu.Item color="red" leftSection={<IconTrash size={20} stroke={1.9} />} onClick={hand.onDelete} data-viewer-delete>
+                        {t('common.delete')}
+                      </Menu.Item>
+                    )}
+                  </Menu.Dropdown>
+                </Menu>
+              ) : (
+                <span className="viewer-hand-gap" aria-hidden />
+              )}
+            </div>
+          )}
         </div>
       )}
+      {/* «…» is open: a tap anywhere on the view only closes it. */}
+      {menu && <div className="viewer-veil" aria-hidden />}
     </div>,
     document.body,
   );

@@ -705,7 +705,13 @@ async function launchBrowser() {
     await held.setFiles([]);
     await page.getByRole('button', { name: 'Фото VIN' }).click();
     await page.locator('.viewer').getByText('VIN', { exact: true }).waitFor();
-    await page.locator('.viewer').getByRole('button', { name: 'Из фото' }).waitFor();
+    await page.locator('.viewer').getByRole('button', { name: 'Переснять' }).waitFor();
+    // v1.155: «Из фото» and «Удалить» — in «…» at the foot.
+    await page.locator('[data-viewer-more]').click();
+    await page.locator('[data-viewer-gallery]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-viewer-gallery]').waitFor({ state: 'detached' });
+    await page.locator('.viewer').waitFor();
     // Turned a quarter: the turned copy takes the photo's place (a new photo of the car's VIN).
     const vinId = () =>
       page.evaluate(async () => {
@@ -719,7 +725,8 @@ async function launchBrowser() {
     if ((await vinId()) === unturned) throw new Error('the VIN photo was not turned');
     await page.locator('.viewer').getByRole('button', { name: 'Повернуть' }).and(page.locator(':not([disabled])')).waitFor();
     // Taken off: the view closes, the chip asks for a photo again; "Undo" puts it back.
-    await page.locator('.viewer').getByRole('button', { name: 'Удалить' }).click();
+    await page.locator('[data-viewer-more]').click();
+    await page.locator('[data-viewer-delete]').click();
     await page.locator('.viewer').waitFor({ state: 'detached' });
     await page.getByRole('button', { name: 'Снять VIN' }).waitFor();
     await page.getByRole('button', { name: 'Отменить' }).last().click();

@@ -3125,6 +3125,13 @@ html.desk .wa-side-body {
   }
 }
 /* М4: the photos in a strip under the view — a row of the viewer's own. */
+/* v1.155: «Фото заменено · Вернуть» over the photo — above «− 100 % +», not on it. */
+html.desk .viewer-note {
+  bottom: calc(100% + 72px);
+}
+html.desk .viewer-swapped {
+  max-width: 340px;
+}
 html.desk .viewer:has(.viewer-strip) {
   grid-template-rows: auto minmax(0, 1fr) auto;
 }

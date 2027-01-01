@@ -1,12 +1,12 @@
 import { ActionIcon, Button, Group, Modal, Stack } from '@mantine/core';
 import { useAiWorking } from '../ai/Ai';
-import { IconCamera, IconCameraPlus, IconCar, IconChevronRight, IconId, IconPhoto, IconScan, IconTrash } from '@tabler/icons-react';
-import { useRef, useState, type ReactNode } from 'react';
+import { IconArrowBackUp, IconCamera, IconCameraPlus, IconCar, IconChevronRight, IconId, IconPhoto, IconScan, IconTrash } from '@tabler/icons-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { db } from '../../db/db';
 import { useTranslation } from 'react-i18next';
-import { carOwned, coverIndex, coverOf, visitCovers, MULKIYA_SIDES, mulkiyaOf, removeCarPhoto, restoreCarPhoto, rotateCarPhoto, setCover, setMulkiya, setVinPhoto, vinPhotoOf, type CarSlot, type MulkiyaSide, type Visit } from '../../services/cover';
+import { carOwned, coverIndex, coverSeen, dropLeftUnder, visitCovers, MULKIYA_SIDES, mulkiyaOf, removeCarPhoto, restoreCarPhoto, rotateCarPhoto, settleCarPhoto, settleCarPhotoLater, swapBack, swapCarPhoto, vinPhotoOf, type CarSlot, type MulkiyaSide, type Visit } from '../../services/cover';
 import { carPhotoLater } from '../../services/carPhoto';
-import { MediaImage, undoToast } from '../../ui/components';
+import { MediaImage, undoHere, undoToast } from '../../ui/components';
 import { StockCar, stockCarSrc } from '../../ui/StockCar';
 import { LazySheet } from '../../ui/lazy';
 import { AheadPill } from '../../ui/DateFields';
@@ -74,19 +74,84 @@ function ReplaceButtons({ camera, gallery, onDelete, first }: { camera: () => vo
 }
 
 /**
- * The full-screen view's two edits of a car's photo: turn it (a quarter to the left — the turned copy takes its
- * place) and take it off (with Undo).
+ * The edits of a car's photo: a new one in its place — the one before can be brought back (v1.155, the owner's choice of №29: «переснял
+ * неудачно — прежнее фото возвращается одним касанием»; a retake used to delete it at once) —, turn it (a quarter; the turned copy takes its
+ * place) and take it off (with Undo). In the photo's full view («seen») «Фото заменено · Вернуть» stands over its buttons for as long as it is
+ * open — closed, the new photo is the one; taken from outside the view — a toast.
  */
-function useCarPhotoEdits(vehicleId: string, visit?: string) {
+function useCarPhotoEdits(vehicleId: string, visit: Visit | undefined, seen: boolean) {
   const { t } = useTranslation();
   const { run } = useAction();
+  const [kept, setKept] = useState<Partial<Record<CarSlot, string[]>>>({});
+  const now = useRef(kept);
+  const set = (slot: CarSlot, ids: string[]) => {
+    now.current = { ...now.current, [slot]: ids };
+    setKept(now.current);
+  };
+  const at = (slot: CarSlot) => ({ vehicleId, slot, visit: visit?.id });
+  const open = useRef(seen);
+  open.current = seen;
+  /** The photos under the ones shown go: what was taken stays. */
+  const settle = (slot?: CarSlot) => {
+    const slots = slot ? [slot] : (Object.keys(now.current) as CarSlot[]);
+    const ids = slots.flatMap((s) => now.current[s] ?? []);
+    if (!ids.length) return;
+    now.current = { ...now.current, ...Object.fromEntries(slots.map((s) => [s, []])) };
+    setKept(now.current);
+    void settleCarPhoto(ids);
+  };
+  const last = useRef(settle);
+  last.current = settle;
+  // The view closed, or its screen gone with it.
+  useEffect(() => {
+    if (seen) return () => last.current();
+    void dropLeftUnder();
+    return undefined;
+  }, [seen]);
+  const back = (slot: CarSlot) =>
+    run(async () => {
+      const ids = now.current[slot] ?? [];
+      if (!ids.length) return;
+      // (Gone meanwhile — another device took it off: nothing to bring back any more.)
+      set(slot, []);
+      set(slot, await swapBack(at(slot), ids));
+    });
   return {
-    rotate: async (slot: CarSlot, mediaId: string) => {
-      if (!(await run(() => rotateCarPhoto(vehicleId, slot, mediaId, -90, visit)))) throw new Error('not turned');
+    /** New photos into these places. `outside` — the view closes by itself after it (a toast, not the view's own line). */
+    put: async (list: { slot: CarSlot; file: File }[], outside = false) => {
+      const done = [];
+      for (const { slot, file } of list) done.push({ slot, ...(await swapCarPhoto(at(slot), file, now.current[slot] ?? [])) });
+      const again = done.filter((d) => d.kept.length);
+      if (open.current && !outside) {
+        for (const d of done) set(d.slot, d.kept);
+        if (again.length) undoHere(() => void back(again[0].slot));
+      } else if (again.length) {
+        now.current = {};
+        setKept(now.current);
+        undoToast(t('photos.replaced'), t('photos.putBack'), () => void run(async () => { for (const d of again) await swapBack(at(d.slot), d.kept); }));
+        settleCarPhotoLater(again.flatMap((d) => d.kept));
+      }
+      return done[0].media;
     },
-    remove: (mediaId: string) =>
+    /** «Фото заменено · Вернуть» — while the one before can be brought back. */
+    note: (slot: CarSlot) =>
+      kept[slot]?.length ? (
+        <div className="viewer-swapped" role="status" data-photo-swapped>
+          <span>{t('photos.replaced')}</span>
+          <button type="button" onClick={() => void back(slot)} data-photo-back>
+            <IconArrowBackUp size={20} stroke={2.1} aria-hidden />
+            {t('photos.putBack')}
+          </button>
+        </div>
+      ) : undefined,
+    rotate: async (slot: CarSlot, mediaId: string, turn: 90 | -90) => {
+      if (!(await run(() => rotateCarPhoto(vehicleId, slot, mediaId, turn, visit?.id)))) throw new Error('not turned');
+    },
+    remove: (slot: CarSlot, mediaId: string) =>
       run(async () => {
-        const removed = await removeCarPhoto(mediaId);
+        const removed = await removeCarPhoto(mediaId, visit);
+        // (The one under it does not come up in its place: the photo is taken off.)
+        settle(slot);
         undoToast(t('photos.removed'), t('common.undo'), () => void restoreCarPhoto(removed));
       }),
   };
@@ -98,36 +163,44 @@ function useCarPhotoEdits(vehicleId: string, visit?: string) {
  * screen (retake it or choose another), a long press chooses another from the photos. Without one, its model's
  * reference photo (v1.23, domain/stockCars.ts) in the photo's place: a tap shows it full screen too (v1.115, the owner's note №129:
  * «не могу открыть на полный экран пример фото авто, нажимаю — открывается камера»), the camera is the button in its corner.
- * v1.107: the photo is this visit's — taken here, the car's other jobs keep theirs.
+ * v1.107: the photo is this visit's — taken here, the car's other jobs keep theirs. v1.155: another visit's, shown for want of its own, says
+ * which visit it is of, and is not taken off from here.
  */
 export function CarCover({ order, make, model, hideEmpty, thumb }: { order: Visit; make: string; model: string; hideEmpty?: boolean; /** design/calm (the owner's calibration): an 88×60 photo at the start of the car's row, not a band across the card. */ thumb?: boolean }) {
   const { t } = useTranslation();
+  const phone = usePhone();
   const { run } = useAction();
   const vehicleId = order.vehicleId;
-  // The photo, and whether it is the car's own (one taken from a check-in act is not taken off here).
-  const cover = useScreenLiveQuery(async () => {
-    const id = await coverOf(vehicleId, order);
-    return { id, own: !!id && (await carOwned([id])).has(id) };
-  }, [vehicleId, order.id, order.arrivedAt]);
+  // The photo, whose visit's it is, and whether it is taken off here (not one of a check-in act, nor another visit's).
+  const cover = useScreenLiveQuery(() => coverSeen(order), [vehicleId, order.id, order.arrivedAt]);
   const [viewing, setViewing] = useState(false);
+  const edits = useCarPhotoEdits(vehicleId, order, viewing);
   // A car with no make or model yet: the AI looks at the photo (v0.89, services/carPhoto.ts — once, a small picture).
   const pick = usePhotoPick(([file]) =>
     void run(async () => {
-      const cover = await setCover(vehicleId, file, order.id);
+      // v1.115 (№130): a car taken in without a plate — its plate off this photo, as «Новый заказ» reads it.
+      const car = await db.vehicles.get(vehicleId);
+      const plateless = !!car && !hasPlate(car.plate);
+      const cover = await edits.put([{ slot: 'cover', file }], plateless);
       // (v1.38: its colour too, for the job card's 3D car.)
       carPhotoLater(vehicleId, file, cover.id);
-      // v1.115 (№130): a car taken in without a plate — its plate off this photo, as «Новый заказ» reads it.
       // (Taken from the photo's full screen: that closes — the plate opens on the job, not behind the photo.)
-      const car = await db.vehicles.get(vehicleId);
-      if (!car || hasPlate(car.plate)) return;
+      if (!plateless) return;
       setViewing(false);
       readPlateOff(order, { id: cover.id, file });
     }),
   );
-  const edits = useCarPhotoEdits(vehicleId, order.id);
   if (!cover) return <div className="action-tile job-cover" data-empty="true" data-thumb={thumb || undefined} aria-hidden="true" />;
   const stockSrc = cover.id ? undefined : stockCarSrc(make, model);
   const stock = !!stockSrc;
+  const title = cover.whose && (cover.whose.of === 'visit' ? t('photos.visitOf', { date: formatDate(cover.whose.at) }) : t(cover.whose.of === 'this' ? 'photos.visitThis' : 'photos.visitLast'));
+  const remove =
+    cover.id && cover.removable
+      ? () => {
+          void edits.remove('cover', cover.id!);
+          setViewing(false);
+        }
+      : undefined;
   // A closed job shows the photo if the car has one (or its model's) — not a tile asking for it.
   if (hideEmpty && !cover.id && !stock) return thumb ? <span className="action-tile job-cover" data-empty="true" data-thumb aria-hidden="true"><IconCar size={26} stroke={1.6} /></span> : null;
   return (
@@ -159,26 +232,14 @@ export function CarCover({ order, make, model, hideEmpty, thumb }: { order: Visi
       {pick.inputs}
       {viewing && (cover.id || stockSrc) && (
         <PhotoViewer
-          items={[cover.id ? { id: cover.id } : { id: `stock:${stockSrc}`, src: stockSrc, example: true, title: [make, model].filter(Boolean).join(' '), caption: t('job.stockPhoto') }]}
+          items={[cover.id ? { id: cover.id, title } : { id: `stock:${stockSrc}`, src: stockSrc, example: true, title: [make, model].filter(Boolean).join(' '), caption: t('job.stockPhoto') }]}
           index={0}
           onIndex={() => undefined}
           onClose={() => setViewing(false)}
-          onRotate={cover.id ? (it) => edits.rotate('cover', it.id) : undefined}
-          actions={!cover.id && hideEmpty ? undefined : (it) => (
-            <ReplaceButtons
-              first={!cover.id}
-              camera={pick.camera}
-              gallery={pick.gallery}
-              onDelete={
-                cover.id && cover.own
-                  ? () => {
-                      setViewing(false);
-                      void edits.remove(it.id);
-                    }
-                  : undefined
-              }
-            />
-          )}
+          onRotate={cover.id ? (it, turn) => edits.rotate('cover', it.id, turn) : undefined}
+          note={edits.note('cover')}
+          hand={() => ({ pick: !cover.id && hideEmpty ? undefined : pick, first: !cover.id, onDelete: remove })}
+          actions={phone || (!cover.id && hideEmpty) ? undefined : () => <ReplaceButtons first={!cover.id} camera={pick.camera} gallery={pick.gallery} onDelete={remove} />}
         />
       )}
     </>
@@ -277,12 +338,12 @@ export function VinTile({ vehicleId, vin, year, hideEmpty, full, spot }: { vehic
   const pick = usePhotoPick(
     ([file]) =>
       void run(async () => {
-        await setVinPhoto(vehicleId, file);
+        await edits.put([{ slot: 'vin', file }]);
         return true;
       }).then((ok) => ok && readVin(vehicleId, t)),
     { onClosed: () => spot && !photo?.id && setStart(true) },
   );
-  const edits = useCarPhotoEdits(vehicleId);
+  const edits = useCarPhotoEdits(vehicleId, undefined, viewing);
   const vinState = useVinState(vehicleId);
   // The garage's AI reading the VIN (v0.48.1): a ring of its colours breathes round the chip.
   const aiReading = useAiWorking(`car:${vehicleId}`);
@@ -307,6 +368,10 @@ export function VinTile({ vehicleId, vin, year, hideEmpty, full, spot }: { vehic
       else if (spot && !vin) pick.camera();
       else setStart(true);
     },
+  };
+  const remove = () => {
+    if (photo?.id) void edits.remove('vin', photo.id);
+    setViewing(false);
   };
   return (
     <>
@@ -396,17 +461,10 @@ export function VinTile({ vehicleId, vin, year, hideEmpty, full, spot }: { vehic
             setViewing(false);
           }}
           typing={typing}
-          onRotate={(it) => edits.rotate('vin', it.id)}
-          actions={(it) => typing ? null : (
-            <ReplaceButtons
-              camera={pick.camera}
-              gallery={pick.gallery}
-              onDelete={() => {
-                setViewing(false);
-                void edits.remove(it.id);
-              }}
-            />
-          )}
+          onRotate={(it, turn) => edits.rotate('vin', it.id, turn)}
+          note={edits.note('vin')}
+          hand={() => ({ pick, onDelete: remove })}
+          actions={phone ? undefined : () => <ReplaceButtons camera={pick.camera} gallery={pick.gallery} onDelete={remove} />}
         />
       )}
     </>
@@ -447,8 +505,8 @@ export function MulkiyaTile({ vehicleId, hideEmpty, spot }: { vehicleId: string;
     return { sides, own: await carOwned(Object.values(sides)), vin: !!(await vinPhotoOf(vehicleId)), expires: (await db.vehicles.get(vehicleId))?.regExpires };
   }, [vehicleId]);
   const photos = found?.sides;
-  const edits = useCarPhotoEdits(vehicleId);
   const [viewing, setViewing] = useState<number | null>(null);
+  const edits = useCarPhotoEdits(vehicleId, undefined, viewing !== null);
   // The VIN typed by hand right in the Mulkiya's view (v0.73): the card's VIN and year to start from — read as the view
   // opens, so the field comes in the tap itself (an iPhone gives the keyboard only to a field focused in the tap).
   const [typing, setTyping] = useState(false);
@@ -458,7 +516,7 @@ export function MulkiyaTile({ vehicleId, hideEmpty, spot }: { vehicleId: string;
   /** Photos into the sides in this order (several picked at once: one side each). */
   const store = (order: MulkiyaSide[]) => (files: File[]) =>
     void run(async () => {
-      for (let i = 0; i < files.length && i < order.length; i++) await setMulkiya(vehicleId, order[i], files[i]);
+      await edits.put(files.slice(0, order.length).map((file, i) => ({ slot: order[i], file })));
       return true;
     }).then((ok) => {
       if (!ok) return;
@@ -474,8 +532,12 @@ export function MulkiyaTile({ vehicleId, hideEmpty, spot }: { vehicleId: string;
     });
   // The chip: one photo goes to the side still missing (the front first); several are front and back, in that order.
   const pick = usePhotoPick((files) => store(files.length > 1 ? MULKIYA_SIDES : [...missing, ...present])(files), { multiple: true });
-  // The full view's "retake" / "from photos": the side shown — set right as either is opened.
+  // The full view's "retake" / "from photos": the side shown.
   const shown = useRef<MulkiyaSide>('mulkiya');
+  const facing = viewing !== null ? present[Math.min(viewing, present.length - 1)] : undefined;
+  useEffect(() => {
+    if (facing) shown.current = facing;
+  }, [facing]);
   const sidePick = usePhotoPick((files) => store([shown.current])(files));
   const vinState = useVinState(vehicleId);
   if (hideEmpty && !present.length) return null;
@@ -494,6 +556,14 @@ export function MulkiyaTile({ vehicleId, hideEmpty, spot }: { vehicleId: string;
     </Stack>
   );
   const items = present.map((s) => ({ id: photos![s]!, title: t(`slot.${s}`), side: s, caption: withExpiry }));
+  // The other side stays on screen; with the last one the view closes (and does not open by itself when a new one is taken).
+  const remove = (id: string) =>
+    facing && found?.own.has(id)
+      ? () => {
+          void edits.remove(facing, id);
+          if (items.length === 1) setViewing(null);
+        }
+      : undefined;
   const due = expiryState(found?.expires, dubaiDate());
   const button = {
     'data-empty': !present.length || undefined,
@@ -563,33 +633,13 @@ export function MulkiyaTile({ vehicleId, hideEmpty, spot }: { vehicleId: string;
             setViewing(null);
           }}
           typing={typing}
-          onRotate={(item) => edits.rotate(items.find((x) => x.id === item.id)?.side ?? 'mulkiya', item.id)}
+          onRotate={(item, turn) => edits.rotate(facing ?? 'mulkiya', item.id, turn)}
+          note={facing && edits.note(facing)}
+          hand={(item) => ({ pick: sidePick, onDelete: remove(item.id) })}
           actions={(item) => {
             // Typing the VIN: the field alone at the foot, the photo above it.
             if (typing) return null;
-            const side = items.find((x) => x.id === item.id)?.side ?? 'mulkiya';
-            const replace = (
-              <ReplaceButtons
-                camera={() => {
-                  shown.current = side;
-                  sidePick.camera();
-                }}
-                gallery={() => {
-                  shown.current = side;
-                  sidePick.gallery();
-                }}
-                // The other side stays on screen; with the last one the view closes (and does not open by itself
-                // when a new one is taken).
-                onDelete={
-                  found?.own.has(item.id)
-                    ? () => {
-                        if (items.length === 1) setViewing(null);
-                        void edits.remove(item.id);
-                      }
-                    : undefined
-                }
-              />
-            );
+            const replace = phone ? null : <ReplaceButtons camera={sidePick.camera} gallery={sidePick.gallery} onDelete={remove(item.id)} />;
             // A side still missing: taken or picked from here, as on the chip.
             return missing.length ? (
               <Stack gap="sm" align="center">
