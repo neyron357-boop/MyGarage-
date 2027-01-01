@@ -14063,3 +14063,85 @@ html:not(.desk) .job-lines .price-add {
     display: none;
   }
 }
+/* A return paid in money has two answers («Возврат получен», «Получен не наличными»): side by side on a phone they left its words a
+   column one letter wide (v1.165) — there they stand one under the other. */
+html:not(.desk) .return-acts {
+  flex-direction: column;
+  align-items: flex-end;
+}
+/* The looks of the whole app («Оформление» → «Тема», v1.165): the board in each, four in a row. */
+.skin-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 10px;
+  padding: 14px 16px 16px;
+}
+.skin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.skin-pic {
+  position: relative;
+  display: block;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--app-hairline);
+  transition: transform var(--dur-2) ease;
+}
+.skin-pic img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.skin-card:active .skin-pic {
+  transform: scale(0.96);
+}
+.skin-card[data-active] .skin-pic {
+  box-shadow: 0 0 0 2px var(--app-card), 0 0 0 4px var(--mantine-color-text);
+}
+.skin-card:focus-visible {
+  outline: none;
+}
+.skin-card:focus-visible .skin-pic {
+  outline: 2px solid var(--mantine-color-text);
+  outline-offset: 6px;
+}
+.skin-on {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--mantine-color-text);
+  color: var(--app-card);
+}
+/* its files are on their way: shown when they take long, not as a blink */
+.skin-on[data-coming] {
+  animation: skin-coming 0.2s ease-out 0.35s both;
+}
+@keyframes skin-coming {
+  from {
+    opacity: 0;
+  }
+}
+.skin-name {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

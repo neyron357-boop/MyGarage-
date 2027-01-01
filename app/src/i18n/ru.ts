@@ -2,6 +2,10 @@ export const ru = {
   app: {
     language: 'Язык',
     theme: 'Тема',
+    // v1.165: the app's own look by day or by night; the skins have a ground of their own.
+    scheme: 'Фон',
+    skins: { base: 'Основная', swiss: 'Швейцария', glass: 'Стекло', clay: 'Пластилин', hazard: 'Цех', rally: 'Ралли', arabesque: 'Арабеска', pixel: 'Пиксель', dash: 'Приборка', comic: 'Комикс', order: 'Наряд' },
+    skinFailed: 'Тема не загрузилась. Нужен интернет',
     themeLight: 'Светлая',
     themeDark: 'Тёмная',
     themeAuto: 'Авто',

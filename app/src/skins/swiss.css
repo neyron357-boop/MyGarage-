@@ -1,0 +1,280 @@
+/* @scheme light — «Швейцария» */
+@font-face { font-family: 'Inter Tight Variable'; font-display: swap; font-weight: 100 900; src: url('@fontsource-variable/inter-tight/files/inter-tight-cyrillic-wght-normal.woff2') format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Inter Tight Variable'; font-display: swap; font-weight: 100 900; src: url('@fontsource-variable/inter-tight/files/inter-tight-latin-wght-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+/* A poster of the International Style: one hard left axis, black rules, one red, figures as the ornament. */
+html[data-skin='swiss']:root:root:root {
+  --s-canvas: #fff; --s-card: #fff; --s-soft: #f1f1f1; --s-fill: #f1f1f1; --s-press: #e2e2e2;
+  --s-ink: #0a0a0a; --s-ink-2: #4a4a4a; --s-ink-3: #6b6b6b; --s-line: #0a0a0a;
+  --s-accent: #d60018; --s-accent-ink: #fff; --s-go: #0a0a0a; --s-go-ink: #fff; --s-in: #0a7a35; --s-out: #d60018;
+  --s-r-card: 0px; --s-r-ctl: 0px; --s-r-pic: 0px; --s-r-tag: 0px;
+  --s-font: 'Inter Tight Variable', sans-serif; --s-head-weight: 800; --s-name-weight: 800;
+  --s-bar: #0a0a0a; --s-bar-ink: #fff; --s-bar-on: #fff; --s-bar-lens: #d60018;
+  --mantine-color-grape-6: #d60018; --mantine-color-orange-6: #f59b00; --mantine-color-blue-6: #0a4dff; --mantine-color-gray-6: #8c8c8c; --mantine-color-gray-filled: #4a4a4a;
+  --rule: 3px solid #0a0a0a;
+  /* words in a colour read on white, on the grey of a field and on the tint of a hint */
+  --mantine-color-orange-text: #8f4700; --mantine-color-orange-light-color: #8f4700; --mantine-color-orange-7: #8f4700; --mantine-color-orange-8: #8f4700; --mantine-color-yellow-7: #9a6b00; --mantine-color-teal-text: #00665c; --mantine-color-teal-7: #00665c; --mantine-color-teal-light-color: #00665c;
+  --mantine-color-green-text: #0a6b30; --mantine-color-green-light-color: #0a6b30; --mantine-color-green-7: #0a6b30; --mantine-color-red-text: #c00016; --mantine-color-red-7: #c00016; --mantine-color-red-light-color: #b00014;
+}
+/* no corner is round: only what is a circle by its nature (a plate's frame, the nut, a round video, a shutter, a spinner) */
+html[data-skin='swiss'][data-skin='swiss'] body :not(.plate, .plate *, .zam-corner, .zam-corner *, .mantine-Loader-root, .mantine-Loader-root *, .cam-shutter, .cam-shutter *, .note-circle-wrap, .note-circle-wrap *, .hf-round, .hf-round *, .circle, .circle *, .circle-layer, .circle-layer *, .circle-title-face, .circle-title-face *) { border-radius: 0 !important; }
+html[data-skin='swiss']:root:root:root:not(.desk) { --app-nav-h: 68px; --bar-inset: 0px; --app-bottom-h: calc(68px + env(safe-area-inset-bottom, 0px)); }
+html[data-skin='swiss'][data-skin='swiss'] .screen { --app-canvas: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen[data-tabbar]::after { background: linear-gradient(to top, #fff calc(100% - 20px), transparent) !important; }
+
+/* head: 44 px title on the axis, the nut and the buttons to the right */
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen-nav > .nav-bar::before { background: #fff !important; border-bottom: var(--rule) !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .nav-left:has(> .zam-corner) { order: 1; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .nav-right { order: 2; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) h1.nav-title { font-size: clamp(28px, calc(20vw - 34px), 44px) !important; line-height: 1 !important; letter-spacing: -.055em !important; padding: 4px 0 8px !important; margin-left: -3px !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .nav-heading .large-title { font-size: 22px !important; line-height: 1.1 !important; letter-spacing: -.05em !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .page-eyebrow { font-size: 13px !important; font-weight: 600 !important; letter-spacing: 0 !important; line-height: 1.3 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .nav-bar :is(.mantine-ActionIcon-root, .nav-glass, .mantine-Button-root) { background: #0a0a0a !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .nav-bar .nav-right .mantine-Group-root { gap: 2px !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .board-lists { font-size: 38px; gap: 4px; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .board-lists-n { align-self: flex-start; margin-top: 3px; font-size: 20px; font-weight: 800; letter-spacing: -.03em; color: #0a0a0a; }
+
+/* search and choices: words on a rule, no boxes */
+html[data-skin='swiss'][data-skin='swiss'] .search-field { background: #fff !important; border: 0 !important; border-bottom: var(--rule) !important; padding-inline: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .search-field input { font-size: 20px !important; font-weight: 600 !important; letter-spacing: -.02em; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .search-field svg { color: #0a0a0a !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .chip-row:not(.wrap) { gap: 20px !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .chip-row:not(.wrap) > .chip { background: none !important; padding: 0 !important; font-size: 18px !important; font-weight: 700 !important; letter-spacing: -.025em; box-shadow: none !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .chip-row:not(.wrap) > .chip[data-active='true'] { color: #0a0a0a !important; box-shadow: inset 0 -6px 0 #d60018 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .chip-row:not(.wrap) > .chip .chip-count { color: #4a4a4a !important; font-size: 13px; margin-left: 3px !important; align-self: flex-start; margin-top: 6px !important; }
+
+html[data-skin='swiss'][data-skin='swiss'] .chip-row.wrap .chip { font-weight: 700 !important; }
+
+/* tabs: a black rule, the red block under the word you are in */
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .scroll-tabs[data-segmented] { background: #fff !important; padding: 0 !important; border-bottom: var(--rule) !important; overflow: visible !important; }
+html[data-skin='swiss'][data-skin='swiss'] .scroll-tabs[data-segmented] .scroll-tabs-pill { display: none !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .scroll-tabs[data-segmented] button { font-weight: 700 !important; font-size: 16px !important; letter-spacing: -.03em !important; color: #4a4a4a !important; height: 41px !important; padding-inline: 6px !important; }
+html[data-skin='swiss'][data-skin='swiss'] .scroll-tabs[data-segmented] button[data-active='true'] { background: #d60018 !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'] :is(.scroll-tabs, [role='tablist']) button[data-active='true'] .count { background: none !important; color: inherit !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .scroll-tabs[data-segmented] button .count { color: inherit !important; font-size: 13px !important; }
+html[data-skin='swiss'][data-skin='swiss'][data-skin][data-skin][data-skin] .lg-tabs .scroll-tabs .scroll-tabs-pill { background: #0a0a0a !important; border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'] .lg-tabs, html[data-skin='swiss'][data-skin='swiss'] .lg-tabs * { border-radius: 0 !important; }
+
+/* board: the number of the row is the picture */
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list { counter-reset: car; border-top: var(--rule) !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-row { counter-increment: car; border-bottom: var(--rule); background: #fff; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-card-open { display: grid !important; grid-template-columns: 53px minmax(0, 1fr) 80px; column-gap: 8px; row-gap: 0; align-items: start !important; padding: 10px 16px !important; min-height: 113px !important; grid-template-rows: auto auto auto 1fr; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-card-open::before { content: counter(car) !important; position: static !important; border: 0 !important; grid-area: 1 / 1 / span 4 / 2; font-size: 78px; font-weight: 800; line-height: .76; letter-spacing: -.08em; margin-left: -5px; font-feature-settings: 'tnum' 0; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-row:nth-child(n+10) > .job-card-open::before { font-size: 48px; line-height: 1; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-pic { grid-area: 1 / 3 / span 3 / 4; width: 80px !important; height: 80px !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-body { display: contents !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-line { grid-column: 2; margin: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-line:first-child { flex-wrap: wrap; gap: 0 6px !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-name { font-size: 19px !important; line-height: 21px !important; letter-spacing: -.035em; flex: 1 1 60%; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-amount { flex: 1 0 100%; text-align: left; font-size: 27px !important; line-height: 28px !important; letter-spacing: -.05em; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-amount .money { font-weight: 800 !important; line-height: 28px !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-amount .frac { font-size: 16px; line-height: 0; vertical-align: 9px; opacity: 1; letter-spacing: -.03em; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-amount .cur { font-size: 12px; letter-spacing: 0; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-line:nth-child(2) { margin-top: 3px !important; grid-column: 2 / 4; padding-right: 0; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-pic + .job-mini-body .job-mini-line:nth-child(2) { grid-column: 2; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-who { color: #0a0a0a !important; font-weight: 500; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mini-list .job-mini-line:last-child { grid-column: 2 / 4; align-self: end; margin-top: 3px !important; }
+html[data-skin='swiss'][data-skin='swiss'] .job-mini-step { background: none !important; color: #0a0a0a !important; padding: 0 !important; font-size: 14px !important; font-weight: 700 !important; letter-spacing: -.02em !important; }
+html[data-skin='swiss'][data-skin='swiss'] :is(.row-phase, .dstep) { padding: 0 !important; background: none !important; color: #0a0a0a !important; font-weight: 700; letter-spacing: -.02em; }
+html[data-skin='swiss'][data-skin='swiss'] :is(.job-mini-step, .row-phase, .dstep) > svg { display: none; }
+html[data-skin='swiss'][data-skin='swiss'] :is(.job-mini-step, .row-phase, .dstep)::before { content: ''; width: 12px; height: 12px; background: var(--c); margin-right: 4px; }
+html[data-skin='swiss'][data-skin='swiss'] .job-mini-queue { top: 0 !important; left: 0 !important; background: #0a0a0a !important; color: #fff !important; box-shadow: none !important; font-weight: 800; }
+
+/* cards: a thick rule above, nothing around */
+html[data-skin='swiss'][data-skin='swiss'] .screen :is(.list:not(.mini-list):not(.wa-chats), .ios-group) { border-top: var(--rule) !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen .list:not(.mini-list):not(.wa-chats) .list-row { padding-inline: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen[data-path] .screen-body .list:not(.wa-chats, .mini-list) { margin-inline: 0; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .list-row .title { letter-spacing: -.02em; font-weight: 700 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .list-row > .money { font-size: 19px !important; font-weight: 800 !important; letter-spacing: -.04em; }
+html[data-skin='swiss'][data-skin='swiss'] .job-lines :is(.kind-thumb, .kind-thumb ~ *, .line-photo) { border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'] .job-lines .kind-thumb { background: #0a0a0a !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'] .chip.paper-row { background: none !important; }
+/* returns: two answers stand one under the other, or the part's name has no room */
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen[data-path='/parts'] .list-row .mantine-Stack-root > .mantine-Group-root { flex-direction: column; align-items: flex-end; }
+/* what removes, in a menu and on the black bar of a chat */
+html[data-skin='swiss'][data-skin='swiss'] :is(.mantine-Menu-dropdown, .wa-focus) { --mantine-color-red-6: #b00014; }
+html[data-skin='swiss'][data-skin='swiss'] .wa-select-act { color: #fff; } html[data-skin='swiss'][data-skin='swiss'] .wa-select-act[data-red] { color: #ff8a8a; }
+html[data-skin='swiss'][data-skin='swiss'] .wa-who { background: #ededed !important; color: #0a0a0a !important; }
+html[data-skin='swiss'][data-skin='swiss'] .part-head { padding-left: 0; }
+html[data-skin='swiss'][data-skin='swiss'] .search-clear { background: #0a0a0a !important; }
+html[data-skin='swiss'][data-skin='swiss'][data-skin] .search-field .search-clear svg { color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'] .day-pill button.day-pill-input[data-due='soon'] { color: #8f4300 !important; }
+html[data-skin='swiss'][data-skin='swiss'] .day-pill button.day-pill-input[data-due='past'] { color: #b00014 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .wa-head-tools .wa-icon-btn[data-active] { background: #d60018 !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'] .debt-pick .choice-card[data-active='true'] :is(.mantine-Text-root, .money, .frac, .cur, svg) { color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'] .price-hint-row[data-active] :is(.price-hint-top, .money) { color: #00554e !important; }
+html[data-skin='swiss'][data-skin='swiss'] .wa-badge:not(.wa-badge-dot) { background: #d60018; color: #fff; }
+html[data-skin='swiss'][data-skin='swiss'] .list-row .mantine-Text-root[style*='red-6'] { color: #b00014 !important; }
+html[data-skin='swiss'][data-skin='swiss'] .wa-pending { border: 3px solid #0a0a0a !important; background: #fff !important; }
+/* a button that cannot be pressed yet still says what it will do */
+html[data-skin='swiss'][data-skin='swiss'][data-skin][data-skin] .mantine-Button-root:is([data-disabled], :disabled):not([data-loading], [data-variant='subtle'], [data-variant='transparent']), html[data-skin='swiss'][data-skin='swiss'][data-skin][data-skin] .mantine-ActionIcon-root:is([data-disabled], :disabled):not([data-variant='subtle'], [data-variant='transparent']) { background: #e4e4e4 !important; color: #5a5a5a !important; }
+html[data-skin='swiss'][data-skin='swiss'] .swipe-btn { padding: 0 4px; letter-spacing: -.03em; }
+html[data-skin='swiss'][data-skin='swiss'] .swipe-action[style*='gray'] { background: #4a4a4a !important; }
+html[data-skin='swiss'][data-skin='swiss'] .line-mark svg { stroke-width: 3.2; }
+html[data-skin='swiss'][data-skin='swiss'] .list-row .mantine-ThemeIcon-root { background: #0a0a0a !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen .action-tile.add-extra { background: #f1f1f1 !important; align-items: flex-start !important; padding: 8px !important; }
+
+/* job */
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .job-head { grid-template-columns: minmax(0, 1fr) clamp(84px, calc(100vw - 290px), 100px) !important; border-top: var(--rule); padding-top: 12px; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .job-cover { order: 2; height: 97px !important; aspect-ratio: auto !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .job-head-who { font-size: 22px !important; font-weight: 800 !important; letter-spacing: -.04em; line-height: 1.15 !important; }
+html[data-skin='swiss'][data-skin='swiss'] .phase-state { background: none !important; color: #0a0a0a !important; padding: 0 !important; font-weight: 700 !important; font-size: 14px !important; }
+html[data-skin='swiss'][data-skin='swiss'] .phase-state > svg:first-child { display: none; }
+html[data-skin='swiss'][data-skin='swiss'] .phase-state::before { content: '' !important; position: static !important; inset: auto !important; width: 12px; height: 12px; background: var(--phase) !important; margin-right: 3px; flex: none; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .job-sums-main .money { font-size: 40px !important; letter-spacing: -.055em; font-weight: 800; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .job-sums-main, html[data-skin='swiss'][data-skin='swiss']:not(.desk) .job-sums-cell { padding-inline: 0 !important; margin-inline: 0; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .job-sums-earn { border-top: 1px solid #0a0a0a; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen-bottom > .sticky-bar:has(.mantine-Button-root) { background: #fff; border-top: var(--rule); }
+html[data-skin='swiss'][data-skin='swiss'] .screen .mantine-Button-root[data-block]:is([data-variant='filled'], :not([data-variant])), html[data-skin='swiss'][data-skin='swiss'] .jp-foot .mantine-Button-root { font-size: 19px !important; font-weight: 800 !important; letter-spacing: -.03em; }
+
+/* money: a red poster from edge to edge */
+
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .month-field-input { font-size: 24px !important; font-weight: 800 !important; letter-spacing: -.04em; line-height: 1.35 !important; }
+
+/* who owes whom: the same block as the tabs */
+html[data-skin='swiss'][data-skin='swiss'] .debt-sides { padding: 0; }
+html[data-skin='swiss'][data-skin='swiss'] .debt-side[data-active] { background: #0a0a0a; box-shadow: none; }
+html[data-skin='swiss'][data-skin='swiss'] .debt-side[data-active], html[data-skin='swiss'][data-skin='swiss'] .debt-side[data-active] * { color: #fff !important; }
+
+/* chats */
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .wa-in-folder { border-top: var(--rule) !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .wa-chats .list-row + .list-row > .body::before { border-top: 1px solid #0a0a0a; }
+html[data-skin='swiss'][data-skin='swiss'] .wa-avatar, html[data-skin='swiss'][data-skin='swiss'] .person-avatar, html[data-skin='swiss'][data-skin='swiss'] .wa-avatar img { border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'] :is(.wa-badge, .tab-badge, .wa-back-n) { border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .wa-row-name { letter-spacing: -.03em; font-size: 18px !important; }
+html[data-skin='swiss'][data-skin='swiss'] .note-row:not([data-in]) .wa-bubble { --wa-out: #0a0a0a; --wa-ink: #fff; --wa-meta: #d0d0d0; --wa-meta-out: #d0d0d0; --wa-link: #fff; --wa-read: #fff; --wa-quote-bg-out: #333; --wa-doc-bg: #2b2b2b; --wa-voice: #d60018; --wa-accent-ink: #fff; color: #fff; }
+html[data-skin='swiss'][data-skin='swiss'] .note-row:not([data-in]) .wa-bubble .note-text a { text-decoration: underline; }
+html[data-skin='swiss'][data-skin='swiss'] .note-row[data-in] .wa-bubble { --wa-in: #f1f1f1; }
+html[data-skin='swiss'][data-skin='swiss'] .wa-bubble[data-tail]::after { content: none !important; }
+html[data-skin='swiss'][data-skin='swiss'] .wa-bubble { border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'] :is(.wa-sound-play, .wa-extra-ask, .wa-pic, .wa-pic img, .wa-link-card, .wa-link-pic, .wa-input, .wa-input *, .wa-quote, .wa-call-icon, .note-day, .wa-float-day span, .wa-unread-line span) { border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen-nav:has(.wa-head) > .nav-bar::before { background: #0a0a0a !important; opacity: 1 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen-nav:has(.wa-head) .nav-bar :is(.nav-back, .mantine-ActionIcon-root) { background: #0a0a0a !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .wa-head-name { font-size: 20px !important; font-weight: 800 !important; letter-spacing: -.035em; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .wa-bottom .wa-input { background: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .wa-bottom .wa-icon-btn, html[data-skin='swiss'][data-skin='swiss']:not(.desk) .wa-bottom .wa-mic { color: #fff !important; }
+
+/* bar: a black slab from edge to edge; the tab you are in is a red block */
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .tab-bar-wrap { gap: 0 !important; background: none; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .tab-bar { padding: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .tab-lens { display: none !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .tab-bar button[data-href] { border-radius: 0 !important; align-items: flex-start !important; justify-content: space-between !important; padding: 9px 4px calc(9px + env(safe-area-inset-bottom, 0px)) 14px !important; font-size: 15px !important; font-weight: 700 !important; letter-spacing: -.03em !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .tab-bar button[data-href].active { background: #d60018 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .tab-bar button[data-href] svg { width: 24px; height: 24px; margin-left: -2px; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .tab-bar .tab-badge { left: 46px; top: 9px; background: #fff !important; color: #0a0a0a !important; font-size: 12px !important; font-weight: 800; letter-spacing: 0; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .tab-plus { width: 68px !important; background: #fff !important; color: #0a0a0a !important; border-top: var(--rule) !important; padding-bottom: env(safe-area-inset-bottom, 0px); }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .app-root:has(> .stack > .screen[data-role='top'][data-tabbar='plus']) > .tab-bar-wrap > .tab-plus { width: 52px !important; height: 52px !important; align-self: center; background: #d60018 !important; color: #fff !important; border: 0 !important; transform: translateX(-16px) !important; padding: 0; }
+
+/* sheet: a red edge, a poster headline */
+html[data-skin='swiss'][data-skin='swiss'] .mantine-Modal-content { border-top: 12px solid #d60018 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mantine-Modal-inner { padding: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .mantine-Modal-title { font-size: 28px !important; line-height: 1.05 !important; letter-spacing: -.045em !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .price-tap .money { font-size: 40px; letter-spacing: -.05em; font-weight: 800; }
+html[data-skin='swiss'][data-skin='swiss'] .mantine-Modal-close { background: #0a0a0a !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen :is(.section-head, .group-title:not(.section-head *)) { margin-inline: 0; padding-inline: 0; }
+html[data-skin='swiss'][data-skin='swiss'] .group-title { font-weight: 800 !important; color: #0a0a0a !important; letter-spacing: -.02em; }
+
+/* recording: the clock, the signal and the hint are on the black bar; a card standing in the bar keeps black icons */
+html[data-skin='swiss'][data-skin='swiss'] .wa-bottom :is(.wa-rec, .wa-rec-cancel, .wa-rec-locked-top, .wa-rec-time) { color: #fff; } html[data-skin='swiss'][data-skin='swiss'] .wa-live > i { background: #fff; }
+html[data-skin='swiss'][data-skin='swiss'] .wa-bottom :is(.wa-later, .wa-mine, .wa-replying) :is(.wa-icon-btn, .mantine-ActionIcon-root) { color: #0a0a0a !important; }
+/* the head of the list on a PC is the black bar too; to the end of the chat */
+html[data-skin='swiss'][data-skin='swiss'].desk :is(.wa-list-bar, .wa-list-bar .mantine-ActionIcon-root, .wa-side-title) { color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'] .wa-jump { background: #0a0a0a !important; color: #fff !important; }
+
+/* PC */
+html[data-skin='swiss'][data-skin='swiss'].desk .dcard { border-top: var(--rule); box-shadow: 0 1px 0 #0a0a0a !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dcard-body { padding-inline: 0; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dcard-name { font-size: 16px; font-weight: 800; letter-spacing: -.03em; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dcard-amount .money { font-weight: 800 !important; letter-spacing: -.03em; }
+html[data-skin='swiss'][data-skin='swiss'].desk .desk-side { inset: 0 auto 0 0 !important; left: 0 !important; top: 0 !important; height: 100vh !important; width: calc(var(--desk-side-w) + 10px) !important; padding-inline: 13px !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .desk-brand-name { color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .desk-side .nav-group { color: #b8b8b8 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .desk-search-btn { background: #2a2a2a !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .desk-search-btn svg { color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .desk-title { font-size: 40px !important; letter-spacing: -.055em !important; line-height: 1 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .desk-bar { height: 72px; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dboard-tabs { background: #fff !important; border-bottom: var(--rule); border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dboard-tab { font-size: 15px !important; font-weight: 700 !important; letter-spacing: -.02em; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dboard-sum .money { font-size: 22px !important; font-weight: 800 !important; letter-spacing: -.04em; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-list { counter-reset: car; border-top: var(--rule) !important; padding: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-row { counter-increment: car; border-bottom: 2px solid #0a0a0a; padding: 10px 12px 10px 4px !important; height: auto !important; min-height: 92px; border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-row::before { content: counter(car); order: 0; flex: 0 0 48px; font-size: 58px; font-weight: 800; letter-spacing: -.08em; line-height: .8; align-self: flex-start; margin-top: 4px; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-row::after { content: none !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-facts { order: 1; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-pic { order: 2; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-row[data-on] { background: #d60018 !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-row[data-on] :is(.dsplit-name, .dsplit-sum, .dsplit-sum *, .dsplit-who, .dsplit-step, .dsplit-step *, .dsplit-what, .dsplit-what *) { color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-row[data-on] .dsplit-step::before { box-shadow: 0 0 0 2px #fff; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-name { font-size: 17px !important; letter-spacing: -.035em; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-sum .money { font-size: 18px !important; font-weight: 800 !important; letter-spacing: -.04em; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-step { background: none !important; color: #0a0a0a !important; padding-left: 0 !important; font-weight: 700 !important; align-items: center; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-step::before { content: ''; flex: none; width: 10px; height: 10px; background: var(--c); margin-right: 7px; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-job { border-top: var(--rule) !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .jp { padding-inline: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .jp-title { font-size: 34px !important; line-height: 1.1 !important; letter-spacing: -.05em !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .jp-foot { box-shadow: none !important; border-top: var(--rule); }
+html[data-skin='swiss'][data-skin='swiss'].desk .jp-total-sum .money { font-size: 40px; letter-spacing: -.055em; font-weight: 800; }
+html[data-skin='swiss'][data-skin='swiss'].desk .jp-scroll .list { border-top: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .jp .job-tabs .scroll-tabs { background: #fff !important; border-bottom: var(--rule); padding: 0 !important; border-radius: 0 !important; height: auto; }
+html[data-skin='swiss'][data-skin='swiss'].desk .jp .job-tabs .scroll-tabs button { height: 34px; font-weight: 700 !important; border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .jp .job-tabs .scroll-tabs button[data-active='true'] { background: #d60018 !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .jp-side .paper-row { background: none !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk :is(.desk-nav-count, .desk-brand-logo, .desk-brand-logo img) { border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .desk-nav-count { background: #fff !important; color: #0a0a0a !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dsplit-row[data-on] .frac { opacity: 1 !important; }
+html[data-skin='swiss'][data-skin='swiss'] :is(.part-thumb, .wa-pic *, .wa-album-grid, .line-warranty) { border-radius: 0 !important; }
+
+html[data-skin='swiss'][data-skin='swiss'].desk .money-glance-tile { border-radius: 0 !important; border: 0 !important; border-top: var(--rule) !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .money-glance-tile .money { font-weight: 800 !important; letter-spacing: -.04em; }
+html[data-skin='swiss'][data-skin='swiss'].desk .scroll-tabs { border-radius: 0 !important; }
+
+/* the same black square everywhere: section icons, papers, people, the garage's own row; everything on the left axis */
+html[data-skin='swiss'][data-skin='swiss'] :is(.row-icon, .paper-square:not([data-photo])) { background: #0a0a0a !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'] .person-avatar { background: #0a0a0a !important; color: #fff !important; border: 0 !important; box-shadow: none !important; font-weight: 800 !important; letter-spacing: -.04em; }
+html[data-skin='swiss'][data-skin='swiss'] .chip.mechanic-chip[data-active='true'] .person-avatar { background: #fff !important; color: #d60018 !important; }
+html[data-skin='swiss'][data-skin='swiss'] :is(.garage-logo, .garage-logo img, .money-glance-icon, .wa-place-map, .wa-place, .ai-mark, .garage-card, .tip) { border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .garage-card { padding-inline: 0 !important; border-top: var(--rule) !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .garage-logo { border: 0 !important; box-shadow: none !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .garage-name > span:first-child { font-size: 22px; font-weight: 800; letter-spacing: -.04em; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .tip { border-top: var(--rule) !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .tip-main { padding-inline: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .wa-chats .list-row { padding-right: 16px !important; }
+html[data-skin='swiss'][data-skin='swiss'] .ai-mark { background: #d60018 !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'] .wa-unread-line { color: #d60018 !important; }
+html[data-skin='swiss'][data-skin='swiss'] .wa-unread-line::before, html[data-skin='swiss'][data-skin='swiss'] .wa-unread-line::after { background: #d60018 !important; opacity: 1 !important; height: 2px !important; }
+html[data-skin='swiss'][data-skin='swiss'] .wa-unread-line span { color: #b00014 !important; font-weight: 700 !important; }
+
+/* PC: the money page speaks the same language as the board */
+html[data-skin='swiss'][data-skin='swiss'].desk .dboard-tabs { padding-inline: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .money-head .scroll-tabs { background: #fff !important; border-bottom: var(--rule); padding: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'][data-skin][data-skin][data-skin].desk .money-head .scroll-tabs .scroll-tabs-pill { display: none !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .money-head .scroll-tabs button { height: 38px !important; font-size: 16px !important; font-weight: 700 !important; letter-spacing: -.025em; border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .money-head .scroll-tabs button[data-active='true'] { background: #d60018 !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .money-glance-tile { padding-inline: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .money-glance-icon { display: none !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .money-glance-head { color: #0a0a0a !important; font-weight: 700 !important; font-size: 16px !important; letter-spacing: -.02em; }
+html[data-skin='swiss'][data-skin='swiss'].desk .money-glance-value .money { font-size: 34px !important; letter-spacing: -.055em !important; line-height: 1.1; }
+html[data-skin='swiss'][data-skin='swiss'].desk .money-glance-value .cur { font-size: 13px !important; letter-spacing: 0; }
+html[data-skin='swiss'][data-skin='swiss'].desk .month-field-input { font-size: 20px !important; font-weight: 800 !important; letter-spacing: -.035em; }
+html[data-skin='swiss'][data-skin='swiss'].desk .lg-tabs { background: none !important; padding: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .lg-tabs .scroll-tabs { background: none !important; padding: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .lg-tabs .scroll-tabs .scroll-tabs-pill { display: none !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .lg-tabs .scroll-tabs button[data-active='true'] { background: #0a0a0a !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .jp-main .job-sums-cell { padding-left: 10px !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .jp-main .job-sums-cell + .job-sums-cell { padding-left: 16px !important; }
+html[data-skin='swiss'][data-skin='swiss'].desk .dt .list-row .mantine-ThemeIcon-root, html[data-skin='swiss'][data-skin='swiss'].desk .dt .mantine-ThemeIcon-root { background: #0a0a0a !important; color: #fff !important; }
+html[data-skin='swiss'][data-skin='swiss'] .line-warranty { background: none !important; color: #0a0a0a !important; font-weight: 700 !important; padding-inline: 0 !important; box-shadow: inset 0 -2px 0 #f59b00; }
+
+/* totals of a job on the axis; the two halves apart from the line between them */
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .job-sums-total { padding-inline: 0 !important; margin-inline: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .job-sums-earn::before { content: none !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .job-sums-cell + .job-sums-cell { padding-left: 14px !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .job-sums-name { font-size: 20px !important; font-weight: 800 !important; letter-spacing: -.035em; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) :is(.phase-state-button, .job-head-who) { min-height: 34px !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .wa-chats .list-row + .list-row > .body::before { content: none !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .wa-in-folder .list-row + .list-row { background: linear-gradient(#0a0a0a, #0a0a0a) 16px 0 / calc(100% - 32px) 1px no-repeat #fff !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .day-head { padding-inline: 0 !important; font-weight: 700 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) *:has(> .day-head) { padding-inline: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .nav-left:has(.nav-back) + h1.nav-title { margin-left: 8px !important; font-size: clamp(26px, calc(20vw - 46px), 32px) !important; letter-spacing: -.05em !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen:is([data-path='/money/papers'], [data-path='/docs'], [data-path='/whatsapp/setup']) .nav-left:has(.nav-back) + h1.nav-title { font-size: clamp(20px, 6.6vw, 26px) !important; }
+html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen:has(.nav-back) .garage-card { margin-top: 0; }
+@media (max-width: 350px) { html[data-skin='swiss'][data-skin='swiss']:not(.desk) h1.nav-title { font-size: 23px !important; } html[data-skin='swiss'][data-skin='swiss']:not(.desk) .nav-bar .nav-title :is(.board-lists, .board-lists-name) { font-size: 25px !important; } }

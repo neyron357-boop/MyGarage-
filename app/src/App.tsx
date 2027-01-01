@@ -228,7 +228,7 @@ const NAV_GROUPS = [
 function AppearanceButton() {
   const { t } = useTranslation();
   return (
-    <Popover position="right-end" offset={14} width={260} shadow="lg" radius="lg" withinPortal trapFocus returnFocus>
+    <Popover position="right-end" offset={14} width={372} shadow="lg" radius="lg" withinPortal trapFocus returnFocus>
       <Popover.Target>
         <UnstyledButton className="desk-side-btn" aria-label={t('app.appearance')}>
           <IconPalette size={18} stroke={1.9} aria-hidden />

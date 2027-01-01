@@ -98,7 +98,7 @@ export function PartsPage() {
                 right={
                   <Stack gap={4} align="flex-end" style={{ flexShrink: 0 }}>
                     <Money fils={r.expectedRefundFils} size="sm" />
-                    <Group gap={4}>
+                    <Group gap={4} className="return-acts">
                       <Button size="compact-xs" onClick={() => run(() => closeReturn(r.id, r.refundType === 'money'), 'common.saved')}>
                         {t('parts.refundReceived')}
                       </Button>

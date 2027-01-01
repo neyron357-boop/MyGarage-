@@ -4,6 +4,9 @@ export const en: typeof ru = {
   app: {
     language: 'Language',
     theme: 'Theme',
+    scheme: 'Background',
+    skins: { base: 'Standard', swiss: 'Swiss', glass: 'Glass', clay: 'Clay', hazard: 'Workshop', rally: 'Rally', arabesque: 'Arabesque', pixel: 'Pixel', dash: 'Dashboard', comic: 'Comic', order: 'Job sheet' },
+    skinFailed: 'The theme did not load. It needs the internet',
     themeLight: 'Light',
     themeDark: 'Dark',
     themeAuto: 'Auto',

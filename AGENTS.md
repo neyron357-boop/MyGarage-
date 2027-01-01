@@ -144,6 +144,6 @@ PWA для менеджера небольшой автомастерской в
 `domain/` правила · `services/` запись и сервер (`sync/` синхронизация) · `db/` схема Dexie и хуки · `features/` экраны
 по разделам · `ui/` общие части (стек телефона, листы, жесты, ПК — `desk.tsx`, `DataTable.tsx`) · `i18n/` · `pdf/`
 документы · `client/` страница авто клиента · `devtools/` карандаш замечаний и «Диагностика iPhone» · стили:
-`styles.css` (база), `desk.css` (ПК), `calm.css` (вид по DESIGN.md) · `e2e/` браузерные проверки · `scripts/` утилиты.
+`styles.css` (база), `desk.css` (ПК), `calm.css` (вид по DESIGN.md), `skins/` (темы на выбор, v1.165) · `e2e/` браузерные проверки · `scripts/` утилиты.
 Сервер: `server/src` (`main.mjs`, `api.mjs`, `ai.mjs`, `whatsapp.mjs`, `waOutbox.mjs`, `push.mjs`, `tunnel.mjs`…),
 `server/whatsapp` (мост), `server/windows` (автозапуск, перезапуск), `server/ai-eval` (проверка ИИ), `server/test`.

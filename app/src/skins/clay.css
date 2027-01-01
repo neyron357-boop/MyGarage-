@@ -1,0 +1,187 @@
+/* @scheme light — «Пластилин» */
+@font-face { font-family: 'Nunito Variable'; font-display: swap; font-weight: 200 1000; src: url('@fontsource-variable/nunito/files/nunito-cyrillic-wght-normal.woff2') format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Nunito Variable'; font-display: swap; font-weight: 200 1000; src: url('@fontsource-variable/nunito/files/nunito-latin-wght-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+/* Soft modelling clay: thick puffy slabs lit from the top left, each car in a clay of its own, its photo pressed into a squashed blob.
+   Buttons are lumps — the chosen one is pressed in. Every shadow is tinted by its own clay. */
+html[data-skin='clay']:root:root:root {
+  --s-tint: #0f6b4c; --s-tint-ink: #fff;
+  --cl-ink: #33254f; --cl-lit: inset 3px 4px 5px rgba(255, 255, 255, .72); --cl-in: inset 3px 5px 9px rgba(51, 37, 79, .3), inset -2px -3px 4px rgba(255, 255, 255, .6);
+  --mint: #a5e8cd; --mint-d: #4fae8c; --peach: #ffc7a6; --peach-d: #dd8a5c; --butter: #ffe18a; --butter-d: #d3a22e; --sky: #aed7ff; --sky-d: #5b97d3; --rose: #ffbfd3; --rose-d: #d97a9b; --coral: #ff8168; --coral-d: #cf4a33; --milk: #fffdf8; --milk-d: #a9b3cf;
+  --s-canvas: #dfeafb; --s-canvas-img: radial-gradient(60% 40% at 0 0, #f0f6ff, transparent) no-repeat, radial-gradient(60% 40% at 100% 70%, #e9e3fb, transparent) no-repeat;
+  --s-card: var(--milk); --s-soft: #edf1fb; --s-fill: #edf1fb; --s-press: #dde5f6;
+  --s-ink: var(--cl-ink); --s-ink-2: #5d5178; --s-ink-3: #716689; --s-line: rgba(51, 37, 79, .13);
+  --s-accent: #ffe18a; --s-accent-ink: var(--cl-ink); --s-go: #178560; --s-go-ink: #fff; --s-in: #11694b; --s-out: #b8301f;
+  --wa-accent: #178560; --wa-send: #178560; --wa-voice: #178560; --wa-badge: #178560; --wa-badge-ink: #fff;
+  --s-r-card: 30px; --s-r-ctl: 999px; --s-r-pic: 22px; --s-r-tag: 999px;
+  --s-card-shadow: var(--cl-lit), inset -3px -7px 9px rgba(120, 134, 176, .24), 0 9px 16px -5px rgba(96, 112, 165, .42);
+  --s-ctl: var(--milk); --s-ctl-shadow: var(--cl-lit), inset -2px -4px 6px rgba(120, 134, 176, .28), 0 5px 9px -3px rgba(96, 112, 165, .45);
+  --s-font: 'Nunito Variable', sans-serif; --s-font-head: 'Nunito Variable', sans-serif; --s-head-weight: 900; --s-name-weight: 800;
+  --s-bar: transparent; --s-bar-ink: var(--cl-ink); --s-bar-on: var(--cl-ink); --s-bar-lens: transparent;
+  --mantine-color-grape-6: #9434b6; --mantine-color-orange-6: #ad4e00; --mantine-color-blue-6: #1c66c9; --mantine-color-gray-6: #69627e; --mantine-color-green-6: #178560; --mantine-color-green-7: #0d5f42; --mantine-color-green-light-color: #0d5f42; --mantine-color-orange-light-color: #8f4100; --mantine-color-orange-text: #8f4100; --mantine-color-orange-7: #8f4100; --mantine-color-green-8: #0b5a3e; --mantine-color-orange-8: #9c4b00; --mantine-color-teal-8: #07625e;
+  --mantine-color-red-6: #d62c20; --mantine-color-red-light-color: #b3261e; --mantine-color-pink-6: #c9245a; --mantine-color-pink-light-color: #b01a4a; --mantine-color-yellow-6: #946600; --mantine-color-yellow-filled: #ffd24d; --mantine-color-yellow-light-color: #7a5400; --mantine-color-yellow-text: #7a5400; --mantine-color-teal-6: #0a7d78; --mantine-color-teal-light-color: #07625e; --mantine-color-teal-text: #07625e; --mantine-color-cyan-6: #0f74a6; --mantine-color-cyan-light-color: #0c5c84; --mantine-color-cyan-text: #0c5c84; --mantine-color-lime-6: #4c7a0c; --mantine-color-lime-light-color: #3f660a;
+}
+html[data-skin='clay'] .screen { --app-canvas: var(--s-canvas) !important; }
+html[data-skin='clay'] :is(.screen-body, .desk-main, .page-shell) { background: transparent !important; }
+html[data-skin='clay'] body { font-weight: 600; } html[data-skin='clay'][data-skin] .money { font-weight: 900 !important; } html[data-skin='clay'][data-skin] .money :is(.frac, .cur) { opacity: 1; font-weight: 800; }
+
+/* ---- the head ---- */
+html[data-skin='clay'] .screen-nav > .nav-bar::before { bottom: 0 !important; border: 0 !important; opacity: 1 !important; background: linear-gradient(#e6effd 70%, rgba(230, 239, 253, 0)) !important; bottom: -8px !important; }
+html[data-skin='clay'] .nav-bar .nav-title:not(.nav-heading) { font-size: 24px !important; letter-spacing: -.03em !important; } html[data-skin='clay'] .nav-heading .large-title { font-size: 17px; letter-spacing: -.035em; }
+html[data-skin='clay'] .page-eyebrow { font-size: 13px !important; font-weight: 700; color: var(--s-ink-2) !important; }
+
+/* ---- controls: lumps, pressed when chosen ---- */
+html[data-skin='clay'] .chip { font-weight: 800 !important; }
+html[data-skin='clay'][data-skin] .chip:not(.paper-row)[data-active='true'] { background: var(--butter) !important; color: var(--cl-ink) !important; box-shadow: inset 3px 5px 8px rgba(150, 105, 10, .55), inset -2px -3px 4px rgba(255, 255, 255, .7) !important; }
+html[data-skin='clay'][data-skin] .chip .chip-count { opacity: 1 !important; color: #4f4470 !important; font-weight: 800; } html[data-skin='clay'][data-skin] .paper-row { box-shadow: none !important; }
+html[data-skin='clay']:not(.desk) .chip-row:not(.wrap) { padding-block: 4px 12px !important; margin-bottom: -10px; } html[data-skin='clay'] .svc-who-names { padding-block: 4px 12px; margin-block: -4px -12px; }
+html[data-skin='clay'] .search-field { box-shadow: inset 3px 4px 8px rgba(96, 112, 165, .38), inset -2px -3px 4px #fff !important; background: #edf2fd !important; } html[data-skin='clay'] .search-field input { font-weight: 700; } html[data-skin='clay'][data-skin] .search-clear { background: #6b5f86 !important; } html[data-skin='clay'][data-skin] .search-clear svg { color: #fff !important; }
+html[data-skin='clay'] :is(.scroll-tabs[data-segmented], .dboard-tabs) { background: #cfdcf4 !important; box-shadow: inset 0 3px 6px rgba(75, 92, 145, .26), inset 0 -2px 3px rgba(255, 255, 255, .8); }
+html[data-skin='clay'][data-skin][data-skin][data-skin][data-mantine-color-scheme] :is(.scroll-tabs, .lg-tabs .scroll-tabs) .scroll-tabs-pill, html[data-skin='clay'][data-skin] .dboard-tab[data-active] { background: var(--butter) !important; box-shadow: var(--cl-lit), inset -2px -4px 6px rgba(211, 162, 46, .6), 0 1px 2px rgba(120, 90, 20, .35) !important; }
+html[data-skin='clay'][data-skin] :is(.scroll-tabs button[data-active='true'], .scroll-tabs button[data-active='true'] *, .dboard-tab[data-active], .dboard-tab[data-active] *) { color: var(--cl-ink) !important; } html[data-skin='clay'] :is(.scroll-tabs button, .dboard-tab) { font-weight: 800 !important; }
+html[data-skin='clay'] .mantine-Button-root { font-weight: 800 !important; }
+html[data-skin='clay'] .mantine-Button-root:is([data-variant='filled'], :not([data-variant])):not([data-size^='compact']):not([data-disabled]):not(:disabled) { box-shadow: inset 3px 4px 5px rgba(255, 255, 255, .42), inset -3px -6px 8px color-mix(in srgb, var(--button-bg, #178560) 55%, #10102a), 0 7px 11px -5px color-mix(in srgb, var(--button-bg, #178560) 70%, transparent) !important; }
+html[data-skin='clay'] :is(.screen, .jp-foot, .mantine-Modal-content) .mantine-Button-root[data-block]:is([data-variant='filled'], :not([data-variant])) { font-size: 18px; }
+/* not ready yet: a flat piece of clay, its word still read */
+html[data-skin='clay'][data-skin][data-skin][data-skin] .mantine-Button-root:is([data-disabled], :disabled) { background: #d6def1 !important; color: #594e74 !important; box-shadow: inset 0 2px 4px rgba(75, 92, 145, .22) !important; }
+/* the choice of a few is the tabs' butter as well */
+html[data-skin='clay'] .mantine-SegmentedControl-indicator, html[data-skin='clay'] .qa-sheet .qa-places > .qa-kind[data-active='true'] { background: var(--butter) !important; box-shadow: var(--cl-lit), inset -2px -4px 6px rgba(211, 162, 46, .6), 0 1px 2px rgba(120, 90, 20, .35) !important; }
+html[data-skin='clay'] .mantine-SegmentedControl-label[data-active], html[data-skin='clay'] .mantine-SegmentedControl-label[data-active] *, html[data-skin='clay'] .qa-sheet .qa-places > .qa-kind[data-active='true'] { color: var(--cl-ink) !important; }
+
+/* ---- the board: slabs ---- */
+html[data-skin='clay'] .mini-list { display: grid; gap: 10px; padding: 4px 14px 20px !important; }
+html[data-skin='clay'] .job-mini { --k: var(--mint); --kd: var(--mint-d); border-radius: 36px; background: var(--k); box-shadow: 0 10px 16px -6px var(--kd); }
+html[data-skin='clay'] .job-mini:nth-child(5n + 2) { --k: var(--peach); --kd: var(--peach-d); } html[data-skin='clay'] .job-mini:nth-child(5n + 3) { --k: var(--butter); --kd: var(--butter-d); } html[data-skin='clay'] .job-mini:nth-child(5n + 4) { --k: var(--sky); --kd: var(--sky-d); } html[data-skin='clay'] .job-mini:nth-child(5n) { --k: var(--rose); --kd: var(--rose-d); }
+html[data-skin='clay'] .job-mini .job-card-open { display: grid; grid-template: 'name name pic' 25px 'sum sum pic' 30px 'plate who pic' 25px 'step step step' 33px / auto minmax(0, 1fr) 108px; align-items: center; min-height: 0; padding: 9px 12px 11px 17px !important; gap: 0 6px; border-radius: 36px; background: var(--k) !important; box-shadow: inset 4px 5px 7px rgba(255, 255, 255, .75), inset -4px -9px 12px color-mix(in srgb, var(--kd) 62%, transparent); }
+html[data-skin='clay'] .job-mini + .job-mini > .job-card-open::before { content: none; }
+html[data-skin='clay'] .job-mini :is(.job-mini-body, .job-mini-line:not(:last-child)) { display: contents; }
+html[data-skin='clay'] .job-mini .job-mini-line:last-child { grid-area: step; gap: 6px; margin: 5px 0 0 -6px; }
+html[data-skin='clay'] .job-mini-name { grid-area: name; font-size: 19.5px !important; font-weight: 900 !important; line-height: 1.2; letter-spacing: -.035em !important; }
+html[data-skin='clay'] .job-mini-amount { grid-area: sum; justify-self: start; margin: 0 !important; line-height: 1; } html[data-skin='clay'] .job-mini-amount .money { font-size: 26px !important; line-height: 1.1; letter-spacing: -.03em; } html[data-skin='clay'] .job-mini-amount .frac { font-size: 18px !important; } html[data-skin='clay'] .job-mini-amount .cur { font-size: 12px !important; }
+html[data-skin='clay'] .job-mini-line > .plate { grid-area: plate; } html[data-skin='clay'] .job-mini-who { grid-area: who; font-size: 13px !important; font-weight: 700; letter-spacing: -.035em; color: #453862 !important; }
+html[data-skin='clay'][data-skin] .job-mini-pic { grid-area: pic; align-self: start; width: 108px; height: 82px; padding: 5px; overflow: visible !important; border-radius: 52% 48% 46% 54% / 58% 50% 50% 42% !important; background: var(--k); box-shadow: inset 3px 4px 7px color-mix(in srgb, var(--kd) 85%, transparent), inset -3px -4px 5px rgba(255, 255, 255, .85); }
+html[data-skin='clay'][data-skin] .job-mini:nth-child(even) .job-mini-pic { border-radius: 46% 54% 53% 47% / 48% 60% 40% 52% !important; }
+html[data-skin='clay'][data-skin] .job-mini-pic :is(.car-thumb, .media-reveal) { border-radius: inherit !important; }
+html[data-skin='clay'] .job-mini-body[data-three] .job-mini-step { flex: 0 1 auto; min-width: 0; height: 28px; padding: 0 12px 1px 9px !important; background: var(--c) !important; color: #fff !important; font-size: 14px !important; font-weight: 800 !important; box-shadow: inset 2px 3px 4px rgba(255, 255, 255, .45), inset -2px -4px 5px rgba(30, 16, 60, .35), 0 4px 6px -2px color-mix(in srgb, var(--kd) 80%, transparent); }
+
+html[data-skin='clay']:not(.desk) .mini-list .job-mini-step-name { display: block; } html[data-skin='clay'] .job-mini-step-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html[data-skin='clay'] .job-mini .job-card-mark { width: 26px; height: 26px; background: var(--milk); box-shadow: inset -1px -2px 3px rgba(51, 37, 79, .2); }
+html[data-skin='clay'] .job-mini .job-card-due { flex: none; height: 28px; padding: 0 11px 1px 9px; background: var(--milk); color: #8f4100; font-weight: 800; box-shadow: inset -2px -3px 4px rgba(51, 37, 79, .16); } html[data-skin='clay'] .job-mini .job-card-due[data-late] { background: #b8301f; color: #fff; }
+
+/* ---- the job ---- */
+html[data-skin='clay']:not(.desk) .job-head { grid-template-columns: clamp(76px, calc(100vw - 284px), 104px) minmax(0, 1fr); column-gap: 11px; margin: 2px 0 12px; padding: 11px 12px 13px 11px; border-radius: 34px; background: var(--sky); box-shadow: inset 4px 5px 7px rgba(255, 255, 255, .75), inset -4px -9px 12px rgba(91, 151, 211, .6), 0 10px 16px -6px var(--sky-d); }
+html[data-skin='clay'][data-skin] .job-head > .job-cover[data-thumb] { aspect-ratio: 128 / 96 !important; border-radius: 52% 48% 46% 54% / 58% 50% 50% 42% !important; box-shadow: 0 0 0 4px rgba(255, 255, 255, .55); }
+html[data-skin='clay'] .job-head-name { font-size: 19px; font-weight: 900; }
+html[data-skin='clay'] .phase-state { height: 28px !important; padding: 0 7px !important; gap: 3px; background: var(--phase) !important; color: #fff !important; font-size: 12.5px !important; letter-spacing: -.045em; font-weight: 800 !important; box-shadow: inset 2px 3px 4px rgba(255, 255, 255, .45), inset -2px -4px 5px rgba(30, 16, 60, .35), 0 4px 6px -2px rgba(60, 100, 160, .6); }
+html[data-skin='clay'] .job-lines .list-row:nth-child(3n + 1) .kind-thumb { background: var(--mint) !important; } html[data-skin='clay'] .job-lines .list-row:nth-child(3n + 2) .kind-thumb { background: var(--peach) !important; } html[data-skin='clay'] .job-lines .list-row:nth-child(3n) .kind-thumb { background: var(--butter) !important; }
+html[data-skin='clay'] .kind-thumb { color: var(--cl-ink) !important; border-radius: 46% 54% 50% 50% / 54% 48% 52% 46% !important; box-shadow: inset 2px 3px 3px rgba(255, 255, 255, .75), inset -2px -3px 4px rgba(51, 37, 79, .2); }
+html[data-skin='clay'] .row-icon { width: 34px; height: 34px; border-radius: 46% 54% 50% 50% / 54% 48% 52% 46% !important; box-shadow: inset 2px 3px 3px rgba(255, 255, 255, .55), inset -2px -4px 5px rgba(51, 37, 79, .28); }
+html[data-skin='clay'] .list-row .title { font-weight: 800; } html[data-skin='clay'] .labour-pin-name { color: var(--s-ink-2) !important; }
+html[data-skin='clay'] .add-row .add-extra { font-weight: 800; border-radius: 24px !important; } html[data-skin='clay'] .add-row .add-extra:nth-child(1) { background: var(--butter) !important; } html[data-skin='clay'] .add-row .add-extra:nth-child(2) { background: var(--mint) !important; } html[data-skin='clay'] .add-row .add-extra:nth-child(3) { background: var(--rose) !important; } html[data-skin='clay'] .add-row .add-extra:nth-child(n + 4) { background: var(--sky) !important; } html[data-skin='clay'] .add-row .add-extra svg { color: var(--cl-ink) !important; }
+html[data-skin='clay'] .job-sums-name { font-weight: 900; font-size: 20px; } html[data-skin='clay'] .job-sums-main .money { font-size: 32px !important; letter-spacing: -.03em; }
+
+/* ---- money ---- */
+
+html[data-skin='clay'] .month-field-input { font-weight: 900 !important; font-size: 18px !important; }
+html[data-skin='clay'] [data-grow] > .mantine-Button-root:is([data-variant='light'], [data-variant='default']):nth-child(1) { background: var(--butter) !important; } html[data-skin='clay'] [data-grow] > .mantine-Button-root:is([data-variant='light'], [data-variant='default']):nth-child(2) { background: var(--peach) !important; }
+
+/* ---- the bar: three lumps and a coral ball ---- */
+html[data-skin='clay'] .tab-bar-wrap { left: 14px; right: 14px; } html[data-skin='clay']:not(.kb) .app-root:has(> .stack > .screen[data-role='top'][data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([data-full])) > .tab-bar-wrap > .tab-plus { transform: scale(.84) translateX(4px) !important; }
+html[data-skin='clay'] .tab-bar { gap: 8px; padding: 0; border: 0 !important; background: none !important; box-shadow: none !important; }
+html[data-skin='clay'] .tab-lens { display: none; }
+html[data-skin='clay'] .tab-bar button[data-href] { --k: var(--mint); --kd: var(--mint-d); height: 62px; border-radius: 25px; background: var(--k); font-size: 12px; font-weight: 800; letter-spacing: -.02em; box-shadow: inset 3px 4px 5px rgba(255, 255, 255, .78), inset -3px -7px 8px color-mix(in srgb, var(--kd) 66%, transparent), 0 9px 13px -5px var(--kd); }
+html[data-skin='clay'] .tab-bar button[data-href]:nth-of-type(2) { --k: var(--butter); --kd: var(--butter-d); } html[data-skin='clay'] .tab-bar button[data-href]:nth-of-type(3) { --k: var(--sky); --kd: var(--sky-d); }
+html[data-skin='clay'] .tab-bar button[data-href].active { font-weight: 900; box-shadow: inset 4px 6px 10px color-mix(in srgb, var(--kd) 95%, #33254f), inset -3px -3px 4px rgba(255, 255, 255, .85); } html[data-skin='clay'] .tab-bar button.active > :not(.tab-badge) { transform: translateY(1.5px); }
+html[data-skin='clay'] .tab-badge { top: -5px; left: auto; right: -3px; height: 22px; min-width: 22px; border-radius: 11px; line-height: 22px; font-size: 12px; font-weight: 900; } html[data-skin='clay'] .tab-badge, html[data-skin='clay'] .zam-n { background: #d63a26 !important; } html[data-skin='clay'] .wa-badge { background: #178560 !important; color: #fff !important; font-weight: 800; }
+html[data-skin='clay'][data-skin] .tab-plus { border-radius: 50% !important; background: var(--coral) !important; color: var(--cl-ink) !important; box-shadow: inset 4px 5px 6px rgba(255, 255, 255, .6), inset -4px -7px 9px var(--coral-d), 0 10px 14px -5px var(--coral-d) !important; }
+
+/* ---- chats ---- */
+html[data-skin='clay'] .wa-row-name { font-weight: 800; font-size: 17px; } html[data-skin='clay'] .wa-avatar { border-radius: 52% 48% 46% 54% / 58% 50% 50% 42% !important; } html[data-skin='clay'] .person-avatar { color: var(--cl-ink) !important; font-weight: 900; border-radius: 52% 48% 46% 54% / 58% 50% 50% 42% !important; box-shadow: inset 3px 4px 4px rgba(255, 255, 255, .8), inset -3px -5px 6px rgba(51, 37, 79, .22); }
+html[data-skin='clay'] .wa-chats .list-row:nth-child(4n + 1) .person-avatar { background: var(--sky) !important; } html[data-skin='clay'] .wa-chats .list-row:nth-child(4n + 2) .person-avatar { background: var(--rose) !important; } html[data-skin='clay'] .wa-chats .list-row:nth-child(4n + 3) .person-avatar { background: var(--butter) !important; } html[data-skin='clay'] .wa-chats .list-row:nth-child(4n) .person-avatar { background: var(--mint) !important; }
+html[data-skin='clay'] .wa-bubble:not([data-emoji]) { border-radius: 24px !important; background: var(--milk) !important; font-weight: 600; box-shadow: var(--cl-lit), inset -2px -5px 6px rgba(120, 134, 176, .22), 0 5px 9px -4px rgba(96, 112, 165, .6); }
+html[data-skin='clay'] .note-row:not([data-in]) .wa-bubble:not([data-emoji]) { background: var(--mint) !important; box-shadow: inset 3px 4px 5px rgba(255, 255, 255, .7), inset -2px -5px 7px rgba(79, 174, 140, .55), 0 6px 9px -4px var(--mint-d); }
+html[data-skin='clay'] .wa-bubble[data-tail]::after { content: none; } html[data-skin='clay'] .screen[data-wa-wall] > .screen-nav > .nav-bar::before, html[data-skin='clay'] .screen[data-wa-wall] > .screen-bottom > .sticky-bar { background: #e6effd !important; border: 0 !important; box-shadow: none !important; }
+html[data-skin='clay'] .wa-input { border: 0; border-radius: 22px; background: #fff; box-shadow: inset 3px 4px 7px rgba(96, 112, 165, .35); }
+
+/* ---- the sheet ---- */
+html[data-skin='clay'] .mantine-Modal-content { border-radius: 40px !important; box-shadow: inset 4px 6px 8px #fff, inset -4px -9px 12px rgba(120, 134, 176, .3), 0 18px 34px -10px rgba(40, 30, 80, .55) !important; }
+html[data-skin='clay'] .mantine-Modal-title { font-size: 21px !important; } html[data-skin='clay'] .price-tap .money { font-size: 32px; letter-spacing: -.03em; } html[data-skin='clay'] .mantine-Modal-content .mantine-Button-root[data-variant='subtle'] { background: var(--s-soft); }
+
+/* ---- the PC ---- */
+html[data-skin='clay'].desk .desk-side { background: var(--milk) !important; box-shadow: var(--s-card-shadow) !important; } html[data-skin='clay'].desk .desk-nav-item[data-active] { border-radius: 14px !important; background: var(--mint) !important; color: var(--cl-ink) !important; box-shadow: inset 2px 3px 5px var(--mint-d), inset -2px -2px 3px #fff; }
+html[data-skin='clay'][data-skin][data-skin].desk .desk-side .mantine-Button-root { background: var(--coral) !important; color: var(--cl-ink) !important; border-radius: 16px !important; box-shadow: inset 2px 3px 4px rgba(255, 255, 255, .6), inset -2px -4px 6px var(--coral-d), 0 6px 9px -4px var(--coral-d) !important; }
+html[data-skin='clay'].desk .desk-title { font-size: 30px !important; letter-spacing: -.02em; } html[data-skin='clay'].desk .desk-bar::before { background: #e6effd !important; border: 0 !important; }
+html[data-skin='clay'].desk .dsplit-list { background: none !important; box-shadow: none !important; padding: 2px 8px 14px 2px; }
+html[data-skin='clay'].desk .dsplit-row { --k: var(--mint); --kd: var(--mint-d); height: 98px; margin-bottom: 10px; padding: 0 16px 0 10px; border-radius: 30px !important; background: var(--k) !important; box-shadow: inset 3px 4px 6px rgba(255, 255, 255, .75), inset -3px -7px 9px color-mix(in srgb, var(--kd) 60%, transparent), 0 7px 10px -5px var(--kd); } html[data-skin='clay'].desk .dsplit-row::after { content: none !important; }
+html[data-skin='clay'].desk .dsplit-row:nth-child(5n + 2) { --k: var(--peach); --kd: var(--peach-d); } html[data-skin='clay'].desk .dsplit-row:nth-child(5n + 3) { --k: var(--butter); --kd: var(--butter-d); } html[data-skin='clay'].desk .dsplit-row:nth-child(5n + 4) { --k: var(--sky); --kd: var(--sky-d); } html[data-skin='clay'].desk .dsplit-row:nth-child(5n) { --k: var(--rose); --kd: var(--rose-d); }
+html[data-skin='clay'].desk .dsplit-row[data-on] { box-shadow: inset 4px 6px 11px var(--kd), inset -3px -3px 4px rgba(255, 255, 255, .9) !important; }
+html[data-skin='clay'].desk .dsplit-pic { width: 104px; height: 78px; border-radius: 52% 48% 46% 54% / 58% 50% 50% 42% !important; } html[data-skin='clay'].desk .dsplit-pic .media-reveal { width: 100% !important; height: 100% !important; border-radius: inherit !important; }
+html[data-skin='clay'].desk .dsplit-name { font-size: 17px; font-weight: 900; } html[data-skin='clay'].desk .dsplit-sum .money { font-size: 18px !important; } html[data-skin='clay'].desk .dsplit-who, html[data-skin='clay'].desk .dsplit-what { color: #453862; font-weight: 700; } html[data-skin='clay'].desk .dsplit-row .dsplit-step { background: var(--c) !important; color: #fff !important; font-weight: 800; box-shadow: inset 1px 2px 3px rgba(255, 255, 255, .4), inset -1px -3px 4px rgba(30, 16, 60, .3); }
+html[data-skin='clay'].desk .jp-title { font-size: 25px !important; } html[data-skin='clay'].desk .jp-total-sum { font-size: 30px; } html[data-skin='clay'].desk .jp-side > .job-cover { border-radius: 42px !important; } html[data-skin='clay'].desk .lg-tabs .scroll-tabs { background: none !important; }
+html[data-skin='clay'].desk .money-glance-tile { --k: var(--mint); --kd: var(--mint-d); border: 0 !important; border-radius: 26px !important; background: var(--k) !important; box-shadow: inset 3px 4px 6px rgba(255, 255, 255, .75), inset -3px -7px 9px color-mix(in srgb, var(--kd) 60%, transparent), 0 7px 10px -5px var(--kd) !important; }
+html[data-skin='clay'].desk .money-glance-tile:nth-child(2) { --k: var(--butter); --kd: var(--butter-d); } html[data-skin='clay'].desk .money-glance-tile:nth-child(3) { --k: var(--peach); --kd: var(--peach-d); } html[data-skin='clay'].desk .money-glance-tile:nth-child(4) { --k: var(--rose); --kd: var(--rose-d); } html[data-skin='clay'].desk .money-glance-tile:nth-child(5) { --k: var(--sky); --kd: var(--sky-d); } html[data-skin='clay'].desk .money-glance-sub { color: #453862 !important; }
+html[data-skin='clay'].desk .money-head .scroll-tabs { background: #cfdcf4 !important; border-radius: 999px; }
+html[data-skin='clay'] .line-warranty { background: var(--butter) !important; color: #7a4100 !important; font-weight: 800; } html[data-skin='clay']:not(.desk) .wa-tabs .scroll-tabs button { min-height: 40px !important; }
+
+/* no number plate: what stands first takes its place, alone — the whole line */
+html[data-skin='clay'] .job-mini-line > .job-mini-who:first-child { grid-area: plate; } html[data-skin='clay'] .job-mini-line > .job-mini-who:only-child { grid-column: 1 / 3; }
+/* a car without a sum yet: the name and the plate stand together in the middle of the photo's height */
+html[data-skin='clay'] .job-mini:not(:has(.job-mini-amount)) .job-card-open { grid-template-rows: 41px 0 39px 33px; } html[data-skin='clay'] .job-mini:not(:has(.job-mini-amount)) .job-mini-name { align-self: end; padding-bottom: 5px; } html[data-skin='clay'] .job-mini:not(:has(.job-mini-amount)) :is(.plate, .job-mini-who) { align-self: start; margin-top: 3px; }
+@media (max-width: 350px) {
+  html[data-skin='clay'] .scroll-tabs[data-segmented] button { font-size: 13px !important; letter-spacing: -.045em !important; }
+  html[data-skin='clay'] .nav-bar .nav-title:not(.nav-heading) { font-size: 19px !important; }
+  html[data-skin='clay']:not(.desk) .nav-right .mantine-Button-root { padding-inline: 8px !important; } html[data-skin='clay'][data-skin]:not(.desk) .nav-bar .nav-right { gap: 3px; }
+
+}
+/* ---- the small things are clay as well ---- */
+html[data-skin='clay'] .part-thumb { background: var(--sky) !important; color: var(--cl-ink) !important; border-radius: 46% 54% 50% 50% / 54% 48% 52% 46% !important; box-shadow: inset 2px 3px 5px rgba(60, 100, 160, .5), inset -2px -2px 3px rgba(255, 255, 255, .8); }
+html[data-skin='clay'] .screen .list-row > .row-icon { background: var(--mint) !important; color: var(--cl-ink) !important; } html[data-skin='clay'] .screen .list-row:nth-child(5n + 2) > .row-icon { background: var(--butter) !important; } html[data-skin='clay'] .screen .list-row:nth-child(5n + 3) > .row-icon { background: var(--sky) !important; } html[data-skin='clay'] .screen .list-row:nth-child(5n + 4) > .row-icon { background: var(--rose) !important; } html[data-skin='clay'] .screen .list-row:nth-child(5n) > .row-icon { background: var(--peach) !important; }
+html[data-skin='clay'] .money-glance-icon, html[data-skin='clay'] .list-row .mantine-ThemeIcon-root, html[data-skin='clay'] .dt .mantine-ThemeIcon-root { border-radius: 46% 54% 50% 50% / 54% 48% 52% 46% !important; box-shadow: inset 2px 3px 3px rgba(255, 255, 255, .85), inset -2px -3px 4px rgba(51, 37, 79, .16); } html[data-skin='clay'] .money-glance-icon { width: 28px; height: 28px; background: var(--milk) !important; }
+html[data-skin='clay'] .garage-logo { border-radius: 20px !important; box-shadow: 0 5px 9px -3px rgba(96, 112, 165, .6); } html[data-skin='clay'] .desk-brand-logo { border-radius: 14px !important; } html[data-skin='clay'] .garage-logo img, html[data-skin='clay'] .desk-brand-logo img { border-radius: inherit; }
+html[data-skin='clay'] :is(.wa-link-card, .wa-place-map) { border-radius: 18px !important; } html[data-skin='clay'] .desk-nav-count { background: #d63a26 !important; color: #fff !important; font-weight: 900; }
+html[data-skin='clay']:not(.desk) .screen .list.wa-in-folder { margin: 6px -4px 0; padding: 4px 0; border-radius: 34px !important; background: var(--milk) !important; box-shadow: var(--s-card-shadow) !important; overflow: hidden; } html[data-skin='clay']:not(.desk) .wa-in-folder .list-row { background: var(--milk) !important; padding-left: 14px; }
+html[data-skin='clay'].desk .screen-body, html[data-skin='clay'].desk body { background: var(--s-canvas) !important; } html[data-skin='clay'].desk :is(.desk-bar, .money-head)::before { background: var(--s-canvas) !important; } html[data-skin='clay'].desk .dt { border-radius: 30px; box-shadow: 0 10px 18px -6px rgba(96, 112, 165, .5); }
+html[data-skin='clay'].desk .lg-row { margin-left: -4px; } html[data-skin='clay'].desk .price-add { box-shadow: var(--cl-lit), inset -2px -4px 6px rgba(120, 134, 176, .28), 0 1px 2px rgba(96, 112, 165, .4) !important; }
+/* the board's cards: slabs again, the photo pressed in */
+html[data-skin='clay'].desk .dcard { --k: var(--mint); --kd: var(--mint-d); border-radius: 30px; background: var(--k); box-shadow: inset 3px 4px 6px rgba(255, 255, 255, .8), inset -4px -8px 10px color-mix(in srgb, var(--kd) 58%, transparent), 0 9px 13px -6px var(--kd); }
+html[data-skin='clay'].desk .dcard:nth-child(7n + 2) { --k: var(--peach); --kd: var(--peach-d); } html[data-skin='clay'].desk .dcard:is(:nth-child(7n + 3), :nth-child(7n + 6)) { --k: var(--butter); --kd: var(--butter-d); }
+html[data-skin='clay'].desk .dcard:is(:nth-child(7n + 4), :nth-child(7n)) { --k: var(--sky); --kd: var(--sky-d); } html[data-skin='clay'].desk .dcard:nth-child(7n + 5) { --k: var(--rose); --kd: var(--rose-d); }
+html[data-skin='clay'].desk .dcard[data-important] { outline: 3px solid #b87c00; outline-offset: -2px; }
+/* words of a chosen (filled) button are of its own ink */
+html[data-skin='clay'] .mantine-Button-root:is([data-variant='filled'], :not([data-variant])) .mantine-Button-label :is(.mantine-Text-root, .cur, .money, .frac, .minus) { color: inherit !important; }
+/* the pay button's words and sum stay on one line */
+html[data-skin='clay'] .mantine-Modal-content .pay-save.mantine-Button-root { padding-inline: 10px; font-size: 16px; letter-spacing: -.02em; }
+/* ways of paying: lumps, the chosen one pressed in */
+html[data-skin='clay'] .cells > .choice-card { padding-inline: 4px !important; letter-spacing: -.03em; }
+html[data-skin='clay'] .cells > .choice-card .mantine-Text-root { font-size: 13.5px; }
+html[data-skin='clay'] .choice-card { border: 0 !important; background: var(--s-soft) !important; box-shadow: var(--cl-lit), inset -2px -4px 6px rgba(120, 134, 176, .28), 0 2px 4px rgba(96, 112, 165, .3); }
+html[data-skin='clay'][data-skin][data-skin] .choice-card[data-active='true'], html[data-skin='clay'][data-skin][data-skin] .choice-card[data-active='true'] * { color: var(--cl-ink) !important; } html[data-skin='clay'][data-skin][data-skin] .choice-card[data-active='true'] { background: var(--butter) !important; box-shadow: var(--cl-in); }
+/* the plain lists (customers, search, parts, service) are slabs too: they keep off the screen's edge */
+html[data-skin='clay']:not(.desk) .screen:is([data-path='/customers'], [data-path='/search'], [data-path='/parts'], [data-path='/service']) .screen-body .list { margin-inline: -8px !important; }
+/* a return's two buttons stand one under the other: side by side they squeezed the part's name into one letter */
+html[data-skin='clay']:not(.desk) .screen[data-path='/parts'] .list-row .mantine-Stack-root { max-width: 164px; }
+html[data-skin='clay']:not(.desk) .screen[data-path='/parts'] .list-row .mantine-Stack-root > .mantine-Group-root { justify-content: flex-end; }
+/* warnings (the job locked, one part twice): an amber pane with its own ground — a tint over the canvas went muddy under brown words */
+html[data-skin='clay'] :is(.job-locked, .qty-warn) { background: #fff0d9 !important; color: #8a3f00 !important; }
+/* cards that follow one another keep a gap: the base joins them into one list with square corners */
+html[data-skin='clay'] .debt-list > .debt-card:not(:first-child), html[data-skin='clay'] .screen[data-path^='/customers/'] .list:not(.section-head + .list) { margin-top: 10px; }
+/* rows a little too long for the world's wider letters: the logo's buttons, the service screen's row to the screen's edge */
+html[data-skin='clay']:not(.desk) .screen .mantine-Image-root + .mantine-Group-root { gap: 2px; } html[data-skin='clay']:not(.desk) .screen .mantine-Image-root + .mantine-Group-root > .mantine-Button-root { padding-inline: 10px; }
+html[data-skin='clay']:not(.desk) .chip-row[data-service-mode] { margin-right: calc(-1 * var(--page-pad)); padding-right: var(--page-pad); }
+/* the notice of a new version lies over the search: its own shadow tells them apart */
+html[data-skin='clay'] .update-bar { box-shadow: var(--cl-lit), 0 8px 18px rgba(70, 84, 140, .45) !important; }
+/* the PC pane's foot: «Отказ» is no consent — quiet ground, red words (the kit filled both) */
+html[data-skin='clay'][data-skin='clay'] .jp-foot .mantine-Button-root[data-variant]:not([data-variant='filled']) { background: #fff !important; color: #b3261e !important; }
+/* Diagnostics, the comparison: its small titles and its note stood on the card's very edge */
+html[data-skin='clay'] [data-scan-cmp-group] .group-title { padding-left: 16px; } html[data-skin='clay'] .scan-cmp-note { padding: 0 16px 12px; }
+/* picked chats, the three actions: each as wide as its word, no word at the edge */
+html[data-skin='clay'] .sticky-bar :is([data-wa-tag-picked], [data-wa-make-picked], [data-wa-pin-picked]) { flex: 1 1 auto; max-width: none; padding-inline: 8px; letter-spacing: -.02em; }
+/* quiet words are still words: notes of chips, empty counts, lines not taken into an option, the stars of a shop */
+html[data-skin='clay'] .chip-note { opacity: .85; }
+html[data-skin='clay'] :is(.dsum-pill[data-empty], .qo-line[aria-pressed='false']) { opacity: .8; }
+html[data-skin='clay'] .stars-pill:not([data-auto]) { color: #7a3600 !important; }
+html[data-skin='clay'].desk .dcard { --mantine-color-orange-light-color: #6e3000; }
+html[data-skin='clay'].desk .dcard-pic { margin: 9px 10px 0; border-radius: 34px 26px 30px 24px / 28px 32px 24px 32px; background: var(--k); } html[data-skin='clay'].desk .dcard-pic::after { border-radius: inherit; box-shadow: inset 3px 4px 7px rgba(30, 16, 60, .45), inset -2px -3px 4px rgba(255, 255, 255, .55); }
+html[data-skin='clay'].desk .dcard-body { padding: 9px 16px 13px; } html[data-skin='clay'].desk .dcard-doc { right: 12px; bottom: 32px; border-radius: 50%; } html[data-skin='clay'].desk .dcard-tools { top: 16px; right: 18px; } html[data-skin='clay'].desk .dcard-pic > .dcard-queue { left: 10px; top: 10px; }
+html[data-skin='clay'].desk :is(.dcard-name, .dcard-amount .money) { font-size: 16px; font-weight: 900 !important; letter-spacing: -.02em; } html[data-skin='clay'].desk :is(.dcard-who, .dcard-what, .dcard-doc) { color: #453862; font-weight: 700; }
+html[data-skin='clay'].desk .dstep { background: var(--c); color: #fff; font-weight: 800; box-shadow: inset 1px 2px 3px rgba(255, 255, 255, .4), inset -1px -3px 4px rgba(30, 16, 60, .3); } html[data-skin='clay'].desk .dcard .dtool { border-radius: 50%; }
+html[data-skin='clay'].desk .job-desk-aside > .surface { box-shadow: var(--cl-lit), inset -3px -7px 9px rgba(120, 134, 176, .24) !important; }
