@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { isDaytime } from '../domain/daylight';
+import { SKIN_LOOK, useSkin } from './skin';
 
 /*
  * Light, dark or auto — the app's own setting (on this device). "Auto" follows the sun in Dubai:
@@ -42,9 +43,10 @@ export function useSchemePref(): SchemePref {
   return useSyncExternalStore(subscribe, snapshot, () => 'light' as SchemePref);
 }
 
-/** The scheme the app shows now: the choice, or day/night in Dubai for "auto". */
+/** The scheme the app shows now: the skin's own ground (v1.165), else the choice, or day/night in Dubai for "auto". */
 export function useResolvedScheme(): 'light' | 'dark' {
   const pref = useSchemePref();
+  const skin = useSkin();
   const [day, setDay] = useState(() => isDaytime());
   useEffect(() => {
     if (pref !== 'auto') return;
@@ -57,5 +59,6 @@ export function useResolvedScheme(): 'light' | 'dark' {
       document.removeEventListener('visibilitychange', check);
     };
   }, [pref]);
+  if (skin !== 'base') return SKIN_LOOK[skin].scheme;
   return pref === 'auto' ? (day ? 'light' : 'dark') : pref;
 }

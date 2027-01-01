@@ -12,7 +12,7 @@ import { mayLeave } from './unsaved';
 // Filled symbols, as Apple asks for tab bars. No «Поиск» (v0.81, the user's brief: «из нижней навигации убрать пункт «Поиск»»):
 // the search is the board's own field, on top of «Все».
 // No «Ещё» either (v1.108, note №109: «перенести этот модуль отсюда наверх экрана… оставить только дашборд, заказы, ватсап»): it is
-// the last button of each tab's own bar (ui/MoreButton.tsx).
+// the last button of each tab's own bar (features/more/MoreButton.tsx).
 type Tab = { to: string; icon: Icon; key: string };
 const BOARD: Tab = { to: '/', icon: IconLayoutKanbanFilled, key: 'nav.board' };
 const MONEY: Tab = { to: '/money', icon: IconCashBanknoteFilled, key: 'nav.money' };
@@ -24,7 +24,7 @@ const TABS_WA: Tab[] = [BOARD, MONEY, WHATSAPP];
 /** WhatsApp has its tab: the app is the garage server's device (WhatsApp lives on that server). */
 export const waTab = (): boolean => waCan();
 
-/** The tab a screen belongs to: its own root; none — the tab it was opened from (a job, a customer, «Ещё» and all behind it). */
+/** The tab a screen belongs to: its own root; none — the tab it was opened from (a job, a customer, a section of the menu behind «≡»). */
 function tabOf(pathname: string, tabs: Tab[]): string | undefined {
   if (tabs === TABS_WA && pathname.startsWith('/whatsapp')) return '/whatsapp';
   return tabs.find((s) => s.to === pathname)?.to;

@@ -24,7 +24,7 @@ export function useBoardTabLook() {
 /**
  * «Вид» of the board (v0.22), on this device: the cards large or compact, and the tabs — dragged by their grip
  * (≡) into the order the strip shows them; a step switched off leaves the strip (its cars stay under «Все»).
- * «Все» stays first; a phone's «Архив» is in «Ещё», not here (v1.145); on a PC it moves but stays (v0.70: «Долги» may be switched off; the manager's tabs come first). On a PC
+ * «Все» stays first; a phone's «Архив» is in the menu of «≡», not here (v1.145); on a PC it moves but stays (v0.70: «Долги» may be switched off; the manager's tabs come first). On a PC
  * the steps of its bar and its cars follow the order, and a step is never switched off there.
  */
 export function BoardViewSheet({ opened, onClose }: { opened: boolean; onClose: () => void }) {

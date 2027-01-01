@@ -6,7 +6,7 @@ const ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const J = 'src/features/job/';
 const TABS = [['.job-tabs [data-tab="main"]', 'phone-job'], ['.job-tabs [data-tab="car"]', 'phone-job-car'], ['.job-tabs [data-tab="notes"]', 'phone-job-notes'], ['.job-tabs [data-tab="expenses"]', 'phone-job-expenses']];
 const HEAD = [...TABS, ['.nav-back', 'phone-board'], ['[data-job-status]', 'phone-job-status'], ['.nav-right button[aria-label="Ещё"]', 'phone-job-actions'], ['.job-head-who', 'phone-job-car'], ['.tab-plus', 'phone-add-line']];
-const MAIN = [...HEAD, ['.lg-tabs [data-active="true"]', 'phone-group'], ['.add-extra[aria-label="Скидка на всё"]', 'phone-job-discount'], ['.add-extra[aria-label="Поставщики"]', 'phone-suppliers-ask'], ['.add-extra[aria-label="Заказать"]', 'phone-buy'], ['.add-extra[aria-label="Владельцу"]', 'phone-job-owner'], ['[data-to-client]', 'phone-quote-send']];
+const MAIN = [...HEAD, ['.lg-tabs [data-active="true"]', 'phone-group'], ['[data-line-act="discount"]', 'phone-job-discount'], ['[data-line-act="suppliers"]', 'phone-suppliers-ask'], ['[data-line-act="buy"]', 'phone-buy'], ['[data-line-act="owner"]', 'phone-job-owner'], ['[data-to-client]', 'phone-quote-send']];
 const X = (to) => [['.mantine-Modal-close', to]];
 
 /** Chrome in Russian (24 h in the time fields, ДД.ММ.ГГГГ), with a drawn 3D (the car of the Job card). */
@@ -55,7 +55,7 @@ const launchRu = async () => {
     const line = (id) => p.sel(`[data-line="${id}"]`).first();
     const more = async () => { await p.sel('.nav-right button[aria-label="Ещё"]').click(); await page.locator('[data-job-acts]').waitFor(); await p.wait(550); };
     const tile = async (key) => { await more(); await page.locator(`[data-job-acts] [data-tile="${key}"]`).click(); await p.wait(900); };
-    const extra = async (label) => { await p.sel(`.add-extra[aria-label="${label}"]`).first().click(); await page.locator('.mantine-Modal-content').last().waitFor(); await p.wait(900); };
+    const extra = async (label) => { await p.sel(`[data-line-act="${{ 'Скидка на всё': 'discount', Поставщики: 'suppliers', Заказать: 'buy', Владельцу: 'owner' }[label] ?? label}"]`).first().click(); await page.locator('.mantine-Modal-content').last().waitFor(); await p.wait(900); };
     const sh = (q) => page.locator('.mantine-Modal-content').last().locator(q);
     /** Closes what is open; «Закрыть без сохранения?» — yes. */
     const shut = async () => {
@@ -148,7 +148,7 @@ const PARTS = {
       const m = await import('/src/services/whatsapp.ts');
       await m.loadChats(true);
     });
-    await s('phone-buy', 'Заказать — сначала клиент', G, { code, h: 920, links: [...L, ['[data-buy-price]', 'phone-buy-price'], ['[data-buy-step="client"] [data-buy-spoken]', 'phone-buy-owner']], also: ['phone-buy-price', 'phone-buy-owner', 'phone-wa-confirm', 'phone-buy-asked', 'phone-job-buying', 'phone-buy-ok'] }, async () => {
+    await s('phone-buy', 'Заказать — сначала клиент', G, { code, h: 920, links: [...L, ['[data-buy-set="shops"] .buy-set-line', 'phone-buy-price'], ['[data-buy-next="client"]', 'phone-buy-owner']], also: ['phone-buy-price', 'phone-buy-owner', 'phone-wa-confirm', 'phone-buy-asked', 'phone-job-buying', 'phone-buy-ok'] }, async () => {
       await job(j.lc, '', 1400);
       await extra('Заказать');
       await p.wait(500);
@@ -156,13 +156,13 @@ const PARTS = {
     await s('phone-buy-price', 'Чья цена у детали', G, { code: ['BuySheet.tsx'], links: X('phone-job-price') }, async () => {
       await job(j.price, '', 1400);
       await extra('Заказать');
-      await sh('[data-buy-price]').first().click();
+      await sh('[data-buy-set="shops"] .buy-set-line').click(); await p.wait(500); await sh('[data-buy-price]').first().click();
       await p.wait(700);
     });
-    await s('phone-buy-owner', 'Клиент согласен — ход владельца', G, { code, h: 920, links: [...X('phone-job'), ['[data-buy-ask-owner]', 'phone-wa-confirm'], ['[data-buy-step="owner"] [data-buy-spoken]', 'phone-buy-ok'], ['[data-buy-price]', 'phone-buy-price']], also: ['phone-wa-confirm', 'phone-buy-asked', 'phone-job-buying'] }, async () => {
+    await s('phone-buy-owner', 'Клиент согласен — ход владельца', G, { code, h: 920, links: [...X('phone-job'), ['[data-buy-ask-owner]', 'phone-wa-confirm'], ['[data-buy-step="owner"] [data-buy-spoken]', 'phone-buy-ok'], ['[data-buy-set="shops"] .buy-set-line', 'phone-buy-price']], also: ['phone-wa-confirm', 'phone-buy-asked', 'phone-job-buying'] }, async () => {
       await job(j.lc, '', 1400);
       await extra('Заказать');
-      await sh('[data-buy-step="client"] [data-buy-spoken]').click();
+      await sh('[data-buy-next="client"]').click();
       await sh('[data-buy-step="client"][data-state="ok"]').waitFor();
       await p.wait(1200);
     });
@@ -178,10 +178,10 @@ const PARTS = {
       await job(j.lc, '', 1600);
       await p.sel('[data-buy-state-row]').first().waitFor();
     });
-    await s('phone-buy-ok', 'Оба согласны — заказать', G, { code, h: 920, links: [...X('phone-job'), ['[data-buy-go]', 'phone-job-buying'], ['[data-buy-price]', 'phone-buy-price']], also: ['phone-job-buying'] }, async () => {
+    await s('phone-buy-ok', 'Оба согласны — заказать', G, { code, h: 920, links: [...X('phone-job'), ['[data-buy-go]', 'phone-job-buying'], ['[data-buy-set="shops"] .buy-set-line', 'phone-buy-price']], also: ['phone-job-buying'] }, async () => {
       await job(j.lc, '', 1400);
       await extra('Заказать');
-      if (!(await sh('[data-buy-step="client"][data-state="ok"]').count())) { await sh('[data-buy-step="client"] [data-buy-spoken]').click(); await p.wait(1200); }
+      if (!(await sh('[data-buy-step="client"][data-state="ok"]').count())) { await sh('[data-buy-next="client"]').click(); await p.wait(1200); }
       await sh('[data-buy-step="owner"] [data-buy-spoken]').click();
       await sh('[data-buy-step="owner"][data-state="ok"]').waitFor();
       await p.wait(1500);
@@ -223,15 +223,16 @@ const PARTS = {
       await agreeByClient(o, [ids.pads], { by: 'spoken' });
       await confirmByOwner(o, { by: 'spoken' }, picks, 'cash');
     }, { o: j.price, ids: j.ids, sup: j.sup });
-    await s('phone-buy-old-price', 'Цена магазина устарела', G, { code, links: [...X('phone-job-price'), ['[data-buy-price]', 'phone-buy-price']] }, async () => {
+    await s('phone-buy-old-price', 'Цена магазина устарела', G, { code, links: [...X('phone-job-price'), ['[data-buy-set="shops"] .buy-set-line', 'phone-buy-price']] }, async () => {
       await job(j.price, '', 1400);
       await extra('Заказать');
       await p.wait(700);
     });
-    await s('phone-buy-cash-only', 'Магазин в долг не даёт', G, { code, links: [...X('phone-job-price'), ['[data-buy-price]', 'phone-buy-price']] }, async () => {
+    await s('phone-buy-cash-only', 'Магазин в долг не даёт', G, { code, links: [...X('phone-job-price'), ['[data-buy-set="shops"] .buy-set-line', 'phone-buy-price']] }, async () => {
       await ev(async (id) => (await import('/src/db/db.ts')).db.suppliers.update(id, { cashOnly: '2026-12-01' }), j.sup.falcon);
       await job(j.price, '', 1400);
       await extra('Заказать');
+      await sh('[data-buy-set="pay"] .buy-set-line').click(); await p.wait(500);
       await sh('[data-buy-pay="credit"]').click();
       await sh('[data-buy-cash-only]').waitFor();
       await p.wait(700);
@@ -307,6 +308,8 @@ const PARTS = {
       await job(j.price, '', 1400);
       await line(j.ids.pads).click();
       await p.wait(1000);
+      // (v1.160: «Со склада» — the first behind the lupa of the shops' row)
+      await page.locator('.line-sheet [data-shop-find]').click();
       const chip = page.locator('[data-own-stock]').last();
       await chip.waitFor();
       await chip.click();
@@ -410,7 +413,7 @@ const PARTS = {
     });
     await s('phone-invoice-discount', 'Скидка в готовом инвойсе', G, { code: 'src/features/money/DiscountSheet.tsx', links: X('phone-job-pay') }, async () => {
       await job(j.ready, '', 1500);
-      await p.sel('.add-extra[aria-label^="Скидка"]').first().click();
+      await p.sel('[data-line-act="discount"]').first().click();
       await p.wait(900);
       await page.locator('.mantine-Modal-content').last().getByText('%', { exact: true }).first().click();
       await p.wait(400);

@@ -43,7 +43,7 @@ import { showPdf } from '../../ui/PdfViewer';
 import { CustomerLineOf } from '../customers/CustomerLine';
 import { customerOfGroup } from '../../services/chatJobs';
 import { LazySheet, SheetFor } from '../../ui/lazy';
-import { MoreButton } from '../../ui/MoreButton';
+import { MoreButton } from '../more/MoreButton';
 import { useMoreRows } from '../../ui/moreRows';
 import { useScreen } from '../../ui/stack';
 import { waTab } from '../../ui/tabBar';
@@ -84,7 +84,7 @@ export function WaGate({ s }: { s: WaStore }) {
       IconServer,
       t('wa.gate.server'),
       t('wa.gate.serverHint'),
-      <Button data-route={'/settings?tab=data'} onClick={() => navigate('/settings?tab=data')} data-wa-gate="server">
+      <Button data-route={'/settings?tab=data'} onClick={() => navigate('/settings?tab=data', { state: { over: true } })} data-wa-gate="server">
         {t('wa.gate.connect')}
       </Button>,
     );
@@ -644,7 +644,7 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
   };
   const study$ = study.running && study.total > 0;
   // The phone's head (v1.83): the bar — the screen's name, «＋», «Ещё» (v1.108; until then «⋯»: the archive is a row over the chats now,
-  // picking — in a chat's own menu, the setup — in «Ещё»), the search, one row of the four folders that stays under the bar while the
+  // picking — in a chat's own menu, the setup — in «Настройки»), the search, one row of the four folders that stays under the bar while the
   // chats scroll (held, a folder is moved).
   const head = (
     <>
@@ -669,7 +669,7 @@ function ChatList({ s, people, active, onOpen, onNew, top: above }: { s: WaStore
       ) : (
         <PageHeader
           title="WhatsApp"
-          back={waTab() ? undefined : '/more'}
+          back={waTab() ? undefined : '/settings'}
           corner={<ZamCorner />}
           right={
             <Group gap="xs" wrap="nowrap">
@@ -1696,8 +1696,8 @@ export function WhatsAppPage() {
   }
   return (
     <>
-      {/* A tab of its own on the phone (v0.80) — a root, no «Назад»; without the server it is reached from «Ещё». */}
-      {gate && <PageHeader title="WhatsApp" back={waTab() ? undefined : '/more'} corner={<ZamCorner />} right={<HeaderButtons ready={ready} onNew={() => setAdding(true)} />} />}
+      {/* A tab of its own on the phone (v0.80) — a root, no «Назад»; without the server it is reached from «Настройки». */}
+      {gate && <PageHeader title="WhatsApp" back={waTab() ? undefined : '/settings'} corner={<ZamCorner />} right={<HeaderButtons ready={ready} onNew={() => setAdding(true)} />} />}
       {gate ?? <ChatList s={s} people={people} onOpen={openChat} onNew={ready ? () => setAdding(true) : undefined} top={reconnect} />}
       {sheets}
     </>

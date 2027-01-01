@@ -1,7 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const { launch, setup } = require('./walook.cjs');
-const { listNames } = require('./boardlists.cjs');
+const { unfoldBuy } = require('./buyfold.cjs');
+const { listNames, openMore } = require('./boardlists.cjs');
 
 /*
  * v1.108 — the owner's eighteen notes of 22/12 (№108–№125), a phone as fingers hold it: the camera button, «Ещё» on top, no filters, the
@@ -95,13 +96,15 @@ fs.mkdirSync(OUT, { recursive: true });
     });
 
     await part('№113–№115', async () => {
-      await top('[data-more]').tap();
-      await page.waitForFunction(() => location.hash === '#/more');
-      await wait(900);
-      const rows = await top('.list-row .title').evaluateAll((els) => els.map((e) => e.innerText.trim()));
-      check(!rows.some((x) => /^(Заметки|Снимки|Деньги|WhatsApp)$/.test(x)), `№113, №114: no «Заметки», no «Снимки» in «Ещё» (${rows.length} rows)`);
-      check((await top('[data-more-look]').getAttribute('aria-expanded')) === 'false', '№115: «Оформление» — folded');
+      // (v1.156: «≡» opens a menu; the look of the app — in «Настройки»)
+      await openMore(page);
+      const rows = await page.locator('.more-menu [role="menuitem"]').evaluateAll((els) => els.map((e) => e.innerText.trim()));
+      check(rows.length >= 10 && !rows.some((x) => /^(Заметки|Снимки|Деньги|WhatsApp)$/.test(x)), `№113, №114: no «Заметки», no «Снимки» in the menu of «≡» (${rows.length} rows)`);
       await shot('03-more');
+      await page.locator('.more-menu [data-more-row="settings"]').tap();
+      await top('[data-more-look]').waitFor();
+      await wait(900);
+      check((await top('[data-more-look]').getAttribute('aria-expanded')) === 'false', '№115: «Оформление» — folded');
       await top('[data-more-look]').tap();
       await wait(500);
       check((await top('[data-more-look]').getAttribute('aria-expanded')) === 'true' && (await top('.more-look .mantine-SegmentedControl-root, .more-look .ios-row').count()) > 1, '№115: a tap — it opens');
@@ -234,13 +237,14 @@ fs.mkdirSync(OUT, { recursive: true });
         return o.id;
       });
       await go(`#/orders/${buy}`, 1400);
-      await top(':is(button.add-extra[aria-label="Заказать"], [data-part-act="buy"])').tap();
+      await top(':is([data-line-act="buy"], [data-part-act="buy"])').tap();
+      await sheet().locator('[data-buy-sum]').waitFor();
+      await wait(600);
+      await unfoldBuy(sheet(), 'shops', (l) => l.tap());
       await sheet().locator('[data-buy-part]').first().waitFor();
       await wait(600);
       check((await sheet().locator('[data-buy-part]').count()) === 3, '№118: every part of the job is in the order — with an offer and without');
-      await sheet().locator('[data-supplier], [data-buy-to] .chip').filter({ hasText: 'Second' }).first().tap().catch(async () => {
-        await sheet().locator('[data-buy-to] button').last().tap();
-      });
+      await sheet().locator('[data-buy-to-row] [data-supplier]').filter({ hasText: 'Second' }).first().tap();
       await wait(500);
       await shot('13-buy');
       // (v1.111, №128: and then the golden rule — its price, the customer, the owner; only after them the order)
@@ -249,7 +253,7 @@ fs.mkdirSync(OUT, { recursive: true });
       await wait(600);
       await sheet().locator('[data-buy-part][data-open] input').fill('15');
       await wait(400);
-      await sheet().locator('[data-buy-step="client"] [data-buy-spoken]').tap();
+      await sheet().locator('[data-buy-next="client"]').tap();
       await sheet().locator('[data-buy-step="client"][data-state="ok"]').waitFor({ timeout: 8000 });
       await wait(500);
       await sheet().locator('[data-buy-step="owner"] [data-buy-spoken]').tap();
@@ -368,14 +372,12 @@ fs.mkdirSync(OUT, { recursive: true });
 
     await part('№125', async () => {
       await go('#/money', 1500);
-      const sum = top('[data-month-moves]');
-      check((await sum.getAttribute('aria-expanded')) === 'false', '№125: the month under the cash — one line');
-      const card = await top('.money-card').boundingBox();
-      check(card.height < 190, `№125: the card is ${Math.round(card.height)} px high (it was 224)`);
+      // v1.164 (№38): the card is gone — the month is the first chip, each way under it in its sheet.
+      check((await top('.money-card').count()) === 0, '№125: no card over the book');
       await shot('22-book');
-      await sum.tap();
-      await wait(500);
-      check((await sum.getAttribute('aria-expanded')) === 'true' && (await top('[data-month-purse]').count()) >= 2, '№125: a tap — by the way it went');
+      await top('[data-month-chip]').tap();
+      await wait(700);
+      check((await page.locator('.mantine-Modal-content [data-month-purse]').count()) >= 2, '№125: a tap — by the way it went');
       await shot('23-book-open');
     });
     await ctx.close();

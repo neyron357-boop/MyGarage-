@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cardName, localPhone, looksLikePhone, phonesInText, alreadyInBase, sellerKey, supplierMatches } from './suppliers';
+import { cardName, localPhone, looksLikePhone, phonesInText, alreadyInBase, sellerKey, supplierMatches, shopsLine } from './suppliers';
 
 describe('adding a supplier (v0.24)', () => {
   it('reads the numbers a card prints, mobiles first, each once', () => {
@@ -60,5 +60,17 @@ describe('a seller’s name as one seller (v0.50.2)', () => {
     expect(sellerKey('AL MAROOF AUTO SPARE PARTS TR. L.L.C.')).toBe(k);
     expect(sellerKey('Gulf Star FZE')).toBe('gulfstar');
     expect(sellerKey('Al Quoz Auto Parts')).not.toBe(k);
+  });
+});
+
+describe('v1.159 (№33): several shops in one line', () => {
+  it('whole while they fit; then the longest by its first word; then how many more', () => {
+    expect(shopsLine(['Crescent Korean Parts'])).toBe('Crescent Korean');
+    expect(shopsLine(['A very long name of one shop alone here'])).toBe('A very long name of one shop alone here');
+    expect(shopsLine(['Blue Dune', 'Sand Rose'])).toBe('Blue Dune, Sand Rose');
+    expect(shopsLine(['Crescent Korean Parts', 'Pearl Coast Auto Parts'])).toBe('Crescent, Pearl Coast');
+    expect(shopsLine(['Al Crescent Korean', 'Pearl Coast Trading'])).toBe('Al Crescent, Pearl Coast');
+    expect(shopsLine(['Crescent Korean', 'Pearl Coast', 'Morning Star', 'Silver Anchor'])).toBe('Crescent Korean +3');
+    expect(shopsLine([])).toBe('');
   });
 });

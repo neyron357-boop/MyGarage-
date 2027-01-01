@@ -162,24 +162,6 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 [data-mantine-color-scheme='dark'] .paper-square[style*='cobalt'] {
   --c: var(--mantine-color-gray-6) !important;
 }
-/* The cash card: one flat ink, no gradient, no coloured glow, no light from the corner — a bank card held flat. Cash below
-   zero keeps its warning colour, flat too. */
-.money-card,
-[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'] {
-  background: #1c1c1e;
-  box-shadow: none;
-}
-[data-mantine-color-scheme='dark'] .money-card {
-  background: #1c1c1e;
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.14);
-}
-.money-card[data-purse='cash'][data-negative],
-[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'][data-negative] {
-  background: #a33a12;
-}
-.money-card::after {
-  content: none;
-}
 /* My own notes: a light grey bubble (as one's own words in the owner's messengers), not a black block; the AI's stay white
    with a hairline. */
 .note-bubble:not([data-note-ai]),
@@ -290,6 +272,8 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
   height: 22px;
   padding: 0 9px 0 7px;
   font-size: 12px;
+  /* (the line stays as high as one without it: with the customer's name too the row stood 3 px over the others) */
+  margin-block: -2px;
 }
 @container (max-width: 340px) {
   .job-mini-pic {
@@ -836,7 +820,7 @@ html.desk .dstep-time::before {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 0;
+  margin: 0 0 12px;
   padding: 0;
   list-style: none;
 }
@@ -879,6 +863,174 @@ html.desk .dstep-time::before {
   font-size: 13px;
 }
 
+/* «Спросить цену» (v1.157, №32): the parts, the three faces, when to wait for the first word — one card and one button. */
+.ask-quick {
+  padding: 14px 16px 16px;
+  border-radius: var(--radius-group);
+  background: var(--app-card);
+}
+[data-mantine-color-scheme='dark'] .ask-quick {
+  background: var(--app-soft);
+}
+.ask-quick-parts {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 0.5px solid var(--app-hairline);
+}
+.ask-quick-parts > .mantine-ActionIcon-root {
+  margin: -6px -8px -6px 0;
+}
+.ask-quick-names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ask-quick-name {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+.ask-quick-names[data-one] > .ask-quick-name {
+  font-size: 19px;
+  font-weight: 700;
+}
+.ask-quick-qty {
+  color: var(--app-label-2);
+  font-weight: 500;
+}
+.ask-quick-rest {
+  align-self: flex-start;
+  min-height: 44px;
+  margin: -8px 0 -10px;
+  padding: 0 12px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ask-quick-note {
+  color: var(--app-label-2);
+  font-size: 15px;
+  line-height: 1.3;
+}
+.ask-quick-words {
+  padding-top: 14px;
+}
+.ask-quick-faces {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 16px;
+}
+.ask-quick-faces > .ask-ai-busy {
+  flex-basis: 100%;
+  justify-content: center;
+  margin: 2px 0 0;
+}
+.ask-quick-face {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  max-width: 132px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mantine-color-text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: opacity 160ms ease;
+}
+/* (without him: the face stays in its place, a tap puts him back) */
+.ask-quick-face[aria-pressed='false'] {
+  opacity: 0.3;
+}
+.ask-quick-face:active {
+  opacity: 0.6;
+}
+.ask-quick-who {
+  display: -webkit-box;
+  max-width: 100%;
+  margin-top: 8px;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ask-quick-when {
+  margin-top: 2px;
+  color: var(--app-label-2);
+  font-size: 13px;
+  line-height: 1.3;
+}
+.ask-quick-face[data-no-wa] .ask-quick-when {
+  color: var(--mantine-color-orange-7);
+}
+.ask-quick-wait {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* (two lines' room from the start: the button does not move when they come) */
+  min-height: 40px;
+  margin-top: 14px;
+  color: var(--app-label-2);
+  font-size: 15px;
+  line-height: 20px;
+  text-align: center;
+  text-wrap: balance;
+}
+/* v1.164.1: a line of the request that is no one part — what to put right: under his words, in the whole window over the button. */
+.ask-unclear {
+  display: block;
+  color: var(--mantine-color-orange-7);
+  font-size: 15px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.ask-quick > .ask-unclear {
+  margin-top: 10px;
+}
+.sheet-footer > .ask-unclear {
+  margin-bottom: 10px;
+}
+.ask-quick-foot {
+  display: flex;
+  gap: 8px;
+  padding-top: 16px;
+}
+.ask-quick-foot > .mantine-Button-root:last-child {
+  flex: none;
+}
+@media (max-width: 359px) {
+  .ask-quick-foot > .mantine-Button-root {
+    padding-inline: 14px;
+  }
+}
+/* What a shop asked said: its price green, «нет» orange, silence quiet — and when it was asked beside it. */
+.ask-row-asked > b {
+  font-weight: 600;
+}
+.ask-row-asked[data-asked-tone='price'] > b {
+  color: var(--mantine-color-green-7);
+}
+.ask-row-asked[data-asked-tone='no'] > b {
+  color: var(--mantine-color-orange-7);
+}
+
 /* ================= 17. WhatsApp: two folders, the own chats on top (UX package 4, series 5–6) ================= */
 /* In a folder its role is the folder's name: «Клиент» on every row of «Клиенты» said nothing (a search keeps the tags). */
 .wa-chats.wa-in-folder .wa-who {
@@ -918,8 +1070,13 @@ html.desk .dstep-time::before {
   }
   /* «Поставщики»: its foot (the request's text, the photos, the queue) took all the place there was — while the search is typed, its
      buttons alone. */
-  html.kb .ask-sheet .sheet-footer > :not(:last-child) {
+  html.kb .ask-sheet .sheet-footer:not(.ask-quick-foot) > :not(:last-child) {
     display: none;
+  }
+  /* (the text itself typed into — it stays) */
+  html.kb .ask-sheet .sheet-footer > .ask-text:focus-within,
+  html.kb .ask-sheet .sheet-footer > .ask-text:focus-within ~ .ask-unclear {
+    display: block;
   }
 }
 
@@ -975,19 +1132,6 @@ html.desk .money-glance-sub {
 html.desk .money-glance-tile[data-active] {
   border-color: var(--mantine-color-text);
   box-shadow: 0 0 0 1px var(--mantine-color-text);
-}
-
-/* Ф1 — the cash card below zero stays the graphite card (it was filled rust red — the loudest block of the app); the sum and
-   its line say it in red. */
-.money-card[data-purse='cash'][data-negative],
-[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'][data-negative] {
-  background: #1c1c1e;
-}
-.money-card[data-negative] .money-card-balance {
-  color: #ff6961;
-}
-.money-card[data-negative] .money-card-at {
-  color: #ffa39c;
 }
 
 /* Л10 — the action tiles of «…» and «＋» on a phone: one graphite symbol on the grey fill, as on a PC — not a rainbow of twelve
@@ -1146,7 +1290,7 @@ html:not(.desk) body[data-sheet-up] .mantine-Notifications-root[data-position^='
 .money[data-zero] {
   color: var(--mantine-color-text);
 }
-:is(.money-card, .chip[data-active='true'], .mantine-Button-root, .mantine-Badge-root, .job-mini-step) .money[data-zero] {
+:is(.chip[data-active='true'], .mantine-Button-root, .mantine-Badge-root, .job-mini-step) .money[data-zero] {
   color: inherit;
 }
 
@@ -1324,29 +1468,20 @@ html:not(.kb) .app-root:has(> .stack > .screen[data-role='top'][data-tabbar='plu
 .chip-row.job-foot:empty {
   display: none !important;
 }
-/* З6 — the tiles under the lines: one grid of four, whatever their number (two wide tiles on a debt, four narrow ones while
-   waiting). */
+/* After the invoice (v1.158, №41 — before it nothing stands under the lines): «Скидка», «Изменить» — capsules, the word beside the sign. */
 html:not(.desk) .add-row.add-extras {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-/* (three — «Скидка» stands over the total, «Заказать» on the heading: the row full, no empty place at its end) */
-html:not(.desk) .add-row.add-extras:not([data-few]):not(:has(> :nth-child(4))) {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-/* v1.152 (№19): one or two of them — capsules, the word beside the sign: «Поставщики», «Владельцу». */
-html:not(.desk) .add-row.add-extras[data-few] {
   grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
   margin-top: 12px;
 }
-html:not(.desk) .add-row.add-extras[data-few] > .add-extra {
+html:not(.desk) .add-row.add-extras > .add-extra {
   flex-direction: row;
   justify-content: center;
   gap: 8px;
   min-height: 44px;
   border-radius: 999px;
 }
-html:not(.desk) .add-row.add-extras[data-few] .add-extra-word {
+html:not(.desk) .add-row.add-extras .add-extra-word {
   font-size: 15px;
 }
 /* З7 — the profit hidden from a customer at the screen: an eye and dots, grey (a blurred green patch read as a glitch). */
@@ -1784,6 +1919,117 @@ button.entry-line:active,
     display: none;
   }
 }
+/* v1.163 — an operation's sheet (№37 «Как в банке», EntryDetails.tsx): its sum, the same rows; one unfolded turns its arrow up. */
+.entry-sum {
+  font-size: 34px;
+  line-height: 1.1;
+}
+.entry-sum > .price-tap {
+  margin-block: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.entry-go {
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.entry-line[aria-expanded='true'] > .entry-go {
+  transform: rotate(-90deg);
+}
+/* A row and what it asks on its right: two buttons side by side. */
+.entry-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.entry-pair > .entry-line {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+button.entry-act {
+  border: 0;
+  color: var(--mantine-color-text);
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity var(--dur-1) ease;
+}
+button.entry-act:active {
+  opacity: 0.55;
+}
+/* The day: the calendar's own field lies unseen over the row that says it. */
+.entry-over {
+  position: relative;
+}
+.entry-over:active {
+  opacity: 0.55;
+}
+.entry-cover,
+.entry-cover * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.entry-cover button {
+  border: 0;
+  background: none;
+  opacity: 0;
+  cursor: pointer;
+}
+.entry-over:focus-within {
+  border-radius: 12px;
+}
+.entry-over:has(:focus-visible) {
+  outline: 2px solid var(--mantine-color-cobalt-5);
+}
+.entry-opened {
+  padding: 4px 0 14px;
+}
+/* The ways in columns — the rare one with its picture in two. */
+.entry-pick {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.entry-pick > .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 8px;
+  font-weight: 600;
+}
+.entry-pick > .chip:has(svg) {
+  grid-column: span 2;
+}
+.entry-plate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  padding-top: 2px;
+}
+.entry-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* The foot: one main button, the camera, «…». */
+.entry-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.entry-foot > .mantine-Button-root {
+  flex: 1;
+  min-width: 0;
+  --button-height: 52px;
+}
+.entry-foot > .mantine-ActionIcon-root {
+  flex-shrink: 0;
+}
 /* (scrolled to, it stops under the sheet's head) */
 .entry-block {
   scroll-margin-top: 76px;
@@ -1795,7 +2041,7 @@ button.entry-line:active,
 }
 /* Ф6/Ф7 — tiles side by side say their sums in one size: the longest figure of the row sets it (`--row-chars`, set where the
    row is made), not each tile its own. */
-.kpi-row :is(.kpi, .amount-cell) .money {
+.kpi-row .kpi .money {
   font-size: min(1em, calc(100cqi / (var(--row-chars, var(--chars, 6)) * 0.6 + 1.7))) !important;
 }
 /* v1.123 — the customer's three tiles read as one row: one size, two lines each. */
@@ -1898,14 +2144,14 @@ html:not(.desk) .lg-tabs .scroll-tabs:not([data-segmented]) {
   padding-left: 0;
   scroll-padding-inline: 0 24px;
 }
-html:not(.desk) .lg-row:has(.lg-send) .scroll-tabs:not([data-segmented]) {
+html:not(.desk) .lg-row:has(.lg-send):not(:has(.line-acts)) .scroll-tabs:not([data-segmented]) {
   -webkit-mask-image: none;
   mask-image: none;
   padding-right: 2px;
   scroll-padding-inline: 0;
 }
 /* Scrolled from its start (ui/fadeRows.ts): the first tab fades out at the left edge, as every sideways row does (К8). */
-html:not(.desk) .lg-row:has(.lg-send) .scroll-tabs:not([data-segmented])[data-scrolled] {
+html:not(.desk) .lg-row:has(.lg-send):not(:has(.line-acts)) .scroll-tabs:not([data-segmented])[data-scrolled] {
   -webkit-mask-image: linear-gradient(to right, transparent, #000 24px);
   mask-image: linear-gradient(to right, transparent, #000 24px);
   padding-right: 2px;
@@ -1933,6 +2179,58 @@ html:not(.desk) .lg-row:has(.lg-send) .scroll-tabs:not([data-segmented])[data-sc
 }
 .lg-send {
   flex: 0 0 auto;
+}
+/* v1.158 (№41: «По своим местам»): the suppliers and the order — two signs at the end of the lines' tabs; the tabs scroll beside them. */
+.line-acts {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  margin-left: auto;
+}
+.line-act {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--app-card);
+  color: var(--mantine-color-text);
+  cursor: pointer;
+}
+.line-act:active,
+.sum-act:active {
+  background: var(--app-press);
+}
+/* (agreed to none of it yet — it opens all the same) */
+.line-act[data-pale],
+.add-extra[data-pale] {
+  color: var(--app-label-3);
+}
+.add-extra[data-pale] .add-extra-word {
+  color: inherit;
+}
+/* How many of those asked have answered. */
+.line-act-n {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--mantine-color-cobalt-6);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 20px;
+  white-space: nowrap;
+}
+:root[data-accent='graphite'][data-mantine-color-scheme='dark'] .line-act-n {
+  color: #000000;
 }
 .ask-row.lg-remove,
 .ask-row.lg-remove .ask-check {
@@ -4106,124 +4404,6 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   min-width: 0;
 }
 
-/* The sellers' offers of a part (v1.93): a screen of their own — one table, Поставщик · Тип детали · Цена · Дата; the cheapest first.
-   A row read from WhatsApp opens its message; the circle takes the offer for the line. */
-.offers-screen .line-offers {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.offers-table {
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius-group, 16px);
-  background: var(--app-group, var(--mantine-color-body));
-  overflow: hidden;
-}
-.offers-row {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1.3fr) minmax(0, 1.1fr) auto minmax(64px, auto) 32px;
-  align-items: center;
-  gap: 8px;
-  min-height: 52px;
-  padding: 6px 8px 6px 4px;
-  border-bottom: 0.5px solid var(--app-hairline);
-  font-size: 15px;
-  cursor: default;
-}
-.offers-row:last-child {
-  border-bottom: 0;
-}
-.offers-row[data-offer-source] {
-  cursor: pointer;
-}
-.offers-row[data-on] {
-  background: color-mix(in srgb, var(--mantine-color-green-6) 9%, transparent);
-}
-.offers-row[data-na] {
-  color: var(--app-label-2);
-}
-.offers-head {
-  min-height: 36px;
-  color: var(--app-label-2);
-  font-size: 12px;
-  font-weight: 600;
-}
-.offers-take {
-  display: grid;
-  place-items: center;
-}
-.offers-take-btn {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  color: var(--app-label-2);
-  cursor: pointer;
-}
-.offers-take-btn[aria-pressed='true'] {
-  background: var(--mantine-color-green-6);
-  color: #fff;
-}
-.offers-who {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.offers-wa {
-  margin-inline-start: 4px;
-  vertical-align: -2px;
-  color: var(--mantine-color-green-7);
-}
-.offers-kind {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 4px;
-}
-.offers-sub {
-  flex-basis: 100%;
-  color: var(--app-label-2);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.offers-num {
-  text-align: end;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.offers-head .offers-num {
-  font-weight: 600;
-}
-.offers-date {
-  color: var(--app-label-2);
-  font-size: 13px;
-  line-height: 1.2;
-}
-/* v1.98 (note #87): the history of purchases — where it is from (the invoice, the job) under the date, on its own line; how many
-   times bought so, after the supplier's name */
-.offers-date .offers-sub {
-  display: block;
-}
-.offers-times {
-  color: var(--app-label-2);
-  font-size: 13px;
-  font-weight: 500;
-}
-@media (max-width: 420px) {
-  .offers-row {
-    grid-template-columns: 30px minmax(0, 1.15fr) minmax(0, 1fr) auto 52px 26px;
-    gap: 6px;
-    padding-inline-end: 4px;
-    font-size: 14px;
-  }
-  .offers-date {
-    font-size: 12px;
-  }
-}
-
 /* ================= 23. A line's money — one block (the line-items rework, 18/12/2026) =================
    The card of a line and «+ Цена» show the same table (`PriceBlock`): what is typed — the cost, the customer's price (each per one)
    and how many — over what it comes to: what we pay, what the customer pays, what stays. Its shape never changes as it is filled:
@@ -4736,16 +4916,6 @@ html.desk .line-step-pos {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-}
-/* The tiles under a job's lines (З6): their words never broken inside — «Поставщик / и» stood on a narrow phone (the line-items
-   rework, 18/12): a step smaller as the tile narrows (12 → 9 px at 320 pt), whole. */
-html:not(.desk) .add-row.add-extras > .add-extra {
-  container-type: inline-size;
-}
-html:not(.desk) .add-row.add-extras .add-extra-word {
-  overflow-wrap: normal;
-  word-break: normal;
-  font-size: clamp(9px, 16cqi, 12px);
 }
 /* The offers of a part, none yet: what comes here (the line-items rework, 18/12). */
 .line-offers-none {
@@ -6436,20 +6606,11 @@ html.desk .dpart-list {
   background: var(--app-soft);
 }
 
-/* ---- The book: the month under the cash — one line (note №125), by the way it went on a tap ---- */
-.money-card:has(> .money-card-month) {
-  gap: 8px;
-  padding-bottom: 8px;
-}
-.money-card-month {
-  position: relative;
-  z-index: 1;
-  border-top: 0.5px solid rgba(255, 255, 255, 0.18);
-}
-.money-card-sum {
+/* ---- «Деньги» (v1.164, №38): the cash is the screen's title, under it the change since the morning ---- */
+.money-till {
   display: flex;
-  align-items: center;
-  gap: 16px;
+  flex-direction: column;
+  justify-content: center;
   width: 100%;
   min-height: 44px;
   padding: 0;
@@ -6457,71 +6618,143 @@ html.desk .dpart-list {
   background: none;
   color: inherit;
   font: inherit;
+  text-align: start;
+  container-type: inline-size;
+}
+button.money-till {
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: opacity var(--dur-1) var(--ease-ios);
 }
-.money-card-sum > svg {
-  margin-left: auto;
-  opacity: 0.6;
-  transition: transform var(--dur-2) var(--ease-ios);
-}
-.money-card-sum[aria-expanded='true'] > svg {
-  transform: rotate(180deg);
-}
-.money-card-in,
-.money-card-out {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 20px;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-.money-card-in > svg,
-.money-card-out > svg {
-  flex: none;
-  opacity: 0.6;
-}
-.money-card-month .money .cur {
-  display: none;
-}
-.money-card-ways {
-  padding-bottom: 8px;
-}
-.money-card-purse {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(92px, auto);
-  align-items: center;
-  gap: 12px;
-  min-height: 32px;
-}
-.money-card-purse-name {
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 18px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  opacity: 0.78;
-}
-.money-card-purse > :is(.money-card-in, .money-card-out) {
-  justify-content: flex-end;
-  font-size: 13px;
-  font-weight: 500;
-}
-.money-card-purse > [data-zero] {
+button.money-till:active {
   opacity: 0.5;
 }
+.money-till-sum,
+.money-till-name {
+  display: flex;
+  align-items: center;
+  height: 24px;
+  font-size: 22px;
+  line-height: 24px;
+}
+.money-till-name {
+  font-size: min(20px, calc(100cqi / 3.7));
+}
+/* Whatever the sum, it is whole: smaller once it is longer than the room between «Зам» and the buttons. */
+.money-till-sum .money {
+  font-size: min(22px, calc(100cqi / (var(--chars, 6) * 0.56))) !important;
+}
+.money-till[data-negative] .money-till-sum {
+  color: var(--mantine-color-red-6);
+}
+/* One line: with no room for both, the change itself stays and the word goes (wrapped under it, out of sight) — a sum is never cut. */
+.money-till-day {
+  display: flex;
+  flex-wrap: wrap-reverse;
+  align-content: flex-end;
+  column-gap: 4px;
+  height: 16px;
+  overflow: hidden;
+  font-family: var(--mantine-font-family);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--app-label-2);
+}
+.money-till-day > * {
+  height: 16px;
+  line-height: 16px;
+}
+.money-till-day .money {
+  font-size: min(13px, calc(100cqi / (var(--chars, 6) * 0.61))) !important;
+}
+
+/* ---- «Учёт» (v1.164, №38): what is added in one row, the month the first of the filters ---- */
+.ledger-adds {
+  display: flex;
+  gap: 8px;
+  max-width: 560px;
+}
+.ledger-adds > .mantine-Button-root {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 52px;
+  padding-inline: 12px;
+}
+.ledger-adds > .day-report-sign {
+  flex: none;
+}
 @media (max-width: 359px) {
-  .money-card-sum {
-    gap: 10px;
+  .ledger-adds .mantine-Button-section {
+    margin-inline-end: 6px;
   }
-  .money-card-in,
-  .money-card-out {
-    font-size: 14px;
-  }
+}
+/* Today's report did not go yet: a dot on its sign. */
+.day-report-sign[data-waits]::after {
+  content: '';
+  position: absolute;
+  inset: 11px 12px auto auto;
+  transform: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mantine-color-orange-6);
+  box-shadow: 0 0 0 2px var(--app-canvas);
+}
+.ledger-filters .chip > svg.chip-more {
+  margin: 0 -2px 0 6px;
+}
+/* The months: what came and went in each; under the one open — by each way, and the cash box from its start to its end. */
+.month-row-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.month-row-name > svg {
+  flex: none;
+}
+.month-sums {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+  padding-block: 8px;
+  white-space: nowrap;
+}
+.list-row[data-below] > .row-below:has(> .month-ways) {
+  padding-left: 0;
+}
+.month-way {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(84px, auto);
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.month-way > :first-child {
+  color: var(--app-label-2);
+}
+.month-way > :not(:first-child) {
+  text-align: end;
+  white-space: nowrap;
+}
+.month-way > .month-box {
+  grid-column: 2 / -1;
+}
+.ledger-month {
+  padding: 8px 16px 12px;
+}
+/* «Начало учёта» counted from already: its sum and a lock. */
+.cash-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.cash-start > svg {
+  color: var(--app-label-3);
 }
 
 /* The same four in a row in WhatsApp's sheets (the chat's card, «＋» of a chat) — white sheets: the block is grey there. */
@@ -6559,7 +6792,7 @@ html.desk .dpart-list {
   background: var(--app-press);
 }
 
-/* ---- «Ещё»: the look of the app under its own row ---- */
+/* ---- «Настройки»: the look of the app under its own row ---- */
 .more-look-now {
   display: inline-flex;
   align-items: center;
@@ -6581,18 +6814,119 @@ html.desk .dpart-list {
   color: var(--mantine-color-text);
 }
 
-/* ---- «Заказать» (BuySheet.tsx, №118): a part — a row; its price on the right opens the offers and the field ---- */
-.buy-head {
+/* ---- «Заказать» (BuySheet.tsx, №118; v1.159 №33 «Как в банке»): the sum first, whose yes is there, then quiet rows opened in place ---- */
+.buy-sum {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 0 8px;
+  text-align: center;
+}
+.buy-sum-figure {
+  font-size: clamp(36px, 11.8vw, 46px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.buy-sum-figure .money {
+  font-weight: inherit;
+}
+.buy-sum-none {
+  color: var(--app-label-3);
+}
+.buy-sum-sub {
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+}
+.buy-set {
+  position: relative;
+}
+.buy-set + .buy-set::before,
+.buy-note + .buy-set::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 16px;
+  border-top: 0.5px solid var(--app-hairline);
+  pointer-events: none;
+}
+.buy-set-line {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 14px 8px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.buy-set-line:active {
+  background: var(--app-press);
+}
+.buy-set-word {
+  flex: none;
+  max-width: 62%;
+}
+.buy-set-warn {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--mantine-color-orange-7);
+}
+.buy-set-value {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--app-label-2);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.buy-set-chev {
+  flex: none;
+  color: var(--app-label-3);
+  transition: transform var(--dur-3) var(--ease-ios);
+}
+.buy-set[data-open] .buy-set-chev {
+  transform: rotate(90deg);
+}
+.buy-set-in {
+  padding: 2px 16px 14px;
+}
+.buy-set-in .chip-row {
+  margin-inline: -16px;
+  padding-inline: 16px 28px;
+}
+.buy-sets .buy-note {
+  margin: 0;
+  padding: 0 16px 12px;
+}
+.buy-foot {
+  display: flex;
+  gap: 8px;
+}
+.buy-foot > :last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.buy-foot > :not(:last-child) {
+  flex: none;
+}
+.buy-sheet .sheet-footer .buy-foot > .mantine-Button-root:not(:last-child) {
+  padding-inline: clamp(12px, 5vw, 20px);
 }
 .buy-each {
-  margin-left: auto;
+  margin-top: 4px;
   font-size: 12px;
   color: var(--app-label-2);
-  white-space: nowrap;
 }
 .buy-row {
   position: relative;
@@ -6704,20 +7038,15 @@ html.desk .dpart-list {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* v1.111 (BuyOk.tsx, №128): how it is paid — the cash box on the title's row, orange when it is not enough; the two yeses — a row each */
+/* v1.111 (BuyOk.tsx, №128): how it is paid — the cash box over its chips, orange when it is not enough; the yeses — a row each */
 .buy-till {
-  margin-left: auto;
+  margin-bottom: 8px;
   font-size: 13px;
   color: var(--app-label-2);
-  text-align: right;
 }
 .buy-till[data-short] {
   font-weight: 600;
   color: var(--mantine-color-orange-7);
-}
-/* (this sheet's titles stand on one edge — the cards' and the chips' — with «Детали» and «Оплата», which carry a word on the right) */
-html .buy-sheet .group-title:nth-child(n) {
-  margin-inline: 0;
 }
 .buy-sheet .chip[aria-disabled='true'] {
   opacity: 0.45;
@@ -6725,11 +7054,13 @@ html .buy-sheet .group-title:nth-child(n) {
 .buy-ok-row {
   position: relative;
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
   column-gap: 12px;
+  align-content: center;
   align-items: center;
-  min-height: 52px;
-  padding: 8px 8px 8px 16px;
+  min-height: 60px;
+  padding: 9px 14px 9px 14px;
 }
 .buy-ok-row + .buy-ok-row::before {
   content: '';
@@ -6756,7 +7087,7 @@ html .buy-sheet .group-title:nth-child(n) {
 }
 .buy-ok-name {
   grid-column: 2;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 1.3;
 }
@@ -6773,39 +7104,24 @@ html .buy-sheet .group-title:nth-child(n) {
   align-items: center;
   gap: 8px;
 }
-.buy-ok-row[data-wide] .buy-ok-side {
-  grid-row: 1;
+/* (the big button is the mechanic's now: a tap here passes it to this yes) */
+.buy-ok-pass {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
-.buy-ok-row[data-wide] .buy-ok-sub {
-  grid-column: 2 / -1;
+.buy-ok-pass:active {
+  background: var(--app-press);
 }
-.buy-till .nowrap,
-.buy-head .group-title {
+.buy-till .nowrap {
   white-space: nowrap;
 }
 .buy-sheet .sheet-footer .mantine-Button-root {
   padding-inline: 10px;
 }
 @media (max-width: 374px) {
-  .buy-ok-row[data-turn] .buy-ok-side {
-    grid-row: 3;
-    grid-column: 2 / -1;
-    margin-top: 6px;
-  }
-  .buy-ok-row[data-turn] .buy-ok-sub {
-    grid-column: 2 / -1;
-  }
-  .buy-sheet .buy-head {
-    gap: 6px;
-  }
-  .buy-sheet .buy-each {
-    line-height: 1.25;
-    text-align: right;
-    white-space: normal;
-  }
-  .buy-sheet .buy-head .mantine-Button-root {
-    padding-inline: 4px;
-  }
   .buy-sheet .sheet-footer .mantine-Button-root {
     font-size: 16px;
   }
@@ -6846,9 +7162,6 @@ html .buy-sheet .group-title:nth-child(n) {
   content: '';
   position: absolute;
   inset: -4px;
-}
-.buy-ok-row[data-lit] {
-  animation: line-lit 1.8s var(--ease-out);
 }
 .buy-hand {
   display: flex;
@@ -7567,6 +7880,7 @@ button.hf-round-title::after {
 .buy-client {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 2px 10px;
   font-size: 13px;
   line-height: 1.35;
@@ -7727,6 +8041,36 @@ button.hf-round-title::after {
 .job-sums-warn {
   color: var(--mantine-color-orange-7);
 }
+/* v1.158 (№41): what is done with the total — under it, in its card. */
+.job-sums-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 16px;
+  padding: 12px 0;
+  border-top: 0.5px solid var(--app-hairline);
+}
+.job-sums-acts:first-child {
+  border-top: 0;
+}
+.sum-act {
+  display: inline-flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--app-fill);
+  color: var(--mantine-color-text);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
 .job-sums-earn {
   position: relative;
   display: grid;
@@ -7740,7 +8084,8 @@ button.hf-round-title::after {
   text-align: left;
   cursor: pointer;
 }
-.job-sums-total + .job-sums-earn::before {
+.job-sums-total + .job-sums-earn::before,
+.job-sums-acts + .job-sums-earn::before {
   content: '';
   position: absolute;
   top: 0;
@@ -8057,6 +8402,353 @@ button.svc-row-name {
   .svc-opt .line-off-chips {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+
+/* ---------------- v1.160 (№39 «Как карточка услуги», №40 «Касание берёт»): a part's card — features/job/PartCard.tsx, Offers.tsx ---------------- */
+/* under the name: what it is and its warranty, one line — the whole of it a tap */
+.part-words {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  min-height: 44px;
+  max-width: 100%;
+  margin: -6px 0 -10px;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 18px;
+  text-align: left;
+  color: var(--app-label-2);
+  background: none;
+  cursor: pointer;
+}
+.part-words-text {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.part-words[data-open] .line-opt-more {
+  transform: rotate(180deg);
+}
+.part-words > svg {
+  opacity: 0.55;
+}
+.line-sheet .part-words-fold .ios-row.detail-pick.detail-line {
+  padding-top: 4px;
+}
+.line-sheet .part-words-fold .chip {
+  min-height: 44px;
+}
+.line-sheet .line-name-photo[data-line-photo] {
+  background: var(--app-fill);
+}
+/* the shops, edge to edge: the lupa, then each with its price */
+.shop-strip {
+  display: flex;
+  gap: 8px;
+  margin: 0 -16px;
+  padding: 0 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.shop-strip::-webkit-scrollbar {
+  display: none;
+}
+.shop-tile {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 2px;
+  min-height: 60px;
+  max-width: 220px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 18px;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--mantine-color-text);
+  background: var(--app-card);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none;
+  user-select: none;
+  transition:
+    transform var(--dur-1) var(--spring),
+    background-color var(--dur-2) ease,
+    color var(--dur-2) ease;
+}
+.shop-tile:active:not(:disabled) {
+  transform: scale(0.97);
+}
+/* nobody has said a price: the names alone */
+.shop-strip[data-plain] .shop-tile {
+  min-height: 48px;
+}
+[data-mantine-color-scheme='dark'] .shop-tile {
+  background: var(--app-soft);
+}
+.shop-tile[data-active='true'] {
+  color: var(--app-card);
+  background: var(--mantine-color-text);
+}
+.shop-find {
+  align-items: center;
+  width: 52px;
+  padding: 0;
+}
+.shop-all {
+  color: var(--app-label-2);
+}
+.shop-tile-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.shop-tile-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.shop-tile-name > svg {
+  flex: 0 0 auto;
+}
+.shop-tile-sub {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  line-height: 18px;
+  color: var(--app-label-2);
+}
+.shop-tile[data-active='true'] .shop-tile-sub {
+  color: inherit;
+  opacity: 0.75;
+}
+/* typed by hand and replaced: the whole left of the row puts it back */
+button.part-was {
+  position: relative;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  gap: 0 6px;
+  padding: 0;
+  border: 0;
+  font-family: inherit;
+  text-align: left;
+  color: var(--mantine-color-orange-8);
+  background: none;
+  cursor: pointer;
+}
+button.part-was::after {
+  content: '';
+  position: absolute;
+  inset: -22px -12px -8px -16px;
+}
+button.part-was > b {
+  font-weight: 600;
+  color: var(--mantine-color-text);
+}
+[data-mantine-color-scheme='dark'] button.part-was {
+  color: var(--mantine-color-orange-4);
+}
+.part-money .pb-results {
+  border-radius: 14px;
+}
+.part-money .pb-res-label {
+  font-size: 12px;
+}
+.part-money .line-sum-cell[data-tone='none'] :is(.pb-res-label, .pb-res-value),
+.part-money .line-sum-cell[data-tone='none'] .money {
+  color: var(--mantine-color-orange-8);
+}
+[data-mantine-color-scheme='dark'] .part-money .line-sum-cell[data-tone='none'] :is(.pb-res-label, .pb-res-value),
+[data-mantine-color-scheme='dark'] .part-money .line-sum-cell[data-tone='none'] .money {
+  color: var(--mantine-color-orange-4);
+}
+.part-money .line-sum-cell[data-tone='bad'] .pb-res-label {
+  color: var(--mantine-color-red-7);
+}
+[data-mantine-color-scheme='dark'] .part-money .line-sum-cell[data-tone='bad'] .pb-res-label {
+  color: var(--mantine-color-red-4);
+}
+.part-more .ios-row.line-no {
+  min-height: 52px;
+}
+.part-more .ios-row.line-no .mantine-Input-input {
+  height: 44px;
+  min-height: 44px;
+  text-align: left;
+}
+.part-more .vin-cats .chip {
+  min-height: 44px;
+}
+.part-more .ios-row.part-own-row {
+  min-height: 52px;
+}
+/* «Предложения»: two lines a shop, its price at the right, its message — the green sign */
+.offers-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.offer-list .list-row {
+  padding-right: 10px;
+}
+.offer-list .list-row[data-offer-row] {
+  min-height: 72px;
+}
+.offer-list .list-row[data-na] {
+  color: var(--app-label-2);
+}
+.offer-who {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 17px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.offer-who > svg,
+.bought-line svg {
+  flex: 0 0 auto;
+  color: var(--mantine-color-green-7);
+}
+[data-mantine-color-scheme='dark'] :is(.offer-who, .bought-line) svg {
+  color: var(--mantine-color-green-5);
+}
+.offer-end {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+}
+.offer-sums {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.offer-cost {
+  font-family: var(--font-rounded);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.offer-list [data-na] .offer-cost {
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 500;
+}
+.offer-client {
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--app-label-2);
+}
+span.offer-chat {
+  width: 44px;
+}
+.offer-head {
+  padding: 0 4px 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.bought-line {
+  font-size: 15px;
+  line-height: 20px;
+}
+.bought-line > b {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+.bought-what {
+  color: var(--app-label-2);
+}
+.bought-cost {
+  font-size: 16px;
+  font-weight: 600;
+}
+.offer-list .list-row[data-purchase-row] {
+  min-height: 50px;
+}
+.offer-list .list-row[data-purchase-row]:not(:has([data-purchase-paper])) {
+  padding-right: 16px;
+}
+.own-price-acts {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 8px;
+}
+.own-price-acts .mantine-Button-root {
+  min-height: 44px;
+  border: 0;
+}
+.offers-acts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+  grid-auto-flow: column;
+  gap: 10px;
+}
+.offers-acts .mantine-Button-root {
+  height: 48px;
+  padding-inline: 12px;
+  border: 0;
+  background: var(--app-card);
+}
+[data-mantine-color-scheme='dark'] .offers-acts .mantine-Button-root {
+  background: var(--app-soft);
+}
+@media (max-width: 359px) {
+  .shop-tile {
+    max-width: 180px;
+    padding-inline: 12px;
+  }
+  .shop-find {
+    width: 48px;
+    padding: 0;
+  }
+  .part-money .pb-res-label {
+    font-size: 11px;
+  }
+  /* (a profit of five digits whole) */
+  .part-money .pb-results {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.12fr);
+  }
+  .part-money .pb-res-value {
+    font-size: 13px;
+  }
+  .offers-acts .mantine-Button-root {
+    font-size: 15px;
+  }
+  .offer-list .list-row {
+    gap: 8px;
+    padding-left: 12px;
+  }
+  .offer-end {
+    gap: 6px;
+  }
+  .offer-client {
+    font-size: 12px;
+  }
+}
+/* a PC: the row wraps instead of scrolling under a mouse; an offer's «Удалить» beside its message, not over it */
+html.desk .shop-strip {
+  flex-wrap: wrap;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+}
+html.desk .offer-list .row-hover {
+  right: 62px;
 }
 
 /* ---------------- The parts' confirmations (v1.133, features/job/PartsCheck.tsx) ---------------- */

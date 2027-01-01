@@ -301,7 +301,7 @@ const READS = {
     await settle(500);
   }
   // «Поставщики»: the one who sold it for this model picked at once, «Брали … для Hiace · 175».
-  await top('button.add-extra[aria-label="Поставщики"]').click();
+  await top('[data-line-act="suppliers"]').click();
   const noorRow = page.locator('.ask-row[data-ask-supplier]', { hasText: 'Al Noor' }).first();
   await noorRow.waitFor({ timeout: 8000 });
   await settle(700);

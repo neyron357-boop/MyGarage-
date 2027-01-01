@@ -1,3 +1,4 @@
+import type { Arrived } from './arrival';
 import type { WaAuto, WaTarget } from './waAuto';
 import type { NotifySettings } from './notify';
 import type { ChatSigns, Turn } from './chatStudy';
@@ -100,6 +101,8 @@ export interface Settings {
    * requests to suppliers and their answers. Missing — the defaults (`waAutoOf`); written only by `saveWaAuto`.
    */
   waAuto?: { [K in keyof WaAuto]?: Partial<WaAuto[K]> };
+  /** v1.164: the last day whose report went to the owner (YYYY-MM-DD) — from any device, once WhatsApp had it (services/daySent.ts). */
+  dayReportSent?: string;
   /**
    * The statuses the manager gave WhatsApp chats by hand (v0.81, domain/whatsapp.ts `WaTag`): by chat id. Written only by
    * `tagChats` (services/whatsapp.ts).
@@ -1786,6 +1789,8 @@ export interface PartAsk {
   items: string[];
   /** The words sent (its car line and VIN tell which request an answer quotes). */
   text: string;
+  /** v1.157: the manager put these words right before they went — a queue goes on with them, not with the app's own. */
+  edited?: true;
   /** v1.137: the parts' names as they were asked about, by line — a line renamed since is another part (domain/askedName.ts). */
   names?: Record<string, string>;
   /** `chat` (v1.04): asked by hand in the supplier's chat (the car and the lines named), found when its answer came. */
@@ -2047,6 +2052,8 @@ export interface Payment {
   incomeId?: string;
   /** v1.122: the owner told of it in WhatsApp. */
   toBoss?: ToldBoss;
+  /** v1.163: a transfer — has it come to the account (domain/arrival.ts)? Older ones, other ways, a debt payment's parts — not asked. */
+  arrived?: Arrived;
 }
 
 export type InvoiceType = 'tax_invoice' | 'simplified_tax_invoice' | 'credit_note';
@@ -2202,6 +2209,8 @@ export interface Income {
   historyParts?: { invoiceId: string; amountFils: number }[];
   /** v1.122: the owner told of it in WhatsApp. */
   toBoss?: ToldBoss;
+  /** v1.163: a transfer — has it come to the account (domain/arrival.ts)? */
+  arrived?: Arrived;
 }
 
 export interface CashClosing {

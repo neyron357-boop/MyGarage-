@@ -169,7 +169,7 @@ async function run(dir, tables) {
   const top = (sel) => page.locator(`${DESK ? '.page-shell' : '.screen[data-role="top"]'} ${sel}`);
   const at = targets(tables);
   step(`${dir}: filling`);
-  await page.goto(base + (DESK ? '#/settings' : '#/more'));
+  await page.goto(base + '#/settings');
   await page.locator(DESK ? '.desk-side' : '.tab-bar').first().waitFor({ timeout: 60000 });
   await page.waitForTimeout(1500);
   await fill(page, tables);
@@ -320,9 +320,9 @@ async function run(dir, tables) {
       });
       await closed();
       for (const again of ['', ' again'])
-        if (await top('.add-extra[aria-label="Поставщики"]').count()) {
+        if (await top('[data-line-act="suppliers"]').count()) {
           await measure(`sheet: the suppliers${again}`, async () => {
-            await top('.add-extra[aria-label="Поставщики"]').click();
+            await top('[data-line-act="suppliers"]').click();
             await page.locator('.ask-sheet [data-ask-supplier]').first().waitFor();
           });
           await closed();
@@ -350,7 +350,7 @@ async function run(dir, tables) {
     for (const t of ['expenses', 'debts', 'salaries']) {
       await measure(`money: ${t}`, async () => {
         await go(`#/money?tab=${t}`);
-        await shown('/money', '.list-row, .empty, .money-card, .kpi');
+        await shown('/money', '.list-row, .empty, .kpi');
       });
     }
     await measure('customers', async () => {

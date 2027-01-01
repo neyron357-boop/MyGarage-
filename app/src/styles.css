@@ -1261,9 +1261,6 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   opacity: 0.7;
   letter-spacing: 0;
 }
-.money-card .money .frac {
-  opacity: 0.85;
-}
 .money.display {
   font-family: var(--font-rounded);
   font-weight: 700;
@@ -1562,7 +1559,10 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 [data-mantine-color-scheme='dark'] .danger-text {
   color: var(--mantine-color-red-4);
 }
-/* "More": the garage on top — its logo on a white squircle (or a tool on the accent) and its name, like the
+.settings-group {
+  margin-top: 22px;
+}
+/* «Настройки»: the garage on top — its logo on a white squircle (or a tool on the accent) and its name, like the
    account card of the iPhone's Settings. */
 .garage-card {
   display: flex;
@@ -1623,110 +1623,6 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 .garage-chevron {
   flex-shrink: 0;
   color: var(--app-label-3);
-}
-/* The cash (Money → Учёт): a card like a bank's, green, a shine in the corner; white words on deep shades —
-   readable in the sun. Left — the balance, a button (the opening balances); right — the month's money in and
-   out, cash and card (v0.22), plain figures. No stripe between them: the gap is enough. */
-.money-card {
-  position: relative;
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 18px;
-  border-radius: var(--radius-group);
-  color: #fff;
-  background: linear-gradient(150deg, var(--mc-a) 0%, var(--mc-b) 100%);
-  box-shadow: 0 18px 32px -22px var(--mc-b), inset 0 1px 0 rgba(255, 255, 255, 0.22);
-}
-.money-card[data-purse='cash'] {
-  --mc-a: var(--mantine-color-green-6);
-  --mc-b: var(--mantine-color-green-9);
-}
-/* The cash in the red (v0.99, audit Ф2): there is no minus in a drawer — something was typed wrong; orange says look. */
-.money-card[data-purse='cash'][data-negative] {
-  --mc-a: var(--mantine-color-orange-6);
-  --mc-b: var(--mantine-color-red-8);
-}
-/* In the dark (v1.20.7, design audit 01/12, Т2): the bright green card with its green glow was the loudest thing on a black
-   screen; a deep green, tinted into the card's own surface, no coloured glow — the figures still white on it. */
-[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'] {
-  --mc-a: color-mix(in srgb, var(--mantine-color-green-8) 62%, var(--app-card));
-  --mc-b: color-mix(in srgb, var(--mantine-color-green-9) 38%, var(--app-card));
-  box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.1), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-[data-mantine-color-scheme='dark'] .money-card[data-purse='cash'][data-negative] {
-  --mc-a: color-mix(in srgb, var(--mantine-color-orange-8) 62%, var(--app-card));
-  --mc-b: color-mix(in srgb, var(--mantine-color-red-9) 38%, var(--app-card));
-}
-.money-card-at {
-  font-size: 13px;
-  font-weight: 600;
-  opacity: 0.85;
-}
-/* A soft light from the top right, as on a card held to the light. */
-.money-card::after {
-  content: '';
-  position: absolute;
-  top: -120px;
-  right: -80px;
-  width: 260px;
-  height: 260px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 68%);
-  pointer-events: none;
-}
-.money-card-main {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  margin: -6px;
-  padding: 6px;
-  border-radius: 16px;
-  color: inherit;
-  text-align: start;
-}
-.money-card-main:focus-visible {
-  outline-offset: -3px;
-}
-.money-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.money-card-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 15px;
-  font-weight: 600;
-}
-/* Where the cash started: a small pill (the card is the button that opens it). */
-.money-card-start {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.money-card-balance {
-  font-size: 36px;
-  line-height: 1.05;
-}
-.money-card .money .frac {
-  opacity: 0.85;
-}
-.money-card .money .cur {
-  color: rgba(255, 255, 255, 0.78);
 }
 /* The accent's swatches (Appearance): round, the chosen one ringed with a gap, like the iPhone's pickers. */
 .accent-swatches {
@@ -2375,17 +2271,19 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 }
 .chip.vin-chip[data-held],
 .strip-tile[data-held],
-.add-side[data-held] {
+.add-side[data-held],
+.viewer-shot[data-held] {
   --held: 1.08;
   animation: photo-held var(--dur-3) var(--spring) forwards;
 }
 /* Held long enough on a chip (v0.21): a ring of the accent around it — seen past the thumb — "let go: the photos". */
 .chip.vin-chip[data-held],
-.add-side[data-held] {
+.add-side[data-held],
+.viewer-shot[data-held] {
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--mantine-color-cobalt-6) 38%, transparent);
 }
 /* The pressed look (a little smaller) would cancel the swell out while the finger is still down. */
-:is(.chip.vin-chip, .strip-tile, .job-cover, .add-side)[data-held] {
+:is(.chip.vin-chip, .strip-tile, .job-cover, .add-side, .viewer-shot)[data-held] {
   transform: none;
 }
 .job-cover[data-held] {
@@ -3568,26 +3466,25 @@ html .cash-ask .cash-ask-sum .money-big .mantine-Input-input {
   font-family: var(--mantine-font-family);
 }
 /* ---------- Fit to cell: amounts never run over their neighbours ---------- */
-/* Tiles (.kpi) and figure cells (.amount-cell, three or two across on a phone) are size containers.
-   An amount in them keeps its size while it fits, and gets just small enough when it does not: the
-   Money component tells how many characters the figure has (--chars), the cell's width does the rest. The size is
-   `!important`: Money's own `font-size: inherit` (Mantine writes it on the element) beat it before v0.46.1 — and
+/* Tiles (.kpi, three or two across on a phone) are size containers. An amount in them keeps its size while it fits,
+   and gets just small enough when it does not: the Money component tells how many characters the figure has (--chars),
+   the cell's width does the rest. The size is `!important`: Money's own `font-size: inherit` (Mantine writes it on the
+   element) beat it before v0.46.1 — and
    «1,816.50 AED» ran out of its tile in Debts. */
-.kpi,
-.amount-cell {
+.kpi {
   container-type: inline-size;
   min-width: 0;
 }
-:is(.kpi, .amount-cell) .money {
+.kpi .money {
   font-size: min(1em, calc(100cqi / (var(--chars, 6) * 0.6 + 1.7))) !important;
 }
 /* Very narrow (three tiles in a row): the currency goes under the figure, so the figure can be bigger. */
 @container (max-width: 130px) {
-  :is(.kpi, .amount-cell) .money {
+  .kpi .money {
     white-space: normal;
     font-size: min(1em, calc(100cqi / (var(--chars, 6) * 0.6 + 0.3))) !important;
   }
-  :is(.kpi, .amount-cell) .money .cur {
+  .kpi .money .cur {
     display: block;
     margin: 2px 0 0;
     vertical-align: 0;
@@ -5546,6 +5443,111 @@ html.kb .screen-bottom > .sticky-bar {
   gap: 12px;
   padding: 10px 16px 18px;
 }
+/* v1.155 (№29 «Одна рука», a phone): everything at the foot, under the thumb — close, turn, the big camera, share, «…»; the top only says
+   what the photo is. The home bar's room is the viewer's own (env above): with it the row stands 10 px over it, without — 24 px. */
+.viewer-top[data-hand] {
+  justify-content: center;
+  pointer-events: none;
+}
+.viewer-bottom[data-hand] {
+  position: relative;
+  padding: 12px 16px max(10px, calc(24px - env(safe-area-inset-bottom)));
+}
+.viewer-hand {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.viewer-hand > :is(.cam-icon, .viewer-hand-gap) {
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+}
+.viewer-hand > .cam-icon {
+  background: rgba(255, 255, 255, 0.16);
+}
+.viewer-hand > .cam-icon:disabled {
+  opacity: 0.45;
+}
+.viewer-shot {
+  position: relative;
+  flex: 0 0 68px;
+  width: 68px;
+  height: 68px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: #1c1c1e;
+  background: #fff;
+  cursor: pointer;
+  -webkit-touch-callout: none;
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.viewer-shot:active {
+  transform: scale(0.94);
+}
+.viewer-turn {
+  -webkit-touch-callout: none;
+}
+/* «Фото заменено · Вернуть», over the foot (on a PC too). Its place is kept under the photo, so nothing moves when it comes; with words
+   under the photo (VIN, Mulkiya) or on a low screen it stands over the photo's edge. */
+.viewer-bottom {
+  position: relative;
+}
+.viewer-note {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 100%;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+}
+.viewer-swapped {
+  width: 100%;
+  max-width: 440px;
+  min-height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px 0 18px;
+  border-radius: 26px;
+  font-size: 16px;
+  background: rgba(28, 28, 30, 0.94);
+  animation: mg-fade-in var(--dur-2) ease both;
+}
+.viewer .viewer-swapped button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 22px;
+  color: inherit;
+  font-weight: 600;
+  background: none;
+  cursor: pointer;
+}
+.viewer .viewer-swapped button:active {
+  background: rgba(255, 255, 255, 0.14);
+}
+@media (min-height: 700px) {
+  .viewer-bottom[data-bare] {
+    margin-top: 56px;
+  }
+}
+/* «…» open: a tap on the photo closes it and does nothing else. */
+.viewer-veil {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
 .viewer-caption {
   font-size: 13px;
   color: rgba(255, 255, 255, 0.68);
@@ -6093,16 +6095,6 @@ html:not(.desk) body[data-sheet-up] .mantine-Notifications-root[data-position^='
   font-weight: 600;
   padding: 6px 0;
 }
-.ask-text > pre {
-  margin: 4px 0 0;
-  max-height: 160px;
-  overflow: auto;
-  white-space: pre-wrap;
-  font: inherit;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: var(--app-press);
-}
 /* «Ждут отправки · N» (v0.99, audit W24): what waits in «Проверить и отправить», on every screen — a tap opens it. Above the
    tab bar (or a job's step bar) on the left, out of the toasts' way; a desk — at the bottom left. */
 .wa-pending {
@@ -6546,15 +6538,7 @@ html.desk .wa-pending {
 .add-row > .action-tile:active {
   background: var(--app-press);
 }
-/* The extras in a row of their own (a phone, three or more of them): equal tiles, lower. */
-.add-row.add-extras {
-  margin-top: 8px;
-}
-.add-row.add-extras > .add-extra {
-  flex: 1 1 0;
-  min-height: 62px;
-}
-/* An extra says its word only in a row of its own, as wide as the tiles above (v0.57); beside them it is too narrow. */
+/* An extra says its word only in a row of its own (v0.57); beside «Добавить позицию» it is too narrow. */
 .add-extra-word {
   color: var(--mantine-color-text);
   font-size: 13px;
@@ -7369,19 +7353,6 @@ html.desk .wa-pending {
 /* A row of chips (suppliers, days) or a segment inside a form row takes the row's width. */
 .ios-row > .chip-row,
 .ios-row > .mantine-SegmentedControl-root {
-  flex: 1;
-  min-width: 0;
-}
-/* Offers for a part: kind, seller and when, the cost, the picked one ticked. */
-.offer-row {
-  gap: 10px;
-}
-.offer-kind {
-  flex-shrink: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-.offer-meta {
   flex: 1;
   min-width: 0;
 }
@@ -9216,11 +9187,6 @@ html:not(.desk) .ios-group > .wa-steps {
   -webkit-user-select: text;
   user-select: text;
 }
-/* An offer read from WhatsApp «not available»: quieter. */
-.offer-row[data-offer-na] {
-  opacity: 0.6;
-  cursor: default;
-}
 /* A company's WhatsApp group on its card. */
 .wa-group-row {
   display: flex;
@@ -9534,6 +9500,42 @@ html:not(.desk) .ios-group > .wa-steps {
 }
 .board-list-end > svg {
   color: var(--mantine-color-text);
+}
+/* v1.156 (№31, «Меню вместо экрана»): the sections behind «≡», over the screen — groups with a gap between them, how many wait on the right */
+.more-menu {
+  right: 12px !important;
+  left: auto !important;
+  width: min(284px, calc(100vw - 24px)) !important;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--app-nav-h) - max(env(safe-area-inset-bottom, 0px), 12px) - 8px);
+  padding: 4px 0 !important;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--app-card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.more-group {
+  padding: 2px 4px;
+}
+.more-group + .more-group {
+  border-top: 7px solid var(--app-canvas);
+}
+.more-menu .mantine-Menu-label {
+  padding: 8px 14px 1px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.more-row {
+  min-height: 47px;
+  padding-block: 6px;
+}
+.more-row .mantine-Menu-itemSection[data-position='left'] {
+  margin-right: 13px;
+}
+.more-row-n {
+  font-size: 16px;
+  color: var(--app-label-2);
 }
 /* a customer's list: whose the cars are stands in the title, not in each row again */
 .tab-panel[data-one-customer] :is(.job-mini-who, .job-card-who) {
@@ -10440,24 +10442,45 @@ button.day-check {
 .day-check-photo {
   padding: 2px 0 4px 26px;
 }
-/* v1.141: in a money in's sheet — what went out since, what is left, its PDF. */
+/* v1.141: in a money in's sheet — what went out since, what is left (v1.163: its row unfolded). */
 .money-trail {
   display: grid;
   gap: 12px;
-  padding: 12px 14px 14px;
-  border-radius: 16px;
-  background: var(--app-soft);
+  padding: 4px 0 14px;
+}
+.money-trail-went {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 20px;
+}
+.money-trail-went > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.money-trail-went > span:nth-child(2) {
+  color: var(--app-label-2);
+  font-size: 14px;
+}
+.money-trail-more {
+  justify-self: start;
+  min-height: 44px;
+  margin-block: -8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
 }
 .money-trail-figures {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-}
-/* One under another where two do not fit (a 320 px phone). */
-.money-trail-buttons {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 10px;
 }
 .money-trail-figures > div {
   display: grid;
@@ -10473,9 +10496,6 @@ button.day-check {
 }
 .money-trail-figures b[data-low] {
   color: var(--mantine-color-red-7);
-}
-.money-trail-buttons > [data-owner-video] {
-  grid-column: 1 / -1;
 }
 /* v1.142: the owner's video — the same place while it is made and once it plays (nothing jumps). */
 .owner-video {
@@ -11966,16 +11986,9 @@ button.supplier-papers .supplier-stats {
 .chip.quick-chip .chip-note {
   flex-shrink: 0;
 }
-/* The tiles under the lines: as wide as each other, all in sight, their words on two lines if they must; signs quiet. */
 .add-row.add-extras > .add-extra {
   min-width: 0;
   color: var(--app-label-2);
-}
-.add-row.add-extras .add-extra-word {
-  white-space: normal;
-  text-align: center;
-  font-size: 12px;
-  overflow-wrap: anywhere;
 }
 .add-row > .add-btn.add-one {
   min-height: 50px;
@@ -12077,9 +12090,6 @@ button.supplier-papers .supplier-stats {
   font-weight: 500;
   color: var(--app-label-2);
 }
-.ask-row-asked[data-asked-state='answered'] {
-  color: var(--mantine-color-green-7);
-}
 .ask-row-asked[data-asked-state='new'] {
   color: var(--mantine-color-cobalt-7);
 }
@@ -12116,10 +12126,6 @@ button.supplier-papers .supplier-stats {
   color: var(--mantine-color-orange-7);
   overflow-wrap: anywhere;
 }
-.ask-row-note[data-asked] {
-  color: var(--app-label-3);
-  white-space: nowrap;
-}
 /* v1.10: in turn — each picked supplier its place in the queue, the choice above «Отправить». */
 .ask-place {
   flex: none;
@@ -12150,11 +12156,6 @@ button.supplier-papers .supplier-stats {
 .ask-mode-chips {
   display: flex;
   gap: 8px;
-}
-.ask-mode-note {
-  font-size: 13px;
-  color: var(--app-label-2);
-  line-height: 1.35;
 }
 .supplier-wa-state {
   display: flex;
@@ -12785,11 +12786,6 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 .part-state .mantine-SegmentedControl-label[data-active] {
   font-weight: 600;
 }
-/* The suppliers' chips in a group of their own. */
-.line-sheet .ios-row.supplier-row {
-  padding-top: 8px;
-  padding-bottom: 8px;
-}
 /* In the dark the sheet is the card's colour: the line's sums one step lighter, as its groups (they were not seen). */
 [data-mantine-color-scheme='dark'] .line-sheet .line-sum-cell {
   background: var(--app-soft);
@@ -13179,16 +13175,6 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 .line-sheet .ios-row.line-opt-row > .line-off-chips {
   flex: 1;
 }
-.line-sheet .ios-row.supplier-row {
-  min-height: 0;
-}
-/* a supplier picked: the search a round sign before its name */
-.chip.chip-find[data-bare] {
-  display: inline-grid;
-  place-items: center;
-  min-width: 44px;
-  padding-inline: 0;
-}
 .line-sheet .ios-row.part-state-row {
   min-height: 0;
 }
@@ -13282,115 +13268,6 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 [data-mantine-color-scheme='dark'] .line-tool[data-tone='warn'][data-on='true'] .line-tool-icon {
   color: var(--mantine-color-yellow-4);
 }
-/* What the sellers offered: side by side, «＋ Вариант» first. */
-.line-offers {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.line-offer-strip {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  scroll-snap-type: x proximity;
-}
-.line-offer-strip::-webkit-scrollbar {
-  display: none;
-}
-.line-offer-add {
-  display: grid;
-  flex: 0 0 64px;
-  place-content: center;
-  justify-items: center;
-  gap: 2px;
-  min-height: 64px;
-  padding: 0;
-  border: 0;
-  border-radius: 14px;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--mantine-color-text);
-  background: var(--app-card);
-  cursor: pointer;
-  scroll-snap-align: start;
-  transition: transform var(--dur-1) var(--spring);
-}
-.line-offer-add:active:not(:disabled) {
-  transform: scale(0.95);
-}
-.line-offer-add:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.line-offer-add[data-open] {
-  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 10%, var(--app-card));
-}
-.line-offers .offer-row {
-  position: relative;
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  min-width: 132px;
-  max-width: 200px;
-  min-height: 64px;
-  padding: 8px 30px 8px 12px;
-  border-radius: 14px;
-  background: var(--app-card);
-  cursor: pointer;
-  scroll-snap-align: start;
-  transition: transform var(--dur-1) var(--spring);
-}
-.line-offers .offer-row:active:not([data-offer-na]) {
-  transform: scale(0.97);
-}
-.line-offers .offer-row[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 10%, var(--app-card));
-}
-.line-offers .offer-kind {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--app-label-2);
-  white-space: nowrap;
-}
-.line-offers .offer-row[aria-pressed='true'] .offer-kind {
-  color: var(--mantine-color-text);
-}
-.offer-top {
-  display: flex;
-  flex-direction: column;
-}
-.line-offers .offer-cost {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-.line-offers .offer-meta {
-  flex: 0 0 auto;
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--app-label-2);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.line-offers .offer-x {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-}
-[data-mantine-color-scheme='dark'] :is(.line-offer-add, .line-offers .offer-row) {
-  background: var(--app-soft);
-}
-[data-mantine-color-scheme='dark'] .line-offers .offer-row[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--mantine-color-cobalt-5) 22%, var(--app-soft));
-}
-
 /* ---------- v1.24 — the garage's own stock (`features/parts/Stock.tsx`, `StockPanel` on a job's line) ---------- */
 /* Under a part to find that the shelf has: one quiet green panel — the box, «На складе · 2 шт. · 400,00», for which car and where
    under it, «Взять» on the right. Before the history's prices: not to order what is here. */
@@ -13647,9 +13524,116 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 .sig-thumb img {
   object-fit: contain !important;
 }
-/* An employee's buttons under his row: from where his name begins (the avatar is 40, its gap 12). */
-[data-salaries] .list-row[data-below] > .row-below {
-  padding-left: 52px;
+/* «Осталось раздать» (v1.161, №35 «Одна цифра»): one sum in the middle, and whether the cash box has it. */
+.pay-day {
+  text-align: center;
+  font-size: 15px;
+  line-height: 1.35;
+}
+.pay-day-label {
+  color: var(--app-label-2);
+}
+.pay-day-sum {
+  margin: 2px 0 6px;
+  font-size: clamp(32px, 11.4vw, 44px);
+  line-height: 1.15;
+}
+.pay-day-cash {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 8px;
+}
+.pay-day-cash > * {
+  white-space: nowrap;
+}
+.pay-day-cash svg {
+  margin-right: 6px;
+  vertical-align: -4px;
+}
+.pay-day-cash > b {
+  font-weight: 650;
+  color: var(--mantine-color-green-7);
+}
+.pay-day-cash[data-pay-cash='short'] > b,
+.pay-unsigned {
+  color: var(--mantine-color-orange-7);
+}
+/* His face is a button of its own — his page; the rest of the row gives him money. */
+.pay-face {
+  display: flex;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+[data-salaries] .list-row {
+  min-height: 64px;
+}
+[data-salaries] .list-row .title {
+  font-weight: 600;
+}
+.pay-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.pay-left {
+  flex: none;
+  font-size: 18px;
+}
+.pay-faces {
+  display: flex;
+  flex: none;
+}
+.pay-faces > * + * {
+  margin-left: -10px;
+}
+.pay-done > .list-row[aria-expanded='true'] .chevron {
+  transform: rotate(180deg);
+}
+/* (the fold stands between its head and the first of them) */
+.pay-done .fold-in > .list-row:first-child > .body::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: -100vw;
+  border-top: 0.5px solid var(--app-hairline);
+}
+/* In the sheet: who he is and what he did not sign for, a line each — not cards. */
+html .mantine-Modal-content .list.pay-who {
+  margin: -6px 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.pay-who > .list-row {
+  min-height: 44px;
+  padding: 0;
+}
+.pay-who > .list-row > .body {
+  padding: 6px 0;
+}
+.pay-who .title {
+  font-size: 15px;
+}
+.pay-who > .list-row:first-child .title {
+  color: var(--app-label-2);
+}
+.pay-who .chevron {
+  margin-right: 0;
+}
+.pay-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.pay-when > .month-field {
+  flex: 1 1 210px;
 }
 
 /* v1.58.2 (the owner 09/12): a voice message written down — its point first, the words easy to read, «Дословно» a tap away. */
@@ -14078,4 +14062,86 @@ html:not(.desk) .job-lines .price-add {
   .labour-pin-word {
     display: none;
   }
+}
+/* A return paid in money has two answers («Возврат получен», «Получен не наличными»): side by side on a phone they left its words a
+   column one letter wide (v1.165) — there they stand one under the other. */
+html:not(.desk) .return-acts {
+  flex-direction: column;
+  align-items: flex-end;
+}
+/* The looks of the whole app («Оформление» → «Тема», v1.165): the board in each, four in a row. */
+.skin-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 10px;
+  padding: 14px 16px 16px;
+}
+.skin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.skin-pic {
+  position: relative;
+  display: block;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--app-hairline);
+  transition: transform var(--dur-2) ease;
+}
+.skin-pic img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3 / 4;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.skin-card:active .skin-pic {
+  transform: scale(0.96);
+}
+.skin-card[data-active] .skin-pic {
+  box-shadow: 0 0 0 2px var(--app-card), 0 0 0 4px var(--mantine-color-text);
+}
+.skin-card:focus-visible {
+  outline: none;
+}
+.skin-card:focus-visible .skin-pic {
+  outline: 2px solid var(--mantine-color-text);
+  outline-offset: 6px;
+}
+.skin-on {
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--mantine-color-text);
+  color: var(--app-card);
+}
+/* its files are on their way: shown when they take long, not as a blink */
+.skin-on[data-coming] {
+  animation: skin-coming 0.2s ease-out 0.35s both;
+}
+@keyframes skin-coming {
+  from {
+    opacity: 0;
+  }
+}
+.skin-name {
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.25;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

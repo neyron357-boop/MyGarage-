@@ -1,5 +1,5 @@
 import { ActionIcon, Button, Group, Modal, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
-import { IconCheck, IconMinus, IconPlus, IconSearch, IconSend, type Icon } from '@tabler/icons-react';
+import { IconBox, IconCheck, IconMinus, IconPlus, IconSearch, IconSend, type Icon } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -72,14 +72,14 @@ const CHIPS = 6;
  * a search (a number too, as said here: 050…) and «＋ Новый» on top of it — the supplier's card, with the car's make
  * already on (v0.24).
  */
-export function SupplierChips({ value, onChange, make, service, label, findLabel, first, lead }: { value?: string; onChange: (id: string | undefined) => void; make?: string; service?: boolean; label?: string; findLabel?: string; first?: string[]; /** v1.98 (note #91): a chip of its own after the search («Со склада»). */ lead?: ReactNode }) {
+export function SupplierChips({ value, onChange, make, service, label, first, lead }: { value?: string; onChange: (id: string | undefined) => void; make?: string; service?: boolean; label?: string; first?: string[]; /** v1.98 (note #91): a chip of its own after the search («Со склада»). */ lead?: ReactNode }) {
   const { t } = useTranslation();
   const list = useSuppliers(make, service);
   const [picker, setPicker] = useState(false);
   const [card, setCard] = useState<Supplier | null>(null);
   // The one picked is in sight in the row (a new one comes first, the row may be scrolled to its end) — again when the
   // list has it (a new one is picked a moment before the list shows it). v1.44: as little as brings it in — the search chip
-  // before it (in the part's card it names the row) stays in sight as much as it can.
+  // before it stays in sight as much as it can.
   const row = useRef<HTMLDivElement>(null);
   const inList = !!value && list.some((s) => s.id === value);
   useEffect(() => {
@@ -93,7 +93,7 @@ export function SupplierChips({ value, onChange, make, service, label, findLabel
   }, [value, inList]);
   // Work done outside, a service: the chips are those who do such work (a wash, a paint shop), not the parts
   // sellers — anyone is still in "All"; none yet — "+" adds one.
-  // Those who already offered this part (its offers — the line-items rework, 18/12) first, then the usual ones as ranked.
+  // Those who already offered (the line-items rework, 18/12) first, then the usual ones as ranked.
   const fits = service ? list.filter((s) => !!s.service) : list;
   const offered = (first ?? []).map((id) => fits.find((s) => s.id === id)).filter((s, k, a): s is Supplier => !!s && a.indexOf(s) === k);
   // v1.98 (note #86): one whose card says it is not for this car's make is no chip (unless it offered this part or is picked) —
@@ -106,15 +106,13 @@ export function SupplierChips({ value, onChange, make, service, label, findLabel
       {/* v0.32: the search first — a tap, a name (or a number) typed, picked; a new one at the top of its list. Then the
           picked one and the usual ones, each name cut to a chip's width. */}
       <div className="chip-row supplier-chip-row" ref={row} aria-label={label ?? t('job.supplier')}>
-        {/* v1.44: in the part's card its search chip names the row (a heading over it took a line) — until one is picked: then
-            the picked name says it, the search a sign beside it (a long name pushed the row aside, the chip half in sight) */}
-        <button type="button" className="chip chip-find" data-bare={(findLabel && value) || undefined} onClick={() => {
+        <button type="button" className="chip chip-find" onClick={() => {
             // v1.56.6 (запись 07/12): поле поиска брало фокус без клавиатуры — касание держит её до поля (ui/keyboard.ts).
             holdKeyboard();
             setPicker(true);
           }} aria-label={t('suppliers.all')}>
           <IconSearch size={16} stroke={2.2} aria-hidden />
-          {findLabel && value ? null : (findLabel ?? t('suppliers.find'))}
+          {t('suppliers.find')}
         </button>
         {lead}
         {shown.map((s) => (
@@ -147,8 +145,24 @@ export function GiveSheet({ make, opened, onClose, onPick }: { make?: string; op
   return <SupplierPicker opened={opened} onClose={onClose} list={sorted} service make={make} onPick={onPick} quiet />;
 }
 
+/** «Со склада» — the first behind the part card's lupa (v1.160; `useOwnStock`). */
+export function StockRow({ onPick }: { onPick: () => void }) {
+  const { t } = useTranslation();
+  return (
+    <ListRow
+      onClick={onPick}
+      left={
+        <span className="row-icon" style={{ background: 'var(--mantine-color-green-7)' }} aria-hidden>
+          <IconBox size={18} stroke={2} />
+        </span>
+      }
+      title={<span data-own-stock="off">{t('stock.fromStock')}</span>}
+    />
+  );
+}
+
 /** `onNoName` (v1.150) — a service's card: done outside, by whom is not written yet. */
-export function SupplierPicker({ opened, onClose, list, onPick, service, make, onNoName, quiet }: { opened: boolean; onClose: () => void; list: Supplier[]; onPick: (id: string) => void; service?: boolean; make?: string; onNoName?: () => void; /** The usual ones are picked, not searched for: the keyboard stays down (v1.152). */ quiet?: boolean }) {
+export function SupplierPicker({ opened, onClose, list, onPick, service, make, onNoName, quiet, top }: { top?: ReactNode; opened: boolean; onClose: () => void; list: Supplier[]; onPick: (id: string) => void; service?: boolean; make?: string; onNoName?: () => void; /** The usual ones are picked, not searched for: the keyboard stays down (v1.152). */ quiet?: boolean }) {
   const { t } = useTranslation();
   const [q, setQ] = useState('');
   const [adding, setAdding] = useState<Partial<Supplier> | null>(null);
@@ -185,6 +199,7 @@ export function SupplierPicker({ opened, onClose, list, onPick, service, make, o
               }
             />
           )}
+          {!typed && top}
           {onNoName && !typed && <ListRow title={t('svcCard.noName')} onClick={onNoName} />}
           {found.slice(0, 40).map((s) => {
             // v1.98 (note #86): its card says it is not for this car's make — said first, in orange
@@ -235,7 +250,25 @@ export function SupplierPicker({ opened, onClose, list, onPick, service, make, o
  * phone's share sheet to any chat (several sellers, one after another); to the picked supplier's WhatsApp
  * when the photos cannot go; or copied.
  */
-export function RequestButton({ vehicle, item, supplierId, photoIds, tile }: { vehicle: Vehicle; item: Pick<OrderItem, 'titleEn' | 'titleRu' | 'partNumber' | 'qty'>; supplierId?: string; photoIds: string[]; /** v1.44: a tile of the part card's tools row */ tile?: boolean }) {
+export function RequestButton({ tile, ...of }: PartRequest & { /** v1.44: a tile of the part card's tools row */ tile?: boolean }) {
+  const { t } = useTranslation();
+  const { words, photos, ready, send } = usePartRequest(of);
+  if (tile) return <ToolTile icon={IconSend} label={t('parts.request')} aria={words} badge={photos || undefined} disabled={!ready} onClick={send} />;
+  return (
+    <Button variant="light" leftSection={<IconSend size={18} />} disabled={!ready} onClick={send}>
+      {words}
+    </Button>
+  );
+}
+
+interface PartRequest {
+  vehicle: Vehicle;
+  item: Pick<OrderItem, 'titleEn' | 'titleRu' | 'partNumber' | 'qty'>;
+  supplierId?: string;
+  photoIds: string[];
+}
+/** The request itself (v1.160: the part's card has it in its «⋯»): its photos read beforehand — the phone shares only within the tap. */
+export function usePartRequest({ vehicle, item, supplierId, photoIds }: PartRequest) {
   const { t } = useTranslation();
   const supplier = useLiveQuery(() => (supplierId ? db.suppliers.get(supplierId) : undefined), [supplierId]);
   const [files, setFiles] = useState<File[]>([]);
@@ -269,13 +302,7 @@ export function RequestButton({ vehicle, item, supplierId, photoIds, tile }: { v
     }
     if (await copyText(text)) haptic('selection');
   };
-  const words = files.length ? t('parts.requestPhotos', { n: files.length }) : t('parts.request');
-  if (tile) return <ToolTile icon={IconSend} label={t('parts.request')} aria={words} badge={files.length || undefined} disabled={!(item.titleEn || item.titleRu)} onClick={() => void send()} />;
-  return (
-    <Button variant="light" leftSection={<IconSend size={18} />} disabled={!(item.titleEn || item.titleRu)} onClick={() => void send()}>
-      {words}
-    </Button>
-  );
+  return { words: files.length ? t('parts.requestPhotos', { n: files.length }) : t('parts.request'), photos: files.length, ready: !!(item.titleEn || item.titleRu), send: () => void send() };
 }
 
 /**

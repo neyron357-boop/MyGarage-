@@ -1,6 +1,6 @@
 import { ActionIcon, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { IconArrowRight, IconBulb, IconCheck, IconChevronDown, IconCopy, IconFileTypePdf, IconPencil, IconPlus, IconSend, IconTrash } from '@tabler/icons-react';
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
 import { adviceLines, canBeChoice, chosenGroup, copyable, draftLines, groupGross, groupLines, groupName, groupOf, groupsChoice, groupsOf, groupsParts, hasGroups, isWork, movable, tabsOf } from '../../domain/lineGroups';
@@ -27,7 +27,7 @@ import { useAction, useLang } from '../../ui/hooks';
 /** What the draft's lines come to (v1.108, №122): the manager's own reckoning, in no total. */
 export const draftGross = (order: Order, items: OrderItem[]): number => draftLines(order, items).reduce((s, i) => s + itemAmounts(i).gross, 0);
 
-export function GroupTabs({ b, open, onOpen, onEdit, onSendAll }: { b: OrderBundle; open: string; onOpen: (id: string) => void; onEdit: (id: string) => void; /** v1.45.1: every group to the customer (two with lines). */ onSendAll?: () => void }) {
+export function GroupTabs({ b, open, onOpen, onEdit, onSendAll, acts }: { b: OrderBundle; open: string; onOpen: (id: string) => void; onEdit: (id: string) => void; /** v1.45.1: every group to the customer (two with lines). */ onSendAll?: () => void; /** v1.158: the suppliers and the order, at the end of the row (a phone). */ acts?: ReactNode }) {
   const { t } = useTranslation();
   const lang = useLang();
   // v1.151 (№18): the tabs with lines; a group's number — its place among all (as the documents say it).
@@ -78,6 +78,7 @@ export function GroupTabs({ b, open, onOpen, onEdit, onSendAll }: { b: OrderBund
           <IconSend size={17} stroke={2} />
         </ActionIcon>
       )}
+      {acts}
     </div>
   );
 }

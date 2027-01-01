@@ -268,7 +268,7 @@ let current = null;
 
   // 2. A server, WhatsApp not linked: linked by a code typed on the phone (a phone cannot scan its own screen).
   await playServer(page, 'off');
-  await go('#/more');
+  await go('#/customers');
   await go('#/whatsapp');
   await top().locator('[data-wa-gate="link"]').click();
   await top().locator('[data-wa-link]').waitFor();
@@ -758,7 +758,7 @@ let current = null;
   await go(`#/orders/${jobId}`, 1200);
   // v1.20.6 (design audit П1): «Владельцу» is under the lines while the job has parts; this job has only its work — so in «…».
   const ownerCheck = async () => {
-    check(!(await top().locator('.add-extra', { hasText: 'Владельцу' }).count()), 'v1.20.6: a job without parts — no «Владельцу» under its lines');
+    check(!(await top().locator('[data-line-act="owner"]').count()), 'v1.20.6: a job without parts — no «Владельцу» under its lines');
     // (v1.108: on a phone — in «＋» held, beside the customer, the work group and the chat)
     await page.locator('.tab-plus').click({ button: 'right' });
     await page.locator('.quick-item[data-quick="owner"]').click();
@@ -818,9 +818,9 @@ let current = null;
   await page.keyboard.press('Escape');
   await settle(500);
 
-  // «Ещё» (v1.108): WhatsApp is in the bar — here only how it is set up.
-  await go('#/more');
-  check((await top().locator('[data-wa-setup-btn]').isVisible()) && !(await top().locator('.list-row[data-route="/whatsapp"]').count()), 'v1.108: «Ещё» — «Настройка WhatsApp», not the chats a second time');
+  // «Настройки» (v1.156; «Ещё» — v1.108): WhatsApp is in the bar — here only how it is set up.
+  await go('#/settings');
+  check((await top().locator('[data-wa-setup-btn]').isVisible()) && !(await top().locator('.list-row[data-route="/whatsapp"]').count()), 'v1.156: «Настройки» — «Настройка WhatsApp», not the chats a second time');
   await shot('phone-13-more');
 
   // Dark.
@@ -828,7 +828,7 @@ let current = null;
   await page.reload();
   await settle(900);
   await playServer(page, 'ready');
-  await go('#/more');
+  await go('#/customers');
   await go('#/whatsapp');
   await top().locator('[data-wa-chat]').first().waitFor();
   await settle(500);

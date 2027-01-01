@@ -312,9 +312,10 @@ async function scenario(d, n, name, fn) {
       const total = () => steady(card.locator('[data-sum="total"]'));
       const seen = {};
       seen.add = await total();
-      await card.locator('[data-line-vat]').click();
-      await settle(300);
-      const seg = card.locator('.line-opt-row .mantine-SegmentedControl-root');
+      // v1.160: how VAT is counted and the discount — in «Ещё» of a part's card
+      await card.locator('.svc-more-row').click();
+      await settle(400);
+      const seg = card.locator('[data-line-vat-ways]');
       await seg.getByText('В цене', { exact: true }).click();
       await settle(250);
       seen.incl = await total();
@@ -323,27 +324,23 @@ async function scenario(d, n, name, fn) {
       seen.none = await total();
       await seg.getByText('+5 %', { exact: true }).click();
       await settle(250);
-      await card.locator('[data-line-off-open]').click();
-      await settle(300);
       await card.locator('.line-off-chips button').filter({ hasText: /^10 %$/ }).click();
       await settle(250);
       seen.off10 = await total();
       await card.locator('.line-off-chips button').filter({ hasText: /Сумма/ }).click();
       await settle(250);
-      const amount = card.locator('.line-opt-row ~ * input, .line-off-amount input').first();
+      const amount = card.locator('.part-more .ios-row.rise-enter input').first();
       await amount.fill('20');
       await settle(250);
       seen.off20 = await total();
       await card.locator('.line-off-chips button').filter({ hasText: /^10 %$/ }).click();
-      await card.locator('[data-line-vat]').click();
-      await settle(250);
       await seg.getByText('В цене', { exact: true }).click();
       await settle(250);
       seen.inclOff = await total();
       await shot('06-vat-off');
       check(/105\.00/.test(seen.add), `6: +5 % — 105.00 (${seen.add})`);
-      check(/100\.00/.test(seen.incl) && /4\.76/.test(seen.incl), `6: VAT in the price — 100.00, VAT 4.76 inside (${seen.incl})`);
-      check(/100\.00/.test(seen.none) && /без VAT/i.test(seen.none), `6: no VAT — 100.00 (${seen.none})`);
+      check(/100\.00/.test(seen.incl) && /с VAT/.test(seen.incl), `6: VAT in the price — 100.00 with it (${seen.incl})`);
+      check(/100\.00/.test(seen.none) && !/VAT/.test(seen.none), `6: no VAT — 100.00 (${seen.none})`);
       check(/94\.50/.test(seen.off10), `6: 10 % off — 94.50 (${seen.off10})`);
       check(/85\.00/.test(seen.off20), `6: 20.00 off — 85.00 (${seen.off20})`);
       check(/90\.00/.test(seen.inclOff), `6: VAT in the price and 10 % off — 90.00 (${seen.inclOff})`);
@@ -408,6 +405,8 @@ async function scenario(d, n, name, fn) {
       await settle(400);
       await unlock(card);
       const pos = nbsp(await card.locator('[data-line-pos]').innerText());
+      await card.locator('.svc-more-row').click(); // (v1.160: one of it — in «Ещё»)
+      await settle(400);
       await card.locator('[data-sum="qty"] button[aria-label="+"]').click();
       await card.locator('[data-line-next]').click();
       await settle(700);
@@ -503,15 +502,15 @@ async function scenario(d, n, name, fn) {
       await card.waitFor();
       await settle(400);
       await unlock(card);
-      await card.locator('[data-line-tool="offers"]').click();
+      // v1.160 (№40): «Предложения» — in the card's «⋯»; a tap on a shop takes it and is back in the card
+      const toOffers = async () => (await card.locator('[data-line-more]').click(), await settle(300), await page.locator('[data-line-offers-open]').click());
+      await toOffers();
       const screen = modal('offers-screen');
       await screen.waitFor();
       await settle(400);
       check((await screen.locator('[data-offer-row]').count()) === 2, `9: two offers on their screen (${await screen.locator('[data-offer-row]').count()})`);
       await shot('09-offers');
-      await screen.locator('[data-offer-row]').filter({ hasText: '32' }).locator('[data-offer-take]').click();
-      await settle(500);
-      await tap(screen.locator('.mantine-Modal-close'));
+      await screen.locator('[data-offer-row]').filter({ hasText: '32.00' }).locator('.body').click();
       await screen.waitFor({ state: 'detached' });
       await settle(400);
       const cost = await card.getByLabel('Закупка за шт.').inputValue().catch(() => '');
@@ -524,6 +523,7 @@ async function scenario(d, n, name, fn) {
       await tap(row('WIPER BLADE').locator('.title'));
       await card.waitFor();
       await settle(400);
+      // (filled — its card is read: the tile of v1.44)
       await card.locator('[data-line-tool="offers"]').click();
       await screen.waitFor();
       await settle(300);
@@ -554,6 +554,9 @@ async function scenario(d, n, name, fn) {
       await card.waitFor();
       await settle(400);
       await unlock(card);
+      // (v1.160: the number and how many — in «Ещё»)
+      await card.locator('.svc-more-row').click();
+      await settle(400);
       await card.getByLabel('Номер').fill('32920-60230');
       await card.getByLabel('Цена клиенту за шт.').fill('123456.78');
       await card.getByLabel('Кол-во').fill('1.5');
@@ -561,7 +564,7 @@ async function scenario(d, n, name, fn) {
       const total = await steady(card.locator('[data-sum="total"]'));
       check(/194,444\.43/.test(total), `11: 1.5 × 123,456.78 + 5 % = 194,444.43 (${total})`);
       const spills = await card.evaluate((c) =>
-        [...c.querySelectorAll('.price-block input, .pb-res-value, .line-sum-word, .line-sum-sub')]
+        [...c.querySelectorAll('.price-block input, .pb-res-value, .svc-row-word, .svc-row-sub')]
           .filter((e) => e.scrollWidth > e.clientWidth + 1)
           .map((e) => `${e.className || e.tagName}: ${e.scrollWidth}>${e.clientWidth}`),
       );

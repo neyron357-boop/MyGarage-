@@ -2,6 +2,7 @@
 paths:
   - "app/src/domain/stockCarIndex.ts"
   - "app/src/domain/stockCars.ts"
+  - "app/src/domain/visitPhotos.ts"
   - "app/src/features/board/JobRow.tsx"
   - "app/src/features/job/CarCover.tsx"
   - "app/src/services/cover.ts"

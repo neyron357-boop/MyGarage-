@@ -11,14 +11,19 @@ import { useLang, usePhone } from './hooks';
 import { onQuickReplies, quickRepliesOff, setQuickRepliesOff } from '../services/quickReplies';
 import { ACCENTS, ACCENT_COLOR, setAccent, useAccent } from './accent';
 import { setSchemePref, useSchemePref } from './scheme';
+import { SkinPicker } from './SkinPicker';
+import { SKIN_LOOK, useSkin } from './skin';
 import { setZamAlive, setZamSoundOn, setZamVoiceOn, subscribeZamAlive, zamAlive, zamSoundOn, zamVoiceOn } from './zamAlive';
 
 function useAppearance() {
   const { t } = useTranslation();
   const lang = useLang();
   const scheme = useSchemePref();
+  const skin = useSkin();
   return {
     lang,
+    // A skin has one ground of its own (v1.165): light, dark and auto are the app's own look's.
+    plain: skin === 'base',
     langData: [
       { value: 'ru', label: 'Русский' },
       { value: 'en', label: 'English' },
@@ -65,14 +70,15 @@ export function AppearanceControls() {
   return (
     <Stack gap={8}>
       <SegmentedControl fullWidth value={a.lang} onChange={a.setLang} aria-label={t('app.language')} data={a.langData} />
-      <SegmentedControl fullWidth value={a.scheme} onChange={a.setScheme} aria-label={t('app.theme')} data={a.schemeData} />
+      <SkinPicker />
+      {a.plain && <SegmentedControl fullWidth value={a.scheme} onChange={a.setScheme} aria-label={t('app.scheme')} data={a.schemeData} />}
       {/* v1.39 (design audit 02/12, Р3): no accent picker — the app is graphite (DESIGN.md); blue, violet, pink stood on offer. */}
     </Stack>
   );
 }
 
-/** The same as rows of an iOS settings group ("More" on a phone), with the haptics switch where the phone has them. */
-/** `bare` (v1.108) — under a row that names them already («Ещё» → «Оформление», unfolded). */
+/** The same as rows of an iOS settings group («Настройки» on a phone), with the haptics switch where the phone has them. */
+/** `bare` (v1.108) — under a row that names them already («Настройки» → «Оформление», unfolded). */
 export function AppearanceRows({ bare }: { bare?: boolean } = {}) {
   const { t } = useTranslation();
   const a = useAppearance();
@@ -91,12 +97,16 @@ export function AppearanceRows({ bare }: { bare?: boolean } = {}) {
   const note = !hapticsAvailable() && isApple() && ios !== undefined && ios < 18 ? t('app.hapticsNeedsIos', { version: Math.floor(ios) }) : undefined;
   return (
     <RowGroup title={bare ? undefined : t('app.appearance')} mt={bare ? 'xs' : undefined} note={note}>
+      {/* v1.165: the whole app in another look, chosen by its picture. */}
+      <SkinPicker />
       <FormRow label={t('app.language')}>
         <SegmentedControl value={a.lang} onChange={a.setLang} aria-label={t('app.language')} data={a.langData} />
       </FormRow>
-      <FormRow label={t('app.theme')}>
-        <SegmentedControl value={a.scheme} onChange={a.setScheme} aria-label={t('app.theme')} data={a.schemeData} />
-      </FormRow>
+      {a.plain && (
+        <FormRow label={t('app.scheme')}>
+          <SegmentedControl value={a.scheme} onChange={a.setScheme} aria-label={t('app.scheme')} data={a.schemeData} />
+        </FormRow>
+      )}
       {phone && hapticsAvailable() && (
         <FormRow label={t('app.haptics')}>
           <Switch checked={haptics} onChange={(e) => setHaptics(e.currentTarget.checked)} aria-label={t('app.haptics')} />
@@ -132,11 +142,12 @@ export function AppearanceRows({ bare }: { bare?: boolean } = {}) {
   );
 }
 
-/** Keeps the phone's status bar colour in step with the app's light/dark canvas. */
+/** Keeps the phone's status bar colour in step with the app's light/dark canvas, or with the skin's header (v1.165). */
 export function useStatusBarColor() {
   const scheme = useComputedColorScheme('light');
+  const skin = useSkin();
   useEffect(() => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (meta) meta.content = scheme === 'dark' ? '#000000' : '#ffffff';
-  }, [scheme]);
+    if (meta) meta.content = skin !== 'base' ? SKIN_LOOK[skin].bar : scheme === 'dark' ? '#000000' : '#ffffff';
+  }, [scheme, skin]);
 }

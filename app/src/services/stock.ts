@@ -354,6 +354,8 @@ export interface OwnStockDropped {
   before: Partial<OrderItem>;
   /** The part made for the line — gone with the mark. */
   gone?: StockPart;
+  /** Its description then: a shop saved over the stock brings its own («AFTERMARKET»). */
+  words: Pick<OrderItem, 'detail' | 'autoDetail' | 'aiDetail'>;
 }
 
 /**
@@ -364,18 +366,24 @@ export async function dropOwnStock(itemId: string): Promise<OwnStockDropped> {
   const item = await db.items.get(itemId);
   if (!item?.fromStock) throw new AppError('err.notFound');
   const part = await db.stock.get(item.fromStock.id);
-  if (part?.madeFor !== itemId) return { itemId, before: await returnToStock(itemId) };
+  const words = { detail: item.detail, autoDetail: item.autoDetail, aiDetail: item.aiDetail };
+  if (part?.madeFor !== itemId) return { itemId, words, before: await returnToStock(itemId) };
   const before = stockBefore(item);
   await updateItem(itemId, { fromStock: undefined, ...(item.procurementStatus === 'received' ? { procurementStatus: 'needed' as const, receivedAt: undefined } : {}) });
   const others = (await takers([part.id])).filter((i) => i.id !== itemId && holdsStock(i));
   if (!others.length) await db.stock.delete(part.id);
   await logEvent(item.orderId, 'procurement', { itemId, status: 'needed', stockId: part.id, back: true });
   await syncStage(item.orderId);
-  return { itemId, before, ...(others.length ? {} : { gone: part }) };
+  return { itemId, words, before, ...(others.length ? {} : { gone: part }) };
 }
 
-/** «Отменить» after «Со склада» was tapped off: the part made for the line back, the line holds it again. */
-export async function undoDropOwnStock(d: OwnStockDropped): Promise<void> {
+/**
+ * «Отменить» after «Со склада» was tapped off: the part made for the line back, the line holds it again. `saved` (v1.164.1) — the
+ * description a shop's card wrote with it: the one before comes back too, unless it was changed since.
+ */
+export async function undoDropOwnStock(d: OwnStockDropped, saved?: { detail?: string }): Promise<void> {
+  const now = await db.items.get(d.itemId);
+  if (saved && now && !now.fromStock && (now.detail ?? '') === (saved.detail ?? '') && (now.detail ?? '') !== (d.words.detail ?? '')) await updateItem(d.itemId, d.words);
   if (d.gone && !(await db.stock.get(d.gone.id))) await db.stock.put(d.gone);
   await retakeStock(d.itemId, d.before);
 }

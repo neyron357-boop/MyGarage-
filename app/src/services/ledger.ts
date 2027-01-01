@@ -1,7 +1,8 @@
 import { db, uid } from '../db/db';
+import { asksArrival } from '../domain/arrival';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { owedIndex, owedSupplierIds } from '../domain/debts';
-import { buildLedger, openingCash, type LedgerResult } from '../domain/ledger';
+import { buildLedger, openingCash, type LedgerEntry, type LedgerResult } from '../domain/ledger';
 import type { CashClosing, CashMovement, CreditPayment, Expense, Income, Order, PayMethod, Payment, SalaryPayment } from '../domain/types';
 import { aiTrust } from './aiTrust';
 import { placeInDay } from './cashDays';
@@ -42,15 +43,7 @@ export async function loadLedgerWith(): Promise<LedgerResult & { cashStartFils: 
   ]);
   const { fils: cashStartFils, locked: cashStartLocked } = openingCash(closings, settings.cashStartFils);
   const cardStartFils = settings.cardStartFils ?? 0;
-  // Whom the credits are owed to (v0.61): the people, and the suppliers the credits were bought from — only those (the
-  // base has a thousand and more); a seller written by its name is named as written.
-  const credits = expenses.filter((e) => e.method === 'credit');
-  const vouchers = creditPayments.flatMap((p) => p.voucher ?? []);
-  const supplierIds = owedSupplierIds([...credits, ...vouchers]);
-  // (A debt given back to a person — v1.61 — names him too: the people are read when one is paid to.)
-  const people = credits.length || vouchers.length || expenses.some((e) => e.lenderId);
-  const [lenders, suppliers] = await Promise.all([people ? db.lenders.toArray() : [], db.suppliers.bulkGet(supplierIds)]);
-  const owed = owedIndex(suppliers.filter((s) => !!s), lenders);
+  const owed = await owedOfBook(expenses, creditPayments);
   return {
     ...buildLedger({ cashStartFils, cardStartFils, payments, incomes, expenses, movements, closings, creditPayments, orders, owed, salaries }),
     cashStartFils,
@@ -58,6 +51,44 @@ export async function loadLedgerWith(): Promise<LedgerResult & { cashStartFils: 
     cashStartLocked,
     raw: { payments, incomes, expenses, movements, closings, orders, creditPayments, salaries },
   };
+}
+
+/**
+ * Whom the credits are owed to (v0.61): the people, and the suppliers the credits were bought from — only those (the base has a thousand and
+ * more); a seller written by its name is named as written.
+ */
+async function owedOfBook(expenses: Expense[], creditPayments: CreditPayment[]) {
+  const credits = expenses.filter((e) => e.method === 'credit');
+  const vouchers = creditPayments.flatMap((p) => p.voucher ?? []);
+  // (A debt given back to a person — v1.61 — names him too: the people are read when one is paid to.)
+  const people = credits.length || vouchers.length || expenses.some((e) => e.lenderId);
+  const [lenders, suppliers] = await Promise.all([people ? db.lenders.toArray() : [], db.suppliers.bulkGet(owedSupplierIds([...credits, ...vouchers]))]);
+  return owedIndex(suppliers.filter((s) => !!s), lenders);
+}
+
+/**
+ * One operation as the book says it, read by itself (v1.164.1: a sheet opened from anywhere follows its record — ui `useOpenedEntry`).
+ * Its balances are not the book's: nothing in a sheet reads them. Deleted or cancelled — undefined.
+ */
+export async function loadEntry({ source, id }: Pick<LedgerEntry, 'source' | 'id'>): Promise<LedgerEntry | undefined> {
+  const only = async <T>(of: LedgerEntry['source'], read: () => Promise<T | undefined>): Promise<T[]> => (source === of ? [await read()].filter((x): x is Awaited<T> & T => !!x) : []);
+  const [payments, incomes, bought, credit, movements, closings] = await Promise.all([
+    only('payment', () => db.payments.get(id)),
+    only('income', () => db.incomes.get(id)),
+    only('expense', () => db.expenses.get(id)),
+    only('credit', () => db.creditPayments.get(id)),
+    only('movement', () => db.cashMovements.get(id)),
+    only('closing', () => db.cashClosings.get(id)),
+  ]);
+  // (A payment of a credit says what it paid for; an expense — what was paid of it and whose salary it is.)
+  const owing = credit[0]?.expenseId ? await db.expenses.get(credit[0].expenseId) : undefined;
+  const expenses = owing ? [owing] : bought;
+  const creditPayments = bought.length ? await db.creditPayments.where('expenseId').equals(id).toArray() : credit;
+  const salaries = bought.length ? await db.salaryPayments.filter((s) => s.expenseId === id).toArray() : [];
+  const jobs = [...payments, ...incomes, ...expenses, ...movements].flatMap((x) => x.orderId ?? []);
+  const orders = (await db.orders.bulkGet([...new Set(jobs)])).filter((o): o is Order => !!o);
+  const { entries } = buildLedger({ cashStartFils: 0, cardStartFils: 0, payments, incomes, expenses, movements, closings, creditPayments, orders, salaries, owed: await owedOfBook(expenses, creditPayments) });
+  return entries.find((e) => e.source === source && e.id === id);
 }
 
 /** "Cash Start" and "Card Start": what was in the cash box and on the card when the book began. */
@@ -96,6 +127,8 @@ export interface IncomeInput extends Links {
   months?: string[];
   /** A «debt payment» (v0.63): the invoices to pay off first — a job's id, `h:` one from before the app. */
   keys?: string[];
+  /** v1.163: the book's past brought in — a transfer of it is not asked whether it came. */
+  past?: boolean;
 }
 
 /**
@@ -104,7 +137,7 @@ export interface IncomeInput extends Links {
  */
 export async function addIncome(input: IncomeInput): Promise<Income> {
   if (!(input.amountFils > 0)) throw new AppError('err.amountRequired');
-  if (input.category === 'debt') return (await addDebtPayment({ amountFils: input.amountFils, method: input.method, customerId: input.customerId, orderId: input.orderId, months: input.months, keys: input.keys, date: input.date, note: input.note })).income;
+  if (input.category === 'debt') return (await addDebtPayment({ amountFils: input.amountFils, method: input.method, customerId: input.customerId, orderId: input.orderId, months: input.months, keys: input.keys, date: input.date, note: input.note, past: input.past })).income;
   const links = await resolveLinks(input);
   const now = nowIso();
   const income: Income = {
@@ -117,6 +150,7 @@ export async function addIncome(input: IncomeInput): Promise<Income> {
     note: input.note?.trim() || undefined,
     createdAt: now,
   };
+  if (!input.past && asksArrival({ method: income.method, kind: 'in', date: income.date })) income.arrived = false;
   const movementId = uid();
   await db.transaction('rw', db.incomes, db.cashMovements, async () => {
     await db.incomes.add(income);

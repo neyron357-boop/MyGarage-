@@ -219,6 +219,7 @@ async function launchBrowser() {
     await shot(`${prefix}-06g-tracker-invoices`);
     await go('#/more');
     await shot(`${prefix}-07-more`);
+    await page.keyboard.press('Escape');
     // v0.22: the workshop's own notes (one written in the first tour).
     if (prefix === 'phone-light') {
       await page.evaluate(async () => {
@@ -247,7 +248,7 @@ async function launchBrowser() {
   await tour('phone-light');
   // (v1.108: «Оформление» is folded)
   const look = async () => {
-    await go('#/more');
+    await go('#/settings');
     await page.locator('.screen[data-role="top"] [data-more-look]').click();
     await settle(500);
   };

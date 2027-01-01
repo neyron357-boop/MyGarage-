@@ -179,4 +179,11 @@ describe('the PC audit of 11/12 (v1.69): what the customer reads', () => {
     expect(optionsText(ctx, 'ru', 'FRONT BUMPER', [{ kind: 'oem', gross: 100000 }])).toContain('Для Nissan Sunny (Дубай A 12345) есть варианты детали FRONT BUMPER:');
     expect(optionsText(ctx, 'en', 'FRONT BUMPER', [{ kind: 'oem', gross: 100000 }])).toContain('We have a few options for the FRONT BUMPER on your Nissan Sunny');
   });
+  it('v1.160 (№40): two of a kind are told apart — the brand, the country, the warranty', () => {
+    const ctx = { customer: { name: 'Musa Khan' } as Customer, vehicle: { make: 'Nissan', model: 'Sunny', plate: { emirate: 'DXB', code: 'A', number: '12345' } } as Vehicle, order: { number: 7 } as Order, garageName: 'G' };
+    const text = optionsText(ctx, 'en', 'ALTERNATOR', [{ kind: 'aftermarket', months: 6, gross: 30450 }, { kind: 'aftermarket', country: 'KOREA', gross: 35700 }, { kind: 'aftermarket', brand: 'KYB', gross: 32000 }]);
+    expect(text).toContain('1) Aftermarket, 6-month warranty — 304.50 AED');
+    expect(text).toContain('2) Aftermarket, Korea — 357.00 AED');
+    expect(text).toMatch(/3\) Aftermarket,? KYB — 320\.00 AED/);
+  });
 });

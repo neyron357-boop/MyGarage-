@@ -1,4 +1,4 @@
-import { DETAIL_CHIPS, detailInName, detailChips } from './lineDetail';
+import { DETAIL_CHIPS, detailInName, detailChips, warrantyIn } from './lineDetail';
 import type { OrderItem, PartOffer } from './types';
 
 /*
@@ -34,6 +34,15 @@ export function countryOf(word: string): string | undefined {
   const w = word.trim();
   return COUNTRIES.find(([re]) => re.test(w))?.[1];
 }
+
+/** A country named among a supplier's other words: a word of three letters and more («us» is not the USA). */
+export function countryIn(note: string | undefined): string | undefined {
+  const w = (note ?? '').split(/[^\p{L}]+/u).find((x) => x.length >= 3 && countryOf(x));
+  return w ? countryOf(w) : undefined;
+}
+
+/** A country as it is read on a screen and in a message: «Korea», «UAE». */
+export const countryWord = (c: string) => (c.length <= 3 ? c : c[0] + c.slice(1).toLowerCase());
 
 /** Words that say what kind a part is, not whose: never a brand. */
 const KIND_WORDS = /^(org|orig|orginal|original|genuine|gen|oem|oe|company|dup|dupl|dupli|duplicate|copy|aftermarket|afm|commercial|used|new|replacement|compatible|brand|brands|other)$/i;
@@ -116,10 +125,10 @@ export function autoDetailOf(
     let brand = brandOf(offer.brand, make);
     let country = offer.brand ? countryOf(offer.brand) : undefined;
     if (said?.brand && !brand) brand = brandOf(said.brand, make);
-    if (said?.country && !country) country = said.country;
+    if (!country) country = said?.country ?? countryIn(offer.note);
     // the car's own make's part is the original: its name is not a brand to say
     if (kind === 'oem' && brand && make && brand.toLowerCase() === make.toLowerCase()) brand = undefined;
-    const text = detailWords({ kind, brand, country, months: said?.months });
+    const text = detailWords({ kind, brand, country, months: said?.months ?? warrantyIn(offer.note)?.months });
     if (text) return { text, from: 'offer', offer: offer.id };
   }
   // the name's words — only a draft's name changes

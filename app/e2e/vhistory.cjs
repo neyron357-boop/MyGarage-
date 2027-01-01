@@ -68,7 +68,7 @@ async function launch() {
   check(/#\/orders\//.test(p.url()), 'the address follows the screen');
 
   // A sheet: Back closes it, not the job.
-  await T('button.add-extra[aria-label="Поставщики"]').tap();
+  await T('[data-line-act="suppliers"]').tap();
   await p.locator('.ask-sheet').waitFor();
   await wait(600);
   check(await p.evaluate(() => !!history.state?.mgSheet), 'an open sheet is a step of its own');
@@ -77,7 +77,7 @@ async function launch() {
   await wait(600);
   check(/#\/orders\//.test(p.url()) && (await T('.list-row').count()) > 0, 'Back closes the sheet, the job stays');
   // Closed by its ×: its step goes too.
-  await T('button.add-extra[aria-label="Поставщики"]').tap();
+  await T('[data-line-act="suppliers"]').tap();
   await p.locator('.ask-sheet').waitFor();
   await wait(600);
   await p.locator('.mantine-Modal-close').first().tap();

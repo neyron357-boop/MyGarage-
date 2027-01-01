@@ -1,9 +1,11 @@
 import 'fake-indexeddb/auto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { carOwned, coverIndex, coverOf, visitCovers, mulkiyaOf, removeCarPhoto, restoreCarPhoto, setCover, setMulkiya, setVinPhoto, vinPhotoOf } from './cover';
+import { carOwned, coverIndex, coverOf, coverSeen, dropLeftUnder, isUnder, visitCovers, mulkiyaOf, removeCarPhoto, restoreCarPhoto, settleCarPhoto, settleCarPhotoLater, swapBack, swapCarPhoto, setCover, setMulkiya, setVinPhoto, vinPhotoOf } from './cover';
 import { addInspectionPhoto, getOrCreateInspection } from './inspections';
-import { checkIn } from './orders';
+import { loadGallery } from './jobGallery';
+import { addMedia } from './media';
+import { checkIn, loadOrderBundle } from './orders';
 import { ensureSeed } from './seed';
 
 const photo = (n: number) => new Blob([new Uint8Array([0xff, 0xd8, n])], { type: 'image/jpeg' });
@@ -150,5 +152,174 @@ describe('each visit keeps its own photo (v1.107: «фото меняется т
     const c = await job('73333', a.vehicleId);
     const third = await setCover(a.vehicleId, photo(2), c.id);
     expect(await shown(a.id, b.id, c.id)).toEqual([second.id, second.id, third.id]);
+  });
+});
+
+describe('taken again — the one before can be brought back (v1.155, №29: «Фото заменено · Вернуть»)', () => {
+  const at = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+  /** The car's second visit, its first one photographed. */
+  const twoVisits = async (number: string) => {
+    const first = await job(number);
+    const old = await setCover(first.vehicleId, photo(1), first.id, { takenAt: at(-71) });
+    await db.orders.update(first.id, { stage: 'closed', createdAt: at(-72), arrivedAt: at(-72) });
+    return { first: (await db.orders.get(first.id))!, old, again: await job(number, first.vehicleId) };
+  };
+
+  it('the photo before is back as it was: its record, its date, its file', async () => {
+    const o = await job('81111');
+    const was = await setCover(o.vehicleId, photo(1), o.id, { takenAt: '2026-11-20T05:15:00.000Z' });
+    const place = { vehicleId: o.vehicleId, slot: 'cover' as const, visit: o.id };
+    const r = await swapCarPhoto(place, photo(2));
+    expect(r.kept).toEqual([was.id]);
+    expect(await coverOf(o.vehicleId, o)).toBe(r.media.id);
+    expect(isUnder(was.id)).toBe(true);
+    expect(await swapBack(place, r.kept)).toEqual([]);
+    expect(await coverOf(o.vehicleId, o)).toBe(was.id);
+    expect(await db.media.get(was.id)).toEqual(was);
+    expect((await db.mediaBlobs.get(was.id))?.blob?.size).toBe(3);
+    expect(await db.media.get(r.media.id)).toBeUndefined();
+    expect(isUnder(was.id)).toBe(false);
+  });
+
+  it('taken twice: one step back at a time; kept — the ones under it go for good', async () => {
+    const o = await job('82222');
+    const was = await setCover(o.vehicleId, photo(1), o.id);
+    const place = { vehicleId: o.vehicleId, slot: 'cover' as const, visit: o.id };
+    const one = await swapCarPhoto(place, photo(2));
+    const two = await swapCarPhoto(place, photo(3), one.kept);
+    expect(two.kept).toEqual([was.id, one.media.id]);
+    const left = await swapBack(place, two.kept);
+    expect(await coverOf(o.vehicleId, o)).toBe(one.media.id);
+    await settleCarPhoto(left);
+    expect(await db.media.get(was.id)).toBeUndefined();
+    expect(await coverOf(o.vehicleId, o)).toBe(one.media.id);
+    await expect(swapBack(place, [was.id])).rejects.toThrow();
+    expect(await coverOf(o.vehicleId, o)).toBe(one.media.id);
+  });
+
+  it('the one before added by a device whose clock runs ahead — the new one is shown all the same', async () => {
+    const o = await job('83333');
+    const was = await setVinPhoto(o.vehicleId, photo(1));
+    await db.media.update(was.id, { createdAt: at(1) });
+    const r = await swapCarPhoto({ vehicleId: o.vehicleId, slot: 'vin' }, photo(2));
+    expect(await vinPhotoOf(o.vehicleId)).toBe(r.media.id);
+    await swapBack({ vehicleId: o.vehicleId, slot: 'vin' }, r.kept);
+    expect(await vinPhotoOf(o.vehicleId)).toBe(was.id);
+  });
+
+  it('a visit with no photo of its own: the new one replaces nothing, the old job keeps its photo', async () => {
+    const { first, old, again } = await twoVisits('84444');
+    const r = await swapCarPhoto({ vehicleId: first.vehicleId, slot: 'cover', visit: again.id }, photo(2));
+    expect(r.kept).toEqual([]);
+    expect(isUnder(old.id)).toBe(false);
+    expect(await coverOf(first.vehicleId, first)).toBe(old.id);
+    expect(await coverOf(first.vehicleId, again)).toBe(r.media.id);
+  });
+
+  it('another visit’s photo is said to be its, and is not taken off from here (it went from the old job too)', async () => {
+    const { first, old, again } = await twoVisits('85555');
+    expect(await coverSeen(again)).toEqual({ id: old.id, own: true, whose: { of: 'last' }, removable: false });
+    await expect(removeCarPhoto(old.id, again)).rejects.toThrow();
+    expect(await coverOf(first.vehicleId, first)).toBe(old.id);
+    expect(await coverSeen(first)).toEqual({ id: old.id, own: true, whose: { of: 'this' }, removable: true });
+    await removeCarPhoto(old.id, first);
+    expect(await coverSeen(again)).toEqual({ id: undefined, own: false, removable: false });
+  });
+
+  it('a check-in act’s photo: its visit said, never taken off', async () => {
+    const o = await job('86666');
+    const act = await addInspectionPhoto((await getOrCreateInspection(o.id, 'intake')).id, 'front', photo(1));
+    expect(await coverSeen(o)).toEqual({ id: act.id, own: false, whose: { of: 'this' }, removable: false });
+  });
+
+  it('left under by an app closed meanwhile — gone at a later opening, not at once (another window may still bring it back)', async () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) });
+    try {
+      const o = await job('87777');
+      const was = await setCover(o.vehicleId, photo(1), o.id);
+      // (as another window left it)
+      mem.set('mygarage.photosUnder', JSON.stringify({ [was.id]: Date.now() }));
+      const now = await setCover(o.vehicleId, photo(2), o.id, { instead: [] });
+      await dropLeftUnder();
+      expect(await db.media.get(was.id)).toBeDefined();
+      await dropLeftUnder(Date.now() + 16 * 60_000);
+      expect(await db.media.get(was.id)).toBeUndefined();
+      expect(mem.has('mygarage.photosUnder')).toBe(false);
+      expect(await coverOf(o.vehicleId, o)).toBe(now.id);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // v1.164.1: the new photo deleted before the one under it went — that one was shown again, and a minute later it was gone for good, without a word.
+  describe('the new one deleted meanwhile — the one before, shown again, stays', () => {
+    const settled = () => new Promise((r) => setTimeout(r, 120));
+    it.each(['cover', 'vin', 'mulkiya', 'mulkiya_back'] as const)('%s', async (slot) => {
+      const o = await job(`88${{ cover: 101, vin: 102, mulkiya: 103, mulkiya_back: 104 }[slot]}`);
+      const place = { vehicleId: o.vehicleId, slot, visit: slot === 'cover' ? o.id : undefined };
+      const shown = async () => (slot === 'cover' ? coverOf(o.vehicleId, o) : slot === 'vin' ? vinPhotoOf(o.vehicleId) : (await mulkiyaOf(o.vehicleId))[slot]);
+      const first = (await swapCarPhoto(place, photo(1))).media;
+      const second = await swapCarPhoto(place, photo(2));
+      const third = await swapCarPhoto(place, photo(3), second.kept);
+      const inGallery = async () => (await loadGallery((await loadOrderBundle(o.id))!, 'en')).map((x) => x.id);
+      expect(await inGallery()).toEqual([third.media.id]);
+      settleCarPhotoLater(third.kept, 10);
+      await removeCarPhoto(third.media.id);
+      expect(await shown()).toBe(second.media.id);
+      expect(await inGallery()).toEqual([second.media.id]);
+      await settled();
+      expect(await shown()).toBe(second.media.id);
+      expect((await db.mediaBlobs.get(second.media.id))?.blob?.size).toBe(3);
+      expect(isUnder(second.media.id)).toBe(false);
+      // (the one under it had still one over it: it goes as it did)
+      expect(await db.media.get(first.id)).toBeUndefined();
+    });
+
+    it('the delete undone in time — covered again, it goes as it did', async () => {
+      const o = await job('88201');
+      const place = { vehicleId: o.vehicleId, slot: 'cover' as const, visit: o.id };
+      const was = await setCover(o.vehicleId, photo(1), o.id);
+      const r = await swapCarPhoto(place, photo(2));
+      settleCarPhotoLater(r.kept, 10);
+      const removed = await removeCarPhoto(r.media.id, o);
+      await restoreCarPhoto(removed);
+      await settled();
+      expect(await coverOf(o.vehicleId, o)).toBe(r.media.id);
+      expect(await db.media.get(was.id)).toBeUndefined();
+    });
+
+    it('…undone once the time has come: covered again, it goes at the second look', async () => {
+      const o = await job('88202');
+      const place = { vehicleId: o.vehicleId, slot: 'cover' as const, visit: o.id };
+      const was = await setCover(o.vehicleId, photo(1), o.id);
+      const r = await swapCarPhoto(place, photo(2));
+      const removed = await removeCarPhoto(r.media.id, o);
+      settleCarPhotoLater(r.kept, 60);
+      await new Promise((ok) => setTimeout(ok, 80));
+      expect(await coverOf(o.vehicleId, o)).toBe(was.id);
+      await restoreCarPhoto(removed);
+      await settled();
+      expect(await coverOf(o.vehicleId, o)).toBe(r.media.id);
+      expect(await db.media.get(was.id)).toBeUndefined();
+    });
+
+    it('the app closed meanwhile, the new one deleted later — not wiped at the next opening', async () => {
+      const mem = new Map<string, string>();
+      vi.stubGlobal('localStorage', { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v), removeItem: (k: string) => void mem.delete(k) });
+      try {
+        const o = await job('88203');
+        const was = await setVinPhoto(o.vehicleId, photo(1));
+        mem.set('mygarage.photosUnder', JSON.stringify({ [was.id]: Date.now() }));
+        const r = await addMedia({ ownerType: 'vehicle', ownerId: o.vehicleId, slot: 'vin', file: photo(2), after: was.createdAt });
+        await removeCarPhoto(r.id);
+        expect(await vinPhotoOf(o.vehicleId)).toBe(was.id);
+        await dropLeftUnder(Date.now() + 16 * 60_000);
+        expect(await vinPhotoOf(o.vehicleId)).toBe(was.id);
+        expect(mem.has('mygarage.photosUnder')).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });

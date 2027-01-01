@@ -141,7 +141,8 @@ async function launch() {
     const mulkiyaLabel = await page.locator('button.vin-chip').nth(1).getAttribute('aria-label');
     check(mulkiyaLabel === 'Добавить Mulkiya', `Г7: the empty Mulkiya chip — «${mulkiyaLabel}»`);
     await shot('08-job-papers');
-    await go('/more', 2000);
+    await go('/settings?tab=device', 2000);
+    check((await page.locator('[data-ui-sound]').count()) === 1, 'the look of the app on a PC — «Это устройство»');
     check((await page.getByText('Виброотклик').count()) === 0, 'О5: no «Виброотклик» on a PC');
     await go('/settings', 2000);
     check((await page.getByText('Диагностика iPhone').count()) === 0, 'Р6: no «Диагностика iPhone» on a PC');

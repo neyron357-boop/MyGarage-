@@ -322,6 +322,9 @@ html.desk .desk-pop-title {
   font-size: 13px;
   font-weight: 700;
 }
+html.desk .desk-appearance .skin-picker {
+  padding: 2px 2px 6px;
+}
 html.desk .desk-appearance .accent-swatches {
   justify-content: space-between;
 }
@@ -3125,6 +3128,13 @@ html.desk .wa-side-body {
   }
 }
 /* М4: the photos in a strip under the view — a row of the viewer's own. */
+/* v1.155: «Фото заменено · Вернуть» over the photo — above «− 100 % +», not on it. */
+html.desk .viewer-note {
+  bottom: calc(100% + 72px);
+}
+html.desk .viewer-swapped {
+  max-width: 340px;
+}
 html.desk .viewer:has(.viewer-strip) {
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
@@ -3638,6 +3648,16 @@ html.desk .payment-controls > * { margin: 0 !important; max-width: 100%; }
 html.desk .payment-controls > :has(> .month-field) { width: 254px; }
 /* v1.123: the same width where it stood across the window, an arrow at each edge; the tracker's days beside their kind. */
 html.desk :is([data-salaries], [data-staff-page]) > .month-field { width: 254px; }
+/* v1.161: one sum and the cash in a line over the table, what was accrued and given at its end. */
+html.desk .pay-day {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  text-align: left;
+}
+html.desk .pay-day-sum { margin: 0; font-size: 30px; }
+html.desk .pay-sums { display: flex; gap: 18px; margin-left: auto; color: var(--app-label-2); }
 html.desk .fin-period {
   flex-direction: row;
   flex-wrap: wrap;
@@ -4423,6 +4443,15 @@ html.desk .jp-main > .add-row .add-extra-word {
   font-size: 13px;
   font-weight: 500;
 }
+/* (v1.158: how many of those asked have answered — after the word, not over it) */
+html.desk .add-row > .add-extra > .line-act-n {
+  position: static;
+}
+/* (v1.158: agreed to none of it yet — pale, its word too) */
+html.desk .jp-main > .add-row > .add-extra[data-pale],
+html.desk .jp-main > .add-row > .add-extra[data-pale] .add-extra-word {
+  color: var(--app-label-3);
+}
 html.desk .jp-main > .add-row > .add-btn > .tile-icon {
   width: 16px;
   height: 16px;
@@ -4964,4 +4993,8 @@ html.desk .board-push .mantine-Button-root {
 }
 html.desk .board-push .mantine-ActionIcon-root {
   --ai-size: 34px !important;
+}
+/* v1.163: an operation's sheet — the camera and «…» as tall as its main button. */
+html.desk .entry-foot > .mantine-ActionIcon-root {
+  --ai-size: 40px !important;
 }

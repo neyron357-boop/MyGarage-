@@ -48,7 +48,7 @@ import { PapersPage } from './features/money/Papers';
 import { CustomerMonthsPage } from './features/money/CustomerMonths';
 import { StaffPage } from './features/money/StaffPage';
 import { JobPage } from './features/job/JobPage';
-import { MorePage } from './features/more/MorePage';
+import { MoreRoute } from './features/more/MoreRoute';
 import { GarageNotesPage } from './features/more/GarageNotes';
 import { TodoPage } from './features/todo/TodoPage';
 import { ZamPage } from './features/zam/ZamPage';
@@ -72,6 +72,7 @@ import { useBackClosesSheets } from './ui/backCloses';
 import { useKeyboardHarmony } from './ui/keyboardHarmony';
 import { useEscapeClosesTopSheet } from './ui/escapeTop';
 import { useSheetSwipe } from './ui/sheetSwipe';
+import { NoteSections } from './ui/recentSections';
 import { PhoneStack, useScreenTitle, useViewportSync } from './ui/stack';
 import { DeskContext, DeskKeys, DeskMenu, DeskPaneContext, MOD_KEY, OWN_ARROWS, deskPage, deskScreenKey, setActivePane, sheetOpen, useDeskShell, useDeskWheel, type DeskPaneInfo } from './ui/desk';
 import { DeskTips } from './ui/deskTips';
@@ -143,7 +144,8 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/money/months" element={<CustomerMonthsPage />} />
       <Route path="/money/staff/:id" element={<StaffPage />} />
       <Route path="/settings" element={<SettingsPage />} />
-      <Route path="/more" element={<MorePage />} />
+      {/* v1.108–v1.155: a screen of all the sections; v1.156 (№31) — a menu over the board: an old address opens it there. */}
+      <Route path="/more" element={<MoreRoute />} />
       <Route path="/notes" element={<GarageNotesPage />} />
       {/* v1.64: the day's things to do — from WhatsApp's messages (AI) and typed */}
       <Route path="/todo" element={<ZamPage />} />
@@ -201,7 +203,7 @@ const NAV_GROUPS = [
       { to: '/parts', icon: IconPackage, key: 'nav.parts' },
       { to: '/parts?tab=suppliers', icon: IconTruck, key: 'nav.suppliers' },
       // v1.88 (notes #72, #73): no «Заметки» and «Снимки» in the PC's menu — the garage's notes and the shots are reached from the
-      // «＋» camera and Ctrl K; on the phone — «Ещё».
+      // «＋» camera and Ctrl K; on a phone — not at all (v1.108).
       // The garage's WhatsApp (v0.78): its chats beside the work.
       { to: '/whatsapp', icon: IconBrandWhatsapp, key: 'nav.whatsapp' },
     ],
@@ -226,7 +228,7 @@ const NAV_GROUPS = [
 function AppearanceButton() {
   const { t } = useTranslation();
   return (
-    <Popover position="right-end" offset={14} width={260} shadow="lg" radius="lg" withinPortal trapFocus returnFocus>
+    <Popover position="right-end" offset={14} width={372} shadow="lg" radius="lg" withinPortal trapFocus returnFocus>
       <Popover.Target>
         <UnstyledButton className="desk-side-btn" aria-label={t('app.appearance')}>
           <IconPalette size={18} stroke={1.9} aria-hidden />
@@ -1062,6 +1064,7 @@ function PhoneShell() {
   return (
     <div className="app-root">
       <PhoneStack render={render} />
+      <NoteSections />
       <TabBar plus={<QuickPlus />} />
       <PwaUpdater />
       <UnsavedGuard />

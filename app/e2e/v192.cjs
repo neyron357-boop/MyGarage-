@@ -264,7 +264,7 @@ async function launch() {
       else check(away.length === 0, `${tag} v1.92.1: its screen closed — the face in the rail is silent (${away})`);
 
       // — the switches in «Оформление»: sounds off — nothing; its voice off — opened, it does not speak —
-      await page.evaluate(() => (location.hash = '#/more'));
+      await page.evaluate((to) => (location.hash = to), phone ? '#/settings' : '#/settings?tab=device');
       await settle(1200);
       if (phone && (await page.locator('.screen[data-role="top"] [data-more-look]').count())) {
         // (v1.108: «Оформление» — folded)

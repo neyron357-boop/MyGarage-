@@ -1,7 +1,7 @@
 import { dubaiDate } from './dates';
 import { debtDueOf, debtSince, orderDue } from './debts';
 import { activeInvoice, paidNet } from './invoice';
-import { moved, type LedgerEntry } from './ledger';
+import { cashBefore, moved, type LedgerEntry } from './ledger';
 import type { CashClosing, Customer, Debt, Income, Invoice, Order, OrderItem, Payment } from './types';
 
 /*
@@ -182,13 +182,9 @@ export function dayReport(input: DayInput): DayReport {
   for (const x of outs) money.out[wayOf(x.e)] += x.e.amountFils;
 
   // ---- the cash box: the book's running cash before the day and after it ----
-  let start = input.cashStartFils;
+  const start = cashBefore(input.entries, input.cashStartFils, day);
   let end: number | undefined;
-  for (const e of input.entries) {
-    if (e.purse !== 'cash') continue;
-    if (e.date < day) start = e.cashAfter;
-    else if (e.date === day) end = e.cashAfter;
-  }
+  for (const e of input.entries) if (e.purse === 'cash' && e.date === day) end = e.cashAfter;
   const dayCash = today.filter((e) => e.purse === 'cash');
   const closings = input.closings.filter((c) => c.date === day).sort((a, b) => a.closedAt.localeCompare(b.closedAt));
   const box = input.entries.filter((e) => e.purse === 'cash' && e.date <= day);
@@ -295,6 +291,15 @@ export function dayReport(input: DayInput): DayReport {
 
 /** By how much the cash box grew since the morning (went down — minus): the count's difference is in it, as in what is left. */
 export const cashSince = (cash: Pick<DayReport['cash'], 'start' | 'end'>): number => cash.end - cash.start;
+
+/**
+ * Does today's report still wait to be sent (v1.164, №38: the dot on its sign)? Something of today is in it — money that moved, a purchase on
+ * credit, a count that was out — and it did not go yet. `sent` — the days whose report went, as WhatsApp had it, never what was only
+ * prepared. Yesterday's is not asked about, nor a morning with nothing yet.
+ */
+export function reportWaits(entries: readonly Pick<LedgerEntry, 'date' | 'source' | 'amountFils'>[], today: string, sent: readonly (string | undefined)[]): boolean {
+  return !sent.includes(today) && entries.some((e) => e.date === today && (e.source !== 'closing' || e.amountFils !== 0));
+}
 
 /** What the owner would ask about: a receipt's photo, a signature, the count, the difference's reason, a job let go. */
 export type DayCheckKind = 'receipt' | 'sign' | 'count' | 'reason' | 'free';

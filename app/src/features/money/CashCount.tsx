@@ -130,6 +130,7 @@ export function CashCount({ st, onMove, over }: { st: Awaited<ReturnType<typeof 
                 {st.outFils > 0 && <Money fils={-st.outFils} c="var(--mantine-color-text)" bare />}
               </span>
             )}
+            {st.expected < 0 && <span data-cash-minus>{t('ledger.cashMinus')}</span>}
             {box.day !== today && <span data-cash-closes>{t('cash.closes', { date: dayShown(box.day) })}</span>}
             {box.since && <span data-cash-since>{t('cash.since', { date: dayShown(box.since) })}</span>}
           </div>

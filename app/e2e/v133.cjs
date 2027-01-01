@@ -83,6 +83,9 @@ async function run(browser, tag) {
     const sheet = page.locator('.mantine-Modal-content').last();
     await sheet.waitFor();
     await page.waitForTimeout(500);
+    // (v1.160: under the line of the kind and the warranty)
+    await tap(sheet.locator('[data-part-words]'));
+    await page.waitForTimeout(400);
     const input = sheet.locator('[data-detail-input]');
     await input.fill('used from japn');
     const look = await input.evaluate((el) => ({ tt: getComputedStyle(el).textTransform, cap: el.getAttribute('autocapitalize') }));

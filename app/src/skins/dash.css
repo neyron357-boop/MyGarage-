@@ -1,0 +1,199 @@
+/* @scheme dark — «Приборка» */
+@font-face { font-family: 'Exo 2 Variable'; font-display: swap; font-weight: 100 900; src: url('@fontsource-variable/exo-2/files/exo-2-cyrillic-wght-normal.woff2') format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Exo 2 Variable'; font-display: swap; font-weight: 100 900; src: url('@fontsource-variable/exo-2/files/exo-2-latin-wght-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+/* The instrument cluster at night: warm black, everything that matters is backlit. Every car is a dial — its photo behind a ring of ticks,
+   the lit part of the ring and the red needle say how far the job is, the lamp says what it waits for. Cash is the big gauge.
+   Buttons are the keys of a dashboard: a small light bar, dark or lit. */
+html[data-skin='dash']:root:root:root {
+  --da: #ff7a1a; --da-hi: #ffa15c; --da-k: #0c0907; --da-key: linear-gradient(#302620, #1c1512); --da-off: #55453a;
+  --da-shine: inset 0 1px 0 rgba(255, 226, 200, .16), inset 0 -2px 3px rgba(0, 0, 0, .5), 0 0 0 1px #000, 0 2px 4px rgba(0, 0, 0, .6);
+  --da-scale: linear-gradient(90deg, #a86a40 2px, transparent 2px) 7px 100%/40px 9px repeat-x, linear-gradient(90deg, #6b4b36 1px, transparent 1px) 7px 100%/8px 5px repeat-x;
+  --s-canvas: var(--da-k); --s-card: #181210; --s-soft: #251c17; --s-fill: #251c17; --s-press: #372a22;
+  --s-ink: #f8ece2; --s-ink-2: #bfab9c; --s-ink-3: #a59182; --s-line: #44352b;
+  --s-accent: var(--da); --s-accent-ink: #1a0c02; --s-go: var(--da); --s-go-ink: #1a0c02; --s-in: #63e08a; --s-out: #ff8d80; --s-warn: #ffb45e; --s-calm: #5fe0d2;
+  --s-r-card: 14px; --s-r-ctl: 10px; --s-r-pic: 50%; --s-r-tag: 6px;
+  --s-card-border: 1px solid #3a2d25; --s-card-shadow: inset 0 1px 0 rgba(255, 226, 200, .07); --s-ctl: #241b16; --s-ctl-shadow: var(--da-shine);
+  --s-font: 'Exo 2 Variable', sans-serif; --s-font-num: 'Exo 2 Variable', sans-serif; --s-head-weight: 600; --s-name-weight: 600;
+  --s-bar: #14100d; --s-bar-ink: #cbb8aa; --s-bar-on: var(--da-hi); --s-bar-lens: #2c211a;
+  --mantine-color-grape-6: #ff7ad0; --mantine-color-orange-6: #ffd02e; --mantine-color-blue-6: #56b8ff; --mantine-color-indigo-6: #9aa2ff; --mantine-color-teal-6: #35d6c4; --mantine-color-gray-6: #b5a699; --mantine-color-green-6: #4fd67c; --mantine-color-red-6: #ff7a6b; --mantine-color-violet-6: #bda4ff; --mantine-color-cyan-6: #56b8ff; --mantine-color-yellow-6: #ffd02e;
+  --mantine-color-orange-filled: #ffb02e; --mantine-color-teal-filled: #35d6c4; --mantine-color-green-filled: #4fd67c; --mantine-color-blue-filled: #56b8ff; --mantine-color-violet-filled: #bda4ff; --mantine-color-grape-filled: #ff7ad0; --mantine-color-indigo-filled: #9aa2ff; --mantine-color-gray-filled: #5a4a3e; --mantine-color-gray-filled-hover: #5a4a3e; --mantine-color-red-filled: #cf281c; --mantine-color-red-filled-hover: #cf281c;
+  --mantine-color-red-4: var(--s-out); --mantine-color-green-4: var(--s-in); --mantine-color-orange-4: var(--s-warn); --mantine-color-blue-4: #86ccff; --mantine-color-blue-5: #56b8ff; --mantine-color-blue-light-color: #86ccff; --mantine-color-blue-text: #86ccff; --mantine-color-blue-7: #86ccff; --mantine-color-grape-light-color: #ffa0de; --mantine-color-grape-text: #ffa0de; --mantine-color-violet-light-color: #cdbaff; --mantine-color-violet-text: #cdbaff; --mantine-color-violet-7: #cdbaff; --mantine-color-indigo-light-color: #b9bfff; --mantine-color-indigo-text: #b9bfff; --mantine-color-cyan-light-color: #86ccff; --mantine-color-yellow-light-color: #ffd02e;
+}
+html[data-skin='dash'] .screen { --app-canvas: var(--s-canvas) !important; }
+html[data-skin='dash'] .money :is(.frac, .cur) { opacity: 1 !important; }
+html[data-skin='dash'] .money { font-variant-numeric: tabular-nums; }
+
+/* ---- the head: a lit horizon under it ---- */
+html[data-skin='dash'] .screen-nav > .nav-bar::before { bottom: 0 !important; opacity: 1 !important; border: 0 !important; background: linear-gradient(#17110d, var(--da-k)) !important; }
+html[data-skin='dash'] .screen-nav > .nav-bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: linear-gradient(90deg, transparent, var(--da) 30%, #ffc79b 50%, var(--da) 70%, transparent); }
+html[data-skin='dash'] .nav-bar .nav-title:not(.nav-heading) { font-size: 23px !important; font-style: italic; letter-spacing: .02em !important; }
+html[data-skin='dash'] .page-eyebrow { color: var(--s-ink-2) !important; font-size: 13px; }
+
+/* ---- keys: a light bar at the top, lit when chosen ---- */
+html[data-skin='dash'][data-skin] :is(.chip:not(.paper-row), :is(.scroll-tabs[data-segmented], .money-head > .scroll-tabs) button, .dboard-tab) { background: var(--da-key) !important; color: var(--s-ink) !important; border-radius: 9px !important; box-shadow: var(--da-shine) !important; }
+html[data-skin='dash'][data-skin] :is(.chip:not(.paper-row), :is(.scroll-tabs[data-segmented], .money-head > .scroll-tabs) button, .dboard-tab)::after { content: ''; position: absolute; inset: 5px auto auto 50%; width: 20px; height: 3px; margin-left: -10px; border-radius: 2px; background: var(--da-off); pointer-events: none; }
+html[data-skin='dash'][data-skin] :is(.chip:not(.paper-row)[data-active='true'], :is(.scroll-tabs[data-segmented], .money-head > .scroll-tabs) button[data-active='true'], .dboard-tab[data-active]) { background: linear-gradient(#4a2c17, #26180f) !important; color: #ffb27a !important; }
+html[data-skin='dash'][data-skin] :is(.chip:not(.paper-row)[data-active='true'], :is(.scroll-tabs[data-segmented], .money-head > .scroll-tabs) button[data-active='true'], .dboard-tab[data-active])::after { background: var(--da); box-shadow: 0 0 8px 1px rgba(255, 122, 26, .75); }
+html[data-skin='dash'][data-skin] :is(.scroll-tabs button[data-active='true'], .dboard-tab[data-active]) *, html[data-skin='dash'][data-skin] .chip[data-active='true'] .chip-count { color: #ffb27a !important; background: none !important; }
+html[data-skin='dash'] .chip .chip-count { color: var(--da-hi) !important; font-weight: 600; }
+html[data-skin='dash'] :is(.scroll-tabs[data-segmented], .money-head > .scroll-tabs) .scroll-tabs-pill { display: none; }
+html[data-skin='dash'][data-skin] :is(.scroll-tabs[data-segmented], .money-head > .scroll-tabs), html[data-skin='dash'] .dboard-tabs { gap: 4px !important; padding: 1px !important; background: none !important; border-radius: 9px !important; }
+html[data-skin='dash']:not(.desk) :is(.scroll-tabs[data-segmented], .money-head > .scroll-tabs) button { padding-top: 9px !important; font-size: 13.5px !important; font-weight: 600; min-height: 42px !important; }
+html[data-skin='dash'] .search-field { background: #050302 !important; box-shadow: inset 0 2px 5px #000, inset 0 0 0 1px #4a3a2f !important; }
+html[data-skin='dash'] .mantine-Button-root[data-variant='light'], html[data-skin='dash'] .mantine-Button-root[data-variant='default'] { background: var(--da-key) !important; font-weight: 600; }
+
+/* ---- the board: every car is a dial ---- */
+html[data-skin='dash'] :is(.job-row, .dsplit-row) { --lit: 200deg; }
+html[data-skin='dash'] .job-row[style*='gray-6'] { --lit: 22deg; } html[data-skin='dash'] .job-row[style*='indigo-6'] { --lit: 56deg; } html[data-skin='dash'] .job-row[style*='grape-6'] { --lit: 90deg; } html[data-skin='dash'] .job-row[style*='orange-6'] { --lit: 148deg; } html[data-skin='dash'] .job-row[style*='teal-6'] { --lit: 174deg; } html[data-skin='dash'] .job-row[style*='green-6'] { --lit: 240deg; }
+html[data-skin='dash'] .mini-list { border-top: 0; }
+html[data-skin='dash'] .job-mini .job-card-open { display: grid; grid-template: 'pic name' 25px 'pic sum' 32px 'pic plate' 24px 'pic step' 28px / 104px minmax(0, 1fr); gap: 0 12px; align-items: center; align-content: center; min-height: 132px; padding: 7px 16px 16px 12px !important; background: var(--da-scale), radial-gradient(circle 66px at 64px 61px, #3a2110, #3a2110 78%, transparent), var(--da-k) !important; }
+html[data-skin='dash'] .job-mini .job-card-open:not(:has(.job-mini-amount)) { grid-template: 'pic name' 30px 'pic plate' 28px 'pic step' 32px / 104px minmax(0, 1fr); }
+html[data-skin='dash'] .job-mini .job-card-open::before { content: none !important; }
+html[data-skin='dash'] .job-mini-body, html[data-skin='dash'] .job-mini-line:nth-child(1) { display: contents; }
+html[data-skin='dash'] .job-mini-line:nth-child(2) { grid-area: plate; } html[data-skin='dash'][data-skin] .job-mini .job-mini-line:nth-child(3) { grid-area: step; margin: 0 !important; }
+html[data-skin='dash'] .job-mini-name { grid-area: name; align-self: end; font-size: 19px !important; line-height: 1.2; }
+html[data-skin='dash'] .job-mini-amount { grid-area: sum; height: 32px; display: flex; align-items: center; justify-self: start; margin: 0 !important; } html[data-skin='dash'][data-skin] .job-mini-amount .money { font-size: 30px !important; font-weight: 600 !important; line-height: 1; letter-spacing: -.01em; color: var(--da-hi) !important; } html[data-skin='dash'] .job-mini-amount .money .frac { font-size: 19px !important; color: var(--da-hi) !important; } html[data-skin='dash'] .job-mini-amount .money .cur { font-size: 13px !important; color: #d58c5a !important; }
+html[data-skin='dash'] .job-mini-who { font-size: 15px !important; }
+html[data-skin='dash'][data-skin] .job-mini-pic { grid-area: pic; align-self: center; width: 104px; height: 104px; }
+html[data-skin='dash'][data-skin] .job-mini-pic { overflow: visible; }
+html[data-skin='dash'] .job-mini-pic, html[data-skin='dash'] .dsplit-pic { background: radial-gradient(closest-side, #000 80%, transparent 81%), repeating-conic-gradient(from 225deg, transparent 0 2.6deg, var(--da-k) 2.6deg 10deg), conic-gradient(from 225deg, var(--c) 0 var(--lit), #6e5747 var(--lit) 272deg, var(--da-k) 272deg) !important; }
+html[data-skin='dash'][data-skin] .job-mini-pic > .car-thumb { position: absolute; inset: 13px; width: auto; height: auto; box-shadow: 0 0 0 1px #000, 0 0 0 2.5px #7d6350; }
+html[data-skin='dash'] :is(.job-mini-pic, .dsplit-pic)::after { content: ''; position: absolute; left: 50%; top: 50%; width: 3px; height: 24px; margin: -52px 0 0 -1.5px; transform-origin: 50% 52px; transform: rotate(calc(225deg + var(--lit))); border-radius: 2px; background: linear-gradient(#ff3a28, #ff3a28 62%, #7a120a); }
+/* the tell-tale lamp */
+html[data-skin='dash'][data-skin] .job-mini-step { height: 26px !important; margin: 0 !important; padding: 0 !important; gap: 4px; background: none !important; color: color-mix(in srgb, var(--c) 82%, #fff) !important; font-size: 13px !important; font-weight: 600 !important; letter-spacing: -.025em !important; }
+html[data-skin='dash'] .job-mini-step > svg { flex: none; width: 22px; height: 22px; margin: 0 2px; padding: 3.5px; border-radius: 50%; background: var(--c); color: #0c0907; box-shadow: 0 0 0 2px color-mix(in srgb, var(--c) 35%, transparent), inset 0 1px 1px rgba(255, 255, 255, .6); }
+html[data-skin='dash'][data-skin] .job-mini .job-card-due { margin-left: auto; height: 24px; padding: 0 7px; border-radius: 6px; background: #050302 !important; box-shadow: inset 0 0 0 1px #5a4537; color: var(--s-warn) !important; } html[data-skin='dash'][data-skin] .job-mini .job-card-due[data-late] { color: var(--s-out) !important; }
+html[data-skin='dash'] .job-mini .job-card-mark { background: #050302; box-shadow: inset 0 0 0 1px #5a4537; } html[data-skin='dash'] .job-mini-queue { left: 0; top: 0; z-index: 1; background: #0c0907; color: var(--da-hi); box-shadow: 0 0 0 2px var(--da); }
+/* a session of the scanner: the dial is dark, no needle */
+html[data-skin='dash'] .scan-row { --c: #6e5747; } html[data-skin='dash'] :is(.scan-row .job-mini-pic, .dt .job-mini-pic, .scan-head-pic)::after { content: none; }
+html[data-skin='dash'][data-skin].desk .scan-split .scan-head .job-mini-pic.scan-head-pic { width: 96px; height: 96px; } html[data-skin='dash'][data-skin] .dt .job-mini-pic { width: 58px; height: 58px; background: #000 !important; } html[data-skin='dash'][data-skin] .dt .job-mini-pic > .car-thumb { inset: 2px; }
+
+/* ---- the job ---- */
+html[data-skin='dash']:not(.desk) .job-head { grid-template-columns: 122px minmax(0, 1fr); column-gap: 11px; margin-bottom: 10px; }
+html[data-skin='dash'][data-skin] .job-head > .job-cover[data-thumb] { aspect-ratio: 1; padding: 15px; border-radius: 50% !important; background: radial-gradient(closest-side, #000 80%, transparent 81%), repeating-conic-gradient(from 225deg, transparent 0 2.2deg, var(--da-k) 2.2deg 7.5deg), conic-gradient(from 225deg, var(--c) 0 var(--lit), #6e5747 var(--lit) 272deg, var(--da-k) 272deg) !important; }
+html[data-skin='dash'] .job-head > .job-cover :is(.job-cover-view, .media-reveal) { position: absolute; inset: 15px; width: auto !important; height: auto !important; border-radius: 50% !important; box-shadow: 0 0 0 2.5px #7d6350; }
+html[data-skin='dash'] .job-head-body { gap: 10px; } html[data-skin='dash'] .job-head-name { font-size: 20px; }
+html[data-skin='dash'] .phase-state { height: 28px !important; padding: 0 !important; gap: 5px; background: none !important; color: color-mix(in srgb, var(--phase) 82%, #fff) !important; font-size: 14px !important; letter-spacing: -.02em !important; }
+html[data-skin='dash'] .phase-state > svg:first-child { width: 24px; height: 24px; padding: 4px; border-radius: 50%; background: var(--phase); color: #0c0907; box-shadow: 0 0 10px color-mix(in srgb, var(--phase) 55%, transparent); }
+html[data-skin='dash'] .kind-thumb, html[data-skin='dash'] .row-icon { background: #0c0907 !important; color: var(--da-hi) !important; box-shadow: inset 0 0 0 1px #5a4537; border-radius: 50% !important; }
+html[data-skin='dash'] .line-mark { color: var(--s-in) !important; }
+html[data-skin='dash'] .job-lines .list-row .title { font-weight: 600; } html[data-skin='dash'] .job-lines .money { font-size: 18px !important; color: var(--da-hi) !important; } html[data-skin='dash'] .job-lines .money .frac { color: var(--da-hi) !important; }
+html[data-skin='dash'] .labour-pin-name { color: var(--s-ink-2) !important; }
+html[data-skin='dash'][data-skin] .lg-tabs button[data-active='true'], html[data-skin='dash'][data-skin] .lg-tabs button[data-active='true'] * { color: #1a0c02 !important; }
+html[data-skin='dash'] .job-sums-name { font-size: 19px; } html[data-skin='dash'] .job-sums-main .money { font-size: 36px !important; font-weight: 600 !important; color: var(--da-hi) !important; } html[data-skin='dash'] .job-sums-main .money .frac { font-size: 22px; color: var(--da-hi) !important; }
+html[data-skin='dash']:not(.desk) .screen .mantine-Button-root[data-block]:is([data-variant='filled'], :not([data-variant])), html[data-skin='dash'] .jp-foot .mantine-Button-root:is([data-variant='filled'], :not([data-variant])), html[data-skin='dash'] .mantine-Modal-content .mantine-Button-root[data-variant='filled'] { background: linear-gradient(#ff9a4d, #f26a0c) !important; color: #1a0c02 !important; font-size: 18px; font-weight: 700; box-shadow: inset 0 1px 0 #ffd2ae, inset 0 -3px 5px rgba(120, 40, 0, .5), 0 0 0 3px #0c0907, 0 0 0 4px #6b4b36, 0 0 22px rgba(255, 122, 26, .28) !important; }
+html[data-skin='dash']:not(.desk) .screen:has(> .screen-bottom > .sticky-bar):not([data-wa-wall])::after { height: calc(env(safe-area-inset-bottom, 0px) + 78px); background: var(--da-scale), linear-gradient(#17110d, #0c0907); background-position: 7px 0, 7px 0, 0 0; border-top: 1px solid #a86a40; }
+
+/* ---- money: the big gauge ---- */
+
+/* ---- the bar: a row of dashboard keys and the start button ---- */
+html[data-skin='dash'] .tab-lens { display: none; }
+html[data-skin='dash'] .tab-bar { gap: 7px; padding: 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; }
+html[data-skin='dash'] .tab-bar::before { content: '' !important; position: absolute; inset: -14px -91px -24px -21px; background: linear-gradient(90deg, transparent, var(--da) 25%, #ffc79b 50%, var(--da) 75%, transparent) 0 0/100% 2px no-repeat, linear-gradient(#1e1713, #080504); }
+html[data-skin='dash'] .tab-bar button[data-href] { gap: 2px; padding-top: 10px; border-radius: 9px; background: var(--da-key); box-shadow: var(--da-shine); font-size: 12px; } html[data-skin='dash'] .tab-bar button[data-href] svg { width: 24px; height: 24px; }
+html[data-skin='dash'] .tab-bar button[data-href]::after { content: ''; position: absolute; top: 6px; left: 50%; width: 30px; height: 3px; margin-left: -15px; border-radius: 2px; background: var(--da-off); }
+html[data-skin='dash'] .tab-bar button[data-href].active { background: linear-gradient(#4a2c17, #26180f); } html[data-skin='dash'] .tab-bar button[data-href].active::after { background: var(--da); box-shadow: 0 0 9px 1px rgba(255, 122, 26, .8); }
+html[data-skin='dash'] .tab-badge { top: 7px; z-index: 1; }
+html[data-skin='dash'][data-skin] .tab-plus { border-radius: 50% !important; border: 0 !important; color: #ffb27a !important; background: radial-gradient(circle at 50% 30%, #453529, #17100c 70%) !important; box-shadow: inset 0 1px 1px rgba(255, 230, 210, .35), 0 0 0 3px #0a0705, 0 0 0 5px var(--da), 0 0 16px rgba(255, 122, 26, .45) !important; }
+html[data-skin='dash']:not(.desk) .screen[data-tabbar='true']::after { background: none; } html[data-skin='dash']:not(.desk) .screen[data-tabbar='true'] .screen-body { padding-bottom: calc(var(--bar-zone) + 44px) !important; }
+
+/* ---- chats ---- */
+html[data-skin='dash'] .wa-avatar { box-shadow: 0 0 0 2px var(--da-k), 0 0 0 3.5px #7d6350; border-radius: 50%; } html[data-skin='dash'] .person-avatar { background: #251c17 !important; color: var(--da-hi) !important; }
+html[data-skin='dash'] .wa-row-name { font-size: 17px; } html[data-skin='dash'] .wa-row-when[data-unread] { color: var(--da-hi) !important; } html[data-skin='dash'] .wa-badge { background: var(--da) !important; color: #1a0c02 !important; }
+html[data-skin='dash'] .wa-bubble:not([data-emoji]) { border-radius: 12px !important; background: #221914 !important; box-shadow: inset 0 0 0 1px #44352b; font-size: 16px; } html[data-skin='dash'] .note-row:not([data-in]) .wa-bubble:not([data-emoji]) { background: #4a2a14 !important; box-shadow: inset 0 0 0 1px #8a5530, inset -3px 0 0 var(--da); }
+html[data-skin='dash'] .wa-bubble[data-tail]::after { content: none; } html[data-skin='dash'] .wa-day-pill span { border-radius: 6px !important; }
+
+/* ---- the sheet ---- */
+html[data-skin='dash'] .mantine-Modal-content { background: linear-gradient(90deg, transparent, var(--da) 25%, #ffc79b 50%, var(--da) 75%, transparent) 0 0/100% 2px no-repeat, linear-gradient(#211813, #130e0b) !important; }
+html[data-skin='dash'] .mantine-Modal-title { font-size: 20px !important; } html[data-skin='dash'] .price-tap .money { font-size: 38px !important; font-weight: 600 !important; color: var(--da-hi); }
+
+/* ---- the PC: the same console ---- */
+html[data-skin='dash'].desk .desk-side { background: linear-gradient(90deg, #1e1713, #0f0b09) !important; } html[data-skin='dash'].desk .desk-nav-item { position: relative; } html[data-skin='dash'].desk .desk-nav-item[data-active] { background: linear-gradient(#4a2c17, #26180f) !important; box-shadow: var(--da-shine); }
+html[data-skin='dash'].desk .desk-nav-item[data-active]::before { content: ''; position: absolute; left: 3px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--da); box-shadow: 0 0 8px var(--da); }
+html[data-skin='dash'].desk .desk-title { font-size: 27px !important; font-style: italic; letter-spacing: .02em; }
+html[data-skin='dash'].desk .dboard-tab, html[data-skin='dash'].desk :is(.scroll-tabs[data-segmented], .money-head > .scroll-tabs) button { padding-top: 5px !important; } html[data-skin='dash'].desk .dboard-tabs { height: 38px; } html[data-skin='dash'].desk .dboard-tab { height: 36px; padding-inline: 8px; } html[data-skin='dash'].desk .dboard-tabs { gap: 3px !important; } html[data-skin='dash'].desk .dboard-bar { column-gap: 10px; }
+html[data-skin='dash'].desk .dsplit-row { height: 112px; padding: 0 14px 6px 10px; border-radius: 0 !important; background: var(--da-scale) !important; } html[data-skin='dash'].desk .dsplit-row::after { content: none !important; } html[data-skin='dash'].desk .dsplit-list { padding: 4px 0; }
+html[data-skin='dash'].desk .dsplit-row { --c: var(--mantine-color-blue-6); }
+html[data-skin='dash'].desk .dsplit-row:has(.dsplit-step:is([data-status='coming'], [data-status='refused'], [data-status='closed'], [data-status='cancelled'])) { --c: var(--mantine-color-gray-6); --lit: 22deg; }
+html[data-skin='dash'].desk .dsplit-row:has(.dsplit-step[data-status='inspect']) { --c: var(--mantine-color-indigo-6); --lit: 56deg; }
+html[data-skin='dash'].desk .dsplit-row:has(.dsplit-step:is([data-status='needPrice'], [data-status='tellPrice'])) { --c: var(--mantine-color-grape-6); --lit: 90deg; }
+html[data-skin='dash'].desk .dsplit-row:has(.dsplit-step[data-status='waitAnswer']) { --c: var(--mantine-color-orange-6); --lit: 148deg; }
+html[data-skin='dash'].desk .dsplit-row:has(.dsplit-step:is([data-status='waitPrice'], [data-status='pickUp'], [data-status='ready'])) { --c: var(--mantine-color-teal-6); --lit: 174deg; }
+html[data-skin='dash'].desk .dsplit-row:has(.dsplit-step[data-status='waitPay']) { --c: var(--mantine-color-green-6); --lit: 260deg; }
+html[data-skin='dash'].desk .dsplit-row:has(.dsplit-step[data-status='owes']) { --c: var(--mantine-color-red-6); --lit: 260deg; }
+html[data-skin='dash'].desk .dsplit-pic { width: 94px; height: 94px; } html[data-skin='dash'].desk .dsplit-pic :is(.media-reveal, .stock-car) { position: absolute; inset: 11px; width: auto !important; height: auto !important; border-radius: 50% !important; box-shadow: 0 0 0 2px #7d6350; } html[data-skin='dash'].desk .dsplit-pic .stock-car { width: 72px !important; height: 72px !important; } html[data-skin='dash'].desk .dsplit-pic::after { height: 21px; margin-top: -47px; transform-origin: 50% 47px; }
+html[data-skin='dash'].desk .dsplit-row[data-on] { background: var(--da-scale), linear-gradient(90deg, #4a2a14, #1f1510) !important; box-shadow: inset 4px 0 0 var(--da); }
+html[data-skin='dash'].desk .dsplit-facts { gap: 5px; } html[data-skin='dash'].desk .dsplit-name { font-size: 17px; } html[data-skin='dash'].desk .dsplit-sum .money { font-size: 21px !important; color: var(--da-hi); } html[data-skin='dash'].desk .dsplit-sum .money .frac { color: var(--da-hi) !important; } html[data-skin='dash'].desk .dsplit-who, html[data-skin='dash'].desk .dsplit-what { font-size: 13px; }
+html[data-skin='dash'].desk .dsplit-row .dsplit-step { padding: 0 0 0 18px; position: relative; background: none !important; color: color-mix(in srgb, var(--c) 82%, #fff) !important; font-size: 13.5px; } html[data-skin='dash'].desk .dsplit-step::before { content: ''; position: absolute; left: 1px; top: 5px; width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+html[data-skin='dash'].desk .jp-title { font-size: 25px !important; line-height: 28px !important; } html[data-skin='dash'].desk .jp-head { background: linear-gradient(90deg, transparent, var(--da) 20%, #ffc79b 50%, var(--da) 80%, transparent) 0 100%/100% 2px no-repeat; margin-bottom: 14px; }
+html[data-skin='dash'].desk .jp-acts > *, html[data-skin='dash'].desk .jp .add-row > .action-tile { background: var(--da-key) !important; box-shadow: var(--da-shine) !important; }
+html[data-skin='dash'].desk .jp-side > .job-cover { width: 210px; height: 210px; margin-inline: auto; padding: 22px; border-radius: 50% !important; background: radial-gradient(closest-side, #000 81%, transparent 82%), repeating-conic-gradient(from 225deg, transparent 0 1.8deg, var(--s-card) 1.8deg 6deg), conic-gradient(from 225deg, var(--c) 0 var(--lit), #6e5747 var(--lit) 272deg, var(--s-card) 272deg) !important; } html[data-skin='dash'].desk .jp-side > .job-cover .media-reveal { position: absolute; inset: 22px; width: auto !important; height: auto !important; box-shadow: 0 0 0 3px #7d6350; border-radius: 50% !important; }
+html[data-skin='dash'].desk .jp-foot { box-shadow: 0 -1px 0 #a86a40; } html[data-skin='dash'].desk .jp-total-sum .money { font-size: 36px; font-weight: 600 !important; color: var(--da-hi); } html[data-skin='dash'].desk .jp-total-sum .money .frac { color: var(--da-hi) !important; } html[data-skin='dash'].desk .jp-foot .mantine-Button-root { height: 44px; padding-inline: 24px; }
+html[data-skin='dash'].desk .lg-tabs .scroll-tabs { background: none !important; } html[data-skin='dash'][data-skin] .paper-row { box-shadow: none !important; background: none !important; } html[data-skin='dash'].desk .desk-nav-count { color: #06210f !important; } html[data-skin='dash'][data-skin] .dboard-tabs { background: none !important; }
+html[data-skin='dash'] .wa-chats .subtitle { letter-spacing: -.02em; }
+
+/* ---- the job's dial says the same as the board's; what is not priced yet closes up ---- */
+/* by the status itself: «:has([style*=…])» is counted again at every move of anything on the screen — a job opened twice as slowly */
+html[data-skin='dash'] :is(.job-head, .jp-side) { --c: var(--mantine-color-blue-6); --lit: 200deg; }
+html[data-skin='dash'] :is(.job-head, .jp-side):has(.phase-state:is([data-status='coming'], [data-status='refused'], [data-status='closed'], [data-status='cancelled'])) { --c: var(--mantine-color-gray-6); --lit: 22deg; }
+html[data-skin='dash'] :is(.job-head, .jp-side):has(.phase-state[data-status='inspect']) { --c: var(--mantine-color-indigo-6); --lit: 56deg; }
+html[data-skin='dash'] :is(.job-head, .jp-side):has(.phase-state:is([data-status='needPrice'], [data-status='tellPrice'])) { --c: var(--mantine-color-grape-6); --lit: 90deg; }
+html[data-skin='dash'] :is(.job-head, .jp-side):has(.phase-state[data-status='waitAnswer']) { --c: var(--mantine-color-orange-6); --lit: 148deg; }
+html[data-skin='dash'] :is(.job-head, .jp-side):has(.phase-state:is([data-status='waitPrice'], [data-status='pickUp'], [data-status='ready'])) { --c: var(--mantine-color-teal-6); --lit: 174deg; }
+html[data-skin='dash'] :is(.job-head, .jp-side):has(.phase-state[data-status='waitPay']) { --c: var(--mantine-color-green-6); --lit: 260deg; }
+html[data-skin='dash'] :is(.job-head, .jp-side):has(.phase-state[data-status='owes']) { --c: var(--mantine-color-red-6); --lit: 260deg; }
+html[data-skin='dash'] :is(.job-head, .jp-side):has(.phase-state[data-hold]) { --c: var(--mantine-color-yellow-6); --lit: 120deg; }
+html[data-skin='dash']:not(.desk) .job-head > .job-cover[data-thumb]::after { content: ''; position: absolute; left: 50%; top: 50%; width: 4px; height: 29px; margin: -61px 0 0 -2px; transform-origin: 50% 61px; transform: rotate(calc(225deg + var(--lit))); border-radius: 2px; background: linear-gradient(#ff3a28 62%, #7a120a); }
+html[data-skin='dash'].desk .jp-side > .job-cover::after { content: ''; position: absolute; left: 50%; top: 50%; width: 5px; height: 46px; margin: -105px 0 0 -2.5px; transform-origin: 50% 105px; transform: rotate(calc(225deg + var(--lit))); border-radius: 3px; background: linear-gradient(#ff3a28 62%, #7a120a); }
+/* the group of works is a key too */
+html[data-skin='dash'] .lg-tabs .scroll-tabs-pill { display: none; } html[data-skin='dash'][data-skin] .lg-tabs button[data-active='true'] { position: relative; background: linear-gradient(#4a2c17, #26180f) !important; box-shadow: var(--da-shine) !important; border-radius: 9px !important; } html[data-skin='dash'][data-skin] .lg-tabs button[data-active='true'], html[data-skin='dash'][data-skin] .lg-tabs button[data-active='true'] * { color: #ffb27a !important; }
+html[data-skin='dash'][data-skin] .lg-tabs button[data-active='true']::before { content: ''; position: absolute; left: 6px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--da); box-shadow: 0 0 8px 1px rgba(255, 122, 26, .75); }
+/* every small picture is a round instrument */
+html[data-skin='dash'] .part-thumb { border-radius: 50% !important; overflow: hidden; } html[data-skin='dash'] .part-thumb[data-empty] { background: #0c0907 !important; box-shadow: inset 0 0 0 1px #3f3027; color: #8d7a6c !important; }
+html[data-skin='dash'] :is(.list-row, .dt) .mantine-ThemeIcon-root { border-radius: 50% !important; background: #0c0907 !important; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ti-color) 60%, #0c0907); }
+html[data-skin='dash'] .plate :is(.pl-word, .ar, .lat) { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+/* the PC's money: a row of small instruments */
+html[data-skin='dash'].desk .money-glance-tile { background: radial-gradient(120% 90% at 0 0, #2a1a10, transparent 70%), #110c09; border: 0; box-shadow: inset 0 0 0 1px #000, inset 0 0 0 3px #2a201a, inset 0 0 0 4px #5c483a; } html[data-skin='dash'].desk .money-glance-icon { border-radius: 50%; background: #0c0907; box-shadow: 0 0 0 1.5px var(--c); width: 22px; height: 22px; margin: 1px; } html[data-skin='dash'].desk .money-glance-icon svg { color: color-mix(in srgb, var(--c) 82%, #fff); }
+html[data-skin='dash'].desk .money-glance-value { font-size: 25px; } html[data-skin='dash'].desk .money-glance-tile:not([data-glance='owed']) .money-glance-value .money { color: var(--da-hi); } html[data-skin='dash'][data-skin].desk .money-side .chip:not([data-active='true'])::after { content: none; } html[data-skin='dash'].desk .dt { border-radius: 14px; }
+html[data-skin='dash'][data-skin].desk .money-head > .scroll-tabs button { height: 36px !important; }
+html[data-skin='dash'] .price-tap .money .frac { font-size: 22px !important; } html[data-skin='dash'] .price-tap .money .cur { font-size: 14px !important; }
+@media (max-width: 350px) { html[data-skin='dash']:not(.desk) .job-head { grid-template-columns: 104px minmax(0, 1fr); } html[data-skin='dash']:not(.desk) .job-head > .job-cover[data-thumb]::after { height: 26px; margin-top: -52px; transform-origin: 50% 52px; } html[data-skin='dash']:not(.desk) .nav-bar .nav-title:not(.nav-heading) { font-size: 18px !important; letter-spacing: 0 !important; } }
+
+/* ---- a chip is a key with its lamp at the very edge; the marks on the car keep their own places ---- */
+html[data-skin='dash'] .chip:not(.paper-row, .car-spot), html[data-skin='dash'] :is(.scroll-tabs[data-segmented], .money-head > .scroll-tabs) button, html[data-skin='dash'] .dboard-tab { position: relative; }
+html[data-skin='dash'][data-skin][data-skin] .car-spot::after { content: none; }
+html[data-skin='dash'][data-skin][data-skin].desk :is(.chip:not(.paper-row), .scroll-tabs button, .dboard-tab)::after { top: 0; width: 26px; height: 2px; margin-left: -13px; border-radius: 0 0 2px 2px; } html[data-skin='dash'][data-skin][data-skin].desk :is(.chip:not(.paper-row, [data-active='true']))::after { content: none; }
+html[data-skin='dash'][data-skin][data-skin].desk :is(.dboard-tab, .scroll-tabs button) { padding-top: 1px !important; }
+/* ---- filled keys: dark words on every light colour, white on red ---- */
+html[data-skin='dash'][data-skin][data-skin] :is([style*='-bg: var(--mantine-color-'][style*='-filled)']:not([style*='red-filled'], [style*='gray-filled'], [data-variant='white']), .swipe-btn):not(:disabled, [data-disabled]) { --button-color: #140a04 !important; --ai-color: #140a04; --ti-color: #140a04; --badge-color: #140a04; color: #140a04 !important; }
+html[data-skin='dash'][data-skin][data-skin] .mantine-Button-root[data-variant='subtle']:is(:disabled, [data-disabled]) { background: none !important; color: var(--s-ink-3) !important; }
+html[data-skin='dash'][data-skin][data-skin] .mantine-Modal-content :is(.mantine-SimpleGrid-root, .mantine-Group-root[data-grow]) > .mantine-Button-root { padding-inline: 4px; font-size: 14px; letter-spacing: -.03em; } html[data-skin='dash'][data-skin][data-skin] .mantine-Modal-content .mantine-Group-root[data-grow] > .mantine-Button-root .mantine-Button-section { margin-right: 6px; }
+html[data-skin='dash'] :is(.tab-badge, .zam-n, .due-chip[data-state='late'], .wa-mic[data-rec], .rec-dot, .wa-rec-dot) { background: #cf281c !important; color: #fff !important; }
+/* a switch: a toggle of the panel, lit when on */
+html[data-skin='dash'][data-skin][data-skin] .mantine-Switch-track { background: #050302 !important; box-shadow: inset 0 2px 4px #000, inset 0 0 0 1px #5a4537; } html[data-skin='dash'][data-skin][data-skin] .mantine-Switch-input:checked + .mantine-Switch-track { background: linear-gradient(#ff9a4d, #e0610a) !important; } html[data-skin='dash'][data-skin][data-skin] .mantine-Switch-thumb { background: linear-gradient(#fff3e8, #c9b3a2); }
+
+/* ---- what the panel reports: a dark strip lit at its edge ---- */
+html[data-skin='dash'][data-skin][data-skin] .mantine-Notification-root { background: linear-gradient(#2b201a, #17100c) !important; box-shadow: inset 0 0 0 1px #6b4b36, inset 4px 0 0 var(--da), 0 6px 18px rgba(0, 0, 0, .6) !important; }
+html[data-skin='dash'][data-skin][data-skin] .mantine-Notification-root :is(.undo-btn, .ai-undo, .ai-toast-link) { color: var(--da-hi) !important; } html[data-skin='dash'] .ai-toast::after { content: none !important; }
+html[data-skin='dash']:not(.desk) .mantine-Notifications-root[data-position^='bottom'] { margin-bottom: 12px; }
+/* ---- a screen's own bar above the keys: on solid ground ---- */
+html[data-skin='dash']:not(.desk) .screen[data-tabbar='true'] > .screen-bottom > .sticky-bar { padding-top: 10px; padding-bottom: 24px; background: #17110d; box-shadow: 0 -1px 0 #6b4b36; }
+html[data-skin='dash'][data-skin][data-skin] .wa-failed-btn[data-red] { color: var(--s-out) !important; }
+/* ---- the clock under a calendar ---- */
+html[data-skin='dash'] .mantine-DateTimePicker-timeInput .mantine-Input-input { background: #050302 !important; }
+/* Photos, PDF and the camera: their keys are the panel's keys too, on the picture's own black. */
+html[data-skin='dash'][data-skin][data-skin] :is(.cam-icon:not([data-on='true']), .viewer-nav) { background: var(--da-key); box-shadow: var(--da-shine), inset 0 0 0 1px #6b4b36; }
+html[data-skin='dash'][data-skin][data-skin] .pdfv-zoom { background: #17110d; box-shadow: 0 0 0 1px #6b4b36; }
+/* The composer grows with its text: its ground grows with it. */
+html[data-skin='dash'][data-skin]:not(.desk) .screen:has(> .screen-bottom > .sticky-bar:is([data-full], :has(.notes-field)))::after { content: none; }
+html[data-skin='dash']:not(.desk) .screen-bottom > .sticky-bar:is([data-full], :has(.notes-field)) { padding-top: 20px; background: var(--da-scale), linear-gradient(#17110d, #0c0907); background-position: 7px 0, 7px 0, 0 0; box-shadow: 0 -1px 0 #a86a40; }
+/* A white button (cancel) is a panel key. */
+html[data-skin='dash'][data-skin][data-skin] .mantine-Button-root[data-variant='white'][style*='red'] { --s-ink: var(--s-out); }
+html[data-skin='dash'][data-skin][data-skin] .mantine-Button-root[data-variant='white'] { background: var(--da-key) !important; box-shadow: var(--da-shine) !important; color: var(--s-ink) !important; }
+/* Long words that only just fit: swipe keys, the service filter, a three-way switch in a sheet. */
+html[data-skin='dash']:not(.desk) .swipe-btn { font-size: 12px; }
+html[data-skin='dash']:not(.desk) [data-service-mode] { gap: 6px; } html[data-skin='dash'][data-skin][data-skin]:not(.desk) [data-service-mode] > * { padding-inline: 9px !important; font-size: 13px; }
+html[data-skin='dash'][data-skin][data-skin]:not(.desk) .mantine-Modal-content .mantine-SegmentedControl-label { padding-inline: 5px; font-size: 13px; letter-spacing: -.02em; }
+/* An option's name over its sum: in the middle of its key. */
+html[data-skin='dash'] .opt-btn .mantine-Button-label { justify-content: center; }
+html[data-skin='dash'] .mantine-InputWrapper-required { color: var(--s-out); }

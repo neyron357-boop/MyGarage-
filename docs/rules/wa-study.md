@@ -57,7 +57,7 @@
     (`fetchChatHistory` → `/api/wa/history` → мост `PAGE_HISTORY`, до 3000, лёгкие строки; `ChatFact.deepAt`, `end`), дальше —
     новое (80); заявок хранится до 400 (`KEEP_TURNS`). Связанное устройство видит переписку с привязки; старая — на телефоне:
     `end` 0 — там есть, 2 — есть, но устройству не дана (телефон: Связанные устройства → это устройство → История чатов → «Вся
-    история чатов»), 1 — нет. «Настройка WhatsApp → История с телефона» (телефон — из «Ещё», ПК — «⋮» списка чатов; `PhoneHistory` в `WaSetupPage.tsx`) →
+    история чатов»), 1 — нет. «Настройка WhatsApp → История с телефона» (телефон — из «Настроек», ПК — «⋮» списка чатов; `PhoneHistory` в `WaSetupPage.tsx`) →
     `olderFromPhone`: `askPhoneHistory` → `/api/wa/history-sync` → мост `PAGE_HISTORY_SYNC` — ровно запрос самого WhatsApp Web
     («get older messages from your phone», `sendPeerDataOperationRequest(HISTORY_SYNC_ON_DEMAND, { chatId })`), ответ — его
     событие `success/error_history_sync_od` (≤ 40 с), не чаще раза в 3 с (`askHistory`); пришло — чат перечитывается глубоко и

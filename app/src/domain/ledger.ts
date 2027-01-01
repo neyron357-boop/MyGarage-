@@ -1,3 +1,4 @@
+import type { Arrived } from './arrival';
 import { dubaiDate, inRange } from './dates';
 import { owedToOf, type OwedIndex, shopBeside } from './debts';
 import { expenseNoteLine, paperOf } from './paperLines';
@@ -60,6 +61,8 @@ export interface LedgerEntry {
   shop?: string;
   /** v1.138: how it was paid is a guess (`Expense.wayAsk`). */
   wayAsk?: true;
+  /** v1.163: a transfer in — whether it came to the account (domain/arrival.ts); a word on the line, in no sum. */
+  arrived?: Arrived;
   note?: string;
   /** Expenses: where it was bought and the note as typed (`note` shows both, and the positions after them). */
   vendor?: string;
@@ -219,8 +222,12 @@ export function incomeEntry(i: Income): Omit<LedgerEntry, 'cashAfter' | 'cardAft
     orderId: i.orderId,
     vehicleId: i.vehicleId,
     customerId: i.customerId,
+    ...(i.arrived !== undefined ? { arrived: i.arrived } : {}),
   };
 }
+
+/** Bought and paid whole from the shop's voucher (v1.127): nothing on credit about it. */
+export const fullyFromVoucher = (e: LedgerEntry) => !!e.vouchers && e.vouchers.reduce((s, v) => s + v.fils, 0) >= e.amountFils;
 
 /**
  * A line's note beside whom it is owed to (v0.61): the seller owed is named once — «Al Noor · pads» owed to Al Noor is
@@ -330,6 +337,7 @@ export function buildLedger(input: LedgerInput): LedgerResult {
       category: p.kind === 'refund' ? 'refund' : p.kind === 'prepayment' ? 'prepayment' : 'order',
       note: p.reference,
       ...linkOf(p.orderId, undefined, p.customerId),
+      ...(p.arrived !== undefined ? { arrived: p.arrived } : {}),
     });
   }
   for (const i of input.incomes) {
@@ -422,4 +430,48 @@ export function periodTotals(entries: LedgerEntry[], from: string, to: string): 
     else t[e.purse].outFils += e.amountFils;
   }
   return t;
+}
+
+/** The cash in the box when the day began (YYYY-MM-DD): after the last cash line before it, the count's difference in it; none — what the book began with. */
+export function cashBefore(entries: readonly Pick<LedgerEntry, 'date' | 'purse' | 'cashAfter'>[], cashStartFils: number, day: string): number {
+  let start = cashStartFils;
+  for (const e of entries) if (e.purse === 'cash' && e.date < day) start = e.cashAfter;
+  return start;
+}
+
+/**
+ * The cash box now and by how much it changed since the day began (v1.164, №38 «Касса в заголовке»): what came and went in cash today, put in
+ * and taken out, a count's difference. Cash of an earlier day written down today moved that day, not this one; a card moves nothing.
+ */
+export function cashToday(book: Pick<LedgerResult, 'entries' | 'cash'> & { cashStartFils: number }, today: string): { nowFils: number; sinceFils: number } {
+  return { nowFils: book.cash, sinceFils: book.cash - cashBefore(book.entries, book.cashStartFils, today) };
+}
+
+/** A month of the book: what came and went by each way, the cash box at its start and at its end (now — for the month not over). */
+export interface BookMonth {
+  month: string;
+  totals: Record<Purse, PurseTotals>;
+  startFils: number;
+  endFils: number;
+}
+
+/** The months that have operations, the newest first (v1.164); `also` — months to be there with none (this one, the one asked for). */
+export function bookMonths(book: Pick<LedgerResult, 'entries'> & { cashStartFils: number }, also: readonly string[] = []): BookMonth[] {
+  const lines = new Map<string, LedgerEntry[]>(also.map((m) => [m, []]));
+  for (const e of book.entries) {
+    const m = e.date.slice(0, 7);
+    const had = lines.get(m);
+    if (had) had.push(e);
+    else lines.set(m, [e]);
+  }
+  let box = book.cashStartFils;
+  return [...lines.keys()]
+    .sort()
+    .map((month) => {
+      const list = lines.get(month)!;
+      const startFils = box;
+      for (const e of list) if (e.purse === 'cash') box = e.cashAfter;
+      return { month, totals: periodTotals(list, `${month}-01`, `${month}-31`), startFils, endFils: box };
+    })
+    .reverse();
 }

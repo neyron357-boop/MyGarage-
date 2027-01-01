@@ -51,7 +51,7 @@ const BASE = process.env.BASE_URL || 'http://localhost:5173/';
       await new Promise((r) => setTimeout(r, 400));
     });
     // the switch in «Оформление»
-    await page.goto(BASE + '#/more');
+    await page.goto(BASE + '#/settings');
     await page.waitForTimeout(1500);
     // (v1.108: «Оформление» is folded)
     await page.locator('[data-more-look]').click().catch(() => undefined);

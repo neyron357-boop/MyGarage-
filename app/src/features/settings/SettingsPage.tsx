@@ -34,6 +34,7 @@ import {
   IconCategory,
   IconCheck,
   IconDeviceMobile,
+  IconDevices,
   IconDatabase,
   IconDownload,
   IconFileText,
@@ -52,7 +53,7 @@ import {
 import { useLiveQuery } from 'dexie-react-hooks';
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { db, uid } from '../../db/db';
 import { dubaiDate, formatDateTime } from '../../domain/dates';
 import { MARKUP_STEPS } from '../../domain/markup';
@@ -73,12 +74,15 @@ import { saveCategory, saveSettings, saveTemplate } from '../../services/setting
 import { positionName } from '../../domain/payroll';
 import { EmployeeSheet, newEmployee, usePositions } from '../money/Employee';
 import { ConfirmModal, List, ListRow, MoneyInput, PageHeader, PageSkeleton, StickyBar, PersonAvatar } from '../../ui/components';
+import { SetupChecklist } from '../board/BoardNotices';
+import { AppVersion, DeskDeviceTab, GarageCard, OwnScreenRows, PhoneDeviceRows } from './DeviceRows';
 import { formatBytes, insecureContext, requestPersistence, useBackupAge, useStorageInfo } from '../../ui/device';
 import { useAction, useLang, usePhone, useSettings } from '../../ui/hooks';
 import { useInstall } from '../../ui/pwa';
 import { hasUnsaved, useMarkUnsaved } from '../../ui/unsaved';
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { SimpleGrid } from '../../ui/SimpleGrid';
+import { useTabScroll } from '../../ui/tabScroll';
 import { ListsTab } from './ListsTab';
 import { ServicesTab } from './ServicesTab';
 import { LabourTab } from './LabourTab';
@@ -750,7 +754,7 @@ function DataTab() {
 }
 
 // design/calm (the owner's series 5, «Как в iPhone»): on a phone the settings are one list of sections, each on a square of
-// its own colour (as «Ещё» and the iPhone's Settings) — a tap opens the section as a screen of its own, «‹» back to the list.
+// its own colour (as in the iPhone's Settings) — a tap opens the section as a screen of its own, «‹» back to the list.
 // «Диагностика iPhone» (src/devtools/diag) — last; its code comes only when the section is opened. In every build since 03/12
 // (the owner: «обнови основную сборку с этими изменениями»); `__DIAG__` false (vite.config.ts) leaves it out whole.
 const DiagSection = __DIAG__ ? lazy(() => import('../../devtools/diag/DiagSection')) : null;
@@ -767,54 +771,73 @@ const TABS: { key: string; icon: Icon; color: string }[] = [
   { key: 'services', icon: IconTool, color: 'cyan' },
   { key: 'categories', icon: IconCategory, color: 'pink' },
   { key: 'data', icon: IconDatabase, color: 'gray' },
+  // v1.156: a PC's — a phone has its rows in the list itself (DeviceRows.tsx).
+  { key: 'device', icon: IconDevices, color: 'cyan' },
   ...(__DIAG__ ? [{ key: 'diag', icon: IconActivityHeartbeat, color: 'gray' }] : []),
 ];
 
 export function SettingsPage() {
   const { t, i18n } = useTranslation();
   // The test build's own section is named by its own words (as src/devtools/diag/strings.ts), not the app's dictionaries.
-  const tabLabel = (key: string) => (__DIAG__ && key === 'diag' ? DIAG_TITLE[i18n.language.startsWith('en') ? 'en' : 'ru'] : t(`settings.tab.${key}`));
+  const tabLabel = (key: string) => (key === 'device' ? t('settings.device') : __DIAG__ && key === 'diag' ? DIAG_TITLE[i18n.language.startsWith('en') ? 'en' : 'ru'] : t(`settings.tab.${key}`));
   const s = useSettings();
   const mobile = useMediaQuery('(max-width: 62em)', true, { getInitialValueInEffect: false });
   const phone = usePhone();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   // A phone with no section asked: the list of sections (series 5). A PC — the first one, its list beside it, as before.
-  const listOnly = mobile && !params.get('tab');
+  const listOnly = mobile && (!params.get('tab') || (phone && params.get('tab') === 'device'));
   // An old or mistyped link opens the first tab, not an empty screen.
   const asked = params.get('tab') ?? 'business';
   // v1.70 (PC audit Р6): «Диагностика iPhone» is the iPhone's own section — not on a PC.
-  const tabs = phone ? TABS : TABS.filter((x) => x.key !== 'diag');
+  const tabs = TABS.filter((x) => x.key !== (phone ? 'device' : 'diag'));
   const tab = tabs.some((x) => x.key === asked) ? asked : 'business';
+  // (a section opens at its top, the list comes back where it was left — one screen, v1.164.1)
+  useTabScroll(listOnly ? '' : tab, phone);
+  const backup = useBackupAge();
   const [pendingTab, setPendingTab] = useState<string | null>(null);
   const openTab = (v: string) => {
     if (v === tab) return;
     if (hasUnsaved()) setPendingTab(v);
     // Tabs inside a screen are not history steps: "Back" leaves the screen, as on iPhone.
-    else setParams({ tab: v }, { replace: true });
+    // (the same step: «‹» still leads to the list, when it was opened from there)
+    else setParams({ tab: v }, { replace: true, state: location.state });
   };
   if (!s) return <PageSkeleton />;
   if (listOnly)
     return (
       <>
-        <PageHeader back={phone ? '/more' : undefined} title={t('nav.settings')} />
+        <PageHeader back={phone ? '/' : undefined} title={t('nav.settings')} />
+        {/* v1.156 (№31): what stood on «Ещё» — the garage, the notifications, this device; then the garage's rules, section by section. */}
+        {phone && (
+          <>
+            <GarageCard s={s} />
+            <SetupChecklist s={s} compact />
+            <OwnScreenRows />
+            <PhoneDeviceRows />
+            <div className="group-title settings-group">{t('settings.tab.business')}</div>
+          </>
+        )}
         <List>
-          {tabs.map((x) => (
+          {(phone ? tabs.filter((x) => x.key !== 'business') : tabs).map((x) => (
             <ListRow
               key={x.key}
               left={
-                <span className="row-icon" style={{ background: `var(--mantine-color-${x.color}-6)` }}>
+                <span className="row-icon" style={{ background: `var(--mantine-color-${x.key === 'data' && backup.due ? 'orange' : x.color}-6)` }}>
                   <x.icon size={19} stroke={2} />
                 </span>
               }
               title={tabLabel(x.key)}
+              subtitle={x.key === 'data' ? (backup.at ? t('settings.lastBackup', { date: formatDateTime(backup.at) }) : t('backupReminder.never')) : undefined}
               chevron
               data-route={`/settings?tab=${x.key}`}
-              // A step of its own (the iPhone's way): «Назад» comes back to this list.
-              onClick={() => navigate(`/settings?tab=${x.key}`)}
+              // A step of its own (the iPhone's way): «Назад» comes back to this list (ui/stack.tsx, `inner`).
+              onClick={() => navigate(`/settings?tab=${x.key}`, { state: { inner: true } })}
             />
           ))}
         </List>
+        {phone && <AppVersion />}
       </>
     );
   const content = (
@@ -829,6 +852,7 @@ export function SettingsPage() {
       {tab === 'services' && <ServicesTab />}
       {tab === 'categories' && <CategoriesTab />}
       {tab === 'data' && <DataTab />}
+      {tab === 'device' && <DeskDeviceTab />}
       {tab === 'diag' && DiagSection && (
         <Suspense fallback={<PageSkeleton />}>
           <DiagSection />
@@ -841,7 +865,7 @@ export function SettingsPage() {
         confirmLabel={t('settings.leave')}
         color="red"
         onConfirm={async () => {
-          if (pendingTab) setParams({ tab: pendingTab }, { replace: true });
+          if (pendingTab) setParams({ tab: pendingTab }, { replace: true, state: location.state });
           return true;
         }}
       >

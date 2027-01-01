@@ -17,7 +17,7 @@ import { onOutboxFaces, type OutboxFace } from './whatsapp';
  */
 
 export interface HeldMark {
-  item: Pick<OutItem, 'key' | 'note' | 'ask' | 'buy' | 'today' | 'boss' | 'ownerBuy' | 'ownerCheck' | 'still' | 'told' | 'self' | 'title' | 'chat' | 'phone' | 'parts' | 'after' | 'until'>;
+  item: Pick<OutItem, 'key' | 'note' | 'ask' | 'buy' | 'today' | 'boss' | 'ownerBuy' | 'ownerCheck' | 'still' | 'told' | 'day' | 'self' | 'title' | 'chat' | 'phone' | 'parts' | 'after' | 'until'>;
   at: number;
   /** When the server took this very copy (its clock, v1.122): what it says of an earlier one under the same key is not of this one. */
   took?: number;
@@ -49,7 +49,7 @@ function keep() {
 }
 
 // (A supplier's request is kept at hand-over — its failure read by `askedOnJob`, the queue's steps need it at once.)
-const means = (it: OutItem) => !!(it.note || it.buy || it.today || it.boss || it.ownerBuy || it.ownerCheck || it.still || it.told || it.self);
+const means = (it: OutItem) => !!(it.note || it.buy || it.today || it.boss || it.ownerBuy || it.ownerCheck || it.still || it.told || it.day || it.self);
 
 /** What writes the marks of a message gone (services/waAuto.ts gives it — no import cycle). */
 export function setMarkWriter(w: Writer) {
@@ -62,7 +62,7 @@ export async function holdMarks(items: OutItem[], states: { key: string; state: 
   if (!keep1.length) return;
   const at = Date.now();
   const byKey = new Set(keep1.map((i) => i.key));
-  list = [...list.filter((m) => !byKey.has(m.item.key)), ...keep1.map((i) => ({ item: { key: i.key, note: i.note, ask: i.ask, buy: i.buy, today: i.today, boss: i.boss, ownerBuy: i.ownerBuy, still: i.still, ...(i.ownerCheck ? { ownerCheck: i.ownerCheck } : {}), ...(i.told ? { told: i.told } : {}), ...(i.self ? { self: i.self } : {}), title: i.title, chat: i.chat, phone: i.phone, ...(i.after ? { after: i.after } : {}), ...(i.until ? { until: i.until } : {}), parts: i.self ? i.parts.map(lightPart) : i.parts.filter((p) => p.text || p.caption).map((p) => ({ text: p.text, caption: p.caption })) }, at }))];
+  list = [...list.filter((m) => !byKey.has(m.item.key)), ...keep1.map((i) => ({ item: { key: i.key, note: i.note, ask: i.ask, buy: i.buy, today: i.today, boss: i.boss, ownerBuy: i.ownerBuy, still: i.still, ...(i.ownerCheck ? { ownerCheck: i.ownerCheck } : {}), ...(i.told ? { told: i.told } : {}), ...(i.day ? { day: i.day } : {}), ...(i.self ? { self: i.self } : {}), title: i.title, chat: i.chat, phone: i.phone, ...(i.after ? { after: i.after } : {}), ...(i.until ? { until: i.until } : {}), parts: i.self ? i.parts.map(lightPart) : i.parts.filter((p) => p.text || p.caption).map((p) => ({ text: p.text, caption: p.caption })) }, at }))];
   keep();
   await settleMarks(states.map((s) => ({ key: s.key, state: s.state as OutboxFace['state'] })));
 }
@@ -101,7 +101,7 @@ async function lookFor(m: HeldMark) {
 const same = (a: HeldMark, b: HeldMark) => a.item.key === b.item.key && a.at === b.at;
 /** What is written onto a record of the garage: only once the record is read again (`recordsFresh`) — it may take seconds. */
 // (v1.124: a customer's reminder that went by itself — told on the job, the car, the customer hours later)
-const onRecord = (m: HeldMark) => !!(m.item.note || m.item.boss || m.item.told || (m.item.self && m.item.today));
+const onRecord = (m: HeldMark) => !!(m.item.note || m.item.boss || m.item.told || m.item.day || (m.item.self && m.item.today));
 const writes = { quick: Promise.resolve(), slow: Promise.resolve() };
 /**
  * What these mean, written — and only then off the list (v1.122): taken off first, a part just ordered was to be ordered again for as long

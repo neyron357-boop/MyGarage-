@@ -8,6 +8,7 @@ import type { Customer, Lang, Order, Vehicle } from '../domain/types';
 import { waDigits } from '../domain/whatsapp';
 import { mileageOfJob } from './mileage';
 import { getSettings } from './settings';
+import { keptRead } from './tableCache';
 import { queueWa, type OutItem } from './waOutbox';
 import { byHand } from './waSelf';
 
@@ -120,6 +121,13 @@ export async function loadServicePlan(opts: { customerId?: string; vehicleId?: s
 export function untold(cars: CarService[]): CarService[] {
   return cars.filter((c) => !c.hereJob && c.due.some((d) => !d.told));
 }
+
+/**
+ * v1.156: how many cars are still to be told — the number in the menu. Every car's visits are read for it, so it is kept for the day,
+ * until one of them changes.
+ */
+export const carsToTell = (): Promise<number> =>
+  keptRead(`service/toTell/${dubaiDate()}`, ['vehicles', 'customers', 'orders', 'items', 'historyInvoices'], async () => untold(await loadServicePlan()).length);
 
 /** Where a customer's message goes: its company's own group, else its WhatsApp number (none — not on WhatsApp). */
 export function noticeTo(c: Pick<Customer, 'waGroup' | 'whatsapp' | 'phone'>): { chat: string } | { phone: string } | undefined {

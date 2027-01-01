@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { carryWords, cashSince, dayReport, saidAfter, tallyChecks, type DayInput } from './dayReport';
+import { carryWords, cashSince, dayReport, reportWaits, saidAfter, tallyChecks, type DayInput } from './dayReport';
 import { buildLedger } from './ledger';
 import type { CashClosing, CashMovement, CreditPayment, Debt, Expense, Income, Invoice, Order, Payment, SalaryPayment } from './types';
 
@@ -353,5 +353,19 @@ describe('v1.146: the sheet — the cash since the morning, the remarks, the man
     expect(saidAfter(`Day\n\n${lead} warranty`, lead)).toBe(true);
     expect(saidAfter(`Day\n\n${lead} `, lead)).toBe(false);
     expect(saidAfter('Day\n№1 Test Car — 10.00 cash', lead)).toBe(false);
+  });
+
+  it('the dot (v1.164): today has something and its report did not go — and only then', () => {
+    const e = (date: string, source: 'income' | 'expense' | 'closing' = 'income', amountFils = 100) => ({ date, source, amountFils });
+    expect(reportWaits([e(DAY)], DAY, [undefined, undefined])).toBe(true);
+    expect(reportWaits([e(DAY, 'expense')], DAY, ['2026-12-15'])).toBe(true);
+    expect(reportWaits([e(DAY, 'closing', 50)], DAY, [])).toBe(true);
+    // a morning with nothing yet, yesterday's money, a count that came out right
+    expect(reportWaits([], DAY, [])).toBe(false);
+    expect(reportWaits([e('2026-12-15')], DAY, [])).toBe(false);
+    expect(reportWaits([e(DAY, 'closing', 0)], DAY, [])).toBe(false);
+    // gone: from this device, or from another
+    expect(reportWaits([e(DAY)], DAY, [DAY, undefined])).toBe(false);
+    expect(reportWaits([e(DAY)], DAY, ['2026-12-15', DAY])).toBe(false);
   });
 });

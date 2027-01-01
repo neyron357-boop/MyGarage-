@@ -28,7 +28,7 @@ function changes(): Map<string, string> {
   return known;
 }
 
-/** v1.145: how many cars stand in the queue (its row in «Ещё») — only the jobs given a place are read. */
+/** v1.145: how many cars stand in the queue (its row in the menu of «≡») — only the jobs given a place are read. */
 export async function queueCount(): Promise<number> {
   const orders = await db.orders.where('stage').noneOf(OFF_BOARD).filter((o) => o.queue != null && !o.archivedAt).toArray();
   if (!orders.length) return 0;

@@ -88,7 +88,7 @@ async function seed(page) {
       await page.waitForSelector('.nav-bar, .tab-bar, [data-tabbar], .desk-side', { timeout: 60000 });
       const s = await seed(page);
       for (const where of ['vehicles', 'customers']) {
-        await page.goto(BASE + `#/${where}/${where === 'vehicles' ? s.car : s.customer}`);
+        await page.goto(BASE + `#/${where}/${where === 'vehicles' ? s.car : `${s.customer}${phone ? '/about' : ''}`}`); // (v1.149: a phone has the customer's money under «О клиенте»)
         const row = (text) => top('.list-row').filter({ hasText: text }).first();
         await row('Test Spare Parts').waitFor({ timeout: 30000 });
         await row('Test Spare Parts').scrollIntoViewIfNeeded();
@@ -114,7 +114,7 @@ async function seed(page) {
         await page.waitForTimeout(600);
         const inText = await sheet().innerText();
         const typed = await sheet().locator('textarea, input').evaluateAll((els) => els.map((el) => el.value).join(' '));
-        check(/Прочий приход/.test(inText) && /For recovery/.test(typed), `${view} ${where}: an income opens its own sheet`);
+        check(/Прочий приход/.test(inText) && /For recovery/.test(`${typed} ${inText}`), `${view} ${where}: an income opens its own sheet`);
         if (where === 'vehicles') await shot('3-income');
         await page.keyboard.press('Escape');
         await sheet().waitFor({ state: 'detached', timeout: 10000 }).catch(() => undefined);

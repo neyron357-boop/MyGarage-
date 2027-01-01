@@ -30,6 +30,7 @@ export function LineMedia({
   diagramIds = [],
   sampleIds = [],
   pickRef,
+  viewRef,
   stripless,
   hideStrip,
   read,
@@ -43,6 +44,8 @@ export function LineMedia({
   sampleIds?: string[];
   /** v1.22.2: the photos' picker opened from elsewhere (the part sheet's square beside the name). */
   pickRef?: MutableRefObject<(() => void) | null>;
+  /** v1.160: its first picture opened on the whole screen from elsewhere (the part's card with the one photo beside its name). */
+  viewRef?: MutableRefObject<(() => void) | null>;
   /** v1.22.2: no row while there is nothing to show — the picker only (the square beside the name adds the first photo). */
   stripless?: boolean;
   /** v1.22.2: the row out of sight for now (a new line's name typed) — its picker still there. */
@@ -71,6 +74,13 @@ export function LineMedia({
       pickRef.current = null;
     };
   }, [pickRef]);
+  useEffect(() => {
+    if (!viewRef) return;
+    viewRef.current = () => setViewing(0);
+    return () => {
+      viewRef.current = null;
+    };
+  }, [viewRef]);
   const word = (k: Tile['kind']) => (k === 'diagram' ? t('ai.diagram') : k === 'sample' ? t('ai.sample') : '');
   return (
     <>

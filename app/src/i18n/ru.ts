@@ -2,6 +2,10 @@ export const ru = {
   app: {
     language: 'Язык',
     theme: 'Тема',
+    // v1.165: the app's own look by day or by night; the skins have a ground of their own.
+    scheme: 'Фон',
+    skins: { base: 'Основная', swiss: 'Швейцария', glass: 'Стекло', clay: 'Пластилин', hazard: 'Цех', rally: 'Ралли', arabesque: 'Арабеска', pixel: 'Пиксель', dash: 'Приборка', comic: 'Комикс', order: 'Наряд' },
+    skinFailed: 'Тема не загрузилась. Нужен интернет',
     themeLight: 'Светлая',
     themeDark: 'Тёмная',
     themeAuto: 'Авто',
@@ -655,7 +659,7 @@ export const ru = {
   pill: { wait: 'Ждём', ask: 'Спросить', askN: 'Спросить ещё {{n}}', firstN: 'Спросить {{n}}', type: 'Вписать цену', typeNote: 'сказали по телефону' },
   payShot: { transfer: 'Перевод', card: 'Карта', record: 'Записать', onShot: 'на скриншоте {{sum}}', saved: 'Оплата записана' },
   // v1.108 (№118): любые детали заказа, любой поставщик, цена за штуку.
-  buy: { title: 'Заказать', parts: 'Детали', each: 'за шт. · без VAT', supplier: 'Поставщик', to: 'Кому', asOffered: 'Кто предложил', noSupplier: 'поставщик не выбран', priceOf: 'цена от {{name}}', price: 'Цена', bought: 'уже заказано', waits: 'клиент ещё не согласен', none: 'На заказе нет деталей', when: 'Когда', go: 'Заказать · {{n}}', goVat: 'Заказать · {{sum}} с VAT', goSum: 'Заказать · {{sum}}', old: 'цене {{n}} дн.', askedOld: 'переспросили {{at}}', nowPrice: 'магазин: теперь {{sum}}', stillGoing: 'вопрос о цене готов', still: 'Переспросить цену · {{n}}', gone: 'магазин: уже нет', comes: 'будет {{at}}', coming: '{{who}}: привезёт {{at}}', prepaid: 'Клиент уже заплатил {{sum}}', cashOnly: '{{name}} в долг не даёт', weOwe: 'должны {{sum}}', pickParts: 'Выберите детали', pickSupplier: 'Выберите поставщика', whens: { soon: 'Заберём сейчас', evening: 'Сегодня 17:00', morning: 'Завтра 9:00', deliver: 'Привезите' }, kind: { oem: 'оригинал', aftermarket: 'копия', used: 'б/у' } },
+  buy: { title: 'Заказать', each: 'за шт. · без VAT', supplier: 'Поставщик', to: 'Кому', asOffered: 'Кто предложил', noSupplier: 'поставщик не выбран', priceOf: 'цена от {{name}}', price: 'Цена', bought: 'уже заказано', waits: 'клиент ещё не согласен', none: 'На заказе нет деталей', when: 'Забрать', shop: 'Магазин', shops: 'Магазины', notPicked: 'не выбран', noVat: 'без VAT', bare: 'без цены: {{n}}', route: 'Маршрут', places_one: '{{count}} адрес', places_few: '{{count}} адреса', places_many: '{{count}} адресов', places_other: '{{count}} адреса', placesOf_one: '{{n}} из {{count}} адреса', placesOf_few: '{{n}} из {{count}} адресов', placesOf_many: '{{n}} из {{count}} адресов', placesOf_other: '{{n}} из {{count}} адресов', go: 'Заказать · {{n}}', goSum: 'Заказать · {{sum}}', old: 'цене {{n}} дн.', askedOld: 'переспросили {{at}}', nowPrice: 'магазин: теперь {{sum}}', stillGoing: 'вопрос о цене готов', still: 'Переспросить цену · {{n}}', gone: 'магазин: уже нет', comes: 'будет {{at}}', coming: '{{who}}: привезёт {{at}}', prepaid: 'Клиент уже заплатил {{sum}}', cashOnly: '{{name}} в долг не даёт', weOwe: 'должны {{sum}}', pickParts: 'Выберите детали', pickSupplier: 'Выбрать магазин', whens: { soon: 'Сейчас', evening: 'Сегодня 17:00', morning: 'Завтра 9:00', deliver: 'Привезут' }, kind: { oem: 'оригинал', aftermarket: 'копия', used: 'б/у' } },
   // v1.111 (№128): золотое правило закупки — сначала клиент, потом владелец, потом магазин
   // v1.133: the mechanic confirms the parts
   pc: {
@@ -781,7 +785,9 @@ export const ru = {
     free: 'Без согласия',
     left: 'ещё не согласен',
     leftN: 'ещё не согласен: {{n}}',
-    quoteAt: 'смета у него с {{at}}',
+    quoteSilent: 'смета уже {{for}}, молчит',
+    quoteWrote: 'смета уже {{for}}, есть сообщение',
+    quoteNo: 'смета не ушла',
     noPrice: 'без цены клиенту: {{n}}',
     askedAt: 'спросили {{at}}',
     notAsked: 'ещё не спросили',
@@ -793,8 +799,7 @@ export const ru = {
     shot: 'Скрин',
     spoken: 'Устно',
     open: 'Открыть скрин',
-    clientQ: 'Клиент согласен?',
-    ask: 'Владельцу на подтверждение',
+    ask: 'Спросить владельца',
     okShot: 'Подтвердил · скрин',
     needPrice: 'Нужна цена · {{n}}',
     copied: 'Скопировано — отправьте владельцу',
@@ -832,7 +837,7 @@ export const ru = {
     add: 'Добавить цену', word: 'Цена', cost: 'Закупка', sell: 'Цена клиенту', withVat: 'с VAT', noCarN: 'Без машины · {{n}}', grossEach: 'за шт. · с VAT', isGross: '= {{sum}} с VAT за шт.', markupChip: '+{{n}} %', round: 'Округлить', next: 'Дальше', prevLine: 'Предыдущая позиция', nextLine: 'Следующая позиция', lines: 'Позиции заказа', leftN: 'без цены · {{n}}' },
   // v0.82: скидка строки; лист «Поставщики» заказа.
   lineOff: { title: 'Скидка', amount: 'Сумма', amountLabel: 'Скидка, AED', none: 'нет' },
-  ask: { title: 'Поставщики', parts: 'Детали', who: 'Кому', search: 'Найти поставщика', noParts: 'Нет деталей', noSuppliers: 'Никого не нашлось', send: 'Отправить · {{n}}', noWa: 'WhatsApp не подключён', notSentAll: 'Не отправлено: WhatsApp мастерской не подключён', notSentTo: 'Не отправлено: {{names}}', sent: 'Отправлено поставщикам: {{n}}', queuedReview: 'Проверьте и отправьте · {{n}}', best: 'Лучшие · {{n}}', textTitle: 'Текст заявки', photos: 'Фото деталей · {{n}}', noNumber: 'Без номера: {{names}}', noWaFor: 'Не отправлено — нет WhatsApp: {{names}}. Впишите рабочий номер в карточке поставщика.', used: 'б/у', answersFor: '{{make}} · ответил {{n}}', replies: 'отвечает за ~{{time}}', top: 'Главный', soldFor: 'Брали {{part}} для {{model}}', sold: 'Брали: {{part}}', asked: 'Уже спрошены', askedAt: 'спрошен {{when}}', answered: 'ответил', noAnswer: 'ждём ответа', inReview: 'ждёт в «Проверить и отправить»', goesAt: 'уйдёт {{when}}', newOf: 'новых {{n}}', onlyNew: 'Уйдут только новые · {{n}}', again: 'Отправим ещё раз', sendAgain: 'Отправить ещё раз · {{n}}', already: 'Уже спрошены — повторно не отправлено: {{names}}', partAsked: 'спрошено у {{n}}', saidNo: 'Нет в наличии · {{part}} · {{when}}', notForMake: 'Не для {{make}}', onlyMakes: 'Только {{makes}}', aiPicking: 'ИИ подбирает', aiPicked: 'Выбрал ИИ', aiWhy: 'ИИ: {{why}}' },
+  ask: { title: 'Поставщики', parts: 'Детали', who: 'Кому', search: 'Найти поставщика', noParts: 'Нет деталей', noSuppliers: 'Никого не нашлось', send: 'Отправить · {{n}}', noWa: 'WhatsApp не подключён', notSentAll: 'Не отправлено: WhatsApp мастерской не подключён', notSentTo: 'Не отправлено: {{names}}', sent: 'Отправлено поставщикам: {{n}}', queuedReview: 'Проверьте и отправьте · {{n}}', best: 'Лучшие · {{n}}', textTitle: 'Текст заявки', photos: 'Фото деталей · {{n}}', unclear: 'Поправьте строку «{{line}}»: какая это деталь?', noNumber: 'Без номера: {{names}}', noWaFor: 'Не отправлено — нет WhatsApp: {{names}}. Впишите рабочий номер в карточке поставщика.', used: 'б/у', replies: 'отвечает за ~{{time}}', soldFor: 'Брали {{part}} для {{model}}', sold: 'Брали: {{part}}', asked: 'Уже спрошены', noAnswer: 'ждём ответа', inReview: 'ждёт в «Проверить и отправить»', goesAt: 'уйдёт {{when}}', newOf: 'новых {{n}}', onlyNew: 'Уйдут только новые · {{n}}', again: 'Отправим ещё раз', sendAgain: 'Отправить ещё раз · {{n}}', already: 'Уже спрошены — повторно не отправлено: {{names}}', saidNo: 'Нет в наличии · {{part}} · {{when}}', notForMake: 'Не для {{make}}', onlyMakes: 'Только {{makes}}', aiPicking: 'ИИ подбирает', aiPicked: 'Выбрал ИИ', aiWhy: 'ИИ: {{why}}', quickTitle: 'Спросить цену', others: 'Другие', restPriced_one: 'на другую деталь цена уже есть', restPriced_few: 'на остальные {{count}} цена уже есть', restPriced_many: 'на остальные {{count}} цена уже есть', restPriced_other: 'на остальные {{count}} цена уже есть', withPhotos: 'фото: {{n}}', partsMore: 'ещё {{n}}', firstAt: 'Первый ответ — около {{time}}', silentNext: 'молчит {{min}} мин — спросим следующего', boughtBefore: 'брали раньше', noWaShort: 'нет WhatsApp', bought: 'куплено', silent: 'молчит {{time}}', noOf: 'нет: {{n}}', askedOther: 'спрошен о другом', word: { no: 'Нет в наличии', has: 'Есть, без цены', checking: 'Ищет', question: 'Задал вопрос', answered: 'Ответил' } },
   // v0.91.7: прайс-лист — цены из ответов поставщиков.
   // v1.05: мультисканер старых инвойсов поставщиков.
   // v1.77: the invoice a part was bought on, found by its line — its photo at once
@@ -1394,7 +1399,7 @@ export const ru = {
   made: { line: 'сборка: {{country}}' },
   country: { ZA: 'ЮАР', CI: 'Кот-д’Ивуар', AO: 'Ангола', KE: 'Кения', TZ: 'Танзания', BJ: 'Бенин', MG: 'Мадагаскар', TN: 'Тунис', EG: 'Египет', MA: 'Марокко', ZM: 'Замбия', ET: 'Эфиопия', MZ: 'Мозамбик', GH: 'Гана', NG: 'Нигерия', JP: 'Япония', LK: 'Шри-Ланка', IL: 'Израиль', KR: 'Корея', KZ: 'Казахстан', CN: 'Китай', IN: 'Индия', ID: 'Индонезия', TH: 'Таиланд', MM: 'Мьянма', IR: 'Иран', PK: 'Пакистан', TR: 'Турция', PH: 'Филиппины', SG: 'Сингапур', MY: 'Малайзия', AE: 'ОАЭ', TW: 'Тайвань', VN: 'Вьетнам', SA: 'Саудовская Аравия', GB: 'Великобритания', DE: 'Германия', PL: 'Польша', LV: 'Латвия', CH: 'Швейцария', CZ: 'Чехия', HU: 'Венгрия', PT: 'Португалия', DK: 'Дания', IE: 'Ирландия', RO: 'Румыния', SK: 'Словакия', AT: 'Австрия', FR: 'Франция', ES: 'Испания', RS: 'Сербия', HR: 'Хорватия', EE: 'Эстония', BG: 'Болгария', GR: 'Греция', NL: 'Нидерланды', RU: 'Россия', LU: 'Люксембург', BE: 'Бельгия', FI: 'Финляндия', MT: 'Мальта', SE: 'Швеция', NO: 'Норвегия', BY: 'Беларусь', UA: 'Украина', IT: 'Италия', SI: 'Словения', LT: 'Литва', US: 'США', CA: 'Канада', MX: 'Мексика', CR: 'Коста-Рика', KY: 'Каймановы острова', AU: 'Австралия', NZ: 'Новая Зеландия', AR: 'Аргентина', CL: 'Чили', EC: 'Эквадор', PE: 'Перу', VE: 'Венесуэла', BR: 'Бразилия', CO: 'Колумбия', PY: 'Парагвай', UY: 'Уругвай', TT: 'Тринидад и Тобаго' },
   // v1.10: поставщики по очереди — следующему, только если прежний молчит или нет в наличии.
-  turns: { mode: 'Как отправить', inTurn: 'По очереди · {{min}} мин', allAtOnce: 'Всем сразу', note: 'Следующему — если прежний молчит {{min}} мин или нет в наличии. Цены есть — остальным не уйдёт.', send: 'По очереди · {{n}}', started: 'Спрошен {{name}}. Следующий — в {{time}}, если не ответит', title: 'По очереди · {{n}} из {{of}}', next: 'дальше {{name}} · {{time}}', now: 'сейчас', inMin: 'через {{min}} мин, если молчит', then: 'потом', answered: '{{name}} ответил', waitLast: 'ждём {{name}}', missing: 'без цены: {{n}}', nextNow: 'Следующему', stop: 'Стоп', going: 'отправляем: {{name}}…', paused: 'Пауза · {{name}} дал цену', afterYou: 'после вашего решения', go: 'Продолжить', stopped: 'Очередь остановлена — не спрошены: {{n}}', priced: 'Цены есть', skipped: 'Остальным не отправлено: {{n}}', oldServer: 'Обновите сервер мастерской — он пока не умеет отправлять по очереди' },
+  turns: { mode: 'Как отправить', inTurn: 'По очереди · {{min}} мин', allAtOnce: 'Всем сразу', send: 'По очереди · {{n}}', started: 'Спрошен {{name}}. Следующий — в {{time}}, если не ответит', title: 'По очереди · {{n}} из {{of}}', next: 'дальше {{name}} · {{time}}', now: 'сейчас', inMin: 'через {{min}} мин, если молчит', then: 'потом', answered: '{{name}} ответил', waitLast: 'ждём {{name}}', missing: 'без цены: {{n}}', nextNow: 'Следующему', stop: 'Стоп', going: 'отправляем: {{name}}…', paused: 'Пауза · {{name}} дал цену', afterYou: 'после вашего решения', go: 'Продолжить', stopped: 'Очередь остановлена — не спрошены: {{n}}', priced: 'Цены есть', skipped: 'Остальным не отправлено: {{n}}', oldServer: 'Обновите сервер мастерской — он пока не умеет отправлять по очереди' },
   // v0.91.7 (#76): «Отправить позже» — удержание «Отправить».
   later: { title: 'Отправить позже', exact: 'Точное время', today: 'Сегодня', tomorrow: 'Завтра', in30: 'Через 30 мин', in60: 'Через 1 ч', in120: 'Через 2 ч', evening: 'Сегодня в {{time}}', morning: 'Завтра в {{time}}', go: 'Отправить в {{time}} · {{n}}', goOne: 'Отправить в {{time}}', pick: 'Выберите время', past: 'Это время уже прошло', queued: 'Уйдёт в {{time}} · поставщиков: {{n}}', oldServer: 'Обновите сервер мастерской — он пока не умеет отправлять позже' },
   newOrder: {
@@ -1482,7 +1487,6 @@ export const ru = {
       claim: 'По заказу есть рекламация',
       return: 'По заказу есть возврат запчасти поставщику',
     },
-    open: 'Открыть заказ',
   },
   step: {
     obd: 'OBD-сканер',
@@ -1551,7 +1555,14 @@ export const ru = {
     share: 'Поделиться',
     save: 'Сохранить',
     rotate: 'Повернуть',
+    rotateRight: 'Повернуть вправо',
     removed: 'Фото удалено',
+    // v1.155 (№29): переснято — прежнее можно вернуть; чьё фото — этого визита или другого.
+    replaced: 'Фото заменено',
+    putBack: 'Вернуть',
+    visitThis: 'Этот визит',
+    visitLast: 'Прошлый визит',
+    visitOf: 'Визит {{date}}',
     add: 'Фото',
     addAria: 'Добавить фото',
     draw: 'Нарисовать',
@@ -1848,7 +1859,7 @@ export const ru = {
     reference: 'Номер чека / перевода',
     fullDue: 'Вся сумма',
     kind: { payment: 'Оплата', prepayment: 'Предоплата', refund: 'Возврат' },
-    method: { cash: 'Наличные', card: 'Карта', transfer: 'Перевод', cheque: 'Чек', credit: 'В кредит', debt: 'В долг', unpaid: 'Без оплаты', outside: 'Владельцу' },
+    method: { cash: 'Наличные', card: 'Карта', transfer: 'Перевод', cheque: 'Чек', credit: 'В кредит', debt: 'В долг', unpaid: 'Без оплаты', outside: 'Забрал владелец' },
     closedUnpaid: 'Заказ закрыт без оплаты',
     // v0.99 (аудит С29–С36): кнопка называет способ, сдача, главному — плиткой, часть сейчас + остаток в долг.
     by: { cash: 'Наличными', card: 'Картой', transfer: 'Переводом', cheque: 'Чеком' },
@@ -2101,7 +2112,6 @@ export const ru = {
     copyLines: 'Скопировать запчасти',
     /** The copy's tile, under its symbol (v0.57). */
     copiedLines: 'Запчасти скопированы',
-    copyPrompt: 'Промпт для ИИ-агента: каталоги, OEM номера, схемы, ближайшие магазины',
     copiedPrompt: 'Промпт для ИИ-агента скопирован — вставьте его в ИИ-агента',
     // v0.70: только VIN, одним касанием.
     copyVin: 'Скопировать VIN',
@@ -2129,7 +2139,8 @@ export const ru = {
     monthLocked: 'Месяц закрыт · {{month}}',
     changePrice: 'Изменить цену',
     accept: 'Принять',
-    more: { parts: 'Детали', groups: 'Группы клиенту', statement: 'Выписка', quote: 'Смета', invoice: 'Инвойс', prepay: 'Предоплата', refund: 'Возврат', refuse: 'Отказ', customer: 'Клиент', car: 'Машина', claim: 'Гарантия', select: 'Выбрать', toBin: 'В корзину', amend: 'Изменить', scanner: 'Сканер', remove: 'Удалить', report: 'Отчёт', due: 'Срок', day: 'День', owner: 'Владельцу', driver: 'Водитель', bin: 'Корзина', remind: 'Напомнить', quiet: 'Тихо', lock: 'Блокировка', unlock: 'Разблокировать', show: 'Клиенту', loud: 'Напоминать', whatsapp: 'Чат', toWork: 'В группу', toClient: 'Группе клиента', copy: 'Дублировать', carPage: 'Страница авто', docs: 'Документы', diag: 'Диагностика', backToWork: 'Снова в работу', share: 'Поделиться' },
+    ownerProfit: 'Прибыль владельцу',
+    more: { prompt: 'Промпт для ИИ', parts: 'Детали', groups: 'Группы клиенту', statement: 'Выписка', quote: 'Смета', invoice: 'Инвойс', prepay: 'Предоплата', refund: 'Возврат', refuse: 'Отказ', customer: 'Клиент', car: 'Машина', claim: 'Гарантия', select: 'Выбрать', toBin: 'В корзину', amend: 'Изменить', scanner: 'Сканер', remove: 'Удалить', report: 'Отчёт', due: 'Срок', day: 'День', owner: 'Владельцу', driver: 'Водитель', bin: 'Корзина', remind: 'Напомнить', quiet: 'Тихо', lock: 'Блокировка', unlock: 'Разблокировать', show: 'Клиенту', loud: 'Напоминать', whatsapp: 'Чат', toWork: 'В группу', toClient: 'Группе клиента', copy: 'Дублировать', carPage: 'Страница авто', docs: 'Документы', diag: 'Диагностика', backToWork: 'Снова в работу', share: 'Поделиться' },
     // v1.101 (замечание №100): одна и та же строка дважды на заказе.
     twin: { in: 'Повтор · ещё в «{{name}}»', n: 'Повтор ×{{n}}', twice: 'Дважды: {{names}}', remove: 'Убрать повтор · {{n}}', removed_one: 'Повтор убран', removed_few: 'Убрано повторов: {{count}}', removed_many: 'Убрано повторов: {{count}}', removed_other: 'Убрано повторов: {{count}}' },
     // v0.68: корзина заказа — удалённые и снятые строки, вернуть одним касанием.
@@ -2367,13 +2378,16 @@ export const ru = {
     missing_other: 'Нет {{count}} фото · Повторить',
   },
   moneyTrail: {
-    title: 'Куда ушли эти деньги',
+    title: 'Куда ушли деньги',
+    // v1.163: строка листа
+    none1: 'пока ничего не ушло',
+    line: 'ушло {{out}} · осталось {{left}}',
     out: 'Ушло',
     leftCash: 'Осталось в кассе',
     left: 'Осталось',
-    pdf1: 'Скачать PDF',
-    toOwner1: 'Владельцу',
-    atOwner: 'Деньги у владельца — в кассу не приходили',
+    pdf1: 'PDF отчёта',
+    toOwner1: 'Владельцу — отчёт',
+    atOwner: 'в кассу не приходили',
     till: 'По',
     openPdf: 'Открыть PDF',
     download: 'Скачать',
@@ -2657,7 +2671,7 @@ export const ru = {
     createWarranty: 'Создать гарантийный заказ',
     outcome: { rejected: 'Не обоснована', warranty: 'Гарантийный ремонт', goodwill: 'Пошли навстречу' },
   },
-  money: { book: 'Учёт', cash: 'Касса', expenses: 'Расходы', salaries: 'Зарплаты', debts: 'Долги' },
+  money: { book: 'Учёт', cash: 'Касса', expenses: 'Расходы', salaries: 'Зарплаты', debts: 'Долги', sinceMorning: 'с утра' },
   // v1.19.6: деньги одним взглядом (ПК).
   glance: {
     title: 'Деньги одним взглядом',
@@ -2690,9 +2704,10 @@ export const ru = {
     // v0.68: операция владельцу — текст, фото (чек) и инвойс заказа одним «Поделиться».
     shareOwed: 'Должны: {{name}}',
     sharePaidTo: 'Кому: {{name}}',
-    cashBalance: 'Наличные',
-    start: 'начало',
-    opening: 'Начальные остатки',
+    month: 'Месяц',
+    monthOpen: 'открыт',
+    monthBox: 'В кассе',
+    opening: 'Начало учёта',
     openingHint: 'Сколько было наличных в кассе, когда начали вести учёт (Cash Start в таблице). Дальше остаток считается сам.',
     cashStart: 'Наличные на начало',
     cashStartLocked: 'День уже закрывали с пересчётом наличных — дальше наличные считаются от пересчёта, начало менять нельзя.',
@@ -2758,13 +2773,18 @@ export const ru = {
     proof: 'Фото',
     // v0.99 (аудит Ф19)
     changedWay: 'Способ: {{way}}',
-    atDay: 'на {{day}}',
+    // v1.163 (№37 вариант 2): перевод — пришёл ли на счёт
+    arrivedAsk: 'пришёл на счёт?',
+    arrivedMark: 'пришёл?',
+    arrived: 'пришёл на счёт',
+    arrivedDone: 'Перевод пришёл на счёт',
     cashMinus: 'Касса в минусе — проверьте последние наличные',
     found: 'Найдено {{n}}',
     changedDay: 'День: {{day}}',
     changedCategory: 'Категория изменена',
     changedAmount: 'Сумма: {{sum}}',
     written: 'Записано',
+    writtenToday: 'записано в {{time}}',
     writtenFixed: 'Время записи не меняется',
     backdated: 'задним числом',
     changedLink: 'Привязка изменена',
@@ -2901,6 +2921,17 @@ export const ru = {
     forMonth: 'за {{month}}',
     due: 'Начислено',
     toPay: 'К выплате',
+    leftAll: 'Осталось раздать',
+    inCash: 'В кассе',
+    cashShort: 'не хватит',
+    cashEnough: 'хватит всем',
+    allGiven: 'Всё роздано',
+    settled: 'Рассчитаны',
+    tookAhead: 'взял вперёд',
+    didNotSign: 'не подписал',
+    didNotSignCap: 'Не подписал',
+    noSalary: 'Оклад не указан',
+    page: 'Страница сотрудника',
     ahead: 'Выдано вперёд',
     carry: 'С прошлых месяцев',
     allPaid: 'Выплачено всё',
@@ -2908,7 +2939,6 @@ export const ru = {
     needSign: 'Нужна подпись',
     later: 'Подпишет позже',
     unsigned: 'Без подписи',
-    unsignedN: 'Без подписи · {{count}}',
     signNow: 'Подписать',
     signed: 'Подписано',
     give: 'Выдать · {{sum}}',
@@ -3337,8 +3367,13 @@ export const ru = {
       loose_other: "{{count}} чека без заказа",
       byDays: "По дням",
       byMonths: "По месяцам",
-      legendNet: "прибыль",
-      legendGeneral: "общие расходы",
+      byDaysOf: "{{month}} по дням",
+      whole: "Весь период",
+      why: "Из чего прибыль",
+      unsure_one: "{{count}} место неточно",
+      unsure_few: "{{count}} места неточны",
+      unsure_many: "{{count}} мест неточны",
+      unsure_other: "{{count}} места неточны",
     },
     ui: {
       ownerSetup: "Кто владелец?",
@@ -3419,6 +3454,7 @@ export const ru = {
   dayReport: {
     title: 'Отчёт дня',
     open: 'Отчёт дня',
+    notSent: 'ещё не отправлен',
     message: 'Сообщение',
     openPdf: 'Открыть PDF',
     // v1.146: the head — the cash; the one button says to whom and what goes.
@@ -3654,6 +3690,8 @@ export const ru = {
     files: 'Файлы',
     backupHint: 'Скачайте копию раз в неделю и храните на ПК или в Google Drive',
     reset: 'Сброс',
+    device: 'Это устройство',
+    garageSub: 'Название, телефон, TRN',
     tab: { business: 'Мастерская', rules: 'Правила', texts: 'Тексты', staff: 'Сотрудники', prices: 'Шаблоны', labour: 'Оплата труда', lists: 'Списки', services: 'Услуги', categories: 'Категории', data: 'Данные' },
     name: 'Название',
     maps: 'Ссылка Google Maps (для отзывов)',
@@ -3720,7 +3758,10 @@ export const ru = {
     queue: 'Очередь машин',
     archive: 'Архив заказов',
     waSetup: 'Настройка WhatsApp',
-    localTitle: 'Резервная копия',
+    // v1.156 (№31 «Меню вместо экрана»)
+    recent: 'Недавно',
+    service: 'Сервис',
+    docs: 'Документы',
   },
   // v1.121: кнопка экрана блокировки iPhone. Шаги — словами приложения Apple «Команды».
   camButton: {
@@ -5040,22 +5081,31 @@ export const ru = {
     days7: 'Неделя',
     title: 'Предложения',
     titleN: 'Предложения · {{n}}',
-    new: 'Вариант',
     add: 'Добавить',
     cost: 'Закупка варианта',
     when: 'Когда будет',
     toClient: 'Варианты клиенту',
-    // v1.44: плитка в ленте вариантов (полностью — в подсказке для экранного диктора)
     toClientShort: 'Клиенту',
-    // v1.93: the offers' table
-    col: { supplier: 'Поставщик', kind: 'Тип детали', price: 'Цена', date: 'Дата' },
-    take: 'Взять это предложение',
-    // v1.98 (замечание №87): из чатов и история покупок
-    tabChats: 'Из чатов',
-    tabBought: 'История покупок',
-    bought: { none: 'Такую деталь раньше не покупали', byNumber: 'по номеру детали', thisCar: 'эта машина', noCar: 'машина не указана', paper: 'инвойс {{no}}', paperNoNo: 'инвойс', job: 'заказ №{{n}}', photo: 'Фото инвойса' },
+    // v1.160 (№40 «Касание берёт»): две строки на магазин — вид и когда, цена и сколько клиенту
+    short: { oem: 'оригинал', aftermarket: 'копия', used: 'б/у' },
+    here: 'на месте',
+    hours_one: 'через {{count}} час',
+    hours_few: 'через {{count}} часа',
+    hours_many: 'через {{count}} часов',
+    hours_other: 'через {{count}} часа',
+    warranty: 'гарантия {{n}} мес.',
+    client: 'клиенту {{sum}}',
+    clientEach: 'клиенту {{sum}} за шт.',
+    own: 'Своя цена',
+    source: 'Сообщение в WhatsApp',
+    dropped: 'Убрано: {{what}}',
+    ago_one: '{{count}} день назад',
+    ago_few: '{{count}} дня назад',
+    ago_many: '{{count}} дней назад',
+    ago_other: '{{count}} дня назад',
+    bought: { title: 'Раньше брали', byNumber: 'по номеру', thisCar: 'эта машина', photo: 'Фото инвойса' },
     // переработка позиций (18/12): пусто — что сюда придёт
-    none: 'Предложений пока нет — цены из ответов поставщиков на запрос встанут сюда сами. Свою — «Вариант».',
+    none: 'Предложений пока нет. Цены из ответов поставщиков встанут сюда сами.',
   },
   outsource: {
     title: 'На стороне',
@@ -5089,6 +5139,23 @@ export const ru = {
     partly: 'ещё не всё',
     more: 'Ещё',
     moreHint: 'гарантия, VAT, скидка',
+  },
+  // v1.160 (№39 «Как карточка услуги»): карточка детали — что, у кого, деньги, «Ещё»
+  partCard: {
+    words: 'Вид и гарантия',
+    other: 'Другой магазин',
+    noShop: 'Без магазина',
+    noPrice: 'без цены',
+    all: 'Все · {{n}}',
+    moreHint: 'номер, {{n}} шт., скидка',
+    moreHintOne: 'номер, VAT, скидка',
+    was: 'было {{sum}}',
+    back: 'Вернуть',
+    noProfit: 'Прибыли нет',
+    loss: 'Убыток',
+    pays: 'Платим',
+    client: 'Клиенту',
+    buyVat: 'VAT в закупке',
   },
   sync: {
     title: 'Сервер',
@@ -5300,9 +5367,6 @@ export const ru = {
     statAnswered: 'ответил',
     statPriced: 'с ценой',
     statNa: 'нет в наличии',
-    why: {
-      onJob: 'На этом заказе',
-    },
   },
   mechanic: {
     title: 'Задание механику',

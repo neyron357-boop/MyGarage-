@@ -1,14 +1,17 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { expenseEntry, incomeEntry, periodTotals } from '../domain/ledger';
+import { nowIso } from '../domain/dates';
+import { expenseEntry, incomeEntry, periodTotals, type LedgerEntry } from '../domain/ledger';
 import { computeReport } from '../domain/reports';
 import { createCustomer, createVehicle } from './customers';
-import { addIncome, loadLedger, moneyOf, setOpeningBalances, updateExpense } from './ledger';
+import { addIncome, loadEntry, loadLedger, moneyOf, setOpeningBalances, updateExpense } from './ledger';
 import { voidExpense, voidIncome } from './legacyVoid';
-import { addExpense, addPayment, cashState, closeCashDay } from './money';
+import { payCreditsNow } from './debts';
+import { addExpense, addPayment, cashState, closeCashDay, paySalary } from './money';
 import { createOrder } from './orders';
 import { ensureSeed } from './seed';
+import { addVoucher } from './vouchers';
 
 const cat = async (code: string) => (await db.expenseCategories.where('code').equals(code).first())!.id;
 
@@ -151,5 +154,36 @@ describe('an income in the book', () => {
     const i = await addIncome({ date: '2026-12-15', category: 'other', amountFils: 5000, method: 'card', note: 'Recovery', vehicleId: car.id, customerId: c.id });
     const { cashAfter: _c, cardAfter: _d, ...line } = (await loadLedger()).entries.find((x) => x.id === i.id)!;
     expect(incomeEntry(i)).toEqual(line);
+  });
+});
+
+describe('one operation read by itself (v1.164.1: a sheet follows its record from wherever it was opened)', () => {
+  it('each kind says what the book says of it; deleted — nothing', async () => {
+    await setOpeningBalances(500000, 0);
+    const c = await createCustomer({ name: 'Test', phone: '050 111 0000', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'individual' });
+    const v = await createVehicle(c.id, { plate: { emirate: 'DXB', code: 'B', number: '10101' }, make: 'Honda', model: 'Civic' });
+    const o = await createOrder({ vehicleId: v.id, customerId: c.id, complaint: '', arrivedNow: true });
+    await addPayment(o.id, { kind: 'prepayment', method: 'transfer', amountFils: 20000 });
+    await addIncome({ date: '2026-07-10', category: 'sales', amountFils: 1000, method: 'cash', note: 'oil' });
+    const day = { date: '2026-07-10', vatFils: 0, categoryId: await cat('parts') };
+    await addExpense({ ...day, amountFils: 1300, method: 'card', note: 'rags', vehicleId: v.id });
+    const debt = await addExpense({ ...day, amountFils: 9000, method: 'credit', vendor: 'Demo Parts', orderId: o.id });
+    const other = await addExpense({ ...day, amountFils: 4000, method: 'credit', vendor: 'Demo Tyres' });
+    await payCreditsNow([debt.id], { amountFils: 2500, method: 'card' });
+    await addVoucher({ amountFils: 6000, method: 'transfer', to: { kind: 'seller', name: 'Demo Tyres' } });
+    await db.employees.add({ id: 'e1', name: 'Ali', role: 'mechanic', monthlySalaryFils: 200000, active: true, since: '2026-07' });
+    await paySalary({ employeeId: 'e1', month: '2026-07', kind: 'advance', amountFils: 30000, method: 'cash', date: '2026-07-10' });
+    await db.cashMovements.add({ id: 'm1', at: nowIso(), direction: 'out', amountFils: 700, reason: 'collection', orderId: o.id });
+    await closeCashDay(400000, 'less');
+
+    const bare = (e: LedgerEntry | undefined) => e && { ...e, cashAfter: 0, cardAfter: 0 };
+    const { entries } = await loadLedger();
+    expect(new Set(entries.map((e) => e.source))).toEqual(new Set(['payment', 'income', 'expense', 'credit', 'movement', 'closing']));
+    for (const e of entries) expect(bare(await loadEntry(e))).toEqual(bare(e));
+    expect(await loadEntry({ source: 'expense', id: other.id })).toMatchObject({ purse: 'credit', owedTo: 'Demo Tyres' });
+
+    const gone = entries.find((e) => e.source === 'income')!;
+    await db.incomes.delete(gone.id);
+    expect(await loadEntry(gone)).toBeUndefined();
   });
 });

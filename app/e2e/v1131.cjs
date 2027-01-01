@@ -173,7 +173,7 @@ const BOSS = '971500000032@c.us';
     await shut();
     // 5. a purchase: the two yeses
     await page.goto(BASE + `#/orders/${jobId}`);
-    const order = (desk ? page : page.locator('.screen[data-role="top"]')).locator(`:is(button.add-extra[aria-label="${L === 'ru' ? 'Заказать' : 'Order'}"], [data-part-act="buy"])`);
+    const order = (desk ? page : page.locator('.screen[data-role="top"]')).locator(`:is([data-line-act="buy"], [data-part-act="buy"])`);
     await order.waitFor();
     await wait(600);
     await press(order);
@@ -182,7 +182,7 @@ const BOSS = '971500000032@c.us';
     await step('client').waitFor();
     await wait(600);
     for (const [who, chat] of [['client', CHAT], ['owner', BOSS]]) {
-      await press(step(who).locator('[data-buy-shot]'));
+      await press(buy.locator(`[data-buy-shot="${who}"]`));
       await ready();
       await wait(400);
       await snap(`6-${who}`);

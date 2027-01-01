@@ -168,7 +168,13 @@ async function launch() {
       expectOpened(await gesture(() => tap(front(`button.vin-chip[aria-label="${label}"]`)), 900), [], 'tap on a saved ' + label);
       const view = page.locator('.viewer');
       await view.getByRole('button', { name: 'Переснять' }).waitFor();
-      await view.getByRole('button', { name: 'Из фото' }).waitFor();
+      // v1.155: one camera — a tap takes, a hold picks; «Из фото» is a word in «…».
+      const word = async () => {
+        await tap(view.locator('[data-viewer-more]'));
+        await page.locator('[data-viewer-gallery]').waitFor();
+        await page.waitForTimeout(400);
+        await tap(page.locator('[data-viewer-gallery]'));
+      };
       if (label === 'Mulkiya') {
         // The missing back: a tap — the camera, a hold — the photos; it lands on the back.
         const addBack = view.getByRole('button', { name: 'Mulkiya, оборот' });
@@ -180,9 +186,11 @@ async function launch() {
         // The side just added is the one shown.
         await view.getByText('Mulkiya, оборот', { exact: true }).waitFor({ timeout: 5000 });
       }
-      expectOpened(await gesture(() => view.getByRole('button', { name: 'Из фото' }).click()), ['photos'], 'replace from the photos');
+      expectOpened(await gesture(word), ['photos'], 'replace from the photos');
       await waiting[0].setFiles([]);
-      expectOpened(await gesture(() => view.getByRole('button', { name: 'Переснять' }).click()), ['camera'], 'retake');
+      expectOpened(await gesture(() => hold(view.getByRole('button', { name: 'Переснять' }))), ['photos'], 'a hold on the camera');
+      await waiting[0].setFiles([]);
+      expectOpened(await gesture(() => tap(view.getByRole('button', { name: 'Переснять' }))), ['camera'], 'retake');
       await waiting[0].setFiles([]);
       await page.keyboard.press('Escape');
       await view.waitFor({ state: 'detached' });
@@ -304,9 +312,9 @@ async function launch() {
     await page.waitForTimeout(300);
     await tap(row);
     const sheet = page.getByRole('dialog').first();
-    const chips = sheet.locator('[aria-label="Поставщик"] button.chip');
+    const chips = sheet.locator('[data-shop-strip] .shop-tile');
     // (v1.06.1: a chip shows the supplier's short name — `shortSupplier`: «Finger», not «Finger Spares».)
-    const chip = chips.filter({ hasText: 'Finger' });
+    const chip = chips.filter({ hasText: 'Finger' }); // (v1.160: a shop's tile)
     const on = () => chips.and(page.locator('[data-active="true"]')).filter({ hasText: 'Finger' }).count();
     await chip.waitFor();
     await page.waitForTimeout(600);

@@ -19,7 +19,8 @@ const SCHEME = process.env.SCHEME || 'light';
 const L = process.env.LANG_UI || 'ru';
 
 (async () => {
-  const browser = await chromium.launch(process.env.E2E_BROWSER ? { channel: process.env.E2E_BROWSER } : {});
+  // (the browser of the package, else the one already on the machine)
+  const browser = await (process.env.E2E_BROWSER ? chromium.launch({ channel: process.env.E2E_BROWSER }) : chromium.launch().catch(() => chromium.launch({ executablePath: '/opt/pw-browsers/chromium' })));
   const errors = [];
   const check = (ok, what, info) => {
     console.log(`${ok ? 'ok' : 'FAIL'} ${what}${ok || info === undefined ? '' : ' ' + JSON.stringify(info)}`);

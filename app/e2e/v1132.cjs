@@ -84,6 +84,7 @@ const L = process.env.LANG_UI || 'ru';
     await page.goto(BASE + '#/money?tab=ledger');
     await wait(1800);
     await press(page.getByText('Made Up Auto Spare Parts').first());
+    await press(sheet().locator('[data-way-row]')); // v1.163: the ways open by their row
     await sheet().locator('[data-way="parts"]').waitFor();
     await wait(400);
     await press(sheet().locator('[data-way="parts"]'));

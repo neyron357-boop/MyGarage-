@@ -1,11 +1,11 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
-const { openLists, closeLists, pickList, fromMore } = require('./boardlists.cjs');
+const { openLists, closeLists, pickList, openMore, fromMore } = require('./boardlists.cjs');
 const { seed } = require('../../docs/design/variants/2026-12-31-10.cjs');
 /*
  * v1.145 — «Список в заголовке» (№10, option 2): a phone's board says the open list and how many in its title; a tap — the menu of them all with what waits in each, and the
- * customers with several cars; no chips under the search. «Все машины» is every car — the lists add up to it. The title held — «Вид»; «Архив» and the queue — in «Ещё».
+ * customers with several cars; no chips under the search. «Все машины» is every car — the lists add up to it. The title held — «Вид»; «Архив» and the queue — in the menu of «≡».
  * A PC's board is as it was.
  *   node e2e/v1145.cjs [base]        ONLY=390|390en|320|desk — one of them
  * Shots — test-results/v1145/. The demo and invented cars only.
@@ -211,7 +211,7 @@ async function screen(browser, S) {
     check((await page.locator('.board-lists-menu [data-board-list="debts"]').count()) === 1, '«Долги» switched on in «Вид» — in the menu');
     await closeLists(page);
 
-    // 7. «Ещё»: the archive and the queue
+    // 7. the menu of «≡» (v1.156): the archive and the queue
     await page.evaluate(async () => {
       const { db } = await import('/src/db/db.ts');
       const { queueOpen } = await import('/src/domain/workQueue.ts');
@@ -223,12 +223,12 @@ async function screen(browser, S) {
       await setQueue(open.slice(0, 2).map((x) => x.order.id));
       await archiveJob(open[2].order.id, true);
     });
-    await top('[data-more]').tap();
-    await top('[data-route="/?list=queue"]').waitFor();
-    check(await until(async () => /2$/.test((await top('[data-route="/?list=queue"]').innerText()).trim())), '«Ещё»: the queue with its count');
+    await openMore(page);
+    const queueRow = page.locator('.more-menu [data-more-row="queue"]');
+    check(await until(async () => /2$/.test((await queueRow.innerText()).trim())), 'the menu of «≡»: the queue with its count');
     await wait(500);
     await shot('7-more');
-    await top('[data-route="/?list=queue"]').tap();
+    await queueRow.tap();
     await page.locator('[data-queue-sheet]').waitFor();
     check((await page.locator('[data-queue-sheet] [data-queue-car]').count()) === 2 && (await page.evaluate(() => location.hash)) === '#/', 'the queue: its sheet over the board');
     await wait(600);
@@ -247,7 +247,7 @@ async function screen(browser, S) {
     await page.waitForFunction(() => location.hash === '#/money');
     await wait(900);
     await fromMore(page, 'archive');
-    check((await until(async () => (await say1()) === w.archive)) && (await until(async () => (await page.locator('.stack > .screen').count()) === 1)), 'the archive from «Деньги» → «Ещё»: the board as its tab, nothing under it', await page.locator('.stack > .screen').count());
+    check((await until(async () => (await say1()) === w.archive)) && (await until(async () => (await page.locator('.stack > .screen').count()) === 1)), 'the archive from «Деньги» → «≡»: the board as its tab, nothing under it', await page.locator('.stack > .screen').count());
 
     // 8. nothing on the board: its own name, nothing to open
     await page.evaluate(async () => {

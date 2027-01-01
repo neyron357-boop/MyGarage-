@@ -36,3 +36,20 @@ export function photoAt(list: readonly CarPhoto[], o: Pick<Order, 'id' | 'arrive
   const at = visitAt(o);
   return (list.filter((p) => p.visit === o.id).pop() ?? list.filter((p) => p.at <= at).pop() ?? list.filter((p) => p === list[0] || (!!p.visit && p.visit === list[0].visit)).pop())?.id;
 }
+
+/** Whose the photo shown on a job is: this visit's own, the visit's before it, or another one's — by the day that visit began. */
+export type PhotoWhose = { of: 'this' } | { of: 'last' } | { of: 'visit'; at: string };
+
+/**
+ * v1.155 (the owner's choice of №29): a job with no photo of its own shows another visit's — the photo's full view says which, its date alone
+ * gave it away. `visit` — the job the photo was taken at (`photoOf`, or the check-in act's own job). Not one of the car's jobs — nothing is said.
+ */
+export function photoWhose(visit: string | undefined, o: Pick<Order, 'id' | 'arrivedAt' | 'createdAt'>, visits: Visits): PhotoWhose | undefined {
+  if (!visit) return undefined;
+  if (visit === o.id) return { of: 'this' };
+  const its = visits.find((x) => x.id === visit);
+  if (!its) return undefined;
+  const sooner = (a: Visits[number], b: Visits[number]) => visitAt(a).localeCompare(visitAt(b)) || a.createdAt.localeCompare(b.createdAt);
+  const last = visits.filter((x) => x.id !== o.id && sooner(x, o) < 0).sort(sooner).pop();
+  return last?.id === visit ? { of: 'last' } : { of: 'visit', at: visitAt(its) };
+}

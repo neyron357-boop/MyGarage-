@@ -2,6 +2,7 @@ import { ActionIcon } from '@mantine/core';
 import { DatePickerInput, DateTimePicker, MonthPickerInput } from '@mantine/dates';
 import { useMediaQuery } from '@mantine/hooks';
 import { IconCalendar, IconCalendarEvent, IconCalendarTime, IconChevronDown, IconChevronLeft, IconChevronRight } from '@tabler/icons-react';
+import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { dayShort, dubaiDate, formatDate, monthKey, shiftDay } from '../domain/dates';
@@ -88,16 +89,20 @@ export function DateField({ label, value, onChange, description, required, maxDa
   );
 }
 
+/** Today and yesterday by word; another day — none. */
+export const dayWord = (t: TFunction, day: string): string | undefined => (day === dubaiDate() ? t('common.today') : day === shiftDay(dubaiDate(), -1) ? t('common.yesterday') : undefined);
+
 /**
  * An operation's day as a pill (v0.23): a tap opens the calendar (on the phone — a sheet), the day picked is saved at
  * once. Today and yesterday by word; no day after today. `word` (v1.146) — in a line of words, not a capsule: «Сегодня ⌄» in the head of
- * «Отчёт дня»; a day of this year without the year. `row` (v1.147) — the same as a line of the new entry's sheet.
+ * «Отчёт дня»; a day of this year without the year. `row` (v1.147) — the same as a line of the new entry's sheet. `cover` (v1.163) — unseen,
+ * over a line that says the day itself (an operation's row: its day and when it was written down): the line is the button.
  */
-export function DayPill({ value, onChange, label, min, max, word: inLine, row }: { value: string; onChange: (day: string) => void; label?: string; min?: string; max?: string; word?: boolean; row?: boolean }) {
+export function DayPill({ value, onChange, label, min, max, word: inLine, row, cover }: { value: string; onChange: (day: string) => void; label?: string; min?: string; max?: string; word?: boolean; row?: boolean; cover?: boolean }) {
   const { t } = useTranslation();
   const dropdownType = useDropdown();
   const today = dubaiDate();
-  const word = value === today ? t('common.today') : value === shiftDay(today, -1) ? t('common.yesterday') : inLine ? dayShort(`${value}T08:00:00.000Z`).text : formatDate(value);
+  const word = dayWord(t, value) ?? (inLine ? dayShort(`${value}T08:00:00.000Z`).text : formatDate(value));
   return (
     <DatePickerInput
       aria-label={label ?? t('common.date')}
@@ -110,9 +115,9 @@ export function DayPill({ value, onChange, label, min, max, word: inLine, row }:
       minDate={min ? (fromDay(min) ?? undefined) : undefined}
       dropdownType={dropdownType}
       variant="unstyled"
-      {...(inLine ? {} : { leftSection: row ? <IconCalendarEvent size={20} stroke={2} /> : <IconCalendar size={17} stroke={2} />, leftSectionPointerEvents: 'none' as const })}
+      {...(inLine || cover ? {} : { leftSection: row ? <IconCalendarEvent size={20} stroke={2} /> : <IconCalendar size={17} stroke={2} />, leftSectionPointerEvents: 'none' as const })}
       {...(inLine || row ? { rightSection: inLine ? <IconChevronDown size={16} stroke={2.2} /> : <IconChevronRight size={18} stroke={2} />, rightSectionPointerEvents: 'none' as const } : {})}
-      classNames={row ? { root: 'entry-day', input: 'entry-day-input', section: 'entry-day-icon' } : { root: inLine ? 'day-pill day-pill-word' : 'day-pill', input: 'day-pill-input', section: 'day-pill-icon' }}
+      classNames={cover ? { root: 'entry-cover' } : row ? { root: 'entry-day', input: 'entry-day-input', section: 'entry-day-icon' } : { root: inLine ? 'day-pill day-pill-word' : 'day-pill', input: 'day-pill-input', section: 'day-pill-icon' }}
       // The size of a chip's words (a field's 17 pt on a touch screen is for typing; this is a button).
       styles={{ input: row ? { fontSize: 17 } : { fontSize: 15, borderRadius: 999 } }}
       size="md"

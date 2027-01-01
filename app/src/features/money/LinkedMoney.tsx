@@ -7,8 +7,7 @@ import { formatDate } from '../../domain/dates';
 import { expenseEntry, incomeEntry, type LedgerEntry } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import type { ExpenseMethod } from '../../domain/types';
-import { moneyOf, type Links } from '../../services/ledger';
-import { owedNames } from '../../services/lenders';
+import { loadEntry, moneyOf, type Links } from '../../services/ledger';
 import { proofIndex } from '../../services/proofs';
 import { List, ListRow, MediaImage } from '../../ui/components';
 import { usePhone, useScreenLiveQuery } from '../../ui/hooks';
@@ -23,28 +22,18 @@ import { EntrySheet, PURSE_ICON, wayLabel, type EntryPreset } from './MoneyEntry
  * the positions, proofs, the job, «Поделиться» with the job's invoice; the receipt's photo — the row's square.
  */
 
-export type OpenedEntry = { source: 'income' | 'expense'; id: string };
+export type OpenedEntry = Pick<LedgerEntry, 'source' | 'id'>;
 type Opened = OpenedEntry;
 
 const ENTRY_AFTER = { cashAfter: 0, cardAfter: 0 };
 
 /**
- * The entry open in its sheet, read by itself, as in «Расходы»: moved to another car or day, it stays open and follows; deleted — it
- * closes (undefined). Also a job's «Расходы» tab (v1.100).
+ * The operation open in its sheet, read by itself: changed, moved to another car or day, it stays open and follows; deleted — it closes
+ * (undefined). Every screen with no live book of its own opens one by its key, never by what the record was when it was touched (v1.164.1:
+ * in «Платежи» and the Money Tracker «Да» was written and the sheet went on asking).
  */
 export function useOpenedEntry(shown: OpenedEntry | null): LedgerEntry | undefined {
-  const opened = useScreenLiveQuery(async () => {
-    if (!shown) return null;
-    if (shown.source === 'income') {
-      const i = await db.incomes.get(shown.id);
-      return i && !i.voidedAt ? { ...incomeEntry(i), ...ENTRY_AFTER } : null;
-    }
-    const e = await db.expenses.get(shown.id);
-    if (!e || e.voidedAt) return null;
-    // Whom it is owed or paid to, when not the seller (v0.61, v1.61, v1.111): named in its sheet, as the book names him.
-    const to = (await owedNames([e])).get(e.id);
-    return { ...expenseEntry(e), ...(to ? { owedTo: to } : {}), ...ENTRY_AFTER };
-  }, [shown?.source, shown?.id]);
+  const opened = useScreenLiveQuery(async () => (shown && (await loadEntry(shown))) || null, [shown?.source, shown?.id]);
   return opened && shown && opened.id === shown.id ? opened : undefined;
 }
 

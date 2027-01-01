@@ -3,6 +3,7 @@ import { nowIso } from '../domain/dates';
 import { garageSigner } from '../domain/signature';
 import { hasSaid, partSettled, stepFace, turnPlan, type AskTurns, type StepFace } from '../domain/askTurns';
 import { lineName } from '../domain/items';
+import { narrowRequest } from '../domain/requestEdit';
 import type { Order, OrderItem, PartAsk, Vehicle } from '../domain/types';
 import { kindOf } from '../domain/whatsapp';
 import { aiTurn } from './ai';
@@ -121,9 +122,13 @@ async function settleOne(orderId: string, turn: string): Promise<void> {
     for (const st of plan.steps) {
       const step = q.steps.find((s) => s.key === st.key)!;
       // v1.113: the parts' photos go on with a narrowed step, of the parts it still asks
-      const parts = linesOf(st.parts, items);
-      const pics = asks.get(step.ask)?.text.includes(PHOTOS_LINE) ? partPhotos(parts) : [];
-      const text = partsRequestText(vehicle as Vehicle, parts, { photos: pics.length > 0, from });
+      const was = asks.get(step.ask);
+      // v1.157: the manager's own words go on, the lines of the parts priced since taken out of them
+      const own = was?.edited ? narrowRequest(was.text, was.items, new Set(st.parts)) : undefined;
+      const left = own ? was!.items.filter((id) => st.parts.includes(id)) : st.parts;
+      const parts = linesOf(left, items);
+      const pics = was?.text.includes(PHOTOS_LINE) ? partPhotos(parts) : [];
+      const text = own ?? partsRequestText(vehicle as Vehicle, parts, { photos: pics.length > 0, from });
       try {
         // going now — no gate: nothing to wait for (v1.10.3: the server asked WhatsApp first, seconds more)
         await updateStep(st.key, { parts: [{ text }, ...pics.map((media) => ({ media }))], after: st.after, gate: st.after ? st.gate : null });
@@ -131,7 +136,7 @@ async function settleOne(orderId: string, turn: string): Promise<void> {
         // sent meanwhile, or the server away: as it was
         continue;
       }
-      changed.set(step.ask, { items: st.parts, text, at: new Date(st.after || Date.now()).toISOString() });
+      changed.set(step.ask, { items: left, text, ...(was?.edited && !own ? { edited: undefined } : {}), at: new Date(st.after || Date.now()).toISOString() });
     }
   }
   await writeTurns(orderId, { dropAsks, asks: changed, turn, patch: plan.kind === 'done' ? { done: { at: nowIso(), why: 'priced' } } : {} });

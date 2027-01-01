@@ -38,6 +38,7 @@ import { cachedCardUrl, cachedMediaUrl, cardUrl, forgetMediaUrl, mediaSrc, media
 import { LazySheet } from './lazy';
 import { useLongPress } from './longPress';
 import { useTabMove } from './tabMove';
+import { tabShow } from './tabShow';
 import { actionStart, tapSettled } from './tapGuard';
 import { telegramChatUrl, whatsappUrl } from '../services/messages';
 import { useLang, usePhone } from './hooks';
@@ -82,7 +83,7 @@ export function undoHere(onUndo: () => void) {
 }
 
 /** A toast with an "Undo" button (for deletions that can be reverted). */
-export function undoToast(message: ReactNode, undoLabel: string, onUndo: () => void, { replace = true, undo = true }: { replace?: boolean; /** `false` — an action, not an undo (Ctrl+Z does not take it). */ undo?: boolean } = {}) {
+export function undoToast(message: ReactNode, undoLabel: string, onUndo: () => void, { replace = true, undo = true }: { replace?: boolean; /** `false` — an action, not an undo (Ctrl+Z does not take it). */ undo?: boolean } = {}): () => void {
   // Only the last action can be undone, at once (v0.23): one toast at a time otherwise queues it behind the one before
   // — whose «Отменить» would undo an older action over a newer one. A result that came by itself (`replace: false`)
   // waits its turn instead: it must not take away the undo of what the user just did.
@@ -113,6 +114,12 @@ export function undoToast(message: ReactNode, undoLabel: string, onUndo: () => v
       </Group>
     ),
   });
+  // (v1.160: what it undid is no longer on the screen — the toast goes, its «Отменить» with it)
+  return () => {
+    done = true;
+    if (lastUndo?.id === id) lastUndo = null;
+    notifications.hide(id);
+  };
 }
 
 /* ---------------- Money ---------------- */
@@ -1182,11 +1189,14 @@ export function ScrollTabs({
     ro.observe(root);
     root.querySelectorAll(':scope > button').forEach((b) => ro.observe(b));
     if (!el) return () => ro.disconnect();
-    // (On a PC the strip is the tabs' own offset parent: their place is in it already — with its own taken off, the tab just chosen at the
-    // end of a long strip went out of sight.)
-    const left = desktop ? el.offsetLeft : el.offsetLeft - root.offsetLeft;
-    if (left < root.scrollLeft + 8 || left + el.offsetWidth > root.scrollLeft + root.clientWidth - 8) {
-      root.scrollTo({ left: Math.max(0, left - 24), behavior: 'smooth' });
+    // (The strip is the tabs' own offset parent: their place is in it already — with its own taken off, the tab just chosen at the end of a
+    // long strip went out of sight. A phone's — clear of the fades at its ends, v1.164.1.)
+    const left = el.offsetLeft;
+    if (desktop) {
+      if (left < root.scrollLeft + 8 || left + el.offsetWidth > root.scrollLeft + root.clientWidth - 8) root.scrollTo({ left: Math.max(0, left - 24), behavior: 'smooth' });
+    } else {
+      const to = tabShow({ left, width: el.offsetWidth }, { scroll: root.scrollLeft, view: root.clientWidth, length: root.scrollWidth });
+      if (to !== undefined) root.scrollTo({ left: to, behavior: 'smooth' });
     }
     return () => ro.disconnect();
   }, [value, order]);

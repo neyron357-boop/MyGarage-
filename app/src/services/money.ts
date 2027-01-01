@@ -2,6 +2,7 @@ import { outShelf } from './shelf';
 import { isToSend } from '../domain/flow';
 import { sectionsOf } from '../domain/lineGroups';
 import { db, nextNumber, rewriteInvoice, uid } from '../db/db';
+import { asksArrival } from '../domain/arrival';
 import { boxDay, cashTotals } from '../domain/cash';
 import { dubaiDate, monthKey, nowIso, onDubaiDay } from '../domain/dates';
 import { partsFit, shareVat, type ExpensePart } from '../domain/expenseParts';
@@ -90,6 +91,7 @@ export async function addPayment(orderId: string, input: PaymentInput): Promise<
       receiptNumber: formatDocNumber('RC', year(), n),
       receivedAt: now,
       typedAt,
+      ...(asksArrival({ method: input.method, kind: input.kind === 'refund' ? 'out' : 'in', date: dubaiDate(now) }) ? { arrived: false as const } : {}),
     };
     await db.payments.add(p);
     if (p.method === 'cash') {
@@ -422,9 +424,20 @@ export async function cashState() {
 export async function cashBoxFor(day: string, takesFils = 0): Promise<number | undefined> {
   const place = await placeOfNew(day, -takesFils);
   if (place.closingId && !place.boxFils) return undefined;
+  const box = await knownBox();
+  return box === undefined ? undefined : box + place.boxFils + takesFils;
+}
+
+/** What «Касса» says is in the box; nothing — nobody ever gave it a start, and it is below zero. */
+async function knownBox(): Promise<number | undefined> {
   const [st, settings] = await Promise.all([cashState(), db.settings.get('main')]);
-  const known = !!st.lastClosing || settings?.cashStartFils !== undefined;
-  return known || st.expected > 0 ? st.expected + place.boxFils + takesFils : undefined;
+  return !!st.lastClosing || settings?.cashStartFils !== undefined || st.expected > 0 ? st.expected : undefined;
+}
+
+/** The cash there is to give out now (v1.161, «Зарплаты») — the sum of «Касса». Nothing when it is not known, or below zero: something is not written. */
+export async function cashToGive(): Promise<number | undefined> {
+  const box = await knownBox();
+  return box === undefined || box < 0 ? undefined : box;
 }
 
 export async function closeCashDay(actualFils: number, comment?: string): Promise<CashClosing> {

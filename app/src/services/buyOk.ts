@@ -12,6 +12,7 @@ import { neverSent, shownQuote } from '../domain/wholeQuote';
 import { AppError } from './errors';
 import { needMechanic } from './partChecks';
 import { agreeLines, reviseLine, syncStage } from './flow';
+import { withUndo } from './jobUndo';
 import { draftBack, draftToJob, linesBack, onlyMoved, type DraftMoved } from './lineGroups';
 import { addMedia, deleteMedia } from './media';
 import { cashState } from './money';
@@ -487,10 +488,13 @@ export function agreeByClient(orderId: string, itemIds: string[], how: { by: Yes
     const mediaIds = how.by === 'shot' ? await keepShots(orderId, 'buyClientOk', how.files ?? []) : [];
     let agreed: string[];
     let moved: DraftMoved | null = null;
+    let asBefore: (() => Promise<void>) | undefined;
     const before = await db.items.bulkGet(itemIds);
     try {
       moved = await draftToJob(orderId, itemIds);
-      agreed = await agreeLines(orderId, itemIds, how.by === 'shot' ? 'messenger' : 'in_person', how.by === 'shot' ? 'Screenshot' : undefined);
+      const said = await withUndo(orderId, () => agreeLines(orderId, itemIds, how.by === 'shot' ? 'messenger' : 'in_person', how.by === 'shot' ? 'Screenshot' : undefined));
+      agreed = said.done;
+      if (!moved && before.some((i) => i?.approvalState === 'pending')) asBefore = said.undo;
       // (nothing was agreed to, and it was not agreed before: gone from the job meanwhile, set aside — not «Клиент согласен»)
       if (!agreed.length && !(await db.items.bulkGet(itemIds)).some((i) => i?.approvalState === 'approved')) throw new AppError('buyOk.err.gone');
     } catch (e) {
@@ -502,6 +506,20 @@ export function agreeByClient(orderId: string, itemIds: string[], how: { by: Yes
     // (after the decisions: the screenshot belongs to the yes just before it — domain/buyOk.ts `clientStep`)
     if (mediaIds.length) await logEvent(orderId, 'buy_client', { by: 'shot', mediaIds, itemIds: agreed.length ? agreed : itemIds });
     const of = (only?: readonly string[]) => (only ? agreed.filter((x) => only.includes(x)) : agreed);
+    // v1.159 (№33 — his yes is the sheet's big button now): a quote was with him — «Отменить» leaves it with him, the lines wait for his answer
+    // again. (Until then they came back as drafts: the job said «сказать цену» of a quote he had got four hours ago.)
+    if (asBefore) {
+      const back = asBefore;
+      return {
+        itemIds: agreed,
+        undo: () =>
+          oneAtATime(lane(orderId), async () => {
+            await assertUnlocked(orderId);
+            await dropWaitingOrders(orderId, agreed);
+            await back();
+          }),
+      };
+    }
     if (!moved) return { itemIds: agreed, undo: (only) => takeBackClient(orderId, of(only)).then(() => undefined) };
     const whole = moved;
     const undo = async (only?: readonly string[]) => {

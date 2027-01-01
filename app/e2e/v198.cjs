@@ -128,7 +128,7 @@ async function seed(page) {
       await page.goto(BASE + `#/orders/${s.job}`);
       await top('.job-lines > .list-row').first().waitFor({ timeout: 30000 });
       await page.waitForTimeout(900);
-      const askTile = top('button.add-extra').filter({ hasText: /Поставщики/ }).first();
+      const askTile = top('[data-line-act="suppliers"]').first();
       await tap(askTile);
       await sheet().waitFor({ timeout: 10000 });
       await page.waitForTimeout(900);
@@ -150,8 +150,12 @@ async function seed(page) {
       await tap(padsRow.locator('[data-line]').first());
       await sheet().waitFor({ timeout: 10000 });
       await page.waitForTimeout(900);
-      const stock = sheet().locator('[data-own-stock]');
-      check((await stock.count()) === 1 && (await stock.getAttribute('data-own-stock')) === 'off', `${view}: «Со склада» at the head of the suppliers`);
+      // (v1.160: behind the lupa of the shops' row, the first)
+      await tap(sheet().locator('[data-shop-find]'));
+      const stock = page.locator('[data-own-stock="off"]');
+      await stock.waitFor({ timeout: 10000 });
+      await page.waitForTimeout(500);
+      check((await stock.count()) === 1, `${view}: «Со склада» at the head of the suppliers`);
       await tap(stock);
       await page.waitForTimeout(1200);
       const took = await page.evaluate(async (job) => {
@@ -160,9 +164,9 @@ async function seed(page) {
         return { from: !!i?.fromStock, parts: await db.stock.count() };
       }, s.job);
       check(took.from && took.parts === 1, `${view}: on — the line from the garage's stock (${JSON.stringify(took)})`);
-      check((await sheet().locator('[data-own-stock="on"]').count()) === 1, `${view}: the chip shows it`);
+      check((await sheet().locator('[data-own-stock="on"]').count()) === 1, `${view}: its tile lit`);
       await shot('5-own-stock');
-      await tap(sheet().locator('[data-own-stock]'));
+      await tap(sheet().locator('[data-own-stock="on"]'));
       await page.waitForTimeout(1200);
       const back = await page.evaluate(async (job) => {
         const { db } = await import('/src/db/db.ts');
@@ -171,25 +175,21 @@ async function seed(page) {
       }, s.job);
       check(!back.from && back.parts === 0, `${view}: off — not from stock, the part made of it gone (${JSON.stringify(back)})`);
 
-      const offers = sheet().locator('[data-line-tool="offers"]');
-      await tap(offers);
-      await sheet().locator('[data-offers-tabs]').waitFor({ timeout: 10000 });
-      await page.waitForTimeout(900);
-      // always on «Из чатов» first — «＋ Вариант» (a variant by hand) where it was; the history one tap away
-      check((await sheet().locator('[data-offers-tabs] input[value="chats"]').isChecked()) && (await sheet().getByText('Вариант', { exact: true }).count()) === 1, `${view}: «Предложения» open on «Из чатов», «＋ Вариант» there`);
-      await tap(sheet().locator('[data-offers-tabs] label').filter({ hasText: 'История покупок' }));
-      await page.waitForTimeout(600);
-      const row = sheet().locator('[data-purchase-row]').first();
+      // v1.160 (№40): one list — the history under the offers; a tap takes it and is back in the card
+      await tap(sheet().locator('[data-line-more]'));
+      await page.waitForTimeout(400);
+      await tap(page.locator('[data-line-offers-open]'));
+      const offers = page.locator('.offers-screen');
+      await offers.waitFor({ timeout: 10000 });
+      check((await offers.locator('[data-offer-own]').count()) === 1, `${view}: «Предложения» — «Своя цена» there`);
+      const row = offers.locator('[data-purchase-row]').first();
       await row.waitFor({ timeout: 10000 });
-      check(/Any Test/i.test(await row.innerText()) && /150\.00/.test(await row.innerText()), `${view}: «История покупок» — the Camry's pads, 150.00 from ANY TEST PARTS`);
-      await shot('6-bought');
-      await tap(row.locator('[data-purchase-take]').first().or(row).first());
-      await page.waitForTimeout(700);
-      check((await sheet().locator('[data-purchase-take][aria-pressed="true"]').count()) === 1, `${view}: the purchase taken — marked`);
-      await shot('7-taken');
-      // back to the card: its cost — the purchase's
-      await page.keyboard.press('Escape');
       await page.waitForTimeout(600);
+      check(/Any Test/i.test(await row.innerText()) && /150\.00/.test(await row.innerText()), `${view}: «Раньше брали» — the Camry's pads, 150.00 from ANY TEST PARTS`);
+      await shot('6-bought');
+      await tap(row.locator('.body'));
+      await offers.waitFor({ state: 'detached', timeout: 10000 });
+      await page.waitForTimeout(700);
       const cost = await sheet().locator('input[aria-label*="акупк"], input[aria-label^="Cost"]').first().inputValue().catch(() => '');
       check(/150/.test(cost), `${view}: taken — its cost in the card (${cost})`);
       await shot('7b-card');

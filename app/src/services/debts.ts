@@ -1,4 +1,5 @@
 import { db, nextNumber, recordsOf, uid } from '../db/db';
+import { asksArrival } from '../domain/arrival';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { creditLeft, creditSince, debtMonths, debtQueue, groupCredits, groupDebts, historyDues, historyKeyOf, historyLeft, isCustomerDebt, jobsOwing, mayOwe, monthKeys, monthTotals, orderDue, spread, withPeople, type DebtJob, type Creditor, type DebtShare, type Debtor, type HistoryDue, type MonthTotal } from '../domain/debts';
 import { expenseNoteLine } from '../domain/paperLines';
@@ -156,6 +157,8 @@ export interface DebtPaymentInput {
   keys?: string[];
   date?: string;
   note?: string;
+  /** v1.163: the book's past brought in (`IncomeInput.past`). */
+  past?: boolean;
 }
 
 const receiptYear = () => Number(dubaiDate().slice(0, 4));
@@ -204,6 +207,7 @@ async function payDebts(input: DebtPaymentInput): Promise<{ income: Income; part
     note: input.note?.trim() || undefined,
     createdAt: now,
     ...(historyParts.length ? { historyParts } : {}),
+    ...(!input.past && asksArrival({ method: input.method, kind: 'in', date }) ? { arrived: false as const } : {}),
   };
   const movementId = uid();
   await db.transaction('rw', [db.incomes, db.cashMovements, db.payments, db.counters, db.events], async () => {

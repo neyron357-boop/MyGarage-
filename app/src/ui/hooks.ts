@@ -6,6 +6,7 @@ import { IconAlertTriangle, IconCheck } from '@tabler/icons-react';
 import { createElement, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ImmutableError } from '../db/db';
+import { dubaiDate, untilNextDay } from '../domain/dates';
 import type { Lang } from '../domain/types';
 import { AppError } from '../services/errors';
 import { loadOrderBundle, seenBundle, watchSeen, type OrderBundle } from '../services/orders';
@@ -29,6 +30,41 @@ export function useLang(): Lang {
 
 export function useSettings() {
   return useLiveQuery(getSettings, []);
+}
+
+/** Who shows something «of today», one look at the clock for all of them. */
+const dayWatchers = new Set<() => void>();
+let dayTimer = 0;
+const lookAtDay = () => {
+  window.clearTimeout(dayTimer);
+  dayTimer = window.setTimeout(lookAtDay, untilNextDay() + 50);
+  for (const changed of [...dayWatchers]) changed();
+};
+function watchDay(changed: () => void): () => void {
+  const first = !dayWatchers.size;
+  dayWatchers.add(changed);
+  if (first) {
+    dayTimer = window.setTimeout(lookAtDay, untilNextDay() + 50);
+    document.addEventListener('visibilitychange', lookAtDay);
+    window.addEventListener('pageshow', lookAtDay);
+    window.addEventListener('focus', lookAtDay);
+  }
+  return () => {
+    dayWatchers.delete(changed);
+    if (dayWatchers.size) return;
+    window.clearTimeout(dayTimer);
+    document.removeEventListener('visibilitychange', lookAtDay);
+    window.removeEventListener('pageshow', lookAtDay);
+    window.removeEventListener('focus', lookAtDay);
+  };
+}
+
+/**
+ * Today in Dubai (YYYY-MM-DD) for what stays on the screen past midnight (v1.164.1: in the morning the cash still said yesterday's «с утра» —
+ * the installed app had only slept, and nothing in the base had changed). At midnight by a timer, on a phone — as the app comes back.
+ */
+export function useDubaiDay(): string {
+  return useSyncExternalStore(watchDay, () => dubaiDate());
 }
 
 /**

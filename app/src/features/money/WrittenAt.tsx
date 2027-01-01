@@ -1,7 +1,7 @@
 import { IconLock } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useTranslation } from 'react-i18next';
-import { dubaiDate, formatMoment } from '../../domain/dates';
+import { dubaiDate, dubaiTime, formatMoment } from '../../domain/dates';
 import type { LedgerEntry } from '../../domain/ledger';
 import { writtenAtOfEntry } from '../../services/entries';
 
@@ -33,5 +33,28 @@ export function EntryWritten({ entry }: { entry: Pick<LedgerEntry, 'source' | 'i
         </>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Under the day of an operation's row (v1.163, №37: «время встанет рядом с днём и останется неизменным, как вы просили (v1.115)»): written
+ * down the same day — «записано в 11:18»; another day — the whole of it, with its lock.
+ */
+export function WrittenUnder({ entry }: { entry: Pick<LedgerEntry, 'source' | 'id' | 'date'> }) {
+  const { t } = useTranslation();
+  const at = useLiveQuery(() => writtenAtOfEntry(entry), [entry.source, entry.id, entry.date]);
+  if (!at) return <span data-entry-written>{'\u00a0'}</span>;
+  return (
+    <span data-entry-written>
+      {dubaiDate(at) === entry.date ? (
+        <span data-written-at={at} title={`${formatMoment(at)} · ${t('ledger.writtenFixed')}`}>
+          {t('ledger.writtenToday', { time: dubaiTime(at) })}
+        </span>
+      ) : (
+        <>
+          {t('ledger.written')} <WrittenAt at={at} date={entry.date} />
+        </>
+      )}
+    </span>
   );
 }

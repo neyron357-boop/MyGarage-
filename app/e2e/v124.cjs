@@ -143,7 +143,7 @@ async function launch() {
     await page.goto(BASE + `#/orders/${jobs.b.id}`);
     await page.reload();
     await top('[data-stock-panel]').first().waitFor({ timeout: 20000 });
-    await top('.action-tile').filter({ hasText: 'Поставщики' }).first().tap();
+    await top('[data-line-act="suppliers"]').first().tap();
     await sheet().locator('[data-ask-part]').first().waitFor({ timeout: 10000 });
     await page.waitForTimeout(600);
     const bumper = sheet().locator(`[data-ask-part="${jobs.b.item}"]`);

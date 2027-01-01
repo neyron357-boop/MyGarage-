@@ -507,11 +507,19 @@ async function launchBrowser() {
     await front('.debt-card').filter({ hasText: 'Rashid Debtor' }).filter({ hasText: '750.00' }).waitFor();
     // Money in as a debt payment with nobody picked: in the cash, no debt touched.
     await page.goto(BASE + '#/money?tab=book');
-    // v0.22: the month's money in and out sit on the cash card (no month block); the month row above the card.
-    const cashIn = async () => Number(await front('.money-card [data-month-purse="cash"]').getAttribute('data-in'));
+    // v1.164 (№38): no cash card — the cash is the screen's title, the month the first chip: what came and went by each way under it in its sheet.
+    const cashIn = async () => {
+      await front('[data-month-chip]').click();
+      const way = page.locator('.mantine-Modal-content [data-month-purse="cash"]');
+      await way.waitFor();
+      const fils = Number(await way.getAttribute('data-in'));
+      await page.keyboard.press('Escape');
+      await way.waitFor({ state: 'detached' });
+      return fils;
+    };
     const in0 = await cashIn();
-    if (await front('.surface .month-field').count()) throw new Error('the month block is still there');
-    if ((await front('.month-field').boundingBox()).y >= (await front('.money-card').boundingBox()).y) throw new Error('the month row is not above the cash card');
+    if (await front('.month-field, .money-card').count()) throw new Error('the month row or the cash card is still there');
+    if (!(await page.locator('[data-money-till]').locator('visible=true').count())) throw new Error('no cash in the title of «Деньги»');
     before = await cashNow();
     await front('button').filter({ hasText: /^Приход$/ }).first().click();
     await dlg.getByLabel('Сумма').fill('100');
@@ -525,10 +533,10 @@ async function launchBrowser() {
     await dlg.getByRole('button', { name: /^Записать приход/ }).click();
     await dlg.waitFor({ state: 'hidden' });
     if ((await cashNow()) - before !== 10000) throw new Error('money in with no customer: the cash moved by ' + ((await cashNow()) - before));
-    await page.waitForFunction(
-      (want) => Number(document.querySelector('.screen[data-role="top"] .money-card [data-month-purse="cash"]')?.getAttribute('data-in')) === want,
-      in0 + 10000,
-    );
+    for (let n = 0, is = 0; (is = await cashIn()) !== in0 + 10000; n++) {
+      if (n > 9) throw new Error('the month’s cash in: ' + is + ', not ' + (in0 + 10000));
+      await page.waitForTimeout(300);
+    }
     // The garage on credit: 1 000 of parts, nothing paid — the cash stays, the company owes 1 000.
     before = await cashNow();
     await front('button').filter({ hasText: /^Расход$/ }).first().click();
@@ -705,7 +713,13 @@ async function launchBrowser() {
     await held.setFiles([]);
     await page.getByRole('button', { name: 'Фото VIN' }).click();
     await page.locator('.viewer').getByText('VIN', { exact: true }).waitFor();
-    await page.locator('.viewer').getByRole('button', { name: 'Из фото' }).waitFor();
+    await page.locator('.viewer').getByRole('button', { name: 'Переснять' }).waitFor();
+    // v1.155: «Из фото» and «Удалить» — in «…» at the foot.
+    await page.locator('[data-viewer-more]').click();
+    await page.locator('[data-viewer-gallery]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-viewer-gallery]').waitFor({ state: 'detached' });
+    await page.locator('.viewer').waitFor();
     // Turned a quarter: the turned copy takes the photo's place (a new photo of the car's VIN).
     const vinId = () =>
       page.evaluate(async () => {
@@ -719,7 +733,8 @@ async function launchBrowser() {
     if ((await vinId()) === unturned) throw new Error('the VIN photo was not turned');
     await page.locator('.viewer').getByRole('button', { name: 'Повернуть' }).and(page.locator(':not([disabled])')).waitFor();
     // Taken off: the view closes, the chip asks for a photo again; "Undo" puts it back.
-    await page.locator('.viewer').getByRole('button', { name: 'Удалить' }).click();
+    await page.locator('[data-viewer-more]').click();
+    await page.locator('[data-viewer-delete]').click();
     await page.locator('.viewer').waitFor({ state: 'detached' });
     await page.getByRole('button', { name: 'Снять VIN' }).waitFor();
     await page.getByRole('button', { name: 'Отменить' }).last().click();
@@ -859,6 +874,8 @@ async function launchBrowser() {
     if (await page.getByRole('button', { name: /Спросить запчасти/ }).count()) throw new Error('no ask-for-parts button on the job');
     // Its name opens its card: two of them, the cost, the price (v1.52.1: no «Ищем · Заказано · Есть» — «Деталь клиента» only).
     await page.locator('.list-row').filter({ hasText: 'CABIN FILTER' }).first().click();
+    // (v1.160: how many, the customer's part — in «Ещё»)
+    await dlg.locator('.svc-more-row').click();
     await dlg.getByLabel('Кол-во').fill('2');
     await dlg.getByLabel('Закупка за шт.').fill('20');
     await dlg.getByLabel('Цена клиенту за шт.').fill('30');
@@ -866,9 +883,10 @@ async function launchBrowser() {
     if (await dlg.getByText('Заказано', { exact: true }).count()) throw new Error('v1.52.1: the buying states are still in the line’s card');
     // A photo on the line (the part): picked in the sheet, saved with it; any photo can be shared or saved.
     await dlg.locator('input[data-photo-input="line"]').setInputFiles({ name: 'part.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
-    await dlg.locator('[data-line-media] .line-media-tile[data-kind="own"] img').first().waitFor();
+    // (v1.160: the one photo — beside the name)
+    await dlg.locator('[data-line-photo] img').waitFor();
     await shot('31-line-photo');
-    await dlg.locator('[data-line-media] .line-media-tile[data-kind="own"]').first().click();
+    await dlg.locator('[data-line-photo]').click();
     await page.locator('.viewer').getByRole('button', { name: /Поделиться|Сохранить/ }).waitFor();
     await page.locator('.viewer button').first().click();
     await page.locator('.viewer').waitFor({ state: 'detached' });
@@ -878,17 +896,22 @@ async function launchBrowser() {
     await page.locator('.list-row').filter({ hasText: 'CABIN FILTER' }).locator('.part-thumb:not([data-empty]) img').waitFor();
     // v0.82 (#22): «Поставщики» under the lines — the parts picked (those still to buy), the suppliers that fit; the copy
     // of the parts by name is there (it took «Копия»'s place).
-    await front('button.add-extra[aria-label="Поставщики"]').click();
+    await front('[data-line-act="suppliers"]').click();
     const ask = page.locator('.mantine-Modal-content.ask-sheet');
     await ask.locator('[data-ask-part]').first().waitFor();
-    if (!(await ask.locator('[data-ask-part][aria-pressed="true"]').count())) throw new Error('no part picked at first');
+    // (v1.157, №32: its cost is known — not ticked by itself, its price said; a tap asks about it)
+    await page.waitForTimeout(600);
+    if (await ask.locator('[data-ask-part][aria-pressed="true"]').count()) throw new Error('v1.157: a part with a price ticked by itself');
+    await ask.locator('[data-ask-part]').filter({ hasText: '20.00' }).first().click();
+    await ask.locator('[data-ask-part][aria-pressed="true"]').first().waitFor();
     await shot('31c-suppliers-sheet');
-    // v1.93: the copy is a prompt for an AI agent (the car, its VIN, the parts; EPC, OEM numbers, diagrams, one PDF).
-    await ask.locator('[data-ask-copy]').click();
-    await page.getByText('Промпт для ИИ-агента скопирован').first().waitFor();
-    await shot('31b-copy-lines');
     await closeModal();
     await ask.waitFor({ state: 'detached' });
+    // v1.93: a prompt for an AI agent (the car, its VIN, the parts; EPC, OEM numbers, diagrams, one PDF); v1.157 — in the job's «…».
+    await page.locator('button[aria-label="Ещё"]:visible').first().click();
+    await page.locator('.mantine-Modal-content').getByText('Промпт для ИИ', { exact: true }).click();
+    await page.getByText('Промпт для ИИ-агента скопирован').first().waitFor();
+    await shot('31b-copy-lines');
     if (await front('.job-head').getByRole('button', { name: 'Поставщики' }).count()) throw new Error('v0.82 (#21): the «Поставщики» chip is still on the job');
     // A line without VAT (a fee paid for the customer): 100 AED stays 100 AED.
     // Added quickly, then its card (its name — a tap): the price and its VAT.
@@ -934,7 +957,7 @@ async function launchBrowser() {
     await page.getByText(/INV-/).first().waitFor();
     // A discount after the invoice — «％» under the invoice's lines (v0.21; v1.107: written into the invoice itself —
     // 10 % of 320.50 = 32.05).
-    await front('button.add-extra[aria-label="Скидка на всё"]').click();
+    await front('[data-line-act="discount"]').click();
     await dlg.getByText('%', { exact: true }).click();
     await dlg.getByRole('button', { name: '10 %' }).click();
     await dlg.getByRole('button', { name: 'Оформить скидку' }).click();
@@ -1437,6 +1460,7 @@ async function launchBrowser() {
     await addLine('labor', 'Front brake pads replacement', { price: '120' });
     await addLine('part', 'Spark plug');
     await front('.list-row').filter({ hasText: 'Spark plug' }).first().click();
+    await dlg.locator('.svc-more-row').click(); // (v1.160: how many — in «Ещё»)
     await dlg.getByLabel('Кол-во').fill('4');
     await dlg.getByLabel('Цена клиенту за шт.').fill('30');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
@@ -1654,24 +1678,30 @@ async function launchBrowser() {
     await page.locator('[data-line-delete]').click();
     await labour.waitFor({ state: 'detached' });
     await front('.list-row').filter({ hasText: 'Headlight LH' }).first().click();
+    await dlg.locator('.svc-more-row').click();
     await dlg.getByLabel('Номер').fill('81150-06B20');
-    await dlg.getByRole('button', { name: /^Предложения/ }).click();
-    await dlg.getByText('Вариант', { exact: true }).click();
+    await dlg.locator('[data-line-more]').click();
+    await page.locator('[data-line-offers-open]').click();
+    await dlg.locator('[data-offer-own]').click();
     await dlg.getByLabel('Закупка варианта').fill('300');
     await dlg.getByRole('button', { name: 'Добавить', exact: true }).click();
-    await dlg.getByText('Вариант', { exact: true }).click();
+    await dlg.locator('[data-offer-own]').click();
     // (the offer's kind — not the line's own «Б/у» chip of v1.19.4)
     await dlg.locator('.mantine-SegmentedControl-innerLabel').filter({ hasText: 'Б/у' }).click();
     await dlg.getByLabel('Закупка варианта').fill('120');
     await dlg.getByRole('button', { name: 'Добавить', exact: true }).click();
-    // v1.93: the offers — a screen of their own over the line's sheet, a table; closed, the sheet is as it was.
-    const offersTable = page.locator('[data-offers-table]');
+    // v1.93: the offers — a screen of their own over the line's sheet; closed, the sheet is as it was.
+    const offersTable = page.locator('[data-offers-list]');
     if ((await offersTable.locator('[data-offer-row]').count()) !== 2) throw new Error('two offers expected');
     await dlg.getByRole('button', { name: 'Варианты клиенту' }).waitFor();
     await shot('34b-part-offers');
     await page.keyboard.press('Escape');
     await offersTable.waitFor({ state: 'detached' });
-    await dlg.getByRole('button', { name: /^Запрос/ }).waitFor();
+    // (the request — in the card's «⋯»)
+    await dlg.locator('[data-line-more]').click();
+    await page.locator('[data-line-request]').filter({ hasText: /Запрос/ }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-line-request]').waitFor({ state: 'detached' });
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await page.getByText('346.50').first().waitFor(); // 300 + 10 % (the steps of v1.137: dearer than 200) + 5 % VAT
     // Work outside: the paint shop, what we pay them.
@@ -1791,7 +1821,7 @@ async function launchBrowser() {
     // The search finds suppliers by make and what they sell.
     await page.goto(BASE + '#/search?q=' + encodeURIComponent('nissan фары'));
     await front('.list-row').filter({ hasText: 'Gulf Lights' }).waitFor();
-    await page.goto(BASE + '#/more');
+    await page.goto(BASE + '#/settings');
     await page.getByText('На другое устройство').click();
     await page.getByRole('dialog').getByRole('button', { name: /^Отправить \d/ }).waitFor();
     await page.getByRole('dialog').getByRole('button', { name: 'Принять файл' }).waitFor();
@@ -2063,8 +2093,9 @@ async function launchBrowser() {
   });
   await step('v0.22: the workshop’s own notes — the same chat, no job; v1.108: no row of them (nor of «Снимки») in «Ещё», kept as they were', async () => {
     await page.goto(BASE + '#/more');
-    await front('.list-row').filter({ hasText: 'Клиенты' }).first().waitFor();
-    if (await front('.list-row').filter({ hasText: /^(Заметки|Снимки)/ }).count()) throw new Error('«Заметки» or «Снимки» still in «Ещё»');
+    await page.locator('.more-menu [data-more-row="customers"]').waitFor();
+    if (await page.locator('.more-menu [role="menuitem"]').filter({ hasText: /^(Заметки|Снимки)/ }).count()) throw new Error('«Заметки» or «Снимки» still in the menu of «≡»');
+    await page.keyboard.press('Escape');
     await page.goto(BASE + '#/notes');
     await page.getByLabel('Заметка').fill('Купить бумагу для принтера');
     await front('[aria-label="Добавить"]').click();
@@ -2134,6 +2165,11 @@ async function launchBrowser() {
       await scope.locator('button.day-pill-input').click();
       await page.locator('button.mantine-DatePickerInput-day:not([data-outside])').filter({ hasText: new RegExp(`^${day}$`) }).first().click();
     };
+    // v1.163: an operation is deleted from its sheet's «…».
+    const removeOp = async () => {
+      await dlg.locator('[data-entry-more]').last().click();
+      await page.locator('[data-entry-menu] [data-entry-delete]').click();
+    };
     // An open cash box for this step: the day an earlier step closed is deleted — a closing is an operation too (an
     // operation typed for a counted day goes into that day's closing, not into the open cash box). The book and the
     // cash box still agree.
@@ -2165,7 +2201,7 @@ async function launchBrowser() {
     await pair.filter({ hasText: 'Корректировка' }).click();
     await dlg.getByRole('button', { name: 'Удалить' }).waitFor();
     if (await dlg.getByLabel('Изменить сумму').count()) throw new Error('a cancelled pair offers a new sum');
-    if (await dlg.locator('button.day-pill-input').count()) throw new Error('a cancelled pair offers a new day');
+    if (await dlg.locator('.entry-cover').count()) throw new Error('a cancelled pair offers a new day');
     await shot('23a-cancelled-pair');
     await dlg.getByRole('button', { name: 'Удалить' }).click();
     await dlg.waitFor({ state: 'detached' });
@@ -2180,8 +2216,9 @@ async function launchBrowser() {
     await pair.first().waitFor({ state: 'detached' });
     // The cash expense was really on credit: its way changed in its sheet — the row leaves the cash box, the cash is back.
     await front('.list-row').filter({ hasText: 'E2E AHMAD' }).first().click();
-    await dlg.locator('button.day-pill-input').waitFor();
+    await dlg.locator('.entry-cover button').waitFor();
     await shot('23b-operation');
+    await dlg.locator('[data-way-row]').click();
     await dlg.getByRole('radio', { name: 'В кредит' }).click();
     await dlg.waitFor({ state: 'detached' });
     if ((await cashNow()) - before !== 18000) throw new Error('cash → credit: the cash moved by ' + ((await cashNow()) - before));
@@ -2256,7 +2293,7 @@ async function launchBrowser() {
     await dlg.getByLabel('Изменить сумму').fill('200');
     await dlg.getByLabel('Изменить сумму').press('Enter');
     await page.waitForFunction(async (id) => { const m = await import('/src/services/orders.ts'); return m.bundleAmountDue(await m.loadOrderBundle(id)) === 10000; }, jobId);
-    await dlg.getByRole('button', { name: 'Удалить' }).click();
+    await removeOp();
     await dlg.waitFor({ state: 'detached' });
     await keep();
     if ((await jobDue()) !== 30000) throw new Error('the payment deleted: the job owes ' + (await jobDue()));
@@ -2278,10 +2315,8 @@ async function launchBrowser() {
     await page.goto(BASE + '#/orders/' + job.id);
     await front('.list-row').filter({ hasText: job.title.toUpperCase() }).first().click();
     const line = page.getByRole('dialog').first();
-    // v1.44: the row named by its search chip (a sign alone once one is picked)
-    await line.locator('[aria-label="Поставщик"] button.chip-find').waitFor();
-    // v0.32: the search is the first chip.
-    await line.locator('[aria-label="Поставщик"] button.chip-find').click();
+    // v1.160: the shops' row — the lupa is the first in it
+    await line.locator('[data-shop-strip] [data-shop-find]').click();
     // On top of the list, not under it.
     const add = top().locator('.list-row').first();
     await add.filter({ hasText: 'Новый поставщик' }).waitFor();
@@ -2316,7 +2351,7 @@ async function launchBrowser() {
     await phone.fill('056 909 1357');
     await top().locator('button.suggest[data-twin]').waitFor({ state: 'detached' });
     await top().getByRole('button', { name: 'Сохранить' }).click();
-    const chip = line.locator('[aria-label="Поставщик"] button.chip[data-active="true"][title="DEIRA AUTO SPARES"]');
+    const chip = line.locator('[data-shop-strip] .shop-tile[data-active="true"][title="DEIRA AUTO SPARES"]');
     await chip.waitFor();
     const kept = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.suppliers.filter((s) => s.name === 'DEIRA AUTO SPARES').toArray()).map((s) => [s.phone, s.makes?.join(), s.cardMediaIds?.length]));
     if (JSON.stringify(kept) !== JSON.stringify([['+971569091357', job.make, 1]])) throw new Error('kept as ' + JSON.stringify(kept));
@@ -2396,6 +2431,8 @@ async function launchBrowser() {
       if (quiet.no || quiet.find || !['vin', 'vin,labour'].includes(quiet.asked)) throw new Error('the AI looked the part up: ' + JSON.stringify(quiet));
       // Its sheet: no AI search, no fitment — the number typed by hand, the globe by it looks it up on Yandex.
       await front('.list-row').filter({ hasText: 'FRONT BRAKE PADS' }).first().click();
+      // (v1.160: the number — in «Ещё» of a part's card)
+      await dlg.locator('.svc-more-row').click();
       const no = dlg.getByLabel('Номер', { exact: true });
       await no.waitFor();
       if (await dlg.locator('[data-ai-numbers], .ai-find, .fit-badge, [data-vin-found-open], [data-fit-current]').count()) throw new Error('the part search is still in the sheet');
@@ -2572,6 +2609,8 @@ async function launchBrowser() {
       await removeIncomeCategory((await db.incomeCategories.filter((c) => c.nameRu === 'Чаевые').first()).id);
     });
     await row.click();
+    // (v1.163: a row of its own, the chips under it once tapped)
+    await sheet.locator('[data-cat-row]').filter({ hasText: 'Чаевые' }).click();
     await sheet.locator('button.chip[data-active="true"]').filter({ hasText: 'Чаевые' }).waitFor();
     await shot('38d-income-entry-removed-category');
     await closeModal();
@@ -2603,17 +2642,19 @@ async function launchBrowser() {
     await front('button').filter({ hasText: /^Приход$/ }).first().click();
     await sheet.getByLabel('Сумма').fill('50');
     await sheet.locator('[data-way-row]').click();
-    await sheet.getByRole('radio', { name: 'Владельцу' }).click();
+    await sheet.getByRole('radio', { name: 'Забрал владелец' }).click();
     await sheet.getByRole('button', { name: /^Записать приход/ }).click();
     await sheet.waitFor({ state: 'detached' });
     if ((await cashNow()) !== before) throw new Error('money past the cash box moved the cash by ' + ((await cashNow()) - before));
-    // In the book: lines of their own, the month's row of them on the card (under its one line — v1.108), a filter.
+    // In the book: lines of their own, the month's row of them in its sheet (the first chip — v1.164), a filter.
     await front('.list-row').filter({ hasText: 'Не из кассы' }).filter({ hasText: '70.00' }).first().waitFor();
-    await front('.list-row').filter({ hasText: 'Владельцу' }).filter({ hasText: '50.00' }).first().waitFor();
-    const row = front('.money-card [data-month-purse="outside"]');
-    await front('.money-card [data-month-moves]').click();
+    await front('.list-row').filter({ hasText: 'Забрал владелец' }).filter({ hasText: '50.00' }).first().waitFor();
+    const row = page.locator('.mantine-Modal-content [data-month-purse="outside"]');
+    await front('[data-month-chip]').click();
     await row.waitFor();
     if ((await row.getAttribute('data-in')) !== '5000' || (await row.getAttribute('data-out')) !== '7000') throw new Error('the month past the cash box: ' + (await row.getAttribute('data-in')) + ' / ' + (await row.getAttribute('data-out')));
+    await page.keyboard.press('Escape');
+    await row.waitFor({ state: 'detached' });
     await front('button.chip[data-purse="outside"]').click();
     await front('.list-row').filter({ hasText: 'Наличные' }).first().waitFor({ state: 'detached' });
     await shot('39b-book-outside');
@@ -3067,10 +3108,10 @@ async function launchBrowser() {
       },
       { job, b64: fs.readFileSync(FIXTURE).toString('base64') },
     );
-    // «Владельцу» (v0.82: a PDF with its message), then «Отправить» (a download on a PC). v1.20.6: a job with parts has it under
-    // its lines only, not again in «…».
+    // «Владельцу» (v0.82: a PDF with its message), then «Отправить» (a download on a PC). v1.20.6: a job with parts has it in
+    // the total's card (v1.158; under the lines before) only, not again in «…».
     await page.waitForTimeout(400);
-    await front('.add-extra').filter({ hasText: 'Владельцу' }).first().click();
+    await front('[data-line-act="owner"]').first().click();
     await page.locator('[data-owner-check]').waitFor({ timeout: 20000 });
     // v1.153: the profit alone, large; the words are put right in «Проверить и отправить».
     if (!/\d\.\d\d/.test(await page.locator('[data-owner-check] .owner-one-sum').innerText())) throw new Error('the owner’s figure');
@@ -3233,14 +3274,18 @@ async function launchBrowser() {
     await page.goBack();
     await player.waitFor({ state: 'detached' });
     if (!/tab=notes/.test(page.url())) throw new Error('Back from the player left the notes: ' + page.url());
-    // The cash card: the month in one line (v1.108, note №125) — a tap: by the way it went, each named.
+    // v1.164: the month — the first chip; its sheet: by the way it went, each named, the cash from its start to its end. The start of the book — «Касса».
     await page.goto(BASE + '#/money');
-    await front('.money-card [data-month-moves]').click();
-    const tiles = front('.money-card .money-card-purse');
+    await front('[data-month-chip]').click();
+    const tiles = page.locator('.mantine-Modal-content [data-month-purse]');
     await tiles.first().waitFor();
-    if (!(await tiles.first().locator('.money-card-purse-name').innerText()).trim()) throw new Error('a purse tile without its name');
-    await front('.money-card-start').waitFor();
-    await shot('43c-cash-card');
+    if (!(await tiles.first().locator('span').first().innerText()).trim()) throw new Error('a way without its name');
+    await page.locator('.mantine-Modal-content [data-month-box]').waitFor();
+    await shot('43c-cash-month');
+    await page.keyboard.press('Escape');
+    await tiles.first().waitFor({ state: 'detached' });
+    await page.goto(BASE + '#/money?tab=cash');
+    await front('[data-cash-start]').waitFor();
   });
   await step('v0.38: the job’s suppliers on their own screen, best fit first; a supplier’s stars; an invoice paid in full printed PAID; a job with its invoice and money deleted, confirmed, «Отменить» brings it back', async () => {
     // A job whose part has a supplier (v0.29 above): the chip «Поставщики» under it — that supplier first, «На этом заказе».
@@ -3256,12 +3301,12 @@ async function launchBrowser() {
     });
     if (!job) throw new Error('no open job with a supplier on a part');
     await page.goto(BASE + '#/orders/' + job.id);
-    // v0.82 (#21, #22): no chip, no screen — «Поставщики» under the lines: the job's own supplier first, «На этом заказе».
-    await front('button.add-extra[aria-label="Поставщики"]').click();
+    // v0.82 (#21, #22): no chip, no screen — «Поставщики» under the lines: the job's own supplier first (v1.157: known by its card, not by «На этом заказе»).
+    await front('[data-line-act="suppliers"]').click();
     const askSheet = page.locator('.mantine-Modal-content.ask-sheet');
     await askSheet.locator('[data-ask-supplier]').first().waitFor();
-    const firstRow = await askSheet.locator('[data-ask-supplier]').first().innerText();
-    if (!firstRow.includes('На этом заказе')) throw new Error('the job’s own supplier is not first: ' + firstRow);
+    const firstRow = await askSheet.locator('[data-ask-supplier]').first().getAttribute('data-ask-supplier');
+    if (firstRow !== job.supplierId) throw new Error('the job’s own supplier is not first: ' + firstRow);
     // Picked: «Отправить · 1» (no garage WhatsApp here — the button says so, each one's chat is a link).
     await askSheet.locator('[data-ask-supplier]').first().click();
     if ((await askSheet.locator('[data-ask-supplier][aria-pressed="true"]').count()) !== 1) throw new Error('a supplier is not picked by a tap');
@@ -3270,7 +3315,7 @@ async function launchBrowser() {
     await askSheet.waitFor({ state: 'detached' });
     // An old address of the screen shows the job.
     await page.goto(BASE + '#/orders/' + job.id + '/suppliers');
-    await front('button.add-extra[aria-label="Поставщики"]').waitFor();
+    await front('[data-line-act="suppliers"]').waitFor();
     // An invoice paid in full: its PDF says PAID; one still owed does not.
     const paid = await page.evaluate(async () => {
       const { db } = await import('/src/db/db.ts');
@@ -3780,8 +3825,8 @@ async function launchBrowser() {
     try {
       await page.goto(BASE + '#/orders/' + made.job);
       await front('.list-row').filter({ hasText: 'ENGINE BELT' }).click();
-      // v1.44: the catalogues — a tile of the line's tools, their row under it
-      await dlg.locator('[data-line-tool="catalogs"]').click();
+      // v1.160: the catalogues — by the number, in «Ещё» of the card
+      await dlg.locator('.svc-more-row').click();
       const cats = dlg.locator('[data-vin-catalogs] a[data-catalog]');
       await cats.first().waitFor();
       // v1.06.1: the first two in sight, the rest a tap away
@@ -3922,12 +3967,15 @@ async function launchBrowser() {
     await note.waitFor();
     if ((await page.evaluate(() => location.hash)) !== '#/todo') throw new Error('a notification of before must open «Зам»: ' + (await page.evaluate(() => location.hash)));
     const said = await note.getAttribute('data-zam-story');
-    await page.evaluate((k) => {
-      const el = document.querySelector('[data-zam-pager]');
-      const i = [...el.children].findIndex((x) => x.querySelector(`[data-zam-story="${k}"]`));
-      el.scrollTo({ left: i * el.clientWidth, behavior: 'instant' });
-    }, said);
-    await page.waitForTimeout(500);
+    // (the deck is put in order as it is read: to its page again, should the stories have changed places meanwhile)
+    for (let n = 0; n < 8 && !(await front(`[data-zam-acts="${said}"]`).count()); n++) {
+      await page.evaluate((k) => {
+        const el = document.querySelector('[data-zam-pager]');
+        const i = [...el.children].findIndex((x) => x.querySelector(`[data-zam-story="${k}"]`));
+        el.scrollTo({ left: i * el.clientWidth, behavior: 'instant' });
+      }, said);
+      await page.waitForTimeout(600);
+    }
     await shot('74-zam-reminder');
     await front(`[data-zam-acts="${said}"] [data-zam-main]`).click();
     await note.waitFor({ state: 'detached' });
@@ -3987,10 +4035,11 @@ async function launchBrowser() {
     if ((await list.locator('[data-paper-line]').count()) !== 5) throw new Error('a long list shows five first: ' + (await list.locator('[data-paper-line]').count()));
     const first = (await list.locator('.list-row').first().innerText()).replace(/\s+/g, ' ').trim();
     if (first !== 'SWITCH ON OFF 3PIN D ×2') throw new Error('a position is its name and how many: ' + first);
+    await dlg.locator('[data-entry-note]').click(); // v1.163: its row opens the field
     if ((await dlg.getByLabel('Заметка').inputValue()) !== '#98352') throw new Error('the note is the paper’s number, not the positions: ' + (await dlg.getByLabel('Заметка').inputValue()));
     // The receipt's photo on top: above the ways it was paid.
     const strip = await dlg.locator('.strip-row').first().boundingBox();
-    const way = await dlg.locator('[data-way]').first().boundingBox();
+    const way = await dlg.locator('[data-way-row]').first().boundingBox();
     if (!strip || !way || strip.y > way.y) throw new Error('the receipt’s photo must be on top of the sheet: ' + JSON.stringify({ strip, way }));
     await shot('77-expense-lines');
     await list.getByText('Ещё 2').click();
@@ -4013,6 +4062,7 @@ async function launchBrowser() {
     // Recorded before v0.77: the same list out of its note; the note edited — the positions are kept by themselves.
     await front('.list-row').filter({ hasText: 'Old Paper Parts' }).first().click();
     await dlg.locator('[data-paper-lines="2"]').waitFor();
+    await dlg.locator('[data-entry-note]').click();
     if ((await dlg.getByLabel('Заметка').inputValue()) !== '#77') throw new Error('an old receipt’s note: ' + (await dlg.getByLabel('Заметка').inputValue()));
     await dlg.getByLabel('Заметка').fill('#77 paid by Ali');
     await dlg.getByLabel('Заметка').blur();
@@ -4052,9 +4102,9 @@ async function launchBrowser() {
   });
   await step('dark theme', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
-    // (v1.108: «Оформление» — folded in one row of «Ещё»)
+    // (v1.108: «Оформление» — folded in one row of «Настройки»)
     const look = async () => {
-      await page.goto(BASE + '#/more');
+      await page.goto(BASE + '#/settings');
       await front('[data-more-look]').click();
       await page.waitForTimeout(500);
     };
@@ -4085,7 +4135,7 @@ async function launchBrowser() {
       return { files: await db.mediaBlobs.count(), data: btoa(s) };
     });
     if (!saved.files) throw new Error('no photos to back up');
-    await page.goto(BASE + '#/more');
+    await page.goto(BASE + '#/settings');
     await page.getByText('На другое устройство').click();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('dialog').getByRole('button', { name: 'Принять файл' }).click()]);
     await chooser.setFiles({ name: 'mygarage.mygarage', mimeType: 'application/octet-stream', buffer: Buffer.from(saved.data, 'base64') });

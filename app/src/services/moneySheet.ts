@@ -280,7 +280,7 @@ async function putMoneyPlan(plan: MoneyImportPlan): Promise<number> {
       const category = incomeCategory(r.category, incomeCats);
       // A category the app has no place for stays in the note.
       const note = !category && r.category ? [r.category, r.notes].filter(Boolean).join(': ') : r.notes;
-      await addIncome({ date: r.date, category: category ?? 'other', amountFils: r.amountFils, method: method === 'credit' ? 'cash' : method, note });
+      await addIncome({ date: r.date, category: category ?? 'other', amountFils: r.amountFils, method: method === 'credit' ? 'cash' : method, note, past: true });
     } else {
       const cat = byCode.get(expenseCode(r.category)) ?? other;
       // On credit (v0.61): whom it is owed to, as the app writes it («Owed to Ahmed — …») — that person (the same one

@@ -78,23 +78,26 @@ async function seed(page) {
       page.on('console', (m) => m.type() === 'error' && !/favicon|Failed to load resource/.test(m.text()) && errors.push(`${view} console: ${m.text()}`));
       const shot = (name) => page.screenshot({ path: `${OUT}/${view}-${name}.png` });
       const top = (sel) => page.locator(phone ? `.screen[data-role="top"] ${sel}` : sel);
-      const tap = (loc) => (phone ? loc.tap() : loc.click());
+      const tap = (loc, at) => (phone ? loc.tap(at) : loc.click(at));
       const ids = await seed(page);
 
       // С4: the job — no buying states on the lines and in their sheets.
       await page.goto(`${BASE}#/orders/${ids.p}`);
       await top('[data-job-status]').waitFor();
       await page.waitForTimeout(700);
-      const lines = await top('.job-lines').innerText();
+      const lines = (await top('.job-lines').allInnerTexts()).join('\n'); // (v1.152: the lines stand in parts)
       check(!/Ищем|Заказано|Есть\b/.test(lines), `${view}: no buying states on the job's lines`);
-      await tap(top('.list-row').filter({ hasText: 'BRAKE DISC' }).first());
+      // (its name: in the middle of a PC's row stand its buttons under the mouse)
+      await tap(top('.list-row').filter({ hasText: 'BRAKE DISC' }).first().locator('.title').first(), { position: { x: 24, y: 8 } });
       const card = page.locator('.mantine-Modal-content').last();
+      // (v1.160: in «Ещё»)
+      await tap(card.locator('.svc-more-row'));
       await card.locator('[data-customer-part]').waitFor();
       check((await card.locator('.part-state').count()) === 0 && !/Заказано/.test(await card.innerText()), `${view}: a draft part's card — «Деталь клиента», no «Ищем · Заказано · Есть»`);
       await shot('line-card');
       await page.keyboard.press('Escape');
       await page.waitForTimeout(500);
-      await tap(top('.list-row').filter({ hasText: /^BRAKE PADS$|BRAKE PADS\s/ }).first());
+      await tap(top('.list-row').filter({ hasText: /^BRAKE PADS$|BRAKE PADS\s/ }).first().locator('.title').first(), { position: { x: 24, y: 8 } });
       const sheet = page.locator('.mantine-Modal-content').last();
       await sheet.waitFor();
       await page.waitForTimeout(400);

@@ -1,11 +1,11 @@
 import { ActionIcon, Box, Button, Group, Select, Stack, Text } from '@mantine/core';
 import { IconChevronDown, IconCircleCheck, IconDeviceMobile, IconFileExport, IconPlus, IconReceiptOff } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { isAdvance, mayBeAdvance, type FinOp } from '../../../domain/finance';
 import { expenseTotal, isExpenseOp, needsReceipt, type DayFlow } from '../../../domain/financeReport';
-import { dubaiDate } from '../../../domain/dates';
+import { dubaiDate, monthLong } from '../../../domain/dates';
 import type { Report } from '../../../domain/reports';
 import { loadOwing, OWING_TABLES } from '../../../services/debts';
 import { loadFinance, reportOf, type FinanceData } from '../../../services/finance';
@@ -21,11 +21,11 @@ import { LazySheet, SheetFor } from '../../../ui/lazy';
 import { ownerAppOn } from '../../../services/ownerApp';
 import { EntryDetails, useCategoryLabel } from '../LedgerTab';
 import { OwnerAppSheet } from '../OwnerApp';
-import { BalanceLine, CategoryBars, GeneralBack, ProfitBars, Waterfall, type FinTone, type WaterStep } from './charts';
+import { BalanceLine, CategoryBars, GeneralBack, Waterfall, type FinTone, type WaterStep } from './charts';
 import { invoiceListOf, InvoicesTab, onlyOf, type InvoiceList, type Only } from './Invoices';
 import { LooseSheet } from './Loose';
 import { askedPeriod, periodFor, PeriodPicker, type AskedPeriod } from './PeriodPicker';
-import { ProfitCard } from './ProfitCard';
+import { DayRows, GoRow, ProfitTop, ProfitWhy, SumUp, type ProfitLinks } from './ProfitCard';
 import { amountWords, ExportSheet, FinChip, OpSheet, OwnerSheet, plain, ReceiveSheet, signedPlain, toneOf } from './sheets';
 import './tracker.css';
 import { expenseCatName } from '../../../domain/expenseCats';
@@ -46,6 +46,10 @@ import { expenseCatName } from '../../../domain/expenseCats';
  * the net profit is made of is here — «Инвойсы» (Invoices.tsx: the invoices paid, the prepayments, the other money in), the receipts with no
  * job (Loose.tsx). A figure of the overview opens its own list as a screen over it (`list`, /money/tracker/list — the tab alone, without the
  * row of tabs): «Назад» comes back to the figure, on its days and where it was scrolled to.
+ *
+ * v1.162 (the owner, 01/01: №36 вариант 1 «Сначала дни»): the days first. A day touched on the bars is open right here (`on` of the address, a
+ * step of its own: «Назад», the swipe from the edge and «×» close it, the month never went). On a phone the row of tabs is the rows at the end;
+ * the cash and the debts — on «По дням», «Сверка» and «Деньги», where they always were. A PC keeps its tabs and its second column.
  */
 
 type Tab = 'overview' | 'owner' | 'days' | 'invoices' | 'expenses' | 'count';
@@ -55,11 +59,14 @@ type Asked = { of?: SpentOf; cat?: string; only?: Only };
 const NOTHING = { of: undefined, cat: undefined, only: undefined };
 /** The days of the address (tracker/PeriodPicker.tsx). */
 const DAYS = ['p', 'd', 'm', 'from', 'to'];
+/** The rows that were the tabs, on a phone. */
+const REST: Tab[] = ['invoices', 'expenses', 'days', 'owner', 'count'];
 
 export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
   const { t } = useTranslation();
   const phone = usePhone();
   const navigate = useNavigate();
+  const location = useLocation();
   const lang = useLang();
   const [params, setParams] = useSearchParams();
   const set = useCallback(
@@ -70,14 +77,36 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
           for (const [k, val] of Object.entries(patch)) (val ? n.set(k, val) : n.delete(k));
           return n;
         },
-        { replace: true },
+        // (The step of the history says what it was: a day open stays a step of its own — `inner`, ui/stack.tsx.)
+        { replace: true, state: window.history.state?.usr },
       ),
     [setParams],
   );
   const askedNow = askedPeriod(params);
   const { today, period: asked } = askedNow;
+  // The day (of a long time — the month) open under the bars.
+  const on = params.get('on') ?? '';
+  const picked = asked.from !== asked.to && /^\d{4}-\d{2}(-\d{2})?$/.test(on) && on >= asked.from.slice(0, on.length) && on <= asked.to.slice(0, on.length) ? on : undefined;
+  // (A step of the history of its own — left by a step back; an address opened on a day has none.)
+  const stepped = !!(location.state as { inner?: boolean } | null)?.inner && (window.history.state?.idx ?? 0) > 0;
+  const pickDay = (at: string | undefined) => {
+    if (at === picked) return;
+    if (!at) return stepped ? navigate(-1) : set({ on: undefined });
+    const q = new URLSearchParams(params);
+    q.set('on', at);
+    navigate({ search: `?${q}` }, { replace: !!picked, state: picked ? location.state : { inner: true } });
+  };
+  // Other days asked for: the day open goes first, with its step — «Назад» from the new ones is not the old month.
+  const setDays = (patch: Record<string, string | undefined>) => {
+    // («День», «Неделя» with a day open — of that very day.)
+    const q = { ...(picked?.length === 10 && (patch.p === 'day' || patch.p === 'week') ? { d: picked } : {}), ...patch, on: undefined };
+    if (picked && stepped) afterStep(() => navigate(-1), () => set(q));
+    else set(q);
+  };
   const tabIn = (TABS as string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as Tab) : 'overview';
   const tab = list && tabIn === 'overview' ? 'invoices' : tabIn;
+  // (A phone has no row of tabs: one asked for by the address is a screen of its own.)
+  const alone = list || (phone && tab !== 'overview');
   const data = useScreenLiveQuery(() => loadFinance(), []);
   // The net profit (v1.115): of every job, not of the money book — read beside it, the page does not wait for it.
   const records = useCalmQuery(REPORT_TABLES, loadReportRecords, [], 1000);
@@ -96,19 +125,22 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
     setOpOpen(opAsked);
     set({ op: undefined });
   }, [opAsked, set]);
-  const [record, setRecord] = useState<FinOp | null>(null);
+  // (by its key, read from the money as it is now: «Да», another way or day is seen in the sheet at once — v1.164.1)
+  const [record, setRecord] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [receiving, setReceiving] = useState(false);
   const [owning, setOwning] = useState(false);
   // (the list on «Инвойсы» a figure was tapped for: brought into sight once — coming back to the screen is not asking again)
   const listShown = useCallback(() => set({ at: undefined }), [set]);
+  // (the operations waiting for a word, asked for from the owner app's sheet: opened, brought into sight once)
+  const [toAsk, setToAsk] = useState(false);
+  const askShown = useCallback(() => setToAsk(false), []);
   // v1.109: the owner's own app — «?app=1» opens it straight away.
   const [appOpen, setAppOpen] = useState(() => params.get('app') === '1');
   // (the address changes once the sheet's own step of the history is gone: written on it, «Назад» would first come back to this screen)
   // (a PC's window has no such step: at once — later it would be written over a screen opened meanwhile)
-  const closeApp = (patch: Record<string, string | undefined>) => {
+  const closeApp = (go: () => void = () => params.get('app') && set({ app: undefined })) => {
     const close = () => setAppOpen(false);
-    const go = () => void ((patch.p || params.get('app')) && set(patch));
     if (phone) return afterStep(close, go);
     close();
     go();
@@ -126,15 +158,15 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
   );
   const openOp = useCallback((key: string) => setOpOpen(key), []);
 
-  const periodTabs = <PeriodPicker asked={askedNow} onSet={set} />;
+  const periodTabs = <PeriodPicker asked={askedNow} onSet={setDays} />;
 
   const head = (
     <PageHeader
       back
-      title={t(list ? `fin.tab.${tab}` : 'fin.title')}
-      subtitle={v ? v.periodLine : undefined}
+      title={t(alone ? `fin.tab.${tab}` : 'fin.title')}
+      subtitle={v && !phone ? v.periodLine : undefined}
       right={
-        list ? undefined : <Group gap={8} wrap="nowrap">
+        alone ? undefined : <Group gap={8} wrap="nowrap">
           {ownerAppOn() && <OwnerAppButton onClick={() => setAppOpen(true)} />}
           <Button variant="default" radius="xl" size="compact-md" h={40} leftSection={<IconFileExport size={18} />} onClick={() => setExporting(true)} disabled={!v} aria-label={t('fin.ui.export')} data-fin-export-open>
             {t('fin.ui.export')}
@@ -152,8 +184,10 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
       </>
     );
   }
+  // (With a day open — of that day: what opens says the same sum.)
+  const openDays = picked ? (picked.length === 7 ? monthWithin(picked, asked, today) : { p: 'day', d: picked }) : undefined;
   const openTab = (x: Tab, more?: Asked, at?: InvoiceList) => {
-    const q = new URLSearchParams([...params].filter(([k]) => DAYS.includes(k)));
+    const q = new URLSearchParams(openDays ? Object.entries(openDays).flatMap(([k, d]) => (d ? [[k, d]] : [])) : [...params].filter(([k]) => DAYS.includes(k)));
     for (const [k, val] of Object.entries({ tab: x, ...more, at })) if (val) q.set(k, val);
     navigate(`/money/tracker/list?${q}`);
   };
@@ -165,8 +199,8 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
     <div className="fin" data-fin-tab={tab}>
       {head}
       {periodTabs}
-      {!list && <ScrollTabs value={tab} onChange={(x) => set({ ...NOTHING, tab: x })} items={TABS.map((x) => ({ value: x, label: t(`fin.tab.${x}`), count: x === 'overview' ? r.summary.proposals.length || undefined : undefined }))} />}
-      {tab === 'overview' && <Overview v={v} data={data} records={records} profit={profit} asked={askedNow} onOp={openOp} onOwner={() => setOwning(true)} onTab={openTab} onDay={(d) => set(d.length === 7 ? monthWithin(d, askedNow.period, askedNow.today) : { p: 'day', d })} />}
+      {!alone && !phone && <ScrollTabs value={tab} onChange={(x) => set({ ...NOTHING, tab: x })} items={TABS.map((x) => ({ value: x, label: t(`fin.tab.${x}`), count: x === 'overview' ? r.summary.proposals.length || undefined : undefined }))} />}
+      {tab === 'overview' && <Overview v={v} data={data} records={records} profit={profit} asked={askedNow} picked={picked} onPick={pickDay} ask={toAsk} onAsk={askShown} onOp={openOp} onOwner={() => setOwning(true)} onTab={openTab} onMonth={(m) => setDays(monthWithin(m, asked, today))} />}
       {tab === 'owner' && (
         <OwnerTab
           v={v}
@@ -195,7 +229,7 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
             onRecord={
               it.op.entry
                 ? () => {
-                    setRecord(it.op);
+                    setRecord(it.op.key);
                     setOpOpen(null);
                   }
                 : undefined
@@ -203,8 +237,8 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
           />
         )}
       </SheetFor>
-      <SheetFor value={record?.entry ?? null}>{(e, o) => <EntryDetails opened={o} entry={e} label={label(e)} cats={cats} onClose={() => setRecord(null)} />}</SheetFor>
-      <LazySheet opened={appOpen}>{(o) => <OwnerAppSheet opened={o} data={data} onClose={() => closeApp({ app: undefined })} onCheck={(from) => closeApp({ app: undefined, tab: 'overview', p: 'custom', from, to: today })} />}</LazySheet>
+      <SheetFor value={record ? data.ops.find((o) => o.key === record)?.entry : null}>{(e, o) => <EntryDetails opened={o} entry={e} label={label(e)} cats={cats} onClose={() => setRecord(null)} />}</SheetFor>
+      <LazySheet opened={appOpen}>{(o) => <OwnerAppSheet opened={o} data={data} onClose={() => closeApp()} onCheck={(from) => (setToAsk(true), closeApp(() => setDays({ app: undefined, tab: 'overview', p: 'custom', from, to: today })))} />}</LazySheet>
       <LazySheet opened={exporting}>{(o) => <ExportSheet opened={o} onClose={() => setExporting(false)} period={exportPeriod} data={data} />}</LazySheet>
       <LazySheet opened={receiving}>{(o) => <ReceiveSheet opened={o} onClose={() => setReceiving(false)} />}</LazySheet>
       <LazySheet opened={owning}>{(o) => <OwnerSheet opened={o} onClose={() => setOwning(false)} data={data} />}</LazySheet>
@@ -238,92 +272,127 @@ function Overview({
   records,
   profit,
   asked,
+  picked,
+  onPick,
+  ask,
+  onAsk,
   onOp,
   onOwner,
   onTab,
-  onDay,
+  onMonth,
 }: {
   v: ReportViewModel;
   data: FinanceData;
   records?: ReportRecords;
   profit?: Report;
   asked: AskedPeriod;
+  picked?: string;
+  onPick: (at: string | undefined) => void;
+  /** The operations waiting for a word — asked for: opened and brought into sight, then `onAsk`. */
+  ask: boolean;
+  onAsk: () => void;
   onOp: (key: string) => void;
   onOwner: () => void;
   onTab: (t: Tab, more?: Asked, at?: InvoiceList) => void;
-  onDay: (day: string) => void;
+  onMonth: (month: string) => void;
 }) {
   const { t } = useTranslation();
+  const phone = usePhone();
   const navigate = useNavigate();
   const [loose, setLoose] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const askRef = useRef<HTMLDivElement>(null);
   const proposals = v.r.summary.proposals;
+  // (with a day open they are not there: asked for, they wait till it is closed — v1.164.1)
+  const askable = ask && !picked && !!profit && proposals.length > 0;
+  useEffect(() => {
+    if (!askable) return;
+    setAsking(true);
+    const at = window.setTimeout(() => {
+      askRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      onAsk();
+    }, 450);
+    return () => window.clearTimeout(at);
+  }, [askable, onAsk]);
   const { from, to } = asked.period;
   const bars = useMemo(() => (records && from !== to ? stepsFor(records, from, to) : undefined), [records, from, to]);
+  // The day open, or a month of a long time — no wider than the days asked.
+  const part = useMemo(() => (!picked ? undefined : picked.length === 7 ? within(picked, asked.period, asked.today) : { from: picked, to: picked }), [picked, from, to, asked.today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const of = useMemo(() => (records && part ? reportFor(records, part.from, part.to) : undefined), [records, part]);
+  const days = part ?? asked.period;
   const catName = (id: string) => {
     const c = data.lookups.expenseCats.get(id);
     return c ? expenseCatName(c, v.lang) : t('fin.line.workshop');
   };
-  const general = (profit?.generalByCategory ?? []).filter((c) => c.gross > 0);
+  const links: ProfitLinks = {
+    onInvoices: () => onTab('invoices'),
+    onOther: () => onTab('invoices', undefined, 'other'),
+    onGeneral: () => onTab('expenses', { of: 'general' }),
+    onCars: () => onTab('expenses', { of: 'cars' }),
+    onOld: () => navigate(`/money/payments?by=payment&of=old&from=${days.from}&to=${days.to}`),
+    onPrepaid: () => onTab('invoices', undefined, 'prepaid'),
+    onNoCost: () => onTab('invoices', { only: 'noCost' }),
+    onLoose: () => setLoose(true),
+    onJob: (id) => navigate(`/orders/${id}`),
+  };
+  const shown = of ?? profit;
+  const toCheck = phone ? v.checks.length : 0;
   return (
     <Stack gap="lg" className="fin-cols" data-fin-overview>
       <div className="fin-col">
-        <ProfitCard
-          r={profit}
-          kind={asked.kind}
-          links={{
-            onInvoices: () => onTab('invoices'),
-            onOther: () => onTab('invoices', undefined, 'other'),
-            onGeneral: () => onTab('expenses', { of: 'general' }),
-            onCars: () => onTab('expenses', { of: 'cars' }),
-            onOld: () => navigate(`/money/payments?by=payment&of=old&from=${from}&to=${to}`),
-            onPrepaid: () => onTab('invoices', undefined, 'prepaid'),
-            onNoCost: () => onTab('invoices', { only: 'noCost' }),
-            onLoose: () => setLoose(true),
-          }}
-        />
-        {!data.owner.confirmed && <OwnerQuestion data={data} onOwner={onOwner} />}
-        {proposals.length > 0 && (
-          <div className="fin-card" data-fin-proposals>
-            <div className="fin-card-title">
-              {t('fin.ui.needs')} · {proposals.length}
-            </div>
-            {proposals.slice(0, 6).map((o) => (
-              <OpLine key={o.key} x={v.ops.get(o.key)!} onOp={onOp} when="day" note={t(`fin.why.${o.proposal!.why}`, { cat: v.ops.get(o.key)?.category ?? '' })} />
+        <div className="fin-profit" {...(profit ? { 'data-fin-profit': profit.net, 'data-fin-result': profit.result } : {})}>
+          <ProfitTop r={profit} kind={asked.kind} period={asked.period} steps={bars?.steps} by={bars?.by ?? 'day'} picked={picked} onPick={onPick} />
+          {!shown ? null : picked?.length === 10 || asked.kind === 'day' ? <DayRows r={shown} links={links} /> : <SumUp r={shown} kind={of ? 'month' : asked.kind} links={links} onDays={of ? { label: t('fin.profit.byDaysOf', { month: monthLong(picked!, v.lang) }), go: () => onMonth(picked!) } : undefined} />}
+          {profit && !picked ? (
+            <ProfitWhy r={profit} links={links} desk={!phone}>
+              {proposals.length > 0 && (
+                <div ref={askRef} data-fin-proposals>
+                  <GoRow label={t('fin.ui.needs')} count={proposals.length} open={asking} onClick={() => setAsking((x) => !x)} data-fin-proposals-open />
+                  <Fold open={asking} lazy>
+                    <div className="fin-why">
+                      {proposals.map((o) => (
+                        <OpLine key={o.key} x={v.ops.get(o.key)!} onOp={onOp} when="day" note={t(`fin.why.${o.proposal!.why}`, { cat: v.ops.get(o.key)?.category ?? '' })} />
+                      ))}
+                    </div>
+                  </Fold>
+                </div>
+              )}
+            </ProfitWhy>
+          ) : null}
+        </div>
+        {!picked && !data.owner.confirmed && <OwnerQuestion data={data} onOwner={onOwner} />}
+        {phone && (
+          <div className="fin-card fin-go" data-fin-rest>
+            {REST.map((x) => (
+              <GoRow key={x} label={t(`fin.tab.${x}`)} count={x === 'count' ? toCheck : undefined} onClick={() => onTab(x)} data-fin-rest-row={x} />
             ))}
           </div>
         )}
-        {bars && bars.steps.length > 1 && (
-          <div className="fin-card" data-fin-bydays>
-            <ProfitBars key={`${from}${to}`} steps={bars.steps} by={bars.by} from={from} to={to} onDay={onDay} />
-          </div>
-        )}
       </div>
-      <div className="fin-col">
-        <CashCard v={v} onTab={onTab} />
-        <OwingTiles v={v} onTab={onTab} />
-        {(general.length > 0 || !!profit?.general) && (
-          <div className="fin-card" data-fin-general>
-            <div className="fin-card-title fin-card-sum">
-              {t('fin.profit.general')}
-              <span className="tnum">{plain(profit!.general)}</span>
-            </div>
-            <CategoryBars bars={general.map((c) => ({ key: c.categoryId, label: catName(c.categoryId), fils: c.gross }))} onPick={(cat) => onTab('expenses', { of: 'general', cat })} />
-            <GeneralBack fils={profit!.generalBack} />
-          </div>
-        )}
-        <StatusLine v={v} checksOnly />
-      </div>
-      <LazySheet opened={loose}>{(o) => <LooseSheet opened={o} onClose={() => setLoose(false)} expenses={records?.expenses.filter((e) => profit?.loose.ids.includes(e.id)) ?? []} cats={records?.cats ?? []} catName={catName} />}</LazySheet>
+      {!phone && (
+        <div className="fin-col">
+          <CashCard v={v} onTab={onTab} />
+          <OwingTiles v={v} onTab={onTab} />
+          <StatusLine v={v} checksOnly />
+        </div>
+      )}
+      <LazySheet opened={loose}>{(o) => <LooseSheet opened={o} onClose={() => setLoose(false)} expenses={records?.expenses.filter((e) => shown?.loose.ids.includes(e.id)) ?? []} cats={records?.cats ?? []} catName={catName} />}</LazySheet>
     </Stack>
   );
 }
 
-/** A month of the bars, no wider than the days asked: a cut one opens as its own days, with the figures just read. */
-function monthWithin(month: string, asked: { from: string; to: string }, today: string): Record<string, string | undefined> {
+/** A month of a long time, no wider than the days asked. */
+function within(month: string, asked: { from: string; to: string }, today: string): { from: string; to: string; whole: boolean } {
   const whole = periodFor('month', { day: today, month }, today);
   const from = whole.from < asked.from ? asked.from : whole.from;
   const to = whole.to > asked.to ? asked.to : whole.to;
-  return from === whole.from && to === whole.to ? { p: 'month', m: month } : { p: 'custom', from, to };
+  return { from, to, whole: from === whole.from && to === whole.to };
+}
+
+/** The address of it: a cut month opens as its own days, with the figures just read. */
+function monthWithin(month: string, asked: { from: string; to: string }, today: string): Record<string, string | undefined> {
+  const { from, to, whole } = within(month, asked, today);
+  return whole ? { p: 'month', m: month } : { p: 'custom', from, to };
 }
 
 /** The cash of the period in one card (v1.116; eight tiles and a line of arithmetic before): what there is, what came, what went. */
@@ -804,6 +873,8 @@ function ExpensesTab({
   const total = expenseTotal(shown);
   // (Given back by a shop for no car's invoice: off the general expenses, so their list says the card's figure.)
   const back = part === 'general' && method === 'all' && !cat && !noReceipt ? (profit?.generalBack ?? 0) : 0;
+  // The general expenses by what they went on (v1.162: here, at their list — on the overview they repeated its line).
+  const general = part === 'general' && method === 'all' && !cat && !noReceipt ? (profit?.generalByCategory ?? []).filter((c) => c.gross > 0) : [];
   const methodWord = (m: MethodFilter) => (m === 'all' ? t('fin.ui.all') : m === 'owner' ? t('fin.holder.owner') : m === 'credit' ? t('fin.source.credit') : t(`fin.method.${m}`));
   if (!outs.length) return <EmptyState title={t('fin.doc.noExpenses')} />;
   return (
@@ -857,6 +928,11 @@ function ExpensesTab({
           {t('fin.ui.creditOnce', { amount: plain(total.repeatFils) })}
         </Text>
       ) : null}
+      {general.length > 1 && (
+        <div className="fin-card" data-fin-general>
+          <CategoryBars bars={general.map((c) => ({ key: c.categoryId, label: catOptions.find((x) => x.value === c.categoryId)?.label ?? t('fin.line.workshop'), fils: c.gross }))} onPick={onCat} />
+        </div>
+      )}
       <div className="fin-card fin-list">
         {shown.map((o) => {
           const x = v.ops.get(o.key)!;

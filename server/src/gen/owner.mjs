@@ -549,7 +549,8 @@ function incomeEntry(i) {
     note: i.note,
     orderId: i.orderId,
     vehicleId: i.vehicleId,
-    customerId: i.customerId
+    customerId: i.customerId,
+    ...i.arrived !== void 0 ? { arrived: i.arrived } : {}
   };
 }
 function noteBesides(e) {
@@ -627,7 +628,8 @@ function buildLedger(input) {
       amountFils: p.amountFils,
       category: p.kind === "refund" ? "refund" : p.kind === "prepayment" ? "prepayment" : "order",
       note: p.reference,
-      ...linkOf(p.orderId, void 0, p.customerId)
+      ...linkOf(p.orderId, void 0, p.customerId),
+      ...p.arrived !== void 0 ? { arrived: p.arrived } : {}
     });
   }
   for (const i of input.incomes) {

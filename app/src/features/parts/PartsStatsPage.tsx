@@ -35,7 +35,7 @@ export function PartsStatsPage() {
   const s = data?.stats;
   return (
     <>
-      <PageHeader title={t('pc.statsTitle')} back={phone ? '/more' : undefined} />
+      <PageHeader title={t('pc.statsTitle')} back={phone ? '/parts' : undefined} />
       {!s ? (
         <Stack maw={360} gap="md" data-parts-stats-gate>
           <PasswordInput label={t(need === 'newpin' ? 'pc.statsNew' : 'pc.statsPin')} inputMode="numeric" autoComplete="off" value={pin} onChange={(e) => setPin(e.currentTarget.value.replace(/\D/g, '').slice(0, 8))} data-stats-pin />

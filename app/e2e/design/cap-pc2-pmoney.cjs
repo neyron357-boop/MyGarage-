@@ -7,7 +7,7 @@ const HEAD = [...SIDE, ['[data-fin-open]', 'pc-money-tracker'], ['[data-money-ex
 exports.HEAD = undefined;
 const parts = module.exports = {};
 const openEntry = async ({ page, p }, w) => { await page.locator('.desk-ledger button').filter({ hasText: w }).first().click(); await page.locator('[data-entry-save]').waitFor(); await p.wait(600); };
-const BOOK = [...HEAD, ['[data-mg="in"]', 'pc-money-in'], ['[data-mg="out"]', 'pc-money-out'], ['.money-card-main', 'pc-money-start'], ['.money-card-sum', 'pc-money-moves'], ['[data-day-report-open]', 'pc-money-day-report'], ['.ledger-filters .chip', 'pc-money-found'], ['[data-mg-row="pay"]', 'pc-money-op-payment'], ['[data-mg-row="out"]', 'pc-money-op-expense'], ['[data-mg-row="debt"]', 'pc-money-op-debt']];
+const BOOK = [...HEAD, ['[data-mg="in"]', 'pc-money-in'], ['[data-mg="out"]', 'pc-money-out'], ['[data-day-report-open]', 'pc-money-day-report'], ['.ledger-filters .chip', 'pc-money-found'], ['[data-mg-row="pay"]', 'pc-money-op-payment'], ['[data-mg-row="out"]', 'pc-money-op-expense'], ['[data-mg-row="debt"]', 'pc-money-op-debt']];
 const marks = async (c) => { await c.tag({ 'Приход': 'in', 'Расход': 'out' }, '.desk-ledger button:not(.chip)'); await c.ev(() => { for (const tr of document.querySelectorAll('.dt tr[data-row]')) { const s = tr.textContent; const k = /^\s*Оплата долга/.test(s) ? 'debt' : /^\s*Оплата заказа/.test(s) ? 'pay' : /Запчасти|Noor/.test(s) ? 'out' : ''; const e = tr.querySelector('.dt-who'); if (k && e) e.setAttribute('data-mg-row', k); } }); };
 
 parts.book = { seed: 'money', async run(c) {
@@ -15,15 +15,15 @@ parts.book = { seed: 'money', async run(c) {
   const G = 'Деньги · Учёт'; const L = F + 'LedgerTab.tsx';
   await go('#/money', 1700); await marks(c);
   await s('pc-money', 'Деньги · Учёт', G, { fit: true, max: 1500, links: BOOK, code: [F + 'MoneyPage.tsx', F + 'MoneyOverview.tsx', L] });
-  await s('pc-money-moves', 'Приход и расход по способам', G, { links: BOOK.map((x) => (x[1] === 'pc-money-moves' ? ['.money-card-sum', 'pc-money'] : x)), code: L }, async () => { await page.locator('.money-card-sum').click(); await p.wait(700); });
-  await page.locator('.money-card-sum').click().catch(() => 0);
   await s('pc-money-found', 'Поиск и фильтры', G, { links: [...HEAD, ['.dt .dt-who', 'pc-money-op-expense']], code: L }, async () => {
     await page.locator('input[placeholder="Номер, имя, заметка"]').fill('quoz');
     await page.locator('.ledger-filters .chip').nth(1).click();
     await page.locator('[data-ledger-found]').waitFor(); await p.wait(600);
   });
   await go('#/money', 1300); await marks(c);
-  await s('pc-money-start', 'Начальный остаток', G, { links: X('pc-money'), code: L }, async () => { await page.locator('.money-card-main').click(); await shown(); });
+  await go('#/money?tab=cash', 1000);
+  await s('pc-money-start', 'Начало учёта', G, { links: X('pc-money-cash'), code: F + 'OpeningSheet.tsx' }, async () => { await page.locator('[data-cash-start]').click(); await shown(); });
+  await go('#/money', 1000); await marks(c);
   await s('pc-money-day-report', 'Отчёт дня владельцу', G, { sheet: true, links: [...X('pc-money'), ['[data-day-wa]', 'pc-wa-confirm']], code: F + 'DayReport.tsx' }, async () => {
     await page.locator('[data-day-report-open]').first().click(); await page.locator('[data-day-cash]').waitFor();
     await page.waitForFunction(() => !document.querySelector('.mantine-Modal-content [data-loading], .mantine-Modal-content [data-day-wa][disabled]'), null, { timeout: 9000 }).catch(() => 0); await p.wait(600);

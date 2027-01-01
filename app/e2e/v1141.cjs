@@ -120,7 +120,8 @@ async function launch() {
     });
 
     // 1. The plus in the book: a tap — its card.
-    await page.goto(BASE + '#/money?tab=ledger');
+    const month = await page.evaluate(async () => { const d = await import('/src/domain/dates.ts'); return d.shiftDay(d.dubaiDate(), -3).slice(0, 7); });
+    await page.goto(BASE + '#/money?tab=ledger&month=' + month); // (the 1st–3rd of a month: three days ago is the month before)
     await wait(1800);
     /** A line of the book, found by its car (the search is by number, name, note). */
     const line = async (sum) => {
@@ -138,14 +139,19 @@ async function launch() {
     await block.waitFor({ timeout: 10000 });
     await wait(700);
     await shot('1-plus');
+    await press(block.locator('[data-trail-row-open]')); // v1.163: one row, unfolded by a tap
+    await block.locator('[data-trail-figures]').waitFor();
+    await wait(600);
+    await shot('1a-plus-open');
     const fig = await block.locator('[data-trail-figures]').evaluate((e) => ({ out: +e.dataset.out, left: +e.dataset.left }));
     const cash = await page.evaluate(async () => (await (await import('/src/services/ledger.ts')).loadLedger()).cash);
     check(fig.left === cash && fig.out > 0, 'what is left is the cash box', { fig, cash });
     const boxes = await block.locator('button').evaluateAll((l) => l.map((e) => ({ h: Math.round(e.getBoundingClientRect().height), over: [...e.querySelectorAll('span')].some((s) => s.scrollWidth > s.clientWidth + 1 && getComputedStyle(s).display !== 'inline') })));
-    check(boxes.length === 3 && boxes.every((b) => !b.over && b.h >= (desk ? 30 : 44)), 'three buttons, words whole', boxes);
+    check(boxes.length >= 2 && boxes.every((b) => !b.over && b.h >= (desk ? 30 : 44)), 'its row, the report: words whole', boxes);
 
     // 2. The PDF straight from the card.
-    await press(block.locator('[data-trail-pdf]'));
+    await press(page.locator('[data-entry-more]').filter({ visible: true }).last());
+    await press(page.locator('[data-entry-menu] [data-trail-pdf]'));
     await page.locator('.pdfv canvas').first().waitFor({ timeout: 40000 });
     await wait(1200);
     await shot('2-viewer');

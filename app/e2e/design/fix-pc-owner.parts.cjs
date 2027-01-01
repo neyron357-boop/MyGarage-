@@ -194,7 +194,7 @@ exports.pc1 = ({ X, J, B, SIDE, BAR, CARDS, ROWS, BOARD, HEADPC, ADDS, MAINB, LI
     await s('pc-invoice-discount', 'Скидка в готовом инвойсе', 'Инвойс', { sheet: true, code: 'src/features/money/DiscountSheet.tsx', links: X('pc-job-pay') }, async () => {
       await ev(async (o) => (await import('/src/services/money.ts')).quickInvoice(o), j.ready);
       await job(j.ready, '', 1600);
-      await page.locator('.add-extra[aria-label^="Скидка"]').first().click();
+      await page.locator('[data-line-act="discount"]').first().click();
       await p.wait(900);
       await sh('label').filter({ hasText: /^%$/ }).first().click().catch(() => page.locator('.mantine-Modal-content').last().getByText('%', { exact: true }).first().click());
       await p.wait(400);

@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { unfoldBuy } = require('./buyfold.cjs');
 
 /*
  * v1.137, the audit of 30/12/2026, package 3: a part's price by three steps to five dirhams, what the shop asks now of a line the customer
@@ -127,8 +128,13 @@ async function launch() {
     await open('#/orders/' + id);
     await until(async () => (await page.locator('[data-shop-now]:visible').count()) > 0);
     await wait(900);
-    await press(page.locator(`:is(button.add-extra[aria-label="${L === 'ru' ? 'Заказать' : 'Order'}"], [data-part-act="buy"]):visible`).first());
-    const said = page.locator('.mantine-Modal-content.buy-sheet [data-buy-old="new"]');
+    await press(page.locator(`:is([data-line-act="buy"], [data-part-act="buy"]):visible`).first());
+    const buySheet = page.locator('.mantine-Modal-content.buy-sheet');
+    await buySheet.waitFor();
+    await wait(900);
+    check(/330/.test(await text(buySheet.locator('[data-buy-set="shops"] .buy-set-warn'))), '…on the closed «Магазин» at once');
+    await unfoldBuy(buySheet, 'shops', press);
+    const said = buySheet.locator('[data-buy-old="new"]');
     check(await until(async () => (await said.count()) === 1), '«Заказать» says the new price too');
     check(/330/.test(await text(said)), 'which one', await text(said));
     await wait(700);
@@ -198,7 +204,7 @@ async function launch() {
       await wait(500);
       await ask.locator('[data-way="cash"]').tap();
       check(await until(async () => !(await e()).wayAsk), 'cash said by a person — no question left', await e());
-      check((await page.locator('[data-way-ask]').count()) === 0 && (await ask.locator('[data-way="cash"]').getAttribute('data-active')) === 'true', 'cash is lit');
+      check(await until(async () => (await page.locator('[data-way-ask]').count()) === 0 && (await ask.locator('[data-way-row="cash"] .entry-ic[data-on]').count()) === 1), 'cash is named in its row, on the ink');
       await shot('7-receipt-said');
       const moves = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.cashMovements.toArray()).length);
       check(moves === 1, 'one movement of the cash', moves);

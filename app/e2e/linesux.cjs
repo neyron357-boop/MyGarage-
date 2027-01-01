@@ -220,15 +220,17 @@ async function run(browser, device) {
   // ---- the offers of a part
   await tap(row('SHOCK ABSORBER').locator('[data-line]'));
   await settle(1000);
-  const offers = page.locator('[data-line-tool="offers"]');
-  if (await offers.count()) {
-    await tap(offers.first());
+  // (v1.160: in the card's «⋯»)
+  if (await page.locator('.line-sheet [data-line-more]').count()) {
+    await tap(page.locator('.line-sheet [data-line-more]').first());
+    await settle(400);
+    await tap(page.locator('[data-line-offers-open], [data-line-unlock]').first());
     await settle(900);
     await shot('14-offers');
     await page.keyboard.press('Escape');
     await settle(700);
   }
-  const find = page.locator('.supplier-row .chip-find, .supplier-row button').first();
+  const find = page.locator('.line-sheet [data-shop-find]').first();
   if (await find.count()) {
     await tap(find);
     await settle(900);

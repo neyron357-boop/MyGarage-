@@ -91,11 +91,12 @@ function photoTaken() {
   // (Its own row: the nearest row around its name.)
   const bearing = () => top('.list-row').filter({ has: page.getByText('FRONT WHEEL BEARING', { exact: true }) }).last();
   await page.getByText('FRONT WHEEL BEARING', { exact: true }).first().click();
-  await page.locator('[data-line-tool="archive"]').waitFor({ timeout: 10000 });
+  // (v1.160: a part's — in its card's «⋯», as a service's)
+  await page.locator('.line-sheet [data-line-more]').waitFor({ timeout: 10000 });
   await settle(700);
-  await page.locator('[data-line-tool="archive"]').scrollIntoViewIfNeeded();
-  await page.locator('[data-line-tool="archive"]').click();
-  await page.waitForFunction(() => document.querySelector('[data-line-tool="archive"]')?.getAttribute('data-on') === 'true');
+  await page.locator('.line-sheet [data-line-more]').click();
+  await settle(300);
+  await page.locator('[data-menu-item][data-line-archive]').click();
   await settle(300);
   await page.screenshot({ path: path.join(OUT, 'phone-01-line-sheet.png') });
   await page.keyboard.press('Escape');

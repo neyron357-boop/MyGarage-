@@ -27,7 +27,7 @@ fs.mkdirSync(OUT, { recursive: true });
 const PHONES = (process.env.PHONES || '375,390,430').split(',').map(Number);
 const RU = process.env.LANG_UI === 'ru';
 // The tracker's tabs by place (their words are the screen's language).
-const TAB = { 'Owner funds': 1, Daily: 2, Expenses: 3, Reconciliation: 4 };
+const TAB = { 'Owner funds': 1, Daily: 2, Invoices: 3, Expenses: 4, Reconciliation: 5 };
 const DUBAI = (day, hhmm) => new Date(`${day}T${hhmm}:00+04:00`);
 
 async function launch() {
@@ -207,6 +207,7 @@ async function overflow(page, scope) {
     const keys = await seed(page);
     await page.addStyleTag({ content: '.mantine-Notifications-root { display: none !important; }' });
     const shot = async (n) => page.screenshot({ path: path.join(OUT, `${RU ? 'ru-' : ''}${name}-${n}.png`) });
+    const fin = phone ? '.screen[data-role="top"] .fin' : '.fin';
     const scroller = phone ? '.screen[data-role="top"] .screen-scroll' : null;
     const scrollTo = async (sel) => {
       await page.locator(sel).first().evaluate((el) => el.scrollIntoView({ block: 'start' }));
@@ -227,10 +228,19 @@ async function overflow(page, scope) {
     };
     // A tab of the tracker; its pill slides — the picture after it stops.
     const tab = async (word) => {
+      // (v1.162: a phone's tabs are rows at the end of the overview, each a screen of its own.)
+      if (phone) {
+        const key = { 'Owner funds': 'owner', Daily: 'days', Invoices: 'invoices', Expenses: 'expenses', Reconciliation: 'count' }[word];
+        const row = page.locator(`[data-fin-rest-row="${key}"]`).locator('visible=true');
+        if (!(await row.count())) await page.locator('.screen[data-role="top"] .nav-back').click();
+        await row.click();
+        await settled();
+        return;
+      }
       await page.locator('.fin .scroll-tabs:not([data-segmented]) > [role="tab"]').nth(TAB[word]).click();
       await page.waitForTimeout(450);
     };
-    const look = async (what, scope = '.fin') => {
+    const look = async (what, scope = fin) => {
       const bad = await overflow(page, scope);
       check(!bad.length, `${name}: ${what} — nothing sticks out`, bad);
     };
@@ -252,6 +262,7 @@ async function overflow(page, scope) {
     check(s.outstandingCreditFils === 50_000 && s.ownerDirect.collectedFils === 120_000 && s.ownerDirect.paidFils === 50_000, `${name}: credit owed, owner direct`, [s.outstandingCreditFils, s.ownerDirect]);
     check(!s.fullyReconciled, `${name}: not fully reconciled (not counted after the last operation, a proposal waits)`, s.notReconciled);
     // v1.116: on the screen — the cash with what came and went, who owes whom, the owner's money (the eight figures stay in the files).
+    if (!phone) {
     const cash = await page.locator('[data-fin-cash]').evaluate((e) => ({ fils: Number(e.dataset.finCash), text: e.textContent, cells: [...e.querySelectorAll('.fin-cash-fils')].map((x) => Math.round(Number(x.textContent.replace('−', '-').replace(/[^\d.-]/g, '')) * 100)) }));
     check(cash.fils === s.closingFils && /1,835\.35/.test(cash.text) && cash.cells[0] === 12_000 && cash.cells.reduce((a, b) => a + b, 0) === cash.fils, `${name}: the cash — was, came, went, the count's difference, there is`, cash);
     const tiles = Object.fromEntries(await page.locator('[data-fin-tile]').evaluateAll((els) => els.map((e) => [e.dataset.finTile, e.querySelector('.fin-kpi-value').textContent])));
@@ -262,14 +273,13 @@ async function overflow(page, scope) {
     // The count of the 16th was 5.00 short (explained); later days not counted — the period's word is the count's.
     check(RU ? /Недостача в кассе 5\.00/i.test(status) : /Cash short 5\.00/.test(status), `${name}: the cash's word on top`, status.slice(0, 120));
     check((await page.locator('[data-fin-checks] li').count()) > 0, `${name}: the manager's checks listed`);
-    check(!/reconciled|сверено/i.test(await page.locator('.fin').textContent()), `${name}: no «reconciled» word`);
+    } else check(Number(await page.locator('[data-fin-rest-row="count"] .fin-go-count').innerText()) > 0, `${name}: what the manager checks — counted on «Сверка»`);
+    check(!/reconciled|сверено/i.test(await page.locator(fin).textContent()), `${name}: no «reconciled» word`);
     await shot('1-overview');
     await look('overview');
     if (full) {
-      await scrollTo('[data-fin-bydays]');
-      await shot('2-overview-days');
-      await scrollTo('[data-fin-general]');
-      await shot('3-overview-general');
+      await scrollTo('[data-fin-why]');
+      await shot('2-overview-why');
       await top();
     }
 
@@ -278,7 +288,7 @@ async function overflow(page, scope) {
     await page.locator('[data-fin-owner]').first().waitFor();
     const given = (await page.locator('[data-fin-given]').textContent()).replace(/\s+/g, ' ');
     check(/3,000\.00/.test(given) && /2,000\.00/.test(given) && /1,000\.00/.test(given), `${name}: the owner's money — 2,000 and 1,000, 3,000 in all`, given.slice(0, 200));
-    const ownerTab = (await page.locator('.fin').textContent()).replace(/\s+/g, ' ');
+    const ownerTab = (await page.locator(fin).textContent()).replace(/\s+/g, ' ');
     check((await page.locator('[data-fin-adv], [data-fin-advance]').count()) === 0 && !/ADV-|% used|% использовано/.test(ownerTab), `${name}: no advances on the owner's tab`);
     await shot('4-owner');
     await look('owner funds');
@@ -349,6 +359,8 @@ async function overflow(page, scope) {
     }
 
     // The export sheet: PDF, Excel, the WhatsApp text.
+    if (phone) await page.locator('.screen[data-role="top"] .nav-back').click();
+    await page.waitForTimeout(phone ? 900 : 0);
     await page.locator('[data-fin-export-open]').click();
     await page.locator('[data-fin-export]').waitFor();
     await page.locator('[data-fin-pdf]:not([disabled])').waitFor({ timeout: 30000 });

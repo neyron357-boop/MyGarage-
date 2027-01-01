@@ -235,6 +235,12 @@ async function seed(page) {
       await page.goto(BASE + hash);
       await page.locator('[data-fin-profit]').locator('visible=true').first().waitFor();
       await page.waitForTimeout(700);
+      // v1.162: what the profit is made of and what makes it unsure — folded on a phone.
+      for (const fold of ['[data-fin-why-open][aria-expanded="false"]', '[data-fin-unsure][aria-expanded="false"]']) {
+        const f = page.locator(fold).locator('visible=true').first();
+        if (await f.count()) await f.click();
+      }
+      await page.waitForTimeout(400);
     };
     const shot = async (n, full) => {
       await page.screenshot({ path: path.join(OUT, `${name}-${n}.png`) });
@@ -265,7 +271,7 @@ async function seed(page) {
             return r.width && (r.right > W + 1 || r.left < -1);
           })
           .map((e) => `edge ${e.textContent.slice(0, 40)}`);
-        for (const row of document.querySelectorAll('.fin-profit-row, .fin-pbar-says, .fin-bar-row, .fin-job, .fin-card-sum')) {
+        for (const row of document.querySelectorAll('.fin-profit-row, .fin-go-row, .fin-bar-row, .fin-job, .fin-card-sum')) {
           if (!seen(row)) continue;
           const kids = [...row.children].map((c) => c.getBoundingClientRect()).filter((r) => r.width);
           for (let i = 1; i < kids.length; i++) if (kids[i].left < kids[i - 1].right - 1 && Math.abs(kids[i].top - kids[i - 1].top) < 20) bad.push(`over ${row.textContent.slice(0, 50)}`);
@@ -325,21 +331,19 @@ async function seed(page) {
       check(paid === m.rows.invoices + m.rows.prepaid, `${name}: all that customers paid, and nothing they did not`, [paid, m.rows]);
       const words = await page.locator('[data-fin-profit]').locator('visible=true').first().innerText();
       check(!/не оплачен|unpaid/i.test(words), `${name}: not a word of what is not paid`, words);
-      // The bars: a tap says the day, another opens it.
-      const bar = page.locator('[data-fin-bar="2027-03-13"]');
+      // The bars: a tap — the day, right there (v1.162), the month stays.
+      const bar = page.locator('[data-fin-bar="2027-03-13"]').locator('visible=true');
       await bar.scrollIntoViewIfNeeded();
       await bar.click();
-      const says = page.locator('[data-fin-bar-says="2027-03-13"]');
+      const says = page.locator('[data-fin-day-rows]').locator('visible=true');
       await says.waitFor();
-      check(/13\/03/.test(await says.innerText()) && /1,825\.00/.test(await says.innerText()), `${name}: a tap on a day — its figures`, await says.innerText());
+      check(/13\/03/.test(await page.locator('.fin-top-label').locator('visible=true').innerText()) && Number(await says.getAttribute('data-fin-result')) === -182_500 && /1,825\.00/.test(await says.innerText()), `${name}: a tap on a day — its figures`, await says.innerText());
+      check(/m=2027-03/.test(page.url()) && /on=2027-03-13/.test(page.url()), `${name}: …the month stays`, page.url());
       await shot('3-bars');
       await page.waitForTimeout(500);
-      await says.click();
-      await page.waitForTimeout(500);
-      const thirteenth = await card();
-      check(thirteenth.result === -182_500 && /d=2027-03-13/.test(page.url()), `${name}: …and the day itself`, thirteenth);
-      // The cash card adds up.
+      // The cash card adds up (a phone: the cash is on «По дням»).
       await go('#/money/tracker?p=month&m=2027-03');
+      if (!phone) {
       const cash = await page.evaluate(() => {
         const n = (e) => Math.round(Number(e.textContent.replace('−', '-').replace(/[^\d.-]/g, '')) * 100);
         const c = document.querySelector('[data-fin-cash]');
@@ -349,6 +353,7 @@ async function seed(page) {
       const owed = await page.locator('[data-fin-tile="owed"] .fin-kpi-value').innerText();
       check(/\d/.test(owed), `${name}: who owes the garage`, owed);
       await page.locator('[data-fin-cash]').click();
+      } else await page.locator('[data-fin-rest-row="days"]').locator('visible=true').click();
       await page.locator('[data-fin-days] [data-fin-waterfall]').waitFor();
       await page.waitForTimeout(400);
       await shot('4-days');
@@ -366,10 +371,11 @@ async function seed(page) {
       check((await page.locator('.scroll-tabs [data-tab="overview"]').locator('visible=true').count()) === 0, `${name}: a figure's list — a screen of its own, without the row of tabs`);
       // …and the same from the row of tabs.
       await go('#/money/tracker?p=month&m=2027-03');
-      await page.locator('.scroll-tabs [data-tab="invoices"]').locator('visible=true').click();
+      await page.locator(phone ? '[data-fin-rest-row="invoices"]' : '.scroll-tabs [data-tab="invoices"]').locator('visible=true').click();
       await page.locator('[data-fin-invoices]').locator('visible=true').first().waitFor();
       await page.waitForTimeout(600);
-      const tabs = await page.evaluate(() => {
+      // (A phone: the tabs are rows at the end of the overview — v1.162.)
+      const tabs = phone ? { n: 6, on: 'invoices', seen: true, page: await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth) } : await page.evaluate(() => {
         const row = [...document.querySelectorAll('.scroll-tabs')].find((x) => x.offsetParent && x.querySelector('[data-tab="invoices"]') && !x.closest('.screen[data-role="under"]'));
         const on = row.querySelector('[data-active="true"]').getBoundingClientRect();
         const box = row.getBoundingClientRect();
@@ -416,8 +422,15 @@ async function seed(page) {
       await page.goBack();
       await page.waitForTimeout(900);
       check((await page.locator('[data-fin-only="noCost"][data-active="true"]').locator('visible=true').count()) === 1, `${name}: back from the job — the same list`, page.url());
-      await page.locator('.scroll-tabs [data-tab="overview"]').locator('visible=true').click();
-      await page.waitForTimeout(500);
+      if (phone) await page.locator('.screen[data-role="top"] .nav-back').click();
+      else await page.locator('.scroll-tabs [data-tab="overview"]').locator('visible=true').click();
+      await page.waitForTimeout(900);
+      const unfold = async () => {
+        const f = page.locator('[data-fin-unsure][aria-expanded="false"]').locator('visible=true').first();
+        if (await f.count()) await f.click();
+        await page.waitForTimeout(400);
+      };
+      await unfold();
       check(!/only=/.test(page.url()), `${name}: another tab — the choice forgotten`, page.url());
       await page.locator('[data-fin-profit-check="loose"]').locator('visible=true').first().click();
       await page.locator('.mantine-Modal-content .list-row').first().waitFor();
@@ -427,7 +440,7 @@ async function seed(page) {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(500);
       // «В отчёте» of such a receipt — on this very screen: its operation opens; «Назад» after it — a PC: the overview, then
-      // «Деньги»; a phone (the tracker is one screen of its stack): «Деньги» at once, no tap that does nothing.
+      // «Деньги» (a phone too, v1.162: no row of tabs there — a step of the same screen), no tap that does nothing.
       const back = async () => {
         await page.locator(phone ? '.screen[data-role="top"] .nav-back' : '.desk-back').first().click();
         await page.waitForTimeout(1000);
@@ -439,16 +452,18 @@ async function seed(page) {
       await page.locator('[data-fin-open]').locator('visible=true').first().click();
       await page.locator('[data-fin-profit]').locator('visible=true').first().waitFor();
       await page.waitForTimeout(900);
+      await unfold();
       await page.locator('[data-fin-profit-check="loose"]').locator('visible=true').first().click();
       await page.locator('.mantine-Modal-content .list-row').first().click();
+      await page.locator('[data-entry-more]').last().click(); // v1.163: in the sheet's «…»
       await page.locator('[data-fin-from-entry]').first().click();
       await page.waitForTimeout(1500);
       check((await page.locator('.mantine-Modal-content').locator('visible=true').count()) === 1 && /tab=days/.test(page.url()) && !/op=/.test(page.url()), `${name}: «В отчёте» of a receipt with no job — its operation, the list under it gone`, page.url());
       await shot('7-loose-op');
       await page.keyboard.press('Escape');
       await page.waitForTimeout(800);
-      if (!phone) await back();
-      if (!phone) check(/money\/tracker$/.test(page.url()), `${name}: «Назад» once — the overview of the month`, page.url());
+      await back();
+      check(/money\/tracker$/.test(page.url()), `${name}: «Назад» once — the overview of the month`, page.url());
       await back();
       check(/#\/money$/.test(page.url()), `${name}: «Назад» — «Деньги»`, page.url());
       await go('#/money/tracker?p=month&m=2027-03');
@@ -548,6 +563,7 @@ async function seed(page) {
       check(old.net === m.net && old.result === m.result, `${name}: the old address — the same card, the same days`, [old, m]);
       await shot('9-old-address');
       await page.goto(BASE + (phone ? '#/more' : '#/'));
+      if (phone) await page.locator('.more-menu').waitFor();
       await page.waitForTimeout(900);
       check((await page.locator('[data-route="/reports"]').count()) === 0, `${name}: no «Отчёты» in the menu`);
       await shot('9-menu');

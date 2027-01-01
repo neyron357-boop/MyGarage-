@@ -116,7 +116,7 @@ export function TodoPage() {
   const [menu, setMenu] = useState<{ s: ZamStory; at: { x: number; y: number }; el?: HTMLElement } | null>(null);
   const onMenu = useCallback((s: ZamStory, at: { x: number; y: number }, el?: HTMLElement) => setMenu({ s, at, el }), []);
 
-  // The new ones are looked at now (on every device): «Ещё» counts them no longer.
+  // The new ones are looked at now (on every device): the menu counts them no longer.
   const freshKey = (day?.todos ?? NONE).filter((x) => !x.seenAt && x.kind !== 'hand').map((x) => x.id).join('|');
   useEffect(() => {
     if (!freshKey) return;

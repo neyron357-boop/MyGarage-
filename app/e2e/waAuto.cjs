@@ -244,8 +244,12 @@ async function playServer(page) {
     await top().locator('[data-vin-made="JP"]').waitFor({ timeout: 10000 });
     await shot('phone-05a-job-built-in');
     await go(`#/orders/${job.id}`, 900);
-    await top().locator('button.add-extra[aria-label="Поставщики"]').click();
+    await top().locator('[data-line-act="suppliers"]').click();
     const askSheet = page.locator('.mantine-Modal-content.ask-sheet');
+    // (v1.157: it opens low — the whole window is behind «Другие»)
+    await askSheet.locator('[data-ask-face]').first().waitFor({ timeout: 10000 }).catch(() => undefined);
+    check((await askSheet.locator('[data-ask-face]').count()) >= 1, 'it opens low: the best ones by their faces');
+    await askSheet.locator('[data-ask-more]').click();
     await askSheet.locator('[data-ask-supplier]').first().waitFor();
     // design/calm (the owner's series 5, «По очереди»): the first request on a job picks the best ones by itself and shows the
     // queue; the scenario takes them off and picks its own two.
@@ -309,14 +313,18 @@ async function playServer(page) {
     // v1.09: the sheet again — those asked in their own group above (when, the one that answered), not picked; a tap on one
     // asked about every part says it goes again; nothing sent here.
     {
-      await top().locator('button.add-extra[aria-label="Поставщики"]').click();
+      await top().locator('[data-line-act="suppliers"]').click();
       const again = page.locator('.mantine-Modal-content.ask-sheet');
+      // (v1.157: it opens low, the next best ones picked — the whole window is behind «Другие»; here nobody of them)
+      await settle(900);
+      if (await again.locator('[data-ask-more]').count()) await again.locator('[data-ask-more]').click();
+      for (const on = again.locator('[data-ask-supplier][aria-pressed="true"]'); await on.count(); await settle(450)) await on.first().click();
       await again.locator('[data-ask-asked] [data-ask-supplier]').first().waitFor();
       const asked = await again.locator('[data-ask-asked] [data-ask-supplier]').count();
       check(asked === 2, `both asked suppliers in «Уже спрошены» (${asked})`);
       check((await again.locator('[data-ask-asked] [data-asked-state="answered"]').count()) === 1, 'the one that answered says so');
       check((await again.locator('[data-ask-asked] [aria-pressed="true"]').count()) === 0, 'those asked are not picked by themselves');
-      check((await again.locator('[data-ask-part] [data-asked]').count()) >= 1, 'a part says how many were asked about it');
+      check((await again.locator('[data-ask-part] [data-ask-price]').count()) >= 1, 'a part says the price named for it');
       await again.locator('[data-ask-asked] [data-ask-supplier]').first().click();
       await again.locator('[data-asked-state="again"]').waitFor({ timeout: 5000 });
       check(/ещё раз · 1/.test(await again.locator('[data-ask-send]').innerText()), '«Отправить ещё раз · 1» — the button says it goes again');
@@ -330,8 +338,12 @@ async function playServer(page) {
     // v1.10: in turn — the two asked again, numbered in the order picked; the first now, the second at its time; the job's row
     // says whom it waits for, «Следующему» asks the next one at once.
     {
-      await top().locator('button.add-extra[aria-label="Поставщики"]').click();
+      await top().locator('[data-line-act="suppliers"]').click();
       const sheet = page.locator('.mantine-Modal-content.ask-sheet');
+      // (v1.157: it opens low, the next best ones picked — the whole window is behind «Другие»; here nobody of them)
+      await settle(900);
+      if (await sheet.locator('[data-ask-more]').count()) await sheet.locator('[data-ask-more]').click();
+      for (const on = sheet.locator('[data-ask-supplier][aria-pressed="true"]'); await on.count(); await settle(450)) await on.first().click();
       const rows = sheet.locator('[data-ask-asked] [data-ask-supplier]');
       await rows.first().waitFor();
       await rows.nth(0).click();
@@ -390,19 +402,17 @@ async function playServer(page) {
       await page.waitForTimeout(450);
       await edit.click();
     }
-    // v1.93: the offers — a screen of their own, a table; a row read from WhatsApp opens its message.
-    await page.locator('[data-line-tool="offers"]').click();
-    await page.locator('[data-offers-table]').waitFor({ timeout: 10000 });
+    // v1.93: the offers — a screen of their own (v1.160, №40: a list; the green sign opens the message read).
+    await page.locator('.line-sheet [data-shop-all]').click();
+    await page.locator('[data-offers-list]').waitFor({ timeout: 10000 });
     await settle(400);
     await shot('phone-07-line-offers');
-    check((await page.locator('[data-offers-table] [data-offer-source]').count()) === 2, 'v1.93: the offers’ table — the two offers read from WhatsApp');
-    const heads = await page.locator('.offers-head [role="columnheader"]').allInnerTexts();
-    check(['Поставщик', 'Тип детали', 'Цена', 'Дата'].every((w) => heads.some((h) => h.trim() === w)), `v1.93: the columns — Поставщик · Тип детали · Цена · Дата (${heads.filter(Boolean).join(' · ')})`);
-    await page.locator('[data-offers-table] [data-offer-source]').first().click();
+    check((await page.locator('[data-offer-row] [data-offer-chat]').count()) === 2, 'the offers’ list — the two offers read from WhatsApp');
+    await page.locator('[data-offer-row] [data-offer-chat]').first().click();
     await page.waitForFunction(() => /#\/whatsapp\/chat\//.test(location.hash), null, { timeout: 10000 });
     await page.locator('[data-wa-id$="_R1"][data-flash]').first().waitFor({ state: 'attached', timeout: 10000 });
     await shot('phone-07b-offer-source');
-    check(true, 'v1.93: a tap on an offer — its supplier’s message, lit, in the chat');
+    check(true, 'v1.93: the green sign of an offer — its supplier’s message, lit, in the chat');
     await go(`#/orders/${job.id}`, 1200);
     // v1.12: the work group's talk read by the AI (played here) into the job's notes — marked «Рабочая группа»
     {

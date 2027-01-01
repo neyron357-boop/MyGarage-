@@ -99,7 +99,7 @@ function DeviceCard() {
       'gray',
       t('notify.needServer'),
       t('notify.needServerHint'),
-      <Button size="compact-md" variant="light" data-route={'/settings?tab=data'} onClick={() => navigate('/settings?tab=data')}>
+      <Button size="compact-md" variant="light" data-route={'/settings?tab=data'} onClick={() => navigate('/settings?tab=data', { state: { over: true } })}>
         {t('notify.connect')}
       </Button>,
     );
@@ -293,7 +293,7 @@ export function NotifyPage() {
   return (
     <>
       {/* On a PC a section of the side menu: no «‹» (v1.20.3, design audit 01/12, П8). */}
-      <PageHeader title={t('notify.title')} back={phone ? '/more' : undefined} />
+      <PageHeader title={t('notify.title')} back={phone ? '/settings' : undefined} />
       <div className="surface notify-card">
         <DeviceCard />
       </div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buySum, buyWords, cashShort, clientStep, openBuy, ownerAskText, ownerStep, whenShort, type BuyOkLine, type OwnerAskWords } from './buyOk';
+import { buyStep, buySum, buyWords, cashShort, clientStep, mechanicStep, openBuy, ownerAskText, ownerStep, whenShort, type BuyOkLine, type OwnerAskWords } from './buyOk';
 import type { ItemDecision, OrderEvent, OrderItem } from './types';
 
 const at = (hm: string, day = '2026-12-23') => new Date(`${day}T${hm}:00+04:00`).toISOString();
@@ -79,6 +79,50 @@ describe('the customer’s step', () => {
     const base = { items: [item()], consent: 'ask' as const, versions: [], words: { shots } };
     expect(clientStep({ ...base, decisions: [yes('a', '12:00', { via: 'messenger' })] })).toMatchObject({ how: 'shot', mediaIds: ['m1'] });
     expect(clientStep({ ...base, decisions: [yes('a', '12:00', { via: 'messenger' }), yes('a', '15:00')] })).toMatchObject({ how: 'spoken', mediaIds: [] });
+  });
+});
+
+describe('v1.159 (№33): the step the big button does', () => {
+  const all = { picked: 2, noShop: 0, noPrice: 0, mechanic: 'ok' as const, client: 'ok' as const, owner: 'ok' as const };
+  it('the parts, the shop, the price — then the yeses in their order, then the order', () => {
+    expect(buyStep({ ...all, picked: 0, noShop: 1, noPrice: 1, client: 'none', owner: 'none' })).toBe('parts');
+    expect(buyStep({ ...all, noShop: 1, noPrice: 1, client: 'none', owner: 'none' })).toBe('supplier');
+    expect(buyStep({ ...all, noPrice: 1, client: 'none', owner: 'none' })).toBe('price');
+    expect(buyStep({ ...all, client: 'asked', owner: 'none' })).toBe('client');
+    expect(buyStep({ ...all, client: 'none', owner: 'ok' })).toBe('client');
+    expect(buyStep({ ...all, owner: 'none' })).toBe('ask');
+    expect(buyStep({ ...all, owner: 'changed' })).toBe('ask');
+    expect(buyStep({ ...all, owner: 'none', asking: true })).toBe('confirm');
+    expect(buyStep({ ...all, client: 'free', owner: 'asked' })).toBe('confirm');
+    expect(buyStep(all)).toBe('go');
+  });
+  it('the mechanic first; asked — the yeses go on without him, the order does not', () => {
+    expect(buyStep({ ...all, mechanic: 'ask', client: 'none', owner: 'none' })).toBe('mechanic');
+    expect(buyStep({ ...all, mechanic: 'wait', client: 'none', owner: 'none' })).toBe('client');
+    expect(buyStep({ ...all, mechanic: 'ask', later: true, client: 'ok', owner: 'none' })).toBe('ask');
+    expect(buyStep({ ...all, mechanic: 'wait' })).toBe('mechanic');
+    expect(buyStep({ ...all, mechanic: 'ask', later: true })).toBe('mechanic');
+  });
+  it('whom it waits for: him not asked, him asked, the manager’s own check', () => {
+    const p = (asked: boolean, ...stops: string[]) => ({ stops, asked });
+    expect(mechanicStep([])).toBe('ok');
+    expect(mechanicStep([p(false), p(true)])).toBe('ok');
+    expect(mechanicStep([p(false, 'unconfirmed')])).toBe('ask');
+    expect(mechanicStep([p(false, 'new')])).toBe('ask');
+    expect(mechanicStep([p(true, 'unconfirmed')])).toBe('wait');
+    expect(mechanicStep([p(true, 'unconfirmed'), p(false, 'clarify', 'oem')])).toBe('ask');
+    expect(mechanicStep([p(true, 'rejected')])).toBe('ask');
+    // the line changed since he was asked
+    expect(mechanicStep([p(true, 'unconfirmed', 'drift')])).toBe('ask');
+    // his word is there, the number is the manager's to check — not a question to him
+    expect(mechanicStep([p(false, 'oem'), p(true, 'vin_bad')])).toBe('wait');
+  });
+  it('a quote that never went — said so; one that went and was changed since — not', () => {
+    const base = { consent: 'ask' as const, decisions: [], versions: [{ id: 'v1', sentAt: at('10:30') }], words: { shots: [] } };
+    expect(clientStep({ ...base, items: [item({ approvalState: 'draft' })] })).toMatchObject({ state: 'none', unsent: true });
+    expect(clientStep({ ...base, items: [item({ approvalState: 'draft', lastVersionId: 'v1' })] }).unsent).toBeUndefined();
+    expect(clientStep({ ...base, items: [item({ approvalState: 'pending', lastVersionId: 'v1' })] }).unsent).toBeUndefined();
+    expect(clientStep({ ...base, items: [] }).unsent).toBeUndefined();
   });
 });
 

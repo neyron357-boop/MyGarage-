@@ -1,0 +1,223 @@
+/* @scheme light — «Цех» */
+@font-face { font-family: 'Oswald Variable'; font-display: swap; font-weight: 200 700; src: url('@fontsource-variable/oswald/files/oswald-cyrillic-wght-normal.woff2') format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Oswald Variable'; font-display: swap; font-weight: 200 700; src: url('@fontsource-variable/oswald/files/oswald-latin-wght-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Fira Sans Condensed'; font-display: swap; font-weight: 400; src: url('@fontsource/fira-sans-condensed/files/fira-sans-condensed-cyrillic-400-normal.woff2') format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Fira Sans Condensed'; font-display: swap; font-weight: 400; src: url('@fontsource/fira-sans-condensed/files/fira-sans-condensed-latin-400-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Fira Sans Condensed'; font-display: swap; font-weight: 500; src: url('@fontsource/fira-sans-condensed/files/fira-sans-condensed-cyrillic-500-normal.woff2') format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Fira Sans Condensed'; font-display: swap; font-weight: 500; src: url('@fontsource/fira-sans-condensed/files/fira-sans-condensed-latin-500-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Fira Sans Condensed'; font-display: swap; font-weight: 600; src: url('@fontsource/fira-sans-condensed/files/fira-sans-condensed-cyrillic-600-normal.woff2') format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Fira Sans Condensed'; font-display: swap; font-weight: 600; src: url('@fontsource/fira-sans-condensed/files/fira-sans-condensed-latin-600-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Fira Sans Condensed'; font-display: swap; font-weight: 700; src: url('@fontsource/fira-sans-condensed/files/fira-sans-condensed-cyrillic-700-normal.woff2') format('woff2'); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+@font-face { font-family: 'Fira Sans Condensed'; font-display: swap; font-weight: 700; src: url('@fontsource/fira-sans-condensed/files/fira-sans-condensed-latin-700-normal.woff2') format('woff2'); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+/* The factory floor: safety yellow, black plates with cut corners and yellow stencil lettering, the photo cut on the diagonal, the status
+   a coloured safety tag. Chevrons only on edges: under the header and on the main button. The bar is a control panel, «＋» — the red mushroom. */
+html[data-skin='hazard']:root:root:root {
+  --hz: #ffc400; --hz-k: #14130f; --hz-k2: #26241c; --hz-w: #fffbec;
+  --hz-chev: repeating-linear-gradient(-45deg, var(--hz-k) 0 11px, var(--hz) 11px 22px);
+  --hz-bolt: radial-gradient(circle, #55524a 0 1px, #b9b5a6 1.5px 4px, #000 4.5px 5.2px, transparent 5.8px);
+  --hz-cut: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+  --hz-cut-s: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
+  --s-canvas: var(--hz); --s-card: var(--hz-w); --s-soft: #f2ead0; --s-fill: rgba(20, 19, 15, .1); --s-press: rgba(20, 19, 15, .18);
+  --s-ink: var(--hz-k); --s-ink-2: #4a4433; --s-ink-3: #5f5843; --s-line: rgba(20, 19, 15, .55);
+  --s-accent: var(--hz-k); --s-accent-ink: var(--hz); --s-go: var(--hz-k); --s-go-ink: var(--hz); --s-in: #0b6b33; --s-out: #b3150e;
+  --s-r-card: 0px; --s-r-ctl: 0px; --s-r-pic: 0px; --s-r-tag: 0px; --s-card-border: 3px solid var(--hz-k); --s-ctl: var(--hz-w); --s-ctl-border: 2px solid var(--hz-k);
+  --s-font: 'Fira Sans Condensed', sans-serif; --s-font-head: 'Oswald Variable', sans-serif; --s-font-num: 'Oswald Variable', sans-serif; --s-head-weight: 700; --s-name-weight: 700;
+  --s-bar: var(--hz-k); --s-bar-ink: var(--hz); --s-bar-on: var(--hz-k); --s-bar-lens: var(--hz);
+  --mantine-color-grape-6: #ff6cc4; --mantine-color-orange-6: #ff8f2b; --mantine-color-blue-6: #56bdff; --mantine-color-gray-6: #cfcabb; --mantine-color-gray-filled: #4a4433; --mantine-color-red-6: #d3160e; --mantine-color-green-6: #0b7a3a; --mantine-color-green-7: #07521f;
+  /* words in a colour: dark enough for the yellow floor as well as for the cream plate */
+  --mantine-color-orange-text: #7a3600; --mantine-color-orange-light-color: #7a3600; --mantine-color-orange-7: #8a3d00; --mantine-color-orange-8: #7a3600; --mantine-color-teal-text: #00504a; --mantine-color-teal-7: #00504a; --mantine-color-teal-light-color: #00504a;
+  --mantine-color-yellow-7: #7d5c00; --mantine-color-orange-light: #ffdca0;
+  --mantine-color-green-text: #07521f; --mantine-color-green-light-color: #07521f; --mantine-color-red-text: #9c0d07; --mantine-color-red-7: #9c0d07; --mantine-color-red-light-color: #9c0d07; --mantine-color-grape-text: #7c1056; --mantine-color-grape-light-color: #7c1056; --mantine-color-grape-7: #7c1056;
+}
+/* the lamps of the states: every one light enough for black lettering */
+html[data-skin='hazard'] :is(.job-row, .phase-state, .dsplit-row, .dsplit-step, .job-mini-step, .row-phase, .dstep, .dcard, .dt tr, .part-head) { --mantine-color-grape-6: #ff6cc4; --mantine-color-indigo-6: #ab9fff; --mantine-color-violet-6: #ab9fff; --mantine-color-green-6: #3ecb74; --mantine-color-red-6: #ff7767; }
+/* nothing is round on a factory plate: only what is a circle by its nature, and the red mushroom */
+html[data-skin='hazard'][data-skin] body :not(.plate, .plate *, .zam-corner, .zam-corner *, .tab-plus, .tab-plus *, .tab-bar button, .mantine-Loader-root, .mantine-Loader-root *, .cam-shutter, .cam-shutter *, .note-circle-wrap, .note-circle-wrap *, .hf-round, .hf-round *, .circle, .circle *, .circle-layer, .circle-layer *, .circle-title-face, .circle-title-face *) { border-radius: 0 !important; }
+html[data-skin='hazard'] .screen { --app-canvas: var(--s-canvas) !important; }
+html[data-skin='hazard'] :is(.screen-body, .desk-main, .page-shell) { background: transparent !important; }
+html[data-skin='hazard'] body { font-size: 16px; } html[data-skin='hazard'][data-skin] .money { font-weight: 700 !important; } html[data-skin='hazard'][data-skin] .money :is(.frac, .cur) { opacity: 1; } html[data-skin='hazard'][data-skin] .money .frac { font-weight: 600; }
+
+/* ---- the head ---- */
+html[data-skin='hazard'] .screen-nav > .nav-bar::before { bottom: 0 !important; background: var(--hz) !important; border: 0 !important; opacity: 1 !important; }
+html[data-skin='hazard'] .screen-nav > .nav-bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: -7px; height: 9px; pointer-events: none; background: var(--hz-chev); border-bottom: 2px solid var(--hz-k); }
+html[data-skin='hazard']:not(.desk) .screen:not([data-wa-wall]) .screen-body { padding-top: calc(env(safe-area-inset-top, 0px) + var(--app-nav-h) + 18px) !important; }
+html[data-skin='hazard']:not(.desk) .screen:is([data-path='/money/papers'], [data-path='/docs']) .nav-bar .nav-title:not(.nav-heading) { font-size: clamp(20px, 6.6vw, 26px) !important; }
+html[data-skin='hazard'] .nav-bar .nav-title:not(.nav-heading) { font-size: 30px !important; line-height: 1.1 !important; text-transform: uppercase; letter-spacing: .01em !important; } html[data-skin='hazard'] .nav-heading .large-title { font-size: 19px; letter-spacing: -.01em; text-transform: uppercase; }
+html[data-skin='hazard'] .page-eyebrow { font-size: 14px !important; font-weight: 600; color: var(--s-ink-2) !important; }
+html[data-skin='hazard'][data-skin] .screen-nav .nav-bar :is(.mantine-ActionIcon-root, .nav-glass, .mantine-Button-root) { background: var(--hz-k) !important; color: var(--hz) !important; clip-path: var(--hz-cut-s); }
+
+/* ---- controls ---- */
+html[data-skin='hazard'] .search-field { background: var(--hz-w) !important; } html[data-skin='hazard'] .search-field input { font-weight: 500; font-size: 17px; }
+html[data-skin='hazard'] .chip { font-family: var(--s-font-head) !important; font-weight: 600 !important; font-size: 16px; text-transform: uppercase; }
+html[data-skin='hazard'][data-skin] .chip:not(.paper-row)[data-active='true'] { background: var(--hz-k) !important; color: var(--hz) !important; } html[data-skin='hazard'][data-skin] .paper-row { border: 0 !important; background: none !important; }
+html[data-skin='hazard'][data-skin] .chip .chip-count { color: inherit !important; font-weight: 700; }
+html[data-skin='hazard'] :is(.scroll-tabs[data-segmented], .dboard-tabs) { background: var(--hz-k) !important; padding: 3px !important; } html[data-skin='hazard'] .scroll-tabs[data-segmented] .scroll-tabs-pill { display: none; }
+html[data-skin='hazard'] .scroll-tabs[data-segmented] button, html[data-skin='hazard'] .dboard-tabs .dboard-tab { font-family: var(--s-font-head); font-weight: 600 !important; text-transform: uppercase; color: var(--hz) !important; letter-spacing: 0 !important; } html[data-skin='hazard'] .dboard-tabs .dboard-n { color: #d9d2b8 !important; }
+html[data-skin='hazard'][data-skin][data-skin] .scroll-tabs[data-segmented] button[data-active='true'], html[data-skin='hazard'][data-skin] .dboard-tab[data-active], html[data-skin='hazard'][data-skin] .dboard-tab[data-active] * { background: var(--hz) !important; color: var(--hz-k) !important; } html[data-skin='hazard'] .scroll-tabs[data-segmented] button .count { background: none !important; color: inherit !important; font-weight: 700; }
+html[data-skin='hazard'] .mantine-Button-root { font-family: var(--s-font-head); font-weight: 600 !important; text-transform: uppercase; letter-spacing: .01em; }
+html[data-skin='hazard'] :is(.screen, .jp-foot, .mantine-Modal-content) .mantine-Button-root[data-block]:is([data-variant='filled'], :not([data-variant])) { background: linear-gradient(90deg, transparent 14px, var(--hz-k) 14px calc(100% - 14px), transparent calc(100% - 14px)), var(--hz-chev) !important; border: 3px solid var(--hz-k) !important; padding-inline: 18px; font-size: 17px; }
+html[data-skin='hazard'] .mantine-Button-root[data-block] .mantine-Button-inner { max-width: 100%; }
+html[data-skin='hazard'] .mantine-Button-root[data-block] .mantine-Button-label { min-width: 0; }
+html[data-skin='hazard'] .jp-foot .mantine-Button-root { padding-inline: 40px !important; }
+
+html[data-skin='hazard'] .scroll-tabs:not([data-segmented], .money-head *, .lg-tabs *) > button:not([data-active='true']) { background: var(--hz-w); border: 2px solid var(--hz-k); }
+html[data-skin='hazard'] .mantine-Modal-content { --app-canvas: var(--hz-w); --mantine-color-grape-6: #7c1056; }
+
+/* ---- the board: black plates ---- */
+html[data-skin='hazard'] .mini-list { display: grid; gap: 8px; padding: 0 16px !important; }
+html[data-skin='hazard'] .job-mini { clip-path: var(--hz-cut); }
+html[data-skin='hazard'] .job-mini .job-card-open { display: grid; --pic: clamp(96px, calc(100vw - 234px), 156px); grid-template: 'name name pic' 28px 'sum sum pic' 35px 'plate who who' 26px 'step step step' 26px / auto minmax(0, 1fr) var(--pic); gap: 0 8px; align-items: center; min-height: 0; padding: 9px 0 0 16px !important; background: var(--hz-k) !important; color: var(--hz) !important; }
+html[data-skin='hazard'] .job-mini + .job-mini > .job-card-open::before { content: none; }
+html[data-skin='hazard'] :is(.job-mini-body, .job-mini-line) { display: contents; }
+html[data-skin='hazard'] .job-mini-name { grid-area: name; z-index: 1; font: 600 20px/1.2 var(--s-font-head) !important; text-transform: uppercase; letter-spacing: -.01em !important; color: #fff; }
+html[data-skin='hazard'] .job-mini-amount { grid-area: sum; z-index: 1; justify-self: start; margin: 0 !important; line-height: 1; } html[data-skin='hazard'][data-skin] .job-mini-amount .money, html[data-skin='hazard'][data-skin] .job-mini-amount .money * { color: var(--hz) !important; } html[data-skin='hazard'] .job-mini-amount .money { font-size: 33px !important; letter-spacing: 0; } html[data-skin='hazard'] .job-mini-amount .frac { font-size: 20px !important; } html[data-skin='hazard'] .job-mini-amount .cur { font-size: 13px !important; }
+html[data-skin='hazard'] .job-mini-line > .plate { grid-area: plate; z-index: 1; } html[data-skin='hazard'] .job-mini-who { grid-area: who; z-index: 1; max-width: 126px; letter-spacing: -.01em; font-size: 15px !important; font-weight: 500; color: #f1ead2 !important; }
+html[data-skin='hazard'][data-skin] .job-mini .job-mini-pic { position: absolute; top: 0; right: 0; bottom: 26px; width: calc(var(--pic) + 4px); height: auto; background: var(--hz); clip-path: polygon(0 0, 100% 0, 100% 100%, 20% 100%); }
+html[data-skin='hazard'][data-skin] .job-mini .job-mini-pic > .car-thumb { clip-path: polygon(6px 0, 100% 0, 100% 100%, calc(20% + 6px) 100%); }
+html[data-skin='hazard'] .job-mini-body[data-three] .job-mini-line:nth-child(3) { display: flex; grid-area: step; z-index: 1; align-self: stretch; margin: 0 0 0 -16px; padding: 0 16px; gap: 8px; background: var(--c, var(--hz-w)); color: var(--hz-k); }
+html[data-skin='hazard'][data-skin] .job-mini-line > :is(.job-mini-marks, .job-card-due, .job-mini-date), html[data-skin='hazard'][data-skin] .job-mini-line .job-card-mark, html[data-skin='hazard'][data-skin] .job-mini-line .job-card-mark > svg, html[data-skin='hazard'][data-skin] .job-mini-line > .job-card-due * { background: none !important; color: var(--hz-k) !important; } html[data-skin='hazard'] .job-mini-line > .job-card-due { margin-left: auto; padding: 0; font: 600 15px/1 var(--s-font-head); text-transform: uppercase; } html[data-skin='hazard'] .job-mini-line > .job-card-due[data-late] { padding: 2px 6px; background: var(--hz-k) !important; } html[data-skin='hazard'][data-skin] .job-mini-line > .job-card-due[data-late] * { color: #ff9384 !important; }
+/* a scan stands on the same plate: the time in the place of the sum, the strip in the colour of its codes */
+html[data-skin='hazard'][data-skin] .scan-row .scan-time { color: #f1ead2 !important; font: 500 22px/1 var(--s-font-head) !important; } html[data-skin='hazard'] .scan-row .scan-vin { grid-area: plate; max-width: none; }
+html[data-skin='hazard'][data-skin] .scan-row .job-mini-body[data-three] .job-mini-step { margin-left: -16px !important; padding: 0 10px 0 16px !important; background: var(--c) !important; } html[data-skin='hazard'] .scan-row .job-mini-line:nth-child(3) .job-mini-who { align-self: center; max-width: none; color: var(--hz-k) !important; }
+html[data-skin='hazard'] .job-mini-queue { top: 0 !important; right: 0 !important; left: auto !important; background: var(--hz) !important; color: var(--hz-k) !important; border: 0 !important; font: 700 15px/22px var(--s-font-head) !important; }
+html[data-skin='hazard'] .job-mini-body[data-three] .job-mini-step { height: 26px; margin: 0 !important; padding: 0 !important; gap: 6px; background: none !important; color: var(--hz-k) !important; font: 600 15px/1 var(--s-font-head) !important; text-transform: uppercase; letter-spacing: .01em !important; }
+
+/* the board of large photos: plates on the floor, no cream between them */
+html[data-skin='hazard'] .screen .list.board-cards { background: none !important; border: 0 !important; } html[data-skin='hazard'] .board-cards .job-card { border: 3px solid var(--hz-k); }
+html[data-skin='hazard'] .job-card .job-card-step { background: var(--c) !important; color: var(--hz-k) !important; font: 600 14px/1 var(--s-font-head); text-transform: uppercase; box-shadow: none; }
+
+/* the same tag of a state wherever a car stands in a list */
+html[data-skin='hazard'] :is(.row-phase, .dstep) { height: 22px; padding: 0 8px !important; background: var(--c) !important; color: var(--hz-k) !important; font: 600 13px/1 var(--s-font-head); text-transform: uppercase; letter-spacing: 0; }
+html[data-skin='hazard'] .phase-state-says { line-height: 1.35; }
+html[data-skin='hazard'] .swipe-btn { padding: 0 4px; }
+html[data-skin='hazard'] .swipe-action[style*='grape'] { background: #7c1056 !important; } html[data-skin='hazard'] .swipe-action[style*='gray'] { background: #4a4433 !important; }
+
+/* the lists that run to the edge of the screen stand in the page like the others */
+html[data-skin='hazard'][data-skin]:not(.desk) .screen[data-path] .screen-body .list:not(.wa-chats, .mini-list) { margin-inline: 0; }
+
+/* ---- the job ---- */
+html[data-skin='hazard']:not(.desk) .job-head .phase-state-button { max-width: calc(100vw - 64px); width: max-content; } html[data-skin='hazard']:not(.desk) .job-head-vin, html[data-skin='hazard']:not(.desk) .job-head-vin > svg { color: #e6dcb8; }
+/* the number of the body may reach the photo: it carries its own black ground there */
+html[data-skin='hazard']:not(.desk) .job-head-vin { margin-left: -6px; padding-inline: 6px; background: var(--hz-k); }
+html[data-skin='hazard']:not(.desk) .job-head { position: relative; grid-template-columns: minmax(0, 1fr) clamp(70px, calc(100vw - 270px), 120px); column-gap: 0; min-height: 112px; margin-bottom: 14px; padding: 12px 0 12px 16px; background: var(--hz-k); color: #fff; clip-path: var(--hz-cut); }
+html[data-skin='hazard']:not(.desk) .job-head-body { grid-area: 1 / 1; z-index: 1; gap: 8px; }
+html[data-skin='hazard']:not(.desk) .job-head > .job-cover[data-thumb] { position: absolute; top: 0; right: 0; bottom: 0; width: clamp(104px, calc(100vw - 222px), 168px); height: 100%; aspect-ratio: auto; background: var(--hz) !important; clip-path: polygon(34% 0, 100% 0, 100% 100%, 0 100%); } html[data-skin='hazard']:not(.desk) .job-head > .job-cover .media-reveal { clip-path: polygon(calc(34% + 6px) 0, 100% 0, 100% 100%, 6px 100%); }
+html[data-skin='hazard'] .job-head-name { font: 600 21px/1.2 var(--s-font-head); letter-spacing: .01em; }
+html[data-skin='hazard'] .phase-state { height: 27px !important; padding: 0 9px !important; background: var(--phase) !important; color: var(--hz-k) !important; font: 600 15px/1 var(--s-font-head) !important; text-transform: uppercase; letter-spacing: .01em !important; }
+html[data-skin='hazard'] .kind-thumb { background: var(--hz-k) !important; color: var(--hz) !important; } html[data-skin='hazard'] :is(.row-icon, .paper-square:not([data-photo])) { background: var(--hz-k) !important; color: var(--hz) !important; }
+html[data-skin='hazard'] .list-row .title { font-size: 17px; font-weight: 600; } html[data-skin='hazard'] .labour-pin-name { color: var(--s-ink-2) !important; }
+html[data-skin='hazard'] .lg-tabs .scroll-tabs button { font-family: var(--s-font-head); font-weight: 600; text-transform: uppercase; }
+html[data-skin='hazard'] .job-sums-name { font: 700 24px/1.2 var(--s-font-head); text-transform: uppercase; } html[data-skin='hazard'] .job-sums-main .money { font-size: 34px !important; }
+html[data-skin='hazard']:not(.desk) .screen:has(> .screen-bottom > .sticky-bar):not([data-wa-wall])::after { height: calc(env(safe-area-inset-bottom, 0px) + 78px); border-top: 3px solid var(--hz-k); background: var(--hz); }
+html[data-skin='hazard'] .section-day, html[data-skin='hazard'] .day-head { color: var(--hz-k) !important; }
+
+/* a part's heading stands on the floor: the lamp is in its colour, the words are black */
+html[data-skin='hazard'] .part-head { padding-left: 0; } html[data-skin='hazard'] .part-head-name { color: var(--hz-k); font: 600 18px/1.3 var(--s-font-head); text-transform: uppercase; } html[data-skin='hazard'] .part-head-name::before { content: ''; display: inline-block; width: 14px; height: 14px; margin-right: 8px; background: var(--c); border: 2px solid var(--hz-k); vertical-align: -1px; }
+
+/* who owes whom */
+html[data-skin='hazard'] .debt-sides { padding: 3px; background: var(--hz-k); } html[data-skin='hazard'] .debt-side { min-height: 54px; } html[data-skin='hazard'] .debt-side, html[data-skin='hazard'] .debt-side .money, html[data-skin='hazard'] .debt-side .money * { color: var(--hz) !important; } html[data-skin='hazard'] .debt-side[data-active] { background: var(--hz); box-shadow: none; } html[data-skin='hazard'] .debt-side[data-active], html[data-skin='hazard'] .debt-side[data-active] .money, html[data-skin='hazard'] .debt-side[data-active] .money * { color: var(--hz-k) !important; }
+
+/* ---- money: the main plate with its bolts ---- */
+
+html[data-skin='hazard'] .month-field-input { font: 700 20px/1.2 var(--s-font-head) !important; text-transform: uppercase; }
+
+/* ---- the bar: a control panel ---- */
+html[data-skin='hazard'] .tab-bar { gap: 10px; padding: 0 !important; border: 0 !important; background: none !important; }
+html[data-skin='hazard'] .tab-bar::before { content: '' !important; position: absolute; inset: -14px -91px -24px -21px; background: var(--hz-chev) 0 0/100% 7px no-repeat, var(--hz-k); }
+html[data-skin='hazard'] .tab-lens { display: none; }
+html[data-skin='hazard'] .tab-bar button[data-href] { border-radius: 4px; border: 2px solid #5d5844; background: linear-gradient(#35322a, #211f18); color: var(--hz) !important; font: 600 13px/1.2 var(--s-font-head) !important; text-transform: uppercase; letter-spacing: 0; box-shadow: 0 4px 0 #000, inset 0 2px 0 #59543f; }
+html[data-skin='hazard'] .tab-bar button[data-href].active { background: var(--hz); color: var(--hz-k) !important; border-color: #fff0b0; box-shadow: 0 1px 0 #000; transform: translateY(3px); }
+html[data-skin='hazard'] .tab-badge { top: -6px; left: auto; right: -5px; border-radius: 0; height: 21px; min-width: 21px; font: 700 13px/21px var(--s-font-head); } html[data-skin='hazard'] .zam-n { font-family: var(--s-font-head); }
+html[data-skin='hazard'][data-skin] .tab-plus { border-radius: 50% !important; border: 0 !important; background: radial-gradient(circle at 40% 32%, #ff6a55, #dd1c10 46%, #a50f06 100%) !important; color: #fff !important; box-shadow: 0 0 0 4px var(--hz), 0 0 0 6px #000, inset 0 -5px 7px rgba(80, 0, 0, .55) !important; }
+html[data-skin='hazard']:not(.desk) .screen[data-tabbar='true']::after { background: none; } html[data-skin='hazard']:not(.desk) .screen[data-tabbar='true'] .screen-body { padding-bottom: calc(var(--bar-zone) + 44px) !important; }
+
+/* what a screen does, over the panel: on a strip of its own */
+html[data-skin='hazard']:not(.desk, .kb) .screen[data-tabbar='true'] > .screen-bottom { bottom: calc(var(--bar-zone) + 13px); }
+html[data-skin='hazard']:not(.desk) .screen[data-tabbar='true'] > .screen-bottom > .sticky-bar { padding-block: 8px; background: var(--hz); border-top: 3px solid var(--hz-k); } html[data-skin='hazard']:not(.desk) .screen[data-tabbar='true'] > .screen-bottom .mantine-Button-root { padding-inline: 10px; font-size: 16px; border: 2px solid var(--hz-k) !important; }
+
+/* a message of the app: a plate with a yellow edge, clear of the panel */
+html[data-skin='hazard'] .mantine-Notification-root { background: var(--hz-k); border: 2px solid var(--hz); box-shadow: 0 0 0 2px var(--hz-k); } html[data-skin='hazard'] .undo-btn { color: var(--hz) !important; }
+html[data-skin='hazard']:not(.desk, .kb) body:not([data-sheet-up]) .mantine-Notifications-root[data-position^='bottom'] { bottom: calc(env(safe-area-inset-bottom, 0px) + 110px) !important; }
+
+/* ---- chats ---- */
+html[data-skin='hazard'] .screen-nav:has(.wa-head) > .nav-bar::before { background: var(--hz-k) !important; }
+html[data-skin='hazard'] .screen .list.wa-chats { margin: 0; border: 3px solid var(--hz-k); background: var(--hz-w); } html[data-skin='hazard'] .wa-archive-row { margin-bottom: 8px; } html[data-skin='hazard']:not(.desk) .screen .list.wa-chats .list-row { padding-inline: 10px; }
+html[data-skin='hazard'] .wa-row-name { font: 600 18px/1.25 var(--s-font-head); } html[data-skin='hazard'] .wa-avatar, html[data-skin='hazard'] .person-avatar { border-radius: 0 !important; } html[data-skin='hazard'] .wa-avatar { clip-path: var(--hz-cut-s); } html[data-skin='hazard'] .person-avatar { background: var(--hz-k) !important; color: var(--hz) !important; font-family: var(--s-font-head); font-weight: 600; }
+html[data-skin='hazard'] .wa-chats .subtitle { font-size: 15px; } html[data-skin='hazard'] .wa-badge { border-radius: 0 !important; }
+html[data-skin='hazard'] .wa-bubble:not([data-emoji]) { border-radius: 0 !important; border: 2px solid var(--hz-k); background: var(--hz-w) !important; font-size: 17px; letter-spacing: 0; } html[data-skin='hazard'] .note-row:not([data-in]) .wa-bubble:not([data-emoji]) { background: #ffe27a !important; border-right-width: 8px; } html[data-skin='hazard'] .wa-bubble[data-tail]::after { content: none; }
+html[data-skin='hazard'] .screen[data-wa-wall] > .screen-bottom > .sticky-bar { background: var(--hz-k) !important; } html[data-skin='hazard'] .wa-head-name { color: var(--hz) !important; font-family: var(--s-font-head); } html[data-skin='hazard'] .wa-head-line { color: #f1ead2 !important; opacity: 1; font-size: 13px; } html[data-skin='hazard'] .wa-input { border-radius: 0 !important; background: var(--hz-w); } html[data-skin='hazard'] .wa-day-pill span { border-radius: 0 !important; background: var(--hz-k) !important; color: var(--hz) !important; }
+
+html[data-skin='hazard'] .note-day.wa-day-pill { background: var(--hz-k); color: var(--hz); }
+html[data-skin='hazard'].desk :is(.wa-list-bar, .wa-list-bar .mantine-ActionIcon-root, .wa-side-title) { color: var(--hz) !important; } html[data-skin='hazard'].desk .wa-list-title { font: 700 20px/1 var(--s-font-head); text-transform: uppercase; }
+html[data-skin='hazard'] .wa-jump { background: var(--hz-k) !important; color: var(--hz) !important; }
+
+/* recording: the clock, the signal and the hint are on the black bar; a card standing in the bar keeps black icons */
+html[data-skin='hazard'] .wa-bottom :is(.wa-rec, .wa-rec-cancel, .wa-rec-locked-top, .wa-rec-time) { color: var(--hz); } html[data-skin='hazard'] .wa-live > i { background: var(--hz); }
+html[data-skin='hazard'] .wa-bottom :is(.wa-later, .wa-mine, .wa-replying) :is(.wa-icon-btn, .mantine-ActionIcon-root) { color: var(--hz-k) !important; }
+html[data-skin='hazard'] .wa-bottom :is(.wa-rec-stop, .wa-icon-btn[data-red]) { border-color: #ff7767; color: #ff7767 !important; } html[data-skin='hazard'] .wa-rec-dot { background: #ff7767; }
+
+/* what removes, in a menu and on the black bar of a chat */
+html[data-skin='hazard'] :is(.mantine-Menu-dropdown, .wa-focus) { --mantine-color-red-6: #a51208; }
+html[data-skin='hazard'] .wa-select-act { color: var(--hz); } html[data-skin='hazard'] .wa-select-act[data-red] { color: #ff7767; }
+html[data-skin='hazard'] .wa-who { background: #e6dcb8 !important; color: var(--hz-k) !important; }
+html[data-skin='hazard'] :is(.note-bubble:not([data-note-ai]), .note-swipe > .note-quote) { background: var(--hz-w); color: var(--hz-k); }
+html[data-skin='hazard'].desk .desk-brand-name { color: var(--hz) !important; }
+html[data-skin='hazard'].desk .desk-side .nav-group { color: #cfc6a4 !important; }
+html[data-skin='hazard'][data-skin][data-skin] .search-clear { background: var(--hz-k) !important; } html[data-skin='hazard'][data-skin][data-skin] .search-clear svg { color: var(--hz) !important; }
+html[data-skin='hazard'] .month-locked { background: var(--hz-w); color: var(--hz-k); }
+html[data-skin='hazard'][data-skin] .day-pill button.day-pill-input[data-due='soon'] { color: #8a3c00 !important; } html[data-skin='hazard'][data-skin] .day-pill button.day-pill-input[data-due='past'] { color: #a51208 !important; }
+html[data-skin='hazard'] .section-head svg[color*='orange'], html[data-skin='hazard'] .section-head svg[stroke*='orange'] { stroke: #8a2c00; }
+html[data-skin='hazard']:not(.desk) .lr-cols { grid-template-columns: repeat(4, 40px); }
+html[data-skin='hazard'][data-skin] .debt-pick .choice-card[data-active='true'] :is(.mantine-Text-root, .frac, .cur) { color: var(--hz) !important; }
+html[data-skin='hazard'][data-skin] .price-hint-row[data-active] :is(.price-hint-top, .money) { color: #00504a !important; }
+html[data-skin='hazard'] .wa-pending { border: 3px solid var(--hz-k) !important; }
+
+/* returns: two answers stand one under the other, or the part's name has no room */
+html[data-skin='hazard']:not(.desk) .screen[data-path='/parts'] .list-row .mantine-Stack-root > .mantine-Group-root { flex-direction: column; align-items: flex-end; }
+
+/* the logo and its two buttons fit one line */
+html[data-skin='hazard']:not(.desk) .screen[data-path^='/settings'] .mantine-Group-root > .mantine-Button-root { padding-inline: 10px; }
+
+/* ---- the sheet ---- */
+/* a button that cannot be pressed yet: no stripes, but the word stays */
+html[data-skin='hazard'][data-skin][data-skin][data-skin] .mantine-Button-root:is([data-disabled], :disabled):not([data-loading], [data-variant='subtle'], [data-variant='transparent']), html[data-skin='hazard'][data-skin][data-skin][data-skin] .mantine-ActionIcon-root:is([data-disabled], :disabled):not([data-variant='subtle'], [data-variant='transparent']) { background: #d6cfb6 !important; color: #57503a !important; border-color: #8a8060 !important; }
+html[data-skin='hazard'] .ai-mark { border-radius: 0 !important; background: var(--hz-k) !important; color: var(--hz) !important; }
+html[data-skin='hazard'] .fin-card { border: 3px solid var(--hz-k) !important; }
+html[data-skin='hazard'] .mantine-Modal-content { padding-top: 11px; background: var(--hz-chev) 0 0/100% 11px no-repeat, var(--hz-w) !important; } html[data-skin='hazard'] .mantine-Modal-title { font-size: 23px !important; line-height: 1.15 !important; padding-right: 8px; } html[data-skin='hazard'] .price-tap .money { font-size: 38px; } html[data-skin='hazard'] .group-title { font-family: var(--s-font-head) !important; text-transform: uppercase; color: var(--hz-k) !important; }
+
+/* ---- the PC ---- */
+html[data-skin='hazard'].desk .dcard { border: 3px solid var(--hz-k); box-shadow: none; background: var(--hz-w); } html[data-skin='hazard'].desk .dcard-name { font: 600 17px/1.25 var(--s-font-head); text-transform: uppercase; } html[data-skin='hazard'].desk .dcard-amount .money { font-size: 18px !important; }
+html[data-skin='hazard'].desk .desk-side { background: var(--hz-k) !important; border: 0 !important; } html[data-skin='hazard'].desk .desk-nav-item[data-active] { background: var(--hz) !important; color: var(--hz-k) !important; border-radius: 0 !important; }
+html[data-skin='hazard'].desk .desk-side .mantine-Button-root { background: #d3160e !important; color: #fff !important; border: 0 !important; } html[data-skin='hazard'].desk .desk-search-btn svg { color: var(--hz) !important; } html[data-skin='hazard'].desk .jp-side .mechanic-chip { font-size: 14px; padding-inline: 8px; } html[data-skin='hazard'] .line-warranty { border-radius: 0 !important; }
+html[data-skin='hazard'].desk .desk-search-btn { background: var(--hz-k2) !important; color: var(--hz) !important; }
+html[data-skin='hazard'].desk .desk-title { font-size: 34px !important; line-height: 1.05; text-transform: uppercase; } html[data-skin='hazard'].desk .desk-bar::before { background: var(--hz) !important; border: 0 !important; opacity: 1; } html[data-skin='hazard'].desk .desk-bar::after { content: ''; position: absolute; left: 0; right: 0; bottom: -4px; height: 9px; background: var(--hz-chev); } html[data-skin='hazard'].desk .desk-bar { margin-bottom: 22px; } html[data-skin='hazard'].desk .desk-bar-sub { line-height: 1.1; color: var(--hz-k); font-weight: 600; } html[data-skin='hazard'].desk .dboard-bar { margin-top: 10px; }
+html[data-skin='hazard'].desk .dsplit-list { background: none !important; border: 0 !important; box-shadow: none !important; padding: 0; }
+html[data-skin='hazard'].desk .dsplit-row { height: 100px; margin-bottom: 8px; padding: 0 0 0 16px; border-radius: 0 !important; background: var(--hz-k) !important; color: #fff; clip-path: var(--hz-cut); } html[data-skin='hazard'].desk .dsplit-row::after { content: none !important; }
+html[data-skin='hazard'].desk .dsplit-row[data-on] { background: linear-gradient(90deg, #fff 9px, var(--hz-k) 9px) !important; } html[data-skin='hazard'].desk .dsplit-row[data-on] .dsplit-facts { padding-left: 6px; }
+html[data-skin='hazard'][data-skin][data-skin].desk .dsplit-row .ddue { background: none; color: #ffb25c !important; } html[data-skin='hazard'][data-skin][data-skin].desk .dsplit-row :is(.dmark, .dsplit-pin) { color: var(--hz) !important; }
+html[data-skin='hazard'].desk .dsplit-pic { order: 2; width: 124px; height: 100%; margin-left: -8px; background: var(--hz); clip-path: polygon(30% 0, 100% 0, 100% 100%, 0 100%); } html[data-skin='hazard'].desk .dsplit-pic .media-reveal { width: 100% !important; height: 100% !important; clip-path: polygon(calc(30% + 5px) 0, 100% 0, 100% 100%, 5px 100%); }
+html[data-skin='hazard'].desk .dsplit-facts { gap: 5px; } html[data-skin='hazard'].desk .dsplit-line:first-child { height: 25px; } html[data-skin='hazard'].desk .dsplit-name { font: 600 19px/1.2 var(--s-font-head); text-transform: uppercase; } html[data-skin='hazard'].desk .dsplit-sum .money { font-size: 22px !important; } html[data-skin='hazard'].desk[data-skin] .dsplit-sum .money, html[data-skin='hazard'].desk[data-skin] .dsplit-sum .money * { color: var(--hz) !important; } html[data-skin='hazard'].desk .dsplit-who, html[data-skin='hazard'].desk .dsplit-what { color: #f1ead2; font-size: 14px; }
+html[data-skin='hazard'].desk .dsplit-row .dsplit-step { background: var(--c) !important; color: var(--hz-k) !important; font: 600 14px/22px var(--s-font-head); text-transform: uppercase; }
+html[data-skin='hazard'].desk .jp-head { margin: 0 -24px 14px; padding: 0 24px; background: var(--hz-k); color: #fff; } html[data-skin='hazard'].desk .jp-title, html[data-skin='hazard'].desk .jp-title span, html[data-skin='hazard'].desk .jp-who { color: #fff !important; } html[data-skin='hazard'].desk .jp-title { font-size: 27px !important; line-height: 30px !important; text-transform: uppercase; } html[data-skin='hazard'].desk .jp-number { color: #e6dcb8; }
+html[data-skin='hazard'].desk .jp-acts > * { background: var(--hz) !important; color: var(--hz-k) !important; } html[data-skin='hazard'].desk .jp-foot { box-shadow: 0 -3px 0 var(--hz-k); } html[data-skin='hazard'].desk .jp-total-sum { font-size: 34px; } html[data-skin='hazard'].desk .jp-total-label { font: 700 20px/1 var(--s-font-head); text-transform: uppercase; }
+html[data-skin='hazard'].desk .jp-side > .job-cover { clip-path: var(--hz-cut); } html[data-skin='hazard'].desk .lg-tabs .scroll-tabs { background: none !important; } html[data-skin='hazard'].desk .jp-main .action-tile { font-family: var(--s-font-head); text-transform: uppercase; }
+html[data-skin='hazard'].desk .money-glance-tile { border-radius: 0 !important; border: 3px solid var(--hz-k) !important; box-shadow: none !important; background: var(--hz-w) !important; } html[data-skin='hazard'].desk .money-head .scroll-tabs { background: var(--hz-k) !important; border-radius: 0; } html[data-skin='hazard'].desk .money-head .scroll-tabs button { font-family: var(--s-font-head); font-weight: 600; text-transform: uppercase; color: var(--hz); }
+html[data-skin='hazard'][data-skin][data-skin][data-skin][data-mantine-color-scheme] .money-head .scroll-tabs .scroll-tabs-pill { background: var(--hz) !important; } html[data-skin='hazard'].desk[data-skin] .money-head .scroll-tabs button[data-active='true'] { color: var(--hz-k) !important; }
+html[data-skin='hazard'] .line-warranty { background: #ffdca0 !important; color: #7a3600 !important; } html[data-skin='hazard']:not(.desk) .wa-tabs .scroll-tabs button { min-height: 40px !important; }
+
+/* a car without a sum yet: its name takes the height of the figure */
+html[data-skin='hazard'] .job-mini:not(:has(.job-mini-amount)) .job-mini-name { grid-row: 1 / 3; align-self: center; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; font-size: 23px !important; line-height: 1.15 !important; }
+/* ---- the small things are cut from the same plate ---- */
+html[data-skin='hazard'] .part-thumb { border-radius: 0 !important; background: none !important; border: 2px solid var(--hz-k) !important; color: var(--hz-k) !important; } html[data-skin='hazard'] .part-thumb[data-empty] { border-style: dashed !important; }
+html[data-skin='hazard'] .money-glance-icon, html[data-skin='hazard'] .list-row .mantine-ThemeIcon-root, html[data-skin='hazard'] .dt .mantine-ThemeIcon-root { border-radius: 0 !important; background: var(--hz-k) !important; color: var(--hz) !important; } html[data-skin='hazard'] :is(.list-row, .dt) .mantine-ThemeIcon-root[color='green'] { color: #6fe39a !important; } html[data-skin='hazard'] :is(.list-row, .dt) .mantine-ThemeIcon-root[color='red'] { color: #ff9384 !important; }
+html[data-skin='hazard'] :is(.garage-logo, .desk-brand-logo) { border-radius: 0 !important; border: 2px solid var(--hz-k); } html[data-skin='hazard'] :is(.wa-link-card, .wa-place-map, .wa-pic, .wa-extra-ask) { border-radius: 0 !important; }
+html[data-skin='hazard'] :is(.wa-float-day, .wa-unread-line) > span { border-radius: 0 !important; background: var(--hz-k) !important; color: var(--hz) !important; } html[data-skin='hazard'] .wa-unread-line::before, html[data-skin='hazard'] .wa-unread-line::after { background: var(--hz-k) !important; }
+html[data-skin='hazard'] .desk-nav-count { background: #d3160e !important; color: #fff !important; border-radius: 0 !important; font: 700 12px/18px var(--s-font-head); height: 18px; }
+/* ---- the PC: the shop's concrete floor, the yellow only where it means something ---- */
+html[data-skin='hazard'].desk:root:root:root { --s-canvas: #dbd7cb; --app-canvas: #dbd7cb; } html[data-skin='hazard'].desk .desk-bar::before { border-bottom: 0 !important; }
+html[data-skin='hazard'].desk .dboard-sum, html[data-skin='hazard'].desk .dboard-sum * { color: var(--hz-k) !important; } html[data-skin='hazard'].desk .dt { border: 3px solid var(--hz-k); } html[data-skin='hazard'].desk :is(.page-shell, .desk-main) .list:not(.mini-list, .wa-chats, .jp *) { border: 3px solid var(--hz-k); }
+html[data-skin='hazard'].desk :is(.lg-tabs, .money-head) .scroll-tabs { padding: 3px !important; } html[data-skin='hazard'].desk .lg-tabs .scroll-tabs { padding: 0 !important; } html[data-skin='hazard'].desk :is(.lg-tabs, .money-head) .scroll-tabs-pill { display: none; } html[data-skin='hazard'].desk .money-head .scroll-tabs button[data-active='true'] { background: var(--hz) !important; border-radius: 0 !important; } html[data-skin='hazard'].desk .lg-tabs .scroll-tabs button[data-active='true'] { background: var(--hz-k) !important; border-radius: 0 !important; }
+html[data-skin='hazard'] :is(.wa-album, .wa-album-grid, .wa-cell, .wa-cell > *, .wa-pic > *) { border-radius: 0 !important; }
+html[data-skin='hazard'].desk[data-skin][data-skin] :is(.lg-tabs, .money-head) .scroll-tabs button { border-radius: 0 !important; }
+html[data-skin='hazard'].desk[data-skin][data-skin] :is(.lg-tabs, .money-head) .scroll-tabs { border-radius: 0 !important; }
+@media (max-width: 350px) { html[data-skin='hazard']:not(.desk) .nav-bar .nav-title:not(.nav-heading) { font-size: 19px !important; letter-spacing: 0 !important; } }

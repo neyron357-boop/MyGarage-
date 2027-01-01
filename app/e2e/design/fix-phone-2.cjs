@@ -58,8 +58,9 @@ const parts = {
       await p.go('#/money?tab=salaries', 1600);
       await p.page.setViewportSize({ width: 390, height: 1000 });
       await p.wait(700);
-      await p.sel('[data-pay-advance]').first().click();
+      await p.sel('[data-salaries] .list-row').first().click();
       await p.page.locator('[data-salary-sheet]').waitFor();
+      await p.page.locator('[data-kind="advance"]').click();
       await h.sum(500);
       await h.blur();
       const c = p.page.locator('.sig-pad canvas').last();

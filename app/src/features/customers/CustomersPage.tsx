@@ -110,7 +110,7 @@ export function CustomersPage() {
   return (
     <>
       <PageHeader
-        back={phone ? '/more' : undefined}
+        back={phone ? '/' : undefined}
         title={t('nav.customers')}
         subtitle={list ? t('customer.count', { n: list.length }) : undefined}
         right={

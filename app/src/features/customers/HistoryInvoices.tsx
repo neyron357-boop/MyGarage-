@@ -216,7 +216,7 @@ function ReportSheet({ customer, opened, onClose, lastDay }: { customer: Custome
             leftSection={<IconAlertTriangle size={18} />}
             onClick={() => {
               onClose();
-              navigate('/settings?tab=services');
+              navigate('/settings?tab=services', { state: { over: true } });
             }}
           >
             {t('history.unmapped', { n: book.unmapped })}

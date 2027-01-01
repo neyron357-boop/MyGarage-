@@ -53,7 +53,7 @@ import { useCalmQuery } from '../../ui/calmQuery';
 import { useMoreRows } from '../../ui/moreRows';
 import { useSync } from '../../services/sync/config';
 import { ZamCorner } from '../zam/ZamCorner';
-import { MoreButton } from '../../ui/MoreButton';
+import { MoreButton } from '../more/MoreButton';
 
 const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -119,7 +119,7 @@ const isTurnTab = (k: string): k is TurnTab => (TURN_TABS as string[]).includes(
  * whose move it is «Мне · Клиент · Поставщик · Механики · Машины нет» (domain/jobStatus.ts: each job in exactly one; «Поставщик»
  * while it has cars), the customers with two jobs or more. v1.145 (№10, «Список в заголовке»): on a phone the open one's name is the
  * title, the rest — its menu (BoardLists.tsx); «Все» there is every car, those awaiting their money too — the lists add up to it.
- * «Архив» and the queue are in «Ещё» (`?list=`).
+ * «Архив» and the queue are in the menu of «≡» (`?list=`).
  */
 
 type Job = { b: OrderBundle; phase: Phase; st: JobStatus };
@@ -249,7 +249,7 @@ export function BoardPage() {
     setParams((p) => (p.delete('today'), p), { replace: true });
     navigate('/todo');
   }, [params, setParams, navigate]);
-  // v1.145: «Архив» and the queue of cars, opened from «Ещё».
+  // v1.145: «Архив» and the queue of cars, opened from the menu of «≡».
   const asked = params.get('list');
   useEffect(() => {
     if (!asked) return;
@@ -406,7 +406,7 @@ export function BoardPage() {
   const owing = debtors?.length ?? 0;
   const customerName = (b: OrderBundle) => ((b.customer.type === 'company' && b.customer.companyName?.trim()) || b.customer.name.trim() || (b.customer.phone ? formatPhone(b.customer.phone) : '')).trim();
   // v1.145 (№10): a phone's lists — every car, whose move it is in the order of «Вид», «Долги» when switched on there, the customers
-  // with two jobs or more; the archive (opened from «Ещё») only while it is the one shown.
+  // with two jobs or more; the archive (opened from the menu of «≡») only while it is the one shown.
   const lists = (): BoardList[] => [
     { key: 'all', name: t('board.list.all'), count: jobs.length },
     ...view.order.flatMap((k): BoardList[] => {
@@ -451,7 +451,7 @@ export function BoardPage() {
                   <IconX size={22} stroke={2} />
                 </ActionIcon>
               )}
-              {/* v1.108 (notes №109, №124): «Ещё» in the place of «Фильтры». */}
+              {/* v1.108 (notes №109, №124): «≡» in the place of «Фильтры»; v1.156 — its menu. */}
               {!picking && <MoreButton />}
             </Group>
           ) : (

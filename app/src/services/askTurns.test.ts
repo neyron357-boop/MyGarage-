@@ -207,6 +207,52 @@ describe('v1.10: suppliers asked in turn', () => {
     expect(box.get(k3)!.state).toBe('queued');
     expect((await db.orders.get(o.id))!.askTurns![0].done).toBeUndefined();
   });
+  it('v1.157: his own words go as he wrote them; priced since — the next one gets them without that line', async () => {
+    const { o, pads, disc, sups } = await job();
+    const words = 'Salam\n1. FRONT BRAKE DISC — genuine only\n2. FRONT BRAKE PADS\nUrgent';
+    await askSuppliers(o.id, sups.slice(0, 2).map((s) => ({ supplierId: s.id })), { items: [pads, disc], sheets: [], usedFiles: [], seen: true, turns: 20, words });
+    const [k1, k2] = sups.map((s) => keyOf(o.id, s.id));
+    expect(box.get(k1)!.text).toBe(words);
+    // (numbered as he wrote them: an answer «1 — 350» is the disc's)
+    expect((await db.orders.get(o.id))!.asks![0]).toMatchObject({ items: [disc.id, pads.id], edited: true });
+    vi.setSystemTime(TEN + 3 * MIN);
+    await answer(o.id, sups[0].id, { [disc.id]: 'na', [pads.id]: 18000 });
+    await settleTurns(o.id);
+    expect(box.get(k2)!.text).toBe('Salam\n1. FRONT BRAKE DISC — genuine only\nUrgent');
+    expect((await db.orders.get(o.id))!.asks!.find((a) => a.supplierId === sups[1].id)!.items).toEqual([disc.id]);
+  });
+  it('v1.157: a line he took out of the words is not asked about', async () => {
+    const { o, pads, disc, sups } = await job();
+    await askSuppliers(o.id, [{ supplierId: sups[0].id }], { items: [pads, disc], sheets: [], usedFiles: [], seen: true, words: '1. FRONT BRAKE PADS please' });
+    expect((await db.orders.get(o.id))!.asks![0].items).toEqual([pads.id]);
+  });
+  it('v1.164.1: one line taken out and another put in his own words — each price is its own part’s, the one out is not asked; the next shop gets his words', async () => {
+    const { o, pads, disc, sups } = await job();
+    const rad = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'RADIATOR', unitPriceFils: 0 });
+    const words = 'Salam\n1. FRONT PADS ORIGINAL\n2. RADIATOR\nUrgent';
+    const items = [pads, disc, rad];
+    await askSuppliers(o.id, sups.slice(0, 2).map((s) => ({ supplierId: s.id })), { items, sheets: [], usedFiles: [], seen: true, turns: 20, words });
+    const ask = (await db.orders.get(o.id))!.asks![0];
+    expect(ask.items).toEqual([pads.id, rad.id]);
+    const names = new Map(items.map((i) => [i.id, i.titleEn!]));
+    const read = parseReply('1- 180\n2- 450', ask.items.map((id) => ({ name: names.get(id)!, qty: 1 })), { sent: ask.text });
+    expect(read.lines.map((l) => [names.get(ask.items[l.index]), l.offers[0]?.unitFils])).toEqual([['FRONT BRAKE PADS', 18000], ['RADIATOR', 45000]]);
+    vi.setSystemTime(TEN + 3 * MIN);
+    await answer(o.id, sups[0].id, { [pads.id]: 18000, [rad.id]: 'na' });
+    await settleTurns(o.id);
+    const [, k2] = sups.map((s) => keyOf(o.id, s.id));
+    expect(box.get(k2)!.text).toBe('Salam\n1. RADIATOR\nUrgent');
+    // the disc was not asked of anyone: it goes to the same shop after
+    const again = await askSuppliers(o.id, [{ supplierId: sups[0].id }], { items: [disc], sheets: [], usedFiles: [], seen: true });
+    expect([again.asked, again.already]).toEqual([1, []]);
+  });
+  it('v1.164.1: a line that is no one part — nothing goes, the line is named', async () => {
+    const { o, pads, disc, sups } = await job();
+    const rad = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'RADIATOR', unitPriceFils: 0 });
+    const go = askSuppliers(o.id, [{ supplierId: sups[0].id }], { items: [pads, disc, rad], sheets: [], usedFiles: [], seen: true, words: '1. that round thing\n2. RADIATOR' });
+    await expect(go).rejects.toMatchObject({ code: 'ask.unclear', params: { line: '1. that round thing' } });
+    expect([(await db.orders.get(o.id))!.asks ?? [], box.size]).toEqual([[], 0]);
+  });
   it('one supplier picked — just sent, no queue', async () => {
     const { o, pads, sups } = await job();
     const r = await askSuppliers(o.id, [{ supplierId: sups[0].id }], { items: [pads], sheets: [], usedFiles: [], seen: true, turns: 20 });

@@ -210,7 +210,7 @@ async function launch() {
     const stage = () => page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.orders.get(id)).stage, ids.booked);
     check((await stage()) === 'booked', 'it stays booked', await stage());
     check((await page.locator('[data-to-client]').locator('visible=true').count()) === 0, 'no price yet: nothing to send');
-    await press(top('button').filter({ hasText: /^(Поставщики|Suppliers)$/ }).first());
+    await press(top('[data-line-act="suppliers"]').first());
     await page.locator('.mantine-Modal-content').locator('visible=true').first().waitFor();
     await shot('8-booked-suppliers');
     await press(page.locator('.mantine-Modal-close').locator('visible=true').first());

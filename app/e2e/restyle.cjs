@@ -86,7 +86,7 @@ async function take(base) {
   await keep('money');
   await go('#/customers', '.list-row');
   await keep('customers');
-  await go('#/more', '.list-row, .ios-group');
+  await go('#/settings', '.list-row, .ios-group');
   await keep('more');
   await go('#/orders/new', 'input');
   await keep('new job');

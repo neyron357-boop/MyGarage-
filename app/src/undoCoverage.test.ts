@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
  * (`ConfirmModal` / `onConfirm`). A new place without either fails here; a place that rightly has neither is listed below with why.
  */
 
-const WRITES = ['cancelInvoiceAndArchive', 'takeReadyPrice', 'handOver', 'doneTodos', 'takeOwnStock', 'dropOwnStock', 'addPayment', 'closeUnpaid', 'leaveOnDebt', 'addExpense', 'addIncome', 'payCredit', 'paySupplier', 'addCashMovement', 'closeCashDay', 'answerLines', 'acceptCustomerAnswer', 'approveAll', 'refuseAll', 'repriceLine', 'updateEntry', 'setDiscount', 'amendInvoice', 'editInvoice', 'discountInInvoice', 'quickInvoice', 'duplicateJob', 'takeFromStock', 'returnToStock', 'paySalary', 'addDeduction', 'chooseLineGroup', 'moveToGroup', 'copyToGroup', 'removeLineGroup', 'payDebtTo', 'payOver', 'addVoucher', 'takeFromVoucher', 'payFromVoucher', 'buyFromVoucher', 'agreeLines', 'agreeByClient', 'confirmByOwner', 'takeBackOk', 'takeBackClient', 'orderedByHand', 'draftToJob', 'takeOutOfDraft'];
+const WRITES = ['cancelInvoiceAndArchive', 'takeReadyPrice', 'handOver', 'doneTodos', 'takeOwnStock', 'dropOwnStock', 'addPayment', 'closeUnpaid', 'leaveOnDebt', 'addExpense', 'addIncome', 'payCredit', 'paySupplier', 'addCashMovement', 'closeCashDay', 'answerLines', 'acceptCustomerAnswer', 'approveAll', 'refuseAll', 'repriceLine', 'updateEntry', 'markArrived', 'setDiscount', 'amendInvoice', 'editInvoice', 'discountInInvoice', 'quickInvoice', 'duplicateJob', 'takeFromStock', 'returnToStock', 'paySalary', 'addDeduction', 'chooseLineGroup', 'moveToGroup', 'copyToGroup', 'removeLineGroup', 'payDebtTo', 'payOver', 'addVoucher', 'takeFromVoucher', 'payFromVoucher', 'buyFromVoucher', 'agreeLines', 'agreeByClient', 'confirmByOwner', 'takeBackOk', 'takeBackClient', 'orderedByHand', 'draftToJob', 'takeOutOfDraft'];
 const SAFE = /undoToast|undoGone|undoCredit|undoable|ConfirmModal|onConfirm|setConfirm|setFinish|setAmend|setRefuse/;
 /** Places with neither, and why. */
 const ALLOWED: Record<string, string> = {
@@ -23,7 +23,7 @@ const ALLOWED: Record<string, string> = {
   'features/job/BuySheet.tsx:takeBackClient': 'asked first by the row’s ×',
   'features/job/BuySheet.tsx:takeBackOk': 'asked first by the row’s ×',
   // an operation's note, saved on leaving the field — words, not money; typed again in the same field
-  'features/money/LedgerTab.tsx:updateEntry': 'the note on blur; the sum, the day and the way — with «Отменить» (Д9)',
+  'features/money/EntryDetails.tsx:updateEntry': 'the note on blur; the sum, the day and the way — with «Отменить» (Д9)',
 };
 
 function files(dir: string): string[] {

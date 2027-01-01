@@ -18,6 +18,7 @@ import ReactDOM from 'react-dom/client';
 import { App } from './App';
 import { ensureSeed } from './services/seed';
 import { applyAccent } from './ui/accent';
+import { startSkin } from './ui/skin';
 import { installHaptics, isApple } from './ui/haptics';
 import { armSound } from './ui/sound';
 
@@ -82,6 +83,8 @@ async function start() {
   blockPinchZoom();
   // The accent chosen on this device, before the first paint (no blue flash).
   applyAccent();
+  // The skin chosen on this device (v1.165) comes while the base opens; the first screen waits for both.
+  const dressed = startSkin();
   // iPhone shows the pressed state (:active) of buttons and rows only when the page listens to touches.
   document.addEventListener('touchstart', () => undefined, { passive: true });
   installHaptics();
@@ -119,6 +122,7 @@ async function start() {
       `<pre style="white-space:pre-wrap;color:#888">${String(e)}</pre></div>`;
     return;
   }
+  await dressed;
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <App />

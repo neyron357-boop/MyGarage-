@@ -1,0 +1,199 @@
+/* KIT — put before every theme. A theme sets the --s-* values on html[data-skin='name'] and then adds its own rules. */
+html[data-skin]:root:root:root {
+  --s-canvas: #fff; --s-canvas-img: none; --s-card: #fff; --s-card-img: none; --s-soft: #eee; --s-fill: rgba(0,0,0,.08); --s-press: rgba(0,0,0,.12);
+  --s-ink: #111; --s-ink-2: #555; --s-ink-3: #888; --s-line: rgba(0,0,0,.2);
+  --s-accent: #111; --s-accent-ink: #fff;
+  /* the accent where the app writes and draws with it (words, icons, marks): a theme whose accent cannot be read as a word gives another */
+  --s-tint: var(--s-accent); --s-tint-ink: var(--s-accent-ink);
+  /* what floats over the screen (a menu, a pill over a photo): never see-through */
+  --s-float: var(--s-card);
+  --s-go: #1f8a39; --s-go-ink: #fff; --s-in: #1f7a3a; --s-out: #b3261e; --s-warn: #8a4300; --s-calm: #07605a;
+  --s-r-card: 24px; --s-r-ctl: 999px; --s-r-pic: 12px; --s-r-tag: 999px;
+  --s-card-border: 0 solid transparent; --s-card-shadow: none; --s-ctl: var(--s-fill); --s-ctl-ink: var(--s-ink); --s-ctl-border: 0 solid transparent; --s-ctl-shadow: none;
+  --s-font: 'Golos Text Variable', sans-serif; --s-font-head: var(--s-font); --s-font-num: var(--s-font); --s-head-weight: 700; --s-name-weight: 600;
+  --s-bar: var(--s-card); --s-bar-ink: var(--s-ink); --s-bar-on: var(--s-ink); --s-bar-lens: var(--s-fill);
+  /* the app's own tokens follow */
+  --app-canvas: var(--s-canvas); --app-card: var(--s-card); --app-soft: var(--s-soft); --app-fill: var(--s-fill); --app-press: var(--s-press); --app-hairline: var(--s-line);
+  --app-label-2: var(--s-ink-2); --app-label-3: var(--s-ink-3); --app-tab-idle: var(--s-ink-2); --app-pill: var(--s-accent); --app-pill-text: var(--s-accent-ink); --app-bar: var(--s-canvas);
+  --glass-bg: var(--s-float); --glass-bg-strong: var(--s-float); --glass-solid: var(--s-float); --glass-rim: transparent; --glass-shadow: none; --glass-lens: var(--s-bar-lens); --glass-blur: none; --glass-edge: transparent;
+  --sheet-bg: var(--s-card); --radius-group: var(--s-r-card); --input-bg: var(--s-fill); --cash-danger: var(--s-out);
+  --font-display: var(--s-font-head); --font-rounded: var(--s-font-num);
+  --mantine-font-family: var(--s-font); --mantine-font-family-headings: var(--s-font-head);
+  --mantine-color-text: var(--s-ink); --mantine-color-body: var(--s-card); --mantine-color-dimmed: var(--s-ink-2); --mantine-color-placeholder: var(--s-ink-3); --mantine-color-anchor: var(--s-ink);
+  --mantine-color-default: var(--s-ctl); --mantine-color-default-hover: var(--s-press); --mantine-color-default-color: var(--s-ctl-ink); --mantine-color-default-border: var(--s-line);
+  --mantine-color-cobalt-4: var(--s-tint); --mantine-color-cobalt-5: var(--s-tint); --mantine-color-cobalt-6: var(--s-tint); --mantine-color-cobalt-7: var(--s-tint);
+  --mantine-color-cobalt-filled: var(--s-tint); --mantine-color-cobalt-filled-hover: var(--s-tint); --mantine-color-cobalt-text: var(--s-ink); --mantine-color-cobalt-light-color: var(--s-ink); --mantine-color-cobalt-outline: var(--s-ink);
+  --mantine-primary-color-filled: var(--s-tint); --mantine-primary-color-filled-hover: var(--s-tint); --mantine-primary-color-contrast: var(--s-tint-ink);
+  --mantine-radius-sm: min(10px, var(--s-r-card)); --mantine-radius-md: min(12px, var(--s-r-card)); --mantine-radius-lg: var(--s-r-card); --mantine-radius-xl: var(--s-r-card); --mantine-radius-default: min(12px, var(--s-r-card));
+  /* the words of a state (money out and in, a term, a hint) in the theme's own readable shades */
+  --mantine-color-red-text: var(--s-out); --mantine-color-red-light-color: var(--s-out); --mantine-color-red-7: var(--s-out); --mantine-color-green-text: var(--s-in); --mantine-color-green-light-color: var(--s-in); --mantine-color-green-7: var(--s-in);
+  --mantine-color-orange-text: var(--s-warn); --mantine-color-orange-light-color: var(--s-warn); --mantine-color-orange-7: var(--s-warn); --mantine-color-orange-8: var(--s-warn); --mantine-color-teal-text: var(--s-calm); --mantine-color-teal-light-color: var(--s-calm); --mantine-color-teal-7: var(--s-calm); --mantine-color-teal-8: var(--s-calm);
+  --desk-radius: var(--s-r-card);
+  --wa-wall-bg: var(--s-canvas); --wa-bar: var(--s-bar); --wa-bar-line: var(--s-line); --wa-field: var(--s-card); --wa-field-line: var(--s-line); --wa-icon: var(--s-bar-ink); --wa-in: var(--s-card); --wa-ink: var(--s-ink); --wa-meta: var(--s-ink-2);
+  --wa-out: var(--s-soft); --wa-meta-out: var(--s-ink-2); --wa-day-bg: var(--s-float); --wa-day-ink: var(--s-ink-2); --wa-menu-bg: var(--s-card); --wa-quote-bg-in: var(--s-fill); --wa-quote-bg-out: var(--s-fill); --wa-unread-bg: var(--s-card); --wa-doc-bg: var(--s-fill); --wa-shadow: none;
+  --wa-accent: var(--s-accent); --wa-accent-ink: var(--s-in); --wa-send: var(--s-accent); --wa-voice: var(--s-accent); --wa-badge: var(--s-accent); --wa-badge-ink: var(--s-accent-ink); --wa-link: var(--s-ink); --wa-read: var(--s-ink);
+}
+html[data-skin] body, html[data-skin] .mantine-Modal-root, html[data-skin] .mantine-Popover-dropdown, html[data-skin] .mantine-Menu-dropdown { font-family: var(--s-font); color: var(--s-ink); }
+/* ground */
+html[data-skin] body, html[data-skin] .screen, html[data-skin] .screen .screen-scroll { background: var(--s-canvas-img) var(--s-canvas) !important; color: var(--s-ink); }
+html[data-skin] .screen .screen-scroll { background: transparent !important; }
+html[data-skin] .screen[data-wa-wall]::before, html[data-skin] .screen-body::before { content: none !important; }
+/* heads */
+html[data-skin] :is(.nav-title, .nav-heading .large-title, .desk-title, .jp-title, .mantine-Modal-title) { font-family: var(--s-font-head) !important; font-weight: var(--s-head-weight) !important; color: var(--s-ink) !important; }
+/* names and figures */
+html[data-skin] :is(.job-mini-name, .dsplit-name, .wa-row-name, .job-head-name, .list-row .title) { font-weight: var(--s-name-weight); }
+html[data-skin] :is(.money, .job-mini-sum) { font-family: var(--s-font-num) !important; }
+/* cards */
+html[data-skin] .screen :is(.list:not(.mini-list):not(.wa-chats), .ios-group), html[data-skin] :is(.dsplit-list, .dsplit-job, .surface, .tip, .garage-card) { background: var(--s-card-img) var(--s-card) !important; border: var(--s-card-border) !important; border-radius: var(--s-r-card) !important; box-shadow: var(--s-card-shadow) !important; color: var(--s-ink); }
+html[data-skin] .screen .action-tile.add-extra { background: var(--s-card-img) var(--s-card) !important; border: var(--s-card-border) !important; border-radius: min(var(--s-r-card), 18px) !important; box-shadow: var(--s-card-shadow) !important; color: var(--s-ink) !important; }
+/* controls */
+html[data-skin] :is(.nav-back, .mantine-ActionIcon-root[data-variant='default'], .search-field, .chip, .price-add, .jp-main .action-tile, .desk-search-btn), html[data-skin] .mantine-Button-root:is([data-variant='light'], [data-variant='default']) { background: var(--s-ctl) !important; color: var(--s-ctl-ink) !important; border: var(--s-ctl-border) !important; border-radius: var(--s-r-ctl) !important; box-shadow: var(--s-ctl-shadow) !important; }
+html[data-skin] .search-field input::placeholder { color: var(--s-ink-3) !important; }
+html[data-skin] .search-field svg { color: var(--s-ink-2) !important; }
+html[data-skin] .chip[data-active='true'] { background: var(--s-accent) !important; color: var(--s-accent-ink) !important; }
+html[data-skin] .chip[data-active='true'] .chip-count { color: inherit !important; }
+html[data-skin] .screen .mantine-Button-root[data-block]:is([data-variant='filled'], :not([data-variant])), html[data-skin] .jp-foot .mantine-Button-root:is([data-variant='filled'], :not([data-variant])) { background: var(--s-go) !important; color: var(--s-go-ink) !important; border-radius: var(--s-r-ctl) !important; border: var(--s-ctl-border) !important; box-shadow: var(--s-ctl-shadow) !important; }
+html[data-skin] :is(.tab-plus, .desk-side .mantine-Button-root) { background: var(--s-accent) !important; color: var(--s-accent-ink) !important; border-radius: var(--s-r-ctl) !important; border: var(--s-ctl-border) !important; box-shadow: var(--s-ctl-shadow) !important; }
+/* what the app draws round by itself takes the corner of the theme: small controls that of a button, blocks that of a card */
+html[data-skin] :is(.qa-kinds, .qa-places, .qa-kind, .qa-kind-pill, .qa-qty, .qa-added-name, .qa-auto-name, .qa-rec-btn, .qty-stepper, .qty-step, .price-tap-row, .price-tap, .stars-pill, .day-pill-input, .entry-act, .entry-seg, .entry-way, .line-buy-vat, .service-chip, .car-check-pill, .ai-pill, .line-media-ai, .line-media-add, .stage-btn, .part-head-act, .papers-tag, .qty-short, .supplier-mark, .guess-mark, .wa-know-make, .line-warranty, .row-phase, .job-card-step, .job-card-due, .job-card-doc, .wa-pending, .dsum-lang, .dsum-lang-btn, .dpart-add, .wa-list-study, .desk-tiles-more, .desk-pal-job, .suggest, .month-chip, .undo-btn, .cash-ask-ok, .contact-tile, .settings-tab, .voice-rate, .pc-pill, .wa-mine-act, .wa-mine-send, .notes-field, .notes-round) { border-radius: var(--s-r-ctl) !important; }
+html[data-skin] :is(.action-tile, .line-tool, .line-media-tile, .line-offer-add, .offer-row, .note-row, .note-quote, .note-media, .pill-menu, .money-trail, .owner-video, .owner-figure, .owner-check, .day-remarks, .day-checks, .day-sign, .zam-wait, .zam-says, .job-locked, .pb-results, .parts-sum-tile, .price-hint-row, .hist-panel, .stock-panel, .stock-jobs, .wa-ask-file, .wa-profile, .wa-state-icon, .wa-code, .wa-auto-sample, .wa-mine, .wa-suggest, .wa-reconnect, .update-bar, .mantine-Notification-root, .mantine-Alert-root, .job-acts-card, .svc-field, .pay-leave, .plate-taken, .empty-icon, .jc-body-pill, .pd-caption, .garage-logo, .money-glance-tile, .desk-pal, .sel-tr, .dpart, .dpart-main, .entry-line, .kanban-fold, .scan-ai, .hf-tile, .car-thumb, .car-shot-img, .odo-photo) { border-radius: min(var(--s-r-card), 16px) !important; }
+html[data-skin] .qa-sheet .qa-kind[data-active='true'] { background: var(--s-accent) !important; color: var(--s-accent-ink) !important; box-shadow: none !important; }
+html[data-skin] .qa-sheet .qa-kind[data-active='true'] * { color: inherit !important; }
+/* segmented tabs */
+html[data-skin] :is(.scroll-tabs[data-segmented], .dboard-tabs) { background: var(--s-fill) !important; border-radius: var(--s-r-ctl) !important; }
+html[data-skin] :is(.scroll-tabs[data-segmented], .lg-tabs) button, html[data-skin] .dboard-tab { border-radius: var(--s-r-ctl) !important; color: var(--s-ink); }
+html[data-skin] :is(.scroll-tabs-pill, .dboard-tab[data-active]) { background: var(--s-accent) !important; color: var(--s-accent-ink) !important; border-radius: var(--s-r-ctl) !important; box-shadow: none !important; }
+html[data-skin] :is(.scroll-tabs button[data-active='true'], .scroll-tabs button[data-active='true'] *, .dboard-tab[data-active] *) { color: var(--s-accent-ink) !important; }
+/* status tag: each status keeps its own colour --c / --phase; the theme says how it is drawn */
+html[data-skin] :is(.job-mini-step, .phase-state, .dsplit-step) { border-radius: var(--s-r-tag) !important; }
+/* pictures */
+html[data-skin] :is(.job-mini-pic, .job-mini-pic .car-thumb, .job-mini-pic .media-reveal, .job-cover, .dsplit-pic, .dsplit-pic .media-reveal) { border-radius: var(--s-r-pic) !important; overflow: hidden; }
+html[data-skin] .kind-thumb, html[data-skin] .list-row .mantine-ThemeIcon-root, html[data-skin] .row-icon { border-radius: min(var(--s-r-pic), 10px) !important; }
+/* bottom bar */
+html[data-skin] .tab-bar { background: var(--s-bar) !important; border-radius: var(--s-r-ctl) !important; border: var(--s-card-border) !important; box-shadow: var(--s-card-shadow) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }
+html[data-skin] .tab-bar::before, html[data-skin] .tab-bar::after { content: none !important; }
+html[data-skin] .tab-bar button { color: var(--s-bar-ink) !important; }
+html[data-skin] .tab-bar button.active { color: var(--s-bar-on) !important; }
+html[data-skin] .tab-lens { background: var(--s-bar-lens) !important; border-radius: var(--s-r-ctl) !important; }
+html[data-skin] .screen-bottom > .sticky-bar::before { content: none !important; }
+/* cash */
+
+/* sheet */
+html[data-skin] .mantine-Modal-content { background: var(--s-card-img) var(--s-card) !important; color: var(--s-ink); border: var(--s-card-border) !important; border-radius: var(--s-r-card) !important; }
+html[data-skin] .mantine-Modal-header { background: transparent !important; }
+html[data-skin] .mantine-Modal-close { background: var(--s-ctl) !important; color: var(--s-ctl-ink) !important; border-radius: var(--s-r-ctl) !important; border: var(--s-ctl-border) !important; }
+/* side menu of the PC */
+html[data-skin] .desk-side { background: var(--s-bar) !important; border: var(--s-card-border) !important; border-radius: var(--s-r-card) !important; box-shadow: var(--s-card-shadow) !important; }
+html[data-skin] :is(.desk-nav-item, .desk-side-btn) { color: var(--s-bar-ink) !important; border-radius: min(var(--s-r-ctl), 12px) !important; }
+html[data-skin] .desk-nav-item[data-active] { background: var(--s-bar-lens) !important; color: var(--s-bar-on) !important; }
+html[data-skin] .dsplit-row[data-on] { background: var(--s-fill) !important; border-radius: min(var(--s-r-card), 14px) !important; }
+/* chat */
+html[data-skin] .wa-bubble { border-radius: min(var(--s-r-card), 18px) !important; }
+/* stronger than the app's own */
+html[data-skin][data-skin][data-skin][data-mantine-color-scheme] .scroll-tabs .scroll-tabs-pill { background: var(--s-accent) !important; box-shadow: none !important; }
+html[data-skin] :is(.wa-head-name, .wa-head-line) { color: var(--s-bar-ink) !important; }
+html[data-skin] .wa-head-line { opacity: .75; }
+html[data-skin] :is(.desk-nav-item, .desk-side-btn) > svg { color: inherit !important; }
+html[data-skin] .mantine-Modal-content .mantine-Button-root { border-radius: var(--s-r-ctl) !important; }
+html[data-skin] .paper-row { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+html[data-skin] .wa-row-when[data-unread] { color: var(--s-in) !important; }
+/* what is filled with the accent is written on in the accent's own ink */
+html[data-skin] .mantine-Button-root:is([data-variant='filled'], :not([data-variant])):is(:not([style*='--button-bg']), [style*='--button-bg: var(--mantine-color-cobalt'], [style*='--button-bg: var(--mantine-primary']) { --button-color: var(--s-tint-ink) !important; color: var(--s-tint-ink) !important; }
+html[data-skin] .mantine-ActionIcon-root[data-variant='filled']:is(:not([style*='--ai-bg']), [style*='--ai-bg: var(--mantine-color-cobalt'], [style*='--ai-bg: var(--mantine-primary']) { background: var(--s-tint) !important; color: var(--s-tint-ink) !important; border-radius: var(--s-r-ctl) !important; }
+html[data-skin] .mantine-ThemeIcon-root[style*='--ti-bg: var(--mantine-color-cobalt-filled'] { color: var(--s-tint-ink) !important; }
+/* the choice of a few (Русский · English): the same as the tabs of the theme */
+html[data-skin] .mantine-SegmentedControl-root { background: var(--s-fill) !important; border-radius: var(--s-r-ctl) !important; }
+html[data-skin] .mantine-SegmentedControl-indicator { background: var(--sc-color, var(--s-accent)) !important; border-radius: var(--s-r-ctl) !important; box-shadow: none !important; }
+html[data-skin] .mantine-SegmentedControl-label, html[data-skin] .mantine-SegmentedControl-label * { color: var(--s-ink) !important; }
+html[data-skin] .mantine-SegmentedControl-label[data-active], html[data-skin] .mantine-SegmentedControl-label[data-active] * { color: var(--s-accent-ink) !important; }
+/* what comes up over the screen: the actions of «＋», menus, short lists */
+html[data-skin] .quick-item { background: var(--s-float) !important; color: var(--s-ink) !important; border: var(--s-card-border) !important; border-radius: var(--s-r-ctl) !important; box-shadow: var(--s-ctl-shadow) !important; }
+html[data-skin] .quick-item[data-hover] { background: var(--s-accent) !important; color: var(--s-accent-ink) !important; }
+html[data-skin] :is(.mantine-Menu-dropdown, .mantine-Popover-dropdown, .mantine-Combobox-dropdown) { background: var(--s-float) !important; color: var(--s-ink); border: var(--s-card-border) !important; border-radius: min(var(--s-r-card), 18px) !important; }
+/* picking several jobs: the mark is read on any ground */
+html[data-skin] .job-row[data-picking] .job-pick { background: var(--s-float) !important; color: var(--s-ink-2) !important; border-radius: 50%; }
+html[data-skin] .job-row[data-picked] .job-pick { background: var(--s-tint-ink) !important; color: var(--s-tint) !important; }
+html[data-skin] .job-row[data-picked] { outline-color: var(--s-tint) !important; }
+/* a picture's own card (the board of large photos) is written on in white, in every theme */
+html[data-skin] .job-row:not(.job-mini) :is(.job-card-name, .job-card-who, .job-card-what, .money, .frac, .cur) { color: #fff !important; }
+/* fields: the corner of the theme */
+html[data-skin] :is(.mantine-Input-input, .plate-field, .plate-code) { border-radius: min(var(--s-r-ctl), 12px) !important; }
+/* days of another month are still read */
+html[data-skin] :is(.mantine-DatePicker-day, .mantine-DateTimePicker-day, .mantine-DatePickerInput-day)[data-outside] { color: var(--s-ink-2) !important; }
+html[data-skin] :is(.mantine-DatePicker-day, .mantine-DateTimePicker-day, .mantine-DatePickerInput-day)[data-selected] { background: var(--s-tint) !important; color: var(--s-tint-ink) !important; }
+/* one shape of a button everywhere, whatever corner the screen asked for */
+html[data-skin] .mantine-Button-root { border-radius: var(--s-r-ctl) !important; }
+/* a button that waits is seen as one, and its word is read */
+html[data-skin][data-skin] :is(.mantine-Button-root, .mantine-ActionIcon-root):is([data-disabled], :disabled):not([data-loading], [data-variant='subtle'], [data-variant='transparent']) { background: var(--s-fill) !important; color: var(--s-ink-2) !important; box-shadow: none !important; }
+html[data-skin] .swipe-btn { padding-inline: 4px; }
+html[data-skin][data-skin] .scroll-tabs button[data-active='true'] .count { background: none !important; color: inherit !important; }
+html[data-skin][data-skin] .search-field .search-clear { background: var(--s-ink) !important; }
+html[data-skin][data-skin] .search-field .search-clear svg { color: var(--s-card) !important; }
+html[data-skin][data-skin] .chip.paper-row { background: transparent !important; border: 0 !important; box-shadow: none !important; }
+/* the chat's bars are of the theme's bar: what is written on them too; what lies on them as a card keeps its own ink */
+html[data-skin].desk :is(.wa-list-bar, .wa-list-title, .wa-list-bar .mantine-ActionIcon-root, .wa-side-title) { color: var(--s-bar-ink) !important; }
+html[data-skin] :is(.wa-bottom :is(.wa-rec, .wa-rec-cancel, .wa-rec-locked-top, .wa-rec-time), .wa-select-act:not([data-red])) { color: var(--s-bar-ink); }
+html[data-skin] .wa-live > i { background: var(--s-bar-ink); }
+html[data-skin] .wa-bottom :is(.wa-later, .wa-mine, .wa-replying) .wa-icon-btn { color: var(--s-ink) !important; }
+html[data-skin] .wa-jump { color: var(--s-ink); }
+/* the unfolded side menu of the PC */
+html[data-skin].desk .desk-brand-name, html[data-skin].desk .desk-side .nav-group { color: var(--s-bar-ink) !important; }
+html[data-skin].desk .desk-side .nav-group { opacity: .75; }
+/* the mark of an ending registration is filled with the shade of its word */
+html[data-skin][data-skin] .chip.vin-chip.car-spot:is([data-due='soon'], [data-due='past']) { color: var(--s-card) !important; }
+html[data-skin][data-skin] .chip.vin-chip.car-spot[data-due='soon'] { background: var(--s-warn) !important; }
+html[data-skin][data-skin] .chip.vin-chip.car-spot[data-due='past'] { background: var(--s-out) !important; }
+/* who owes whom: the two sides are tabs of the theme */
+html[data-skin][data-mantine-color-scheme] .debt-sides { border-radius: min(var(--s-r-card), 24px); }
+html[data-skin][data-mantine-color-scheme] .debt-side { border-radius: min(var(--s-r-card), 21px); }
+html[data-skin][data-mantine-color-scheme] .debt-side[data-active] { background: var(--s-accent); box-shadow: none; }
+html[data-skin][data-mantine-color-scheme] .debt-side[data-active], html[data-skin][data-mantine-color-scheme] .debt-side[data-active] .money, html[data-skin][data-mantine-color-scheme] .debt-side[data-active] .money * { color: var(--s-accent-ink) !important; }
+/* the garage's own notes: words on the theme's own paper */
+html[data-skin][data-mantine-color-scheme] :is(.note-bubble:not([data-note-ai]), .note-swipe > .note-quote) { background: var(--s-soft); color: var(--s-ink); }
+/* one of a few, chosen by its card (the way of a payment, the debt it settles) */
+html[data-skin][data-skin] .choice-card[data-active='true'] { background: var(--s-tint) !important; color: var(--s-tint-ink) !important; }
+html[data-skin][data-skin] .choice-card[data-active='true'] :is(.mantine-Text-root, .money, .money *, svg) { color: inherit !important; }
+/* «Удалить» in a menu is read on the theme's own ground */
+html[data-skin] .mantine-Menu-item[style*='color-red-6'] { --menu-item-color: var(--s-out) !important; color: var(--s-out) !important; }
+html[data-skin][data-skin] .wa-focus-item[data-red] { color: var(--s-out) !important; }
+/* words inside a filled button or a chosen chip are of its ink, whatever they are elsewhere */
+html[data-skin] .mantine-Button-root:is([data-variant='filled'], :not([data-variant])) .mantine-Button-label :is(.mantine-Text-root, .cur, .money, .frac, .minus) { color: inherit !important; }
+html[data-skin] .chip[data-active='true'] :is(.chip-note, .mantine-Text-root, .link-job-state) { color: inherit !important; }
+html[data-skin] .chip-note { opacity: .85; }
+html[data-skin] :is(.dsum-pill[data-empty], .qo-line[aria-pressed='false']) { opacity: .8; }
+/* what is lifted over the screen is never see-through */
+html[data-skin][data-skin][data-skin] :is(.wa-focus-row, .wa-focus-menu, .pill-menu, .board-lists-menu, .jc-full) { background: var(--s-float) !important; }
+/* a long status gives way with «…»; its time and the marks beside it stay whole */
+html[data-skin] .job-mini-step { flex: 0 1 auto; min-width: 0; }
+html[data-skin]:not(.desk) .mini-list .job-mini-step-name { display: block; }
+html[data-skin] .job-mini-step-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+html[data-skin] .job-card-due { flex: none; }
+/* small fits: the fonts of the themes are wider than the app's own */
+html[data-skin] [data-scan-cmp-group] .group-title { padding-left: 16px; }
+html[data-skin] .scan-cmp-note { padding: 0 16px 12px; }
+html[data-skin] .sticky-bar :is([data-wa-tag-picked], [data-wa-make-picked], [data-wa-pin-picked]) { flex: 1 1 auto; max-width: none; padding-inline: 8px; letter-spacing: -.02em; }
+html[data-skin] .cells > .choice-card { padding-inline: 4px !important; letter-spacing: -.03em; }
+html[data-skin] .cells > .choice-card .mantine-Text-root { font-size: 13.5px; }
+html[data-skin]:not(.desk) .chip-row[data-service-mode] { margin-right: calc(-1 * var(--page-pad)); padding-right: var(--page-pad); }
+html[data-skin]:not(.desk) .screen .mantine-Image-root + .mantine-Group-root { gap: 2px; }
+html[data-skin]:not(.desk) .screen .mantine-Image-root + .mantine-Group-root > .mantine-Button-root { padding-inline: 10px; }
+@media (max-width: 350px) {
+  html[data-skin]:not(.desk) .nav-right .mantine-Button-root { padding-inline: 8px !important; }
+  html[data-skin]:not(.desk) .nav-bar .nav-right { gap: 3px; }
+  html[data-skin]:not(.desk) .scroll-tabs[data-segmented] button { font-size: 13px !important; letter-spacing: -.045em !important; }
+}
+/* a warning lies on solid paper */
+html[data-skin][data-mantine-color-scheme='light'] :is(.job-locked, .qty-warn) { background: #fff0d9; color: #8a3f00; }
+/* a quiet button that refuses or removes keeps its red word, one that agrees — its green */
+html[data-skin] .mantine-Button-root:is([data-variant='light'], [data-variant='default'])[style*='--button-color: var(--mantine-color-red'] { color: var(--s-out) !important; }
+html[data-skin] .mantine-Button-root[data-variant='light'][style*='--button-color: var(--mantine-color-green'] { color: var(--s-in) !important; }
+html[data-skin] .mantine-Button-root:is([data-variant='light'], [data-variant='default'], [data-variant='subtle'])[style*=' color: var(--mantine-color-red'], html[data-skin][data-skin] .danger-text { color: var(--s-out) !important; }
+html[data-skin] .mantine-Button-root:is([data-variant='light'], [data-variant='default'], [data-variant='subtle'])[style^='color: var(--mantine-color-red'] { color: var(--s-out) !important; }
+html[data-skin] .row-icon:empty { visibility: hidden; }
+html[data-skin] .opt-btn .mantine-Button-label { justify-content: center; }
+html[data-skin] .mantine-Button-root[data-variant='subtle']:is(:disabled, [data-disabled]) { background: none !important; }
+html[data-skin].desk .desk-bar-sub .mantine-Group-root { display: inline-flex; flex-wrap: nowrap; vertical-align: middle; }
+html[data-skin]:not(.desk) .mantine-Modal-content .mantine-Group-root[data-grow] > .mantine-Button-root { padding-inline: 6px; }
+/* «Поставщики» and «Заказать» beside the group, «Скидка» under the total (v1.158), the day's report (v1.164): buttons of the theme's own shape */
+html[data-skin] :is(.line-act, .sum-act, .ledger-adds .mantine-ActionIcon-root) { border-radius: var(--s-r-ctl) !important; }
+html[data-skin] .line-act-n { background: var(--s-tint); color: var(--s-tint-ink); }

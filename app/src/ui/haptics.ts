@@ -190,9 +190,8 @@ const TAPPABLE = [
   // v1.19.8: the parts' tiles and a job's head
   'button.parts-sum-tile',
   'button.parts-job-head',
-  // v1.44: the part card's tools and its offers' add tile
+  // v1.44: the part card's tools
   'button.line-tool',
-  'button.line-offer-add',
   // v1.24: the stock's job under a part, a part to find the shelf has
   'button.stock-job-main',
   'button.parts-in-stock',
@@ -223,8 +222,7 @@ const TAPPABLE = [
   'button.entry-way',
   'button.accent-swatch',
   'button.garage-card',
-  'button.money-card-main',
-  'button.money-card-sum',
+  'button.money-till',
   'button.job-card-open',
   'button.action-tile',
   // v1.115: the model's example photo and the camera on it
@@ -234,6 +232,7 @@ const TAPPABLE = [
   'button.plate-taken',
   'button.fin-status-line',
   'button.fin-profit-row',
+  'button.fin-go-row',
   '.scroll-tabs > button',
   '.tab-bar button',
   'button.tab-plus',
@@ -245,6 +244,9 @@ const TAPPABLE = [
   'button.part-thumb',
   // v0.52: a line's pictures on top of its sheet (its own and the AI's).
   'button.line-media-tile',
+  // v1.160: a part's card — its shops, the line under its name
+  'button.shop-tile',
+  'button.part-words',
   'button.job-card-doc',
   'button.debt-side',
   'button.month-chip',
