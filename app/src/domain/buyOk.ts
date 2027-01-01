@@ -183,6 +183,8 @@ export interface ClientStep {
   left: string[];
   /** Those he agreed to here, aloud or by a screenshot: what the row's × takes back (his answer to a quote — on the line itself). */
   here: string[];
+  /** v1.159: none of these parts was ever in a quote that went to him. */
+  unsent?: true;
 }
 
 /** Where the customer's step stands for these parts: agreed is what the job's own records say, not a mark of its own. */
@@ -191,7 +193,8 @@ export function clientStep(i: { items: OrderItem[]; consent: Consent; decisions:
   const left = i.items.filter((x) => x.approvalState !== 'approved');
   if (left.length || !i.items.length) {
     const sent = left.length > 0 && left.every(isAwaitingClient) ? newest(i.versions.filter((v) => left.some((x) => x.lastVersionId === v.id)).map((v) => ({ at: v.sentAt }))) : undefined;
-    return { state: sent ? 'asked' : 'none', ...(sent ? { at: sent.at } : {}), mediaIds: [], left: left.map((x) => x.id), here: [] };
+    const unsent = left.length > 0 && !i.versions.some((v) => left.some((x) => x.lastVersionId === v.id));
+    return { state: sent ? 'asked' : 'none', ...(sent ? { at: sent.at } : {}), mediaIds: [], left: left.map((x) => x.id), here: [], ...(unsent ? { unsent: true as const } : {}) };
   }
   // Each part's last word; the screenshot is kept right after the yes it shows.
   const last = i.items.flatMap((x) => newest(i.decisions.filter((d) => d.itemId === x.id && d.decision !== 'decline').map((d) => ({ at: d.decidedAt, d }))) ?? []);
@@ -202,6 +205,37 @@ export function clientStep(i: { items: OrderItem[]; consent: Consent; decisions:
   const how: ClientHow | undefined = word && (shot && shot.itemIds.includes(word.d.itemId) ? 'shot' : word.d.atInvoice ? 'invoice' : HOW[word.d.via]);
   const here = last.filter(({ at, d }) => !d.atInvoice && (d.via === 'in_person' || shots.some((s) => s.itemIds.includes(d.itemId) && s.at >= at))).map(({ d }) => d.itemId);
   return { state: 'ok', ...(word ? { at: word.at } : {}), ...(how ? { how } : {}), mediaIds: [...new Set([...shots, ...after(i.words.answers ?? [])].flatMap((s) => s.mediaIds))], left: [], here };
+}
+
+/* ---------- What is next ---------- */
+
+/** Where the mechanic's word stands: `ask` — he is to be asked, `wait` — asked (or the rest is the manager's own check: a number, the VIN). */
+export type MechanicStep = 'ok' | 'ask' | 'wait';
+
+/** His part of the picked ones: `stops` — what holds each before its order (domain/parts/line.ts), `asked` — he was asked about it as it is now. */
+export function mechanicStep(parts: { stops: readonly string[]; asked: boolean }[]): MechanicStep {
+  const held = parts.filter((p) => p.stops.length);
+  if (!held.length) return 'ok';
+  const his = (p: (typeof held)[number]) => p.stops.some((s) => !/^(oem|vin)/.test(s)) && (!p.asked || p.stops.some((s) => s === 'rejected' || s === 'correction' || s === 'drift'));
+  return held.some(his) ? 'ask' : 'wait';
+}
+
+export type BuyStep = 'parts' | 'supplier' | 'price' | 'mechanic' | 'client' | 'ask' | 'confirm' | 'go';
+
+/**
+ * v1.159 (№33 «Как в банке»: «Главная кнопка сама делает следующий шаг», «Механик — первый и на экране, и на деле»): the one step the big
+ * button does now. What is bought, from whom, for how much; the mechanic asked first — he may be asked before anybody's yes, and while he
+ * thinks the customer's and the owner's go on; the golden rule as it was — the customer, the owner, then the shop — and nothing is ordered
+ * while the mechanic's word is missing. `later` — the manager goes on with the yeses and asks the mechanic after them.
+ */
+export function buyStep(i: { picked: number; noShop: number; noPrice: number; mechanic: MechanicStep; later?: boolean; client: ClientStep['state']; owner: OwnerStep['state']; /** The question to the owner is on its way. */ asking?: boolean }): BuyStep {
+  if (!i.picked) return 'parts';
+  if (i.noShop) return 'supplier';
+  if (i.noPrice) return 'price';
+  if (i.mechanic === 'ask' && !i.later) return 'mechanic';
+  if (i.client !== 'ok' && i.client !== 'free') return 'client';
+  if (i.owner !== 'ok') return i.owner === 'asked' || i.asking ? 'confirm' : 'ask';
+  return i.mechanic === 'ok' ? 'go' : 'mechanic';
 }
 
 /* ---------- The money ---------- */

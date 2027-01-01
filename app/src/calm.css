@@ -6772,18 +6772,119 @@ html.desk .dpart-list {
   color: var(--mantine-color-text);
 }
 
-/* ---- «Заказать» (BuySheet.tsx, №118): a part — a row; its price on the right opens the offers and the field ---- */
-.buy-head {
+/* ---- «Заказать» (BuySheet.tsx, №118; v1.159 №33 «Как в банке»): the sum first, whose yes is there, then quiet rows opened in place ---- */
+.buy-sum {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0 0 8px;
+  text-align: center;
+}
+.buy-sum-figure {
+  font-size: clamp(36px, 11.8vw, 46px);
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.02em;
+}
+.buy-sum-figure .money {
+  font-weight: inherit;
+}
+.buy-sum-none {
+  color: var(--app-label-3);
+}
+.buy-sum-sub {
+  font-size: 15px;
+  line-height: 1.35;
+  color: var(--app-label-2);
+}
+.buy-set {
+  position: relative;
+}
+.buy-set + .buy-set::before,
+.buy-note + .buy-set::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 16px;
+  border-top: 0.5px solid var(--app-hairline);
+  pointer-events: none;
+}
+.buy-set-line {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 6px;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 14px 8px 16px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 16px;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.buy-set-line:active {
+  background: var(--app-press);
+}
+.buy-set-word {
+  flex: none;
+  max-width: 62%;
+}
+.buy-set-warn {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--mantine-color-orange-7);
+}
+.buy-set-value {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--app-label-2);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.buy-set-chev {
+  flex: none;
+  color: var(--app-label-3);
+  transition: transform var(--dur-3) var(--ease-ios);
+}
+.buy-set[data-open] .buy-set-chev {
+  transform: rotate(90deg);
+}
+.buy-set-in {
+  padding: 2px 16px 14px;
+}
+.buy-set-in .chip-row {
+  margin-inline: -16px;
+  padding-inline: 16px 28px;
+}
+.buy-sets .buy-note {
+  margin: 0;
+  padding: 0 16px 12px;
+}
+.buy-foot {
+  display: flex;
+  gap: 8px;
+}
+.buy-foot > :last-child {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.buy-foot > :not(:last-child) {
+  flex: none;
+}
+.buy-sheet .sheet-footer .buy-foot > .mantine-Button-root:not(:last-child) {
+  padding-inline: clamp(12px, 5vw, 20px);
 }
 .buy-each {
-  margin-left: auto;
+  margin-top: 4px;
   font-size: 12px;
   color: var(--app-label-2);
-  white-space: nowrap;
 }
 .buy-row {
   position: relative;
@@ -6895,20 +6996,15 @@ html.desk .dpart-list {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* v1.111 (BuyOk.tsx, №128): how it is paid — the cash box on the title's row, orange when it is not enough; the two yeses — a row each */
+/* v1.111 (BuyOk.tsx, №128): how it is paid — the cash box over its chips, orange when it is not enough; the yeses — a row each */
 .buy-till {
-  margin-left: auto;
+  margin-bottom: 8px;
   font-size: 13px;
   color: var(--app-label-2);
-  text-align: right;
 }
 .buy-till[data-short] {
   font-weight: 600;
   color: var(--mantine-color-orange-7);
-}
-/* (this sheet's titles stand on one edge — the cards' and the chips' — with «Детали» and «Оплата», which carry a word on the right) */
-html .buy-sheet .group-title:nth-child(n) {
-  margin-inline: 0;
 }
 .buy-sheet .chip[aria-disabled='true'] {
   opacity: 0.45;
@@ -6916,11 +7012,13 @@ html .buy-sheet .group-title:nth-child(n) {
 .buy-ok-row {
   position: relative;
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
   column-gap: 12px;
+  align-content: center;
   align-items: center;
-  min-height: 52px;
-  padding: 8px 8px 8px 16px;
+  min-height: 60px;
+  padding: 9px 14px 9px 14px;
 }
 .buy-ok-row + .buy-ok-row::before {
   content: '';
@@ -6947,7 +7045,7 @@ html .buy-sheet .group-title:nth-child(n) {
 }
 .buy-ok-name {
   grid-column: 2;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
   line-height: 1.3;
 }
@@ -6964,39 +7062,24 @@ html .buy-sheet .group-title:nth-child(n) {
   align-items: center;
   gap: 8px;
 }
-.buy-ok-row[data-wide] .buy-ok-side {
-  grid-row: 1;
+/* (the big button is the mechanic's now: a tap here passes it to this yes) */
+.buy-ok-pass {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
 }
-.buy-ok-row[data-wide] .buy-ok-sub {
-  grid-column: 2 / -1;
+.buy-ok-pass:active {
+  background: var(--app-press);
 }
-.buy-till .nowrap,
-.buy-head .group-title {
+.buy-till .nowrap {
   white-space: nowrap;
 }
 .buy-sheet .sheet-footer .mantine-Button-root {
   padding-inline: 10px;
 }
 @media (max-width: 374px) {
-  .buy-ok-row[data-turn] .buy-ok-side {
-    grid-row: 3;
-    grid-column: 2 / -1;
-    margin-top: 6px;
-  }
-  .buy-ok-row[data-turn] .buy-ok-sub {
-    grid-column: 2 / -1;
-  }
-  .buy-sheet .buy-head {
-    gap: 6px;
-  }
-  .buy-sheet .buy-each {
-    line-height: 1.25;
-    text-align: right;
-    white-space: normal;
-  }
-  .buy-sheet .buy-head .mantine-Button-root {
-    padding-inline: 4px;
-  }
   .buy-sheet .sheet-footer .mantine-Button-root {
     font-size: 16px;
   }
@@ -7037,9 +7120,6 @@ html .buy-sheet .group-title:nth-child(n) {
   content: '';
   position: absolute;
   inset: -4px;
-}
-.buy-ok-row[data-lit] {
-  animation: line-lit 1.8s var(--ease-out);
 }
 .buy-hand {
   display: flex;
@@ -7758,6 +7838,7 @@ button.hf-round-title::after {
 .buy-client {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 2px 10px;
   font-size: 13px;
   line-height: 1.35;

@@ -151,3 +151,19 @@ export function shortSupplier(name: string): string {
   // In capitals: as a name, short words of two letters too («AL» — «Al»); else as written.
   return letters.length > 2 && letters === letters.toUpperCase() ? short.toLowerCase().replace(/(^|[\s\-/(])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()) : short;
 }
+
+/**
+ * Several shops in one line of `max` letters (v1.159, «Заказать» → «Магазины»): their short names; too long together — the longest by its
+ * first word, one after another («Crescent Korean, Pearl Coast» — «Crescent, Pearl Coast»); still too long — the first one and how many more.
+ */
+export function shopsLine(names: string[], max = 24): string {
+  const out = names.map(shortSupplier);
+  const first = (n: string) => /^(?:(?:al|el|the|new|abu|bin)[\s-]+)?\S+/i.exec(n)?.[0] ?? n;
+  const long = () => out.join(', ').length > max;
+  while (long()) {
+    const k = out.reduce((best, n, i) => (first(n) !== n && (best < 0 || n.length > out[best].length) ? i : best), -1);
+    if (k < 0) break;
+    out[k] = first(out[k]);
+  }
+  return out.length > 1 && long() ? `${shortSupplier(names[0])} +${out.length - 1}` : out.length === 1 ? shortSupplier(names[0]) : out.join(', ');
+}

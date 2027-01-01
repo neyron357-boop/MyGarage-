@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { launch, setup } = require('./walook.cjs');
+const { unfoldBuy } = require('./buyfold.cjs');
 const { listNames, openMore } = require('./boardlists.cjs');
 
 /*
@@ -237,12 +238,13 @@ fs.mkdirSync(OUT, { recursive: true });
       });
       await go(`#/orders/${buy}`, 1400);
       await top(':is([data-line-act="buy"], [data-part-act="buy"])').tap();
+      await sheet().locator('[data-buy-sum]').waitFor();
+      await wait(600);
+      await unfoldBuy(sheet(), 'shops', (l) => l.tap());
       await sheet().locator('[data-buy-part]').first().waitFor();
       await wait(600);
       check((await sheet().locator('[data-buy-part]').count()) === 3, '№118: every part of the job is in the order — with an offer and without');
-      await sheet().locator('[data-supplier], [data-buy-to] .chip').filter({ hasText: 'Second' }).first().tap().catch(async () => {
-        await sheet().locator('[data-buy-to] button').last().tap();
-      });
+      await sheet().locator('[data-buy-to-row] [data-supplier]').filter({ hasText: 'Second' }).first().tap();
       await wait(500);
       await shot('13-buy');
       // (v1.111, №128: and then the golden rule — its price, the customer, the owner; only after them the order)
@@ -251,7 +253,7 @@ fs.mkdirSync(OUT, { recursive: true });
       await wait(600);
       await sheet().locator('[data-buy-part][data-open] input').fill('15');
       await wait(400);
-      await sheet().locator('[data-buy-step="client"] [data-buy-spoken]').tap();
+      await sheet().locator('[data-buy-next="client"]').tap();
       await sheet().locator('[data-buy-step="client"][data-state="ok"]').waitFor({ timeout: 8000 });
       await wait(500);
       await sheet().locator('[data-buy-step="owner"] [data-buy-spoken]').tap();

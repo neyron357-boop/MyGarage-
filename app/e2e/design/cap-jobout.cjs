@@ -148,7 +148,7 @@ const PARTS = {
       const m = await import('/src/services/whatsapp.ts');
       await m.loadChats(true);
     });
-    await s('phone-buy', 'Заказать — сначала клиент', G, { code, h: 920, links: [...L, ['[data-buy-price]', 'phone-buy-price'], ['[data-buy-step="client"] [data-buy-spoken]', 'phone-buy-owner']], also: ['phone-buy-price', 'phone-buy-owner', 'phone-wa-confirm', 'phone-buy-asked', 'phone-job-buying', 'phone-buy-ok'] }, async () => {
+    await s('phone-buy', 'Заказать — сначала клиент', G, { code, h: 920, links: [...L, ['[data-buy-set="shops"] .buy-set-line', 'phone-buy-price'], ['[data-buy-next="client"]', 'phone-buy-owner']], also: ['phone-buy-price', 'phone-buy-owner', 'phone-wa-confirm', 'phone-buy-asked', 'phone-job-buying', 'phone-buy-ok'] }, async () => {
       await job(j.lc, '', 1400);
       await extra('Заказать');
       await p.wait(500);
@@ -156,13 +156,13 @@ const PARTS = {
     await s('phone-buy-price', 'Чья цена у детали', G, { code: ['BuySheet.tsx'], links: X('phone-job-price') }, async () => {
       await job(j.price, '', 1400);
       await extra('Заказать');
-      await sh('[data-buy-price]').first().click();
+      await sh('[data-buy-set="shops"] .buy-set-line').click(); await p.wait(500); await sh('[data-buy-price]').first().click();
       await p.wait(700);
     });
-    await s('phone-buy-owner', 'Клиент согласен — ход владельца', G, { code, h: 920, links: [...X('phone-job'), ['[data-buy-ask-owner]', 'phone-wa-confirm'], ['[data-buy-step="owner"] [data-buy-spoken]', 'phone-buy-ok'], ['[data-buy-price]', 'phone-buy-price']], also: ['phone-wa-confirm', 'phone-buy-asked', 'phone-job-buying'] }, async () => {
+    await s('phone-buy-owner', 'Клиент согласен — ход владельца', G, { code, h: 920, links: [...X('phone-job'), ['[data-buy-ask-owner]', 'phone-wa-confirm'], ['[data-buy-step="owner"] [data-buy-spoken]', 'phone-buy-ok'], ['[data-buy-set="shops"] .buy-set-line', 'phone-buy-price']], also: ['phone-wa-confirm', 'phone-buy-asked', 'phone-job-buying'] }, async () => {
       await job(j.lc, '', 1400);
       await extra('Заказать');
-      await sh('[data-buy-step="client"] [data-buy-spoken]').click();
+      await sh('[data-buy-next="client"]').click();
       await sh('[data-buy-step="client"][data-state="ok"]').waitFor();
       await p.wait(1200);
     });
@@ -178,10 +178,10 @@ const PARTS = {
       await job(j.lc, '', 1600);
       await p.sel('[data-buy-state-row]').first().waitFor();
     });
-    await s('phone-buy-ok', 'Оба согласны — заказать', G, { code, h: 920, links: [...X('phone-job'), ['[data-buy-go]', 'phone-job-buying'], ['[data-buy-price]', 'phone-buy-price']], also: ['phone-job-buying'] }, async () => {
+    await s('phone-buy-ok', 'Оба согласны — заказать', G, { code, h: 920, links: [...X('phone-job'), ['[data-buy-go]', 'phone-job-buying'], ['[data-buy-set="shops"] .buy-set-line', 'phone-buy-price']], also: ['phone-job-buying'] }, async () => {
       await job(j.lc, '', 1400);
       await extra('Заказать');
-      if (!(await sh('[data-buy-step="client"][data-state="ok"]').count())) { await sh('[data-buy-step="client"] [data-buy-spoken]').click(); await p.wait(1200); }
+      if (!(await sh('[data-buy-step="client"][data-state="ok"]').count())) { await sh('[data-buy-next="client"]').click(); await p.wait(1200); }
       await sh('[data-buy-step="owner"] [data-buy-spoken]').click();
       await sh('[data-buy-step="owner"][data-state="ok"]').waitFor();
       await p.wait(1500);
@@ -223,15 +223,16 @@ const PARTS = {
       await agreeByClient(o, [ids.pads], { by: 'spoken' });
       await confirmByOwner(o, { by: 'spoken' }, picks, 'cash');
     }, { o: j.price, ids: j.ids, sup: j.sup });
-    await s('phone-buy-old-price', 'Цена магазина устарела', G, { code, links: [...X('phone-job-price'), ['[data-buy-price]', 'phone-buy-price']] }, async () => {
+    await s('phone-buy-old-price', 'Цена магазина устарела', G, { code, links: [...X('phone-job-price'), ['[data-buy-set="shops"] .buy-set-line', 'phone-buy-price']] }, async () => {
       await job(j.price, '', 1400);
       await extra('Заказать');
       await p.wait(700);
     });
-    await s('phone-buy-cash-only', 'Магазин в долг не даёт', G, { code, links: [...X('phone-job-price'), ['[data-buy-price]', 'phone-buy-price']] }, async () => {
+    await s('phone-buy-cash-only', 'Магазин в долг не даёт', G, { code, links: [...X('phone-job-price'), ['[data-buy-set="shops"] .buy-set-line', 'phone-buy-price']] }, async () => {
       await ev(async (id) => (await import('/src/db/db.ts')).db.suppliers.update(id, { cashOnly: '2026-12-01' }), j.sup.falcon);
       await job(j.price, '', 1400);
       await extra('Заказать');
+      await sh('[data-buy-set="pay"] .buy-set-line').click(); await p.wait(500);
       await sh('[data-buy-pay="credit"]').click();
       await sh('[data-buy-cash-only]').waitFor();
       await p.wait(700);

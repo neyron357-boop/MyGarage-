@@ -391,6 +391,28 @@ describe('the order between «Заказать» and the shop', () => {
     expect(await types(o.id)).toEqual(['buy_ok']);
   });
 
+  it('v1.159 (№33): his yes aloud while a quote is with him — «Отменить» leaves the quote with him, the orders made since dropped', async () => {
+    const { o, lines, go, orders, ids } = await buy();
+    const v = await sendVersion(o.id, { via: 'whatsapp' });
+    const was = (await db.orders.get(o.id))!.stage;
+    const yes = await agreeByClient(o.id, ids, { by: 'spoken' });
+    expect(await Promise.all(ids.map(state))).toEqual(['approved', 'approved']);
+    await confirmByOwner(o.id, { by: 'spoken' }, lines(), 'cash');
+    await go();
+    expect(orders()).toHaveLength(1);
+    await yes.undo();
+    expect(orders()).toHaveLength(0);
+    expect(await Promise.all(ids.map(state))).toEqual(['pending', 'pending']);
+    expect(await db.versions.get(v.id)).toMatchObject({ status: 'sent' });
+    expect((await db.orders.get(o.id))!.stage).toBe(was);
+    await expect(go()).rejects.toMatchObject(code('buyOk.err.client'));
+    // the yes stays in the history, and so does its taking back; said again — it is his yes
+    expect((await db.events.where('orderId').equals(o.id).toArray()).filter((e) => e.type === 'answer_undone')).toHaveLength(1);
+    await agreeByClient(o.id, ids, { by: 'spoken' });
+    await go();
+    expect(orders()).toHaveLength(1);
+  });
+
   it('an order’s key says its parts within what the server takes', () => {
     const id = () => crypto.randomUUID();
     const [job, shop] = [id(), id()];
@@ -849,9 +871,9 @@ describe('the customer’s yes', () => {
     expect(step([pump.id, later.id])).toMatchObject({ state: 'ok', how: 'shot' });
     expect(step([pump.id]).mediaIds).toHaveLength(1);
     expect(step(ids)).toMatchObject({ state: 'asked', left: [thermo.id] });
-    // «Отменить»: those are drafts again; the records stay
+    // «Отменить»: as they were — the one never sent a draft, the one with him waits for his answer again (v1.159); the records stay
     await yes.undo();
-    expect([await state(pump.id), await state(later.id)]).toEqual(['draft', 'draft']);
+    expect([await state(pump.id), await state(later.id)]).toEqual(['pending', 'draft']);
     expect(await db.decisions.where('orderId').equals(o.id).count()).toBe(2);
     // (v1.118: the record of a yes taken back whole says nothing on the customer's page; the quote he got stays as it was)
     expect((await db.versions.where('orderId').equals(o.id).toArray()).sort((a, b) => a.number - b.number).map((v) => v.status)).toEqual(['sent', 'withdrawn']);

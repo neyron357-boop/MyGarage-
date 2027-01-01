@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { unfoldBuy } = require('./buyfold.cjs');
 
 /*
  * v1.137, the audit of 30/12/2026, package 3: a part's price by three steps to five dirhams, what the shop asks now of a line the customer
@@ -128,7 +129,12 @@ async function launch() {
     await until(async () => (await page.locator('[data-shop-now]:visible').count()) > 0);
     await wait(900);
     await press(page.locator(`:is([data-line-act="buy"], [data-part-act="buy"]):visible`).first());
-    const said = page.locator('.mantine-Modal-content.buy-sheet [data-buy-old="new"]');
+    const buySheet = page.locator('.mantine-Modal-content.buy-sheet');
+    await buySheet.waitFor();
+    await wait(900);
+    check(/330/.test(await text(buySheet.locator('[data-buy-set="shops"] .buy-set-warn'))), '…on the closed «Магазин» at once');
+    await unfoldBuy(buySheet, 'shops', press);
+    const said = buySheet.locator('[data-buy-old="new"]');
     check(await until(async () => (await said.count()) === 1), '«Заказать» says the new price too');
     check(/330/.test(await text(said)), 'which one', await text(said));
     await wait(700);

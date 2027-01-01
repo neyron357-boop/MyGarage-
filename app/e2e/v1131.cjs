@@ -182,7 +182,7 @@ const BOSS = '971500000032@c.us';
     await step('client').waitFor();
     await wait(600);
     for (const [who, chat] of [['client', CHAT], ['owner', BOSS]]) {
-      await press(step(who).locator('[data-buy-shot]'));
+      await press(buy.locator(`[data-buy-shot="${who}"]`));
       await ready();
       await wait(400);
       await snap(`6-${who}`);

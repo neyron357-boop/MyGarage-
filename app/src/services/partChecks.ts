@@ -240,6 +240,11 @@ export async function partStops(order: Order, vehicle: Vehicle | undefined, item
   });
   return out;
 }
+/** v1.159: of these parts — those the mechanic was asked about as they are now (his answer waited for, not asked for again). */
+export async function partsAsked(ids: string[]): Promise<Set<string>> {
+  const rows = (await db.partChecks.bulkGet(ids)) as (PartState | undefined)[];
+  return new Set(rows.flatMap((p) => (p?.asked && p.asked.ver === p.ver ? [p.id] : [])));
+}
 /** Every part confirmed by its mechanic and checked, or ordered without with a reason — else no order (services/buyOk.ts `buyGate`). */
 export async function needMechanic(order: Order, vehicle: Vehicle | undefined, items: OrderItem[], names: (items: OrderItem[]) => string): Promise<void> {
   const stops = await partStops(order, vehicle, items);

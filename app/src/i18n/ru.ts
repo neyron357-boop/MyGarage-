@@ -655,7 +655,7 @@ export const ru = {
   pill: { wait: 'Ждём', ask: 'Спросить', askN: 'Спросить ещё {{n}}', firstN: 'Спросить {{n}}', type: 'Вписать цену', typeNote: 'сказали по телефону' },
   payShot: { transfer: 'Перевод', card: 'Карта', record: 'Записать', onShot: 'на скриншоте {{sum}}', saved: 'Оплата записана' },
   // v1.108 (№118): любые детали заказа, любой поставщик, цена за штуку.
-  buy: { title: 'Заказать', parts: 'Детали', each: 'за шт. · без VAT', supplier: 'Поставщик', to: 'Кому', asOffered: 'Кто предложил', noSupplier: 'поставщик не выбран', priceOf: 'цена от {{name}}', price: 'Цена', bought: 'уже заказано', waits: 'клиент ещё не согласен', none: 'На заказе нет деталей', when: 'Когда', go: 'Заказать · {{n}}', goVat: 'Заказать · {{sum}} с VAT', goSum: 'Заказать · {{sum}}', old: 'цене {{n}} дн.', askedOld: 'переспросили {{at}}', nowPrice: 'магазин: теперь {{sum}}', stillGoing: 'вопрос о цене готов', still: 'Переспросить цену · {{n}}', gone: 'магазин: уже нет', comes: 'будет {{at}}', coming: '{{who}}: привезёт {{at}}', prepaid: 'Клиент уже заплатил {{sum}}', cashOnly: '{{name}} в долг не даёт', weOwe: 'должны {{sum}}', pickParts: 'Выберите детали', pickSupplier: 'Выберите поставщика', whens: { soon: 'Заберём сейчас', evening: 'Сегодня 17:00', morning: 'Завтра 9:00', deliver: 'Привезите' }, kind: { oem: 'оригинал', aftermarket: 'копия', used: 'б/у' } },
+  buy: { title: 'Заказать', each: 'за шт. · без VAT', supplier: 'Поставщик', to: 'Кому', asOffered: 'Кто предложил', noSupplier: 'поставщик не выбран', priceOf: 'цена от {{name}}', price: 'Цена', bought: 'уже заказано', waits: 'клиент ещё не согласен', none: 'На заказе нет деталей', when: 'Забрать', shop: 'Магазин', shops: 'Магазины', notPicked: 'не выбран', noVat: 'без VAT', bare: 'без цены: {{n}}', route: 'Маршрут', places_one: '{{count}} адрес', places_few: '{{count}} адреса', places_many: '{{count}} адресов', places_other: '{{count}} адреса', placesOf_one: '{{n}} из {{count}} адреса', placesOf_few: '{{n}} из {{count}} адресов', placesOf_many: '{{n}} из {{count}} адресов', placesOf_other: '{{n}} из {{count}} адресов', go: 'Заказать · {{n}}', goSum: 'Заказать · {{sum}}', old: 'цене {{n}} дн.', askedOld: 'переспросили {{at}}', nowPrice: 'магазин: теперь {{sum}}', stillGoing: 'вопрос о цене готов', still: 'Переспросить цену · {{n}}', gone: 'магазин: уже нет', comes: 'будет {{at}}', coming: '{{who}}: привезёт {{at}}', prepaid: 'Клиент уже заплатил {{sum}}', cashOnly: '{{name}} в долг не даёт', weOwe: 'должны {{sum}}', pickParts: 'Выберите детали', pickSupplier: 'Выбрать магазин', whens: { soon: 'Сейчас', evening: 'Сегодня 17:00', morning: 'Завтра 9:00', deliver: 'Привезут' }, kind: { oem: 'оригинал', aftermarket: 'копия', used: 'б/у' } },
   // v1.111 (№128): золотое правило закупки — сначала клиент, потом владелец, потом магазин
   // v1.133: the mechanic confirms the parts
   pc: {
@@ -781,7 +781,9 @@ export const ru = {
     free: 'Без согласия',
     left: 'ещё не согласен',
     leftN: 'ещё не согласен: {{n}}',
-    quoteAt: 'смета у него с {{at}}',
+    quoteSilent: 'смета уже {{for}}, молчит',
+    quoteWrote: 'смета уже {{for}}, есть сообщение',
+    quoteNo: 'смета не ушла',
     noPrice: 'без цены клиенту: {{n}}',
     askedAt: 'спросили {{at}}',
     notAsked: 'ещё не спросили',
@@ -793,8 +795,7 @@ export const ru = {
     shot: 'Скрин',
     spoken: 'Устно',
     open: 'Открыть скрин',
-    clientQ: 'Клиент согласен?',
-    ask: 'Владельцу на подтверждение',
+    ask: 'Спросить владельца',
     okShot: 'Подтвердил · скрин',
     needPrice: 'Нужна цена · {{n}}',
     copied: 'Скопировано — отправьте владельцу',

@@ -1,12 +1,13 @@
 import { Button, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconBrandWhatsapp, IconChevronDown, IconCircle, IconCircleCheckFilled, IconShoppingCart, IconUsers } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { IconBrandWhatsapp, IconChevronDown, IconChevronRight, IconCircle, IconCircleCheckFilled, IconShoppingCart, IconUsers } from '@tabler/icons-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
-import { buySum, buyWords, cashShort, clientStep, ownerStep, whenShort, type BuyOkLine, type BuyPay } from '../../domain/buyOk';
+import { buyStep, buySum, buyWords, cashShort, clientStep, mechanicStep, ownerStep, whenShort, type BuyOkLine, type BuyPay } from '../../domain/buyOk';
 import { formatDateTime, formatDate, nowIso } from '../../domain/dates';
 import { isAside, unpriced } from '../../domain/flow';
+import { pointIn } from '../../domain/garagePlace';
 import { paidNet } from '../../domain/invoice';
 import { asOnJob, draftLines } from '../../domain/lineGroups';
 import { itemTitle } from '../../domain/items';
@@ -15,8 +16,9 @@ import { consentOf } from '../../domain/jobStatus';
 import { offerSource, priceSaidAt } from '../../domain/offerSource';
 import { priceOldDays } from '../../domain/shopTalk';
 import { shopAsksNow } from '../../domain/shopNow';
+import { shopRoute } from '../../domain/shopRoute';
 import { buyChoice, collectOf, collectWhens, orderable, orderKind, takenFirst, toBuy, type BuyChoice, type CollectWhen } from '../../domain/supplierOrder';
-import { shortSupplier } from '../../domain/suppliers';
+import { shopsLine, shortSupplier } from '../../domain/suppliers';
 import type { OrderItem, PartOffer, Supplier } from '../../domain/types';
 import { waAutoOf, type WaTarget } from '../../domain/waAuto';
 import { agreeByClient, askOwner, backToDraft, buysGoing, confirmByOwner, openBuyOf, ownerAskOnWay, ownerAskWords, takeBackClient, takeBackOk, takeOutOfDraft, type BuyAsk } from '../../services/buyOk';
@@ -30,7 +32,7 @@ import { saveWaAuto } from '../../services/waAuto';
 import { useWaAsks } from '../../services/waConfirm';
 import { useHeldMarks } from '../../services/waSentMarks';
 import { waShotCan } from '../../services/waShot';
-import { chatOfNumber, waCan, waReady } from '../../services/whatsapp';
+import { chatOfNumber, chatOfPhone, waCan, waReady } from '../../services/whatsapp';
 import { SheetFor } from '../../ui/lazy';
 import { ShotSheet } from '../whatsapp/ShotSheet';
 import { copyText } from '../../ui/clipboard';
@@ -43,7 +45,7 @@ import { useWaSel } from '../../ui/waSel';
 import { CustomerLineView, useCustomerLine } from '../customers/CustomerLine';
 import { ChatPicker } from '../whatsapp/ChatPicker';
 import { usePasteFiles } from '../whatsapp/Files';
-import { partsSince, partStops } from '../../services/partChecks';
+import { partsAsked, partsSince, partStops } from '../../services/partChecks';
 import { BuyByHand, BuyPayRow, BuySteps, type StepsHandle, type Who } from './BuyOk';
 import { SupplierChips } from './PartTools';
 
@@ -58,7 +60,31 @@ import { SupplierChips } from './PartTools';
  * v1.118 (№137: «сделай так чтобы из черновика тоже было отправлят заказы и тд»): opened on the manager's draft — `only`, its parts, by the
  * same three steps; the first yes takes them into the job (services/buyOk.ts), the sheet stays on them, the job's tab opens under it
  * (`onTab`).
+ * v1.159 (№33 «Как в банке»): the sum of the purchase first, under it whose yes is there and whose is not; the rest — quiet rows, each
+ * opened where it stands: «Магазины» (the parts with their prices, the shops), «Забрать», «Оплата»; «Маршрут» — the maps with every shop.
+ * One button below does the next step by itself (domain/buyOk.ts `buyStep`).
  */
+
+type SetName = 'shops' | 'when' | 'pay';
+
+/** A quiet row: a word and what it stands at; a tap opens what changes it, in place. */
+function BuySet({ name, label, value, warn, open, onToggle, children }: { name: SetName; label: string; value: ReactNode; /** Said under the word, in orange, while it is closed. */ warn?: string; open: boolean; onToggle: () => void; children: ReactNode }) {
+  return (
+    <div className="buy-set" data-buy-set={name} data-open={open || undefined}>
+      <button type="button" className="buy-set-line" aria-expanded={open} onClick={onToggle}>
+        <span className="buy-set-word">
+          {label}
+          {warn && !open && <span className="buy-set-warn">{warn}</span>}
+        </span>
+        <span className="buy-set-value tnum">{value}</span>
+        <IconChevronRight size={18} stroke={2} className="buy-set-chev" aria-hidden />
+      </button>
+      <Fold open={open} lazy>
+        {children}
+      </Fold>
+    </div>
+  );
+}
 
 export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: OrderBundle; opened: boolean; onClose: () => void; only?: readonly string[]; onTab?: (group: string) => void; /** v1.133: the parts' confirmations. */ onParts?: () => void }) {
   const { t, i18n } = useTranslation();
@@ -119,8 +145,6 @@ export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: Orde
   const bySupplier = new Map<string, typeof chosen>();
   for (const x of chosen) if (x.c.supplierId) bySupplier.set(x.c.supplierId, [...(bySupplier.get(x.c.supplierId) ?? []), x]);
   const offered = [...new Set(parts.flatMap((i) => (i.offers ?? []).filter((o) => !o.na).map((o) => o.supplierId)).filter((x): x is string => !!x))];
-  const free = rows.filter(({ i }) => !going.has(i.id));
-  const allOn = free.length > 0 && free.every(({ i, c }) => isOn(i, c));
   // How it is paid: cash while the cash box has enough for all of it; not — the card, by itself.
   const cash = useScreenLiveQuery(() => (opened ? cashState().then((c) => c.expected) : undefined), [opened]);
   const { sum: total, vat } = buySum(chosen.map(({ i, c }) => ({ item: i, costFils: c.costFils, supplierId: c.supplierId })));
@@ -139,17 +163,22 @@ export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: Orde
   const clientOk = client.state === 'ok' || client.state === 'free';
   // v1.133: which part it is — the mechanic's word before the order (services/buyOk.ts `buyGate` holds it too).
   const stopsKey = chosen.map(({ i }) => i.id).join();
-  const mech = useScreenLiveQuery(async () => ({ on: !!(await partsSince()), stops: await partStops(b.order, b.vehicle, chosen.map(({ i }) => i)) }), [stopsKey, b.items, b.vehicle]);
+  const mech = useScreenLiveQuery(async () => ({ on: !!(await partsSince()), stops: await partStops(b.order, b.vehicle, chosen.map(({ i }) => i)), asked: await partsAsked(chosen.map(({ i }) => i.id)) }), [stopsKey, b.items, b.vehicle]);
   const stopped = chosen.filter(({ i }) => mech?.stops.has(i.id));
-  const step = !chosen.length ? 'parts' : lost ? 'supplier' : bare.length ? 'price' : !clientOk ? 'client' : owner.state === 'ok' ? (stopped.length ? 'mechanic' : 'go') : owner.state === 'asked' || onWay === 'going' ? 'confirm' : 'ask';
+  const mechanic = mechanicStep(chosen.map(({ i }) => ({ stops: mech?.stops.get(i.id) ?? [], asked: !!mech?.asked.has(i.id) })));
+  // v1.159: the mechanic is asked first; the manager may go on with the yeses meanwhile (a tap on the row).
+  const [later, setLater] = useState(false);
+  const step = buyStep({ picked: chosen.length, noShop: lost, noPrice: bare.length, mechanic, later, client: client.state, owner: owner.state, asking: onWay === 'going' });
   const turn: Who | undefined = step === 'client' ? 'client' : step === 'ask' || step === 'confirm' ? 'owner' : undefined;
+  const next: Who | undefined = step !== 'mechanic' ? undefined : !clientOk ? 'client' : owner.state !== 'ok' ? 'owner' : undefined;
   const steps = useRef<StepsHandle>(null);
-  const [lit, setLit] = useState<Who>();
   const [off, setOff] = useState<Who>();
   // (whose yes the dialog is about — while it goes away too)
   const offOf = useRef<Who>('owner');
   if (off) offOf.current = off;
   const [picking, setPicking] = useState(false);
+  const [sets, setSets] = useState<Partial<Record<SetName, boolean>>>({});
+  const toggle = (name: SetName) => (setSets((x) => ({ ...x, [name]: !x[name] })), haptic('selection'));
   const [byHand, setByHand] = useState<{ id: string; name: string; order: OrderByHand; of: string }[]>([]);
   // What was made ready for a shop holds while its parts, prices, payment and time are the same and both yeses are there.
   const ofShop = (id: string) => JSON.stringify([pay, when, lines.filter((l) => l.supplierId === id)]);
@@ -231,6 +260,8 @@ export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: Orde
   useEffect(() => {
     if (!opened) return;
     took.current = [];
+    setSets({});
+    setLater(false);
     // (a question that could not be sent is not what he knows — only when there is nothing else)
     // (of these parts: the job's own purchase and the draft's are two)
     const told = openBuyOf({ events: b.events, items: scope });
@@ -410,142 +441,187 @@ export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: Orde
       onClose();
     });
   };
+  /** «Магазины» opened, `sel` in sight once it has unfolded. */
+  const showShops = (sel: string) => {
+    const was = !!sets.shops;
+    setSets((x) => ({ ...x, shops: true }));
+    window.setTimeout(() => document.querySelector(`.buy-sheet ${sel}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), was ? 60 : 340);
+  };
   const main = () => {
-    if (step === 'price') {
-      const row = bare[0].i;
-      if (open !== row.id) openRow(row);
-      window.setTimeout(() => document.querySelector(`[data-buy-part="${row.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
-    } else if (step === 'client') {
+    if (step === 'parts' || step === 'supplier') {
       haptic('selection');
-      document.querySelector('[data-buy-step="client"]')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-      setLit(undefined);
-      window.setTimeout(() => setLit('client'), 20);
-      window.setTimeout(() => setLit(undefined), 1900);
-    } else if (step === 'ask') ask();
+      showShops(step === 'parts' ? '[data-buy-part]' : '[data-buy-to-row]');
+    } else if (step === 'price') {
+      const row = bare[0].i;
+      if (open !== row.id || !sets.shops) openRow(row);
+      showShops(`[data-buy-part="${row.id}"]`);
+    } else if (step === 'client') yes.current('client', { by: 'spoken' });
+    else if (step === 'ask') ask();
     else if (step === 'confirm') steps.current?.pick('owner');
     else if (step === 'mechanic') onParts?.();
-    else if (step === 'go') void go();
+    else void go();
   };
-  const sumWords = total ? formatAed(total, lang, false) : '';
   const label = {
     parts: t('buy.pickParts'),
     supplier: t('buy.pickSupplier'),
     price: t('buyOk.needPrice', { n: bare.length }),
-    client: t('buyOk.clientQ'),
+    client: t('buyOk.yes.client'),
     mechanic: t('pc.ask', { n: stopped.length }),
-    // (his name and the sum — over the button: together they are wider than a phone)
     ask: t('buyOk.ask'),
     confirm: t('buyOk.okShot'),
-    // (v1.113: the sum the shop's man asks for at the door — with VAT, said so; how many — at the top of the parts)
-    go: total ? t(vat ? 'buy.goVat' : 'buy.goSum', { sum: sumWords }) : t('buy.go', { n: chosen.length }),
+    // (that it is with VAT — said under the sum on top)
+    go: total ? t('buy.goSum', { sum: formatAed(total, lang, false) }) : t('buy.go', { n: chosen.length }),
   }[step];
   const openRow = (i: OrderItem) => {
-    const opening = open !== i.id;
+    const opening = open !== i.id || !sets.shops;
     // Nothing to choose from — the price is typed at once (the keyboard in this very tap).
     if (opening && !offersOf(i).length) holdKeyboard();
     setOpen(opening ? i.id : null);
     haptic('selection');
   };
+  // What is not right about the parts' prices or shops — said on the closed row too.
+  const warns = chosen.flatMap(({ i, c }) => {
+    const o = oldOf(i, c);
+    const word = !c.supplierId ? (bySupplier.size ? t('buy.noSupplier') : '') : goneOf(i, c) ? t('buy.gone') : o?.now ? t('buy.nowPrice', { sum: formatAed(o.now, lang, false) }) : o?.days && !o.asked ? t('buy.old', { n: o.days }) : c.priceOf ? t('buy.priceOf', { name: nameOf(c.priceOf) }) : '';
+    return word ? [word] : [];
+  });
+  const shopIds = [...bySupplier.keys()];
+  // v1.159: the maps with the shops of this purchase — to drive to, not when it is brought.
+  const route = suppliers && when !== 'deliver' ? shopRoute(shopIds.flatMap((id) => suppliers.filter((s): s is Supplier => s?.id === id)), b.settings.place?.point ?? pointIn(b.settings.googleMapsUrl)) : undefined;
+  const wrote = useWaSel((s) => {
+    const last = client.state === 'asked' && client.at ? chatOfPhone(hisPhone, s)?.last : undefined;
+    return !!last && !last.me && last.t > Date.parse(client.at!);
+  });
+  const shotBy = step === 'client' ? 'client' : step === 'ask' ? 'owner' : undefined;
   return (
     <Modal opened={opened} onClose={onClose} title={t('buy.title')} classNames={{ content: 'sheet-grouped buy-sheet' }}>
-      <Stack gap="md">
-        {(!!his?.owesFils || prepaid > 0) && (
-          <div className="buy-client" data-buy-client>
-            {his && <CustomerLineView line={his} debt />}
-            {prepaid > 0 && (
-              <span className="tnum" data-buy-prepaid>
-                {t('buy.prepaid', { sum: formatAed(prepaid, lang) })}
-              </span>
+      <Stack gap={10}>
+        <div className="buy-sum" data-buy-sum>
+          <div className="buy-sum-figure">{total ? <Money fils={total} bare roll /> : <span className="buy-sum-none">—</span>}</div>
+          <div className="buy-sum-sub tnum">
+            {parts.length ? t('buyOk.parts', { count: chosen.length }) : t('buy.none')}
+            {total > 0 && ` · ${vat ? t('price.withVat') : t('buy.noVat')}`}
+            {bare.length > 0 && (
+              <>
+                {' · '}
+                <span className="buy-row-warn">{t('buy.bare', { n: bare.length })}</span>
+              </>
             )}
           </div>
-        )}
-        {parts.length ? (
-          <div>
-            <div className="buy-head">
-              <div className="group-title" style={{ margin: 0 }}>
-                {t('buy.parts')} <span className="count">{chosen.length}</span>
-              </div>
-              <span className="buy-each">{t('buy.each')}</span>
-              {free.length > 0 && (
-                <Button variant="subtle" size="compact-md" onClick={() => (setTicked(Object.fromEntries(rows.map(({ i }) => [i.id, !allOn && !going.has(i.id)]))), haptic('selection'))} data-buy-all>
-                  {allOn ? t('job.pickNone') : t('job.pickAll')}
-                </Button>
+          {(!!his?.owesFils || prepaid > 0) && (
+            <div className="buy-client" data-buy-client>
+              {his && <CustomerLineView line={his} debt />}
+              {prepaid > 0 && (
+                <span className="tnum" data-buy-prepaid>
+                  {t('buy.prepaid', { sum: formatAed(prepaid, lang) })}
+                </span>
               )}
             </div>
-            <div className="ios-group buy-rows">
-              {rows.map(({ i, c }) => (
-                <BuyRow
-                  key={i.id}
-                  i={i}
-                  c={c}
-                  on={isOn(i, c)}
-                  open={open === i.id}
-                  name={itemTitle(i, docLang)}
-                  from={to ? undefined : c.supplierId ? nameOf(c.supplierId) : null}
-                  priceOf={c.priceOf ? nameOf(c.priceOf) : undefined}
-                  offers={offersOf(i)}
-                  waits={waits(i)}
-                  going={going.has(i.id)}
-                  old={oldOf(i, c)}
-                  gone={goneOf(i, c)}
-                  nameOf={nameOf}
-                  onTick={() => (setTicked((x) => ({ ...x, [i.id]: !isOn(i, c) })), haptic('selection'))}
-                  onOpen={() => openRow(i)}
-                  onOffer={(o) => {
-                    setOffer((x) => ({ ...x, [i.id]: o.id }));
-                    setPrice(({ [i.id]: _, ...rest }) => rest);
-                    setTicked((x) => ({ ...x, [i.id]: true }));
-                    haptic('selection');
-                  }}
-                  onPrice={(fils) => setPrice((x) => ({ ...x, [i.id]: fils ?? null }))}
-                />
-              ))}
-            </div>
-            {old.length > 0 && ready && (
-              <Button variant="light" color="gray" fullWidth mt={8} leftSection={<IconBrandWhatsapp size={18} />} loading={busy} onClick={() => void askOld()} data-buy-still>
-                {t('buy.still', { n: old.length })}
-              </Button>
-            )}
-          </div>
-        ) : (
-          <Text c="dimmed" size="sm">
-            {t('buy.none')}
-          </Text>
-        )}
-        <div data-buy-to-row>
-          <div className="group-title">{t('buy.to')}</div>
-          <SupplierChips
-            value={to}
-            onChange={(id) => {
-              setTo(id);
-              setOffer({});
-            }}
-            make={b.vehicle.make}
-            first={offered}
-            label={t('buy.to')}
-            lead={
-              offered.length > 0 || Object.keys(known).length > 0 || parts.some((i) => i.supplierId) ? (
-                <button type="button" className="chip" data-active={!to} onClick={() => (setTo(undefined), setKnown({}), setOffer({}), haptic('selection'))} data-buy-as-offered>
-                  <IconUsers size={16} stroke={2} aria-hidden />
-                  {t('buy.asOffered')}
-                </button>
-              ) : undefined
-            }
-          />
-        </div>
-        <div>
-          <div className="group-title">{t('buy.when')}</div>
-          <div className="chip-row fade-row">
-            {whens.map((w) => (
-              <button key={w} type="button" className="chip" data-active={when === w} onClick={() => (setWhen(w), haptic('selection'))} data-buy-when={w}>
-                {t(`buy.whens.${w}`)}
-              </button>
-            ))}
-          </div>
+          )}
         </div>
         {parts.length > 0 && (
-          <div>
-            <BuyPayRow pay={pay} onPay={setWay} cashFils={cash} short={short} />
+          <BuySteps
+            handle={steps}
+            client={client}
+            wrote={wrote}
+            of={chosen.length}
+            owner={owner}
+            boss={boss?.name}
+            onWay={onWay}
+            noPrice={chosen.filter(({ i }) => i.approvalState !== 'approved' && unpriced(i)).length}
+            turn={turn}
+            next={next}
+            onNext={() => (setLater(true), haptic('selection'))}
+            busy={busy}
+            onTake={take}
+            onShot={shot}
+            onSpoken={(who) => yes.current(who, { by: 'spoken' })}
+            onOff={setOff}
+            mechanic={mech?.on && chosen.length ? { step: mechanic, left: stopped.length, open: onParts } : undefined}
+          />
+        )}
+        {parts.length > 0 && (
+          <div className="ios-group buy-sets">
+            <BuySet
+              name="shops"
+              label={t(shopIds.length < 2 ? 'buy.shop' : 'buy.shops')}
+              value={!suppliers ? '' : !shopIds.length ? t('buy.notPicked') : shopsLine(shopIds.map(nameOf))}
+              warn={warns.length ? [warns[0], warns.length > 1 ? `+${warns.length - 1}` : ''].filter(Boolean).join(' ') : undefined}
+              open={!!sets.shops}
+              onToggle={() => toggle('shops')}
+            >
+              <div className="buy-set-in" data-buy-to-row>
+                <SupplierChips
+                  value={to}
+                  onChange={(id) => {
+                    setTo(id);
+                    setOffer({});
+                  }}
+                  make={b.vehicle.make}
+                  first={offered}
+                  label={t('buy.to')}
+                  lead={
+                    offered.length > 0 || Object.keys(known).length > 0 || parts.some((i) => i.supplierId) ? (
+                      <button type="button" className="chip" data-active={!to} onClick={() => (setTo(undefined), setKnown({}), setOffer({}), haptic('selection'))} data-buy-as-offered>
+                        <IconUsers size={16} stroke={2} aria-hidden />
+                        {t('buy.asOffered')}
+                      </button>
+                    ) : undefined
+                  }
+                />
+              </div>
+              <div className="buy-rows">
+                {rows.map(({ i, c }) => (
+                  <BuyRow
+                    key={i.id}
+                    i={i}
+                    c={c}
+                    on={isOn(i, c)}
+                    open={open === i.id}
+                    name={itemTitle(i, docLang)}
+                    from={to ? undefined : c.supplierId ? nameOf(c.supplierId) : null}
+                    priceOf={c.priceOf ? nameOf(c.priceOf) : undefined}
+                    offers={offersOf(i)}
+                    waits={waits(i)}
+                    going={going.has(i.id)}
+                    old={oldOf(i, c)}
+                    gone={goneOf(i, c)}
+                    nameOf={nameOf}
+                    onTick={() => (setTicked((x) => ({ ...x, [i.id]: !isOn(i, c) })), haptic('selection'))}
+                    onOpen={() => openRow(i)}
+                    onOffer={(o) => {
+                      setOffer((x) => ({ ...x, [i.id]: o.id }));
+                      setPrice(({ [i.id]: _, ...rest }) => rest);
+                      setTicked((x) => ({ ...x, [i.id]: true }));
+                      haptic('selection');
+                    }}
+                    onPrice={(fils) => setPrice((x) => ({ ...x, [i.id]: fils ?? null }))}
+                  />
+                ))}
+              </div>
+              {old.length > 0 && ready && (
+                <div className="buy-set-in">
+                  <Button variant="light" color="gray" fullWidth leftSection={<IconBrandWhatsapp size={18} />} loading={busy} onClick={() => void askOld()} data-buy-still>
+                    {t('buy.still', { n: old.length })}
+                  </Button>
+                </div>
+              )}
+            </BuySet>
+            <BuySet name="when" label={t('buy.when')} value={t(`buy.whens.${when}`)} open={!!sets.when} onToggle={() => toggle('when')}>
+              <div className="buy-set-in">
+                <div className="chip-row fade-row" role="radiogroup" aria-label={t('buy.when')}>
+                  {whens.map((w) => (
+                    <button key={w} type="button" role="radio" aria-checked={when === w} className="chip" data-active={when === w} onClick={() => (setWhen(w), haptic('selection'))} data-buy-when={w}>
+                      {t(`buy.whens.${w}`)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </BuySet>
+            <BuySet name="pay" label={t('buyOk.pay')} value={t(`buyOk.pays.${pay}`)} open={!!sets.pay} onToggle={() => toggle('pay')}>
+              <BuyPayRow pay={pay} onPay={setWay} cashFils={cash} short={short} />
+            </BuySet>
+            {/* (said with the row closed too: the shop will not give it) */}
             {cashOnly.map((s) => {
               const left = owed?.find((x) => x.pick.kind === 'supplier' && x.pick.id === s.id)?.leftFils;
               return (
@@ -554,46 +630,44 @@ export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: Orde
                 </div>
               );
             })}
+            {route && (
+              <div className="buy-set">
+                <a className="buy-set-line" href={route.url} target="_blank" rel="noopener noreferrer" data-buy-route>
+                  <span className="buy-set-word">{t('buy.route')}</span>
+                  <span className="buy-set-value tnum">{route.known < route.of ? t('buy.placesOf', { n: route.known, count: route.of }) : t('buy.places', { count: route.of })}</span>
+                  <IconChevronRight size={18} stroke={2} className="buy-set-chev" aria-hidden />
+                </a>
+              </div>
+            )}
           </div>
-        )}
-        {parts.length > 0 && (
-          <BuySteps
-            handle={steps}
-            client={client}
-            of={chosen.length}
-            owner={owner}
-            onWay={onWay}
-            noPrice={chosen.filter(({ i }) => i.approvalState !== 'approved' && unpriced(i)).length}
-            turn={turn}
-            lit={lit}
-            busy={busy}
-            onTake={take}
-            onShot={shot}
-            onSpoken={(who) => yes.current(who, { by: 'spoken' })}
-            onOff={setOff}
-            mechanic={mech?.on && chosen.length ? { left: stopped.length, open: onParts } : undefined}
-          />
         )}
         <div className="sheet-footer">
           {handNow.length > 0 ? (
             <BuyByHand list={handNow} onSent={sentByHand} />
           ) : (
             <>
-              {/* to whom the button sends: the owner, or the shops (the other steps send nothing) */}
-              {(step === 'go' || step === 'supplier' || step === 'ask') && bySupplier.size > 0 && (
-                <div className="buy-to" data-buy-to>
-                  {step === 'ask' ? [boss?.name, total ? formatAed(total, lang) : ''].filter(Boolean).join(' · ') : [...bySupplier].map(([id, list]) => (bySupplier.size > 1 ? `${nameOf(id)} ${formatAed(buySum(list.map(({ i, c }) => ({ item: i, costFils: c.costFils, supplierId: id }))).sum, lang, false)}` : nameOf(id))).join(', ')}
+              {/* to several shops: how much to each */}
+              {step === 'go' && bySupplier.size > 1 && (
+                <div className="buy-to tnum" data-buy-to>
+                  {[...bySupplier].map(([id, list]) => `${nameOf(id)} ${formatAed(buySum(list.map(({ i, c }) => ({ item: i, costFils: c.costFils, supplierId: id }))).sum, lang, false)}`).join(', ')}
                 </div>
               )}
-              {step === 'go' ? (
-                <Button size="lg" fullWidth leftSection={<IconShoppingCart size={18} />} loading={busy} onClick={main} data-buy-go>
-                  {label}
-                </Button>
-              ) : (
-                <Button size="lg" fullWidth loading={busy} disabled={step === 'parts' || step === 'supplier'} onClick={main} data-buy-next={step} data-buy-ask-owner={step === 'ask' || undefined}>
-                  {label}
-                </Button>
-              )}
+              <div className="buy-foot">
+                {shotBy && (
+                  <Button size="lg" variant="default" disabled={busy} onClick={() => steps.current?.pick(shotBy)} data-buy-shot={shotBy}>
+                    {t('buyOk.shot')}
+                  </Button>
+                )}
+                {step === 'go' ? (
+                  <Button size="lg" leftSection={<IconShoppingCart size={18} />} loading={busy} onClick={main} data-buy-go>
+                    {label}
+                  </Button>
+                ) : (
+                  <Button size="lg" loading={busy} disabled={!parts.length} onClick={main} data-buy-next={step} data-buy-ask-owner={step === 'ask' || undefined}>
+                    {label}
+                  </Button>
+                )}
+              </div>
             </>
           )}
         </div>
@@ -729,7 +803,10 @@ function BuyRow({ i, c, on, open, name, from, priceOf, offers, waits, going, old
                 ))}
               </div>
             )}
-            <MoneyInput label={undefined} ariaLabel={`${t('buy.price')} · ${t('buy.each')}`} value={c.costFils} onChange={onPrice} />
+            <div>
+              <MoneyInput label={undefined} ariaLabel={`${t('buy.price')} · ${t('buy.each')}`} value={c.costFils} onChange={onPrice} />
+              <div className="buy-each">{t('buy.each')}</div>
+            </div>
           </div>
         )}
       </Fold>

@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { unfoldBuy } = require('./buyfold.cjs');
 
 /*
  * v1.118 (the owner's notes №137, №139): the manager's draft asks the shops for prices and orders from itself — «Поставщики» and
@@ -19,8 +20,8 @@ const H = Number(process.env.H || (desk ? 900 : 844));
 const SCHEME = process.env.SCHEME || 'light';
 const L = process.env.LANG_UI || 'ru';
 const T = {
-  ru: { suppliers: 'Поставщики', request: /^Запрос/, order: 'Заказать', clientQ: 'Клиент согласен?', inJob: /детали в заказе/, undo: 'Отменить', send: /^Отправить/, go: /^Заказать · 525\.00 с VAT$/, waits: /^ждём владельца/, offQ: 'Снять согласие клиента?', off: 'Снять' },
-  en: { suppliers: 'Suppliers', request: /^(Ask|Request)/, order: 'Order', clientQ: 'Customer agrees?', inJob: /parts on the job/, undo: 'Undo', send: /^Send/, go: /^Order · 525\.00 with VAT$/, waits: /^waiting for the owner/, offQ: 'Take the customer’s yes back?', off: 'Take back' },
+  ru: { suppliers: 'Поставщики', request: /^Запрос/, order: 'Заказать', clientQ: 'Клиент согласен', inJob: /детали в заказе/, undo: 'Отменить', send: /^Отправить/, go: /^Заказать · 525\.00$/, waits: /^ждём владельца/, offQ: 'Снять согласие клиента?', off: 'Снять' },
+  en: { suppliers: 'Suppliers', request: /^(Ask|Request)/, order: 'Order', clientQ: 'Customer agreed', inJob: /parts on the job/, undo: 'Undo', send: /^Send/, go: /^Order · 525\.00$/, waits: /^waiting for the owner/, offQ: 'Take the customer’s yes back?', off: 'Take back' },
 }[L];
 
 async function launch() {
@@ -130,6 +131,7 @@ async function launch() {
       await press(top(`:is([data-line-act="buy"], [data-part-act="buy"])`));
       await buy.waitFor({ timeout: 8000 });
       await wait(700);
+      await unfoldBuy(buy, 'shops', press);
     };
 
     // 1. the draft's tab: «Поставщики» and «Заказать» of its own
@@ -172,7 +174,7 @@ async function launch() {
     check(rows.sort().join() === [j.rad, j.hose].sort().join(), '«Заказать» on the draft — its parts only');
     check((await buy.locator('[data-buy-next]').innerText()) === T.clientQ, 'the customer first');
     await shot('3-order');
-    await press(step('client').locator('[data-buy-spoken]'));
+    await press(buy.locator('[data-buy-next="client"]'));
     await buy.locator('[data-buy-step="client"][data-state="ok"]').waitFor({ timeout: 8000 });
     await wait(700);
     now = await look(j);
@@ -188,7 +190,7 @@ async function launch() {
     now = await look(j);
     check(now.rad === 'draft,draft,needed' && !now.live.some((x) => /RADIATOR/i.test(x)) && now.tabs.includes(j.d), `«Отменить» — back in the draft: ${now.rad}; counted: ${now.live}; ${now.tabs}`);
     await wait(900);
-    await press(step('client').locator('[data-buy-spoken]'));
+    await press(buy.locator('[data-buy-next="client"]'));
     await buy.locator('[data-buy-step="client"][data-state="ok"]').waitFor({ timeout: 8000 });
     await wait(700);
     // × on the yes — the same: what it took out of the draft is there again
@@ -199,7 +201,7 @@ async function launch() {
     await press(sure.getByRole('button', { name: T.off, exact: true }).last());
     check(await until(async () => { const x = await look(j); return x.rad === 'draft,draft,needed' && x.hose === 'draft' && !x.live.some((l) => /RADIATOR/i.test(l)); }), `× — back in the draft: ${(await look(j)).rad}`);
     await wait(900);
-    await press(step('client').locator('[data-buy-spoken]'));
+    await press(buy.locator('[data-buy-next="client"]'));
     await buy.locator('[data-buy-step="client"][data-state="ok"]').waitFor({ timeout: 8000 });
     await wait(500);
     await press(step('owner').locator('[data-buy-spoken]'));

@@ -636,7 +636,7 @@ export const en: typeof ru = {
   pill: { wait: 'Waiting', ask: 'Ask', askN: 'Ask {{n}} more', firstN: 'Ask {{n}}', type: 'Type the price', typeNote: 'told by phone' },
   payShot: { transfer: 'Transfer', card: 'Card', record: 'Record', onShot: 'on the screenshot {{sum}}', saved: 'Payment recorded' },
   // v1.108 (№118): any part of the job, any supplier, the price for one.
-  buy: { title: 'Order', parts: 'Parts', each: 'each · before VAT', supplier: 'Supplier', to: 'To', asOffered: 'Who offered', noSupplier: 'no supplier picked', priceOf: '{{name}}’s price', price: 'Price', bought: 'ordered already', waits: 'not agreed yet', none: 'No parts on the job', when: 'When', go: 'Order · {{n}}', goVat: 'Order · {{sum}} with VAT', goSum: 'Order · {{sum}}', old: 'price {{n}} d old', askedOld: 'asked again {{at}}', nowPrice: 'shop: {{sum}} now', stillGoing: 'price question ready', still: 'Ask the price again · {{n}}', gone: 'shop: none left', comes: 'comes {{at}}', coming: '{{who}}: brings it {{at}}', prepaid: 'The customer has paid {{sum}}', cashOnly: '{{name}} gives no credit', weOwe: 'we owe {{sum}}', pickParts: 'Pick the parts', pickSupplier: 'Pick a supplier', whens: { soon: 'Collect now', evening: 'Today 17:00', morning: 'Tomorrow 9:00', deliver: 'Deliver' }, kind: { oem: 'original', aftermarket: 'aftermarket', used: 'used' } },
+  buy: { title: 'Order', each: 'each · before VAT', supplier: 'Supplier', to: 'To', asOffered: 'Who offered', noSupplier: 'no supplier picked', priceOf: '{{name}}’s price', price: 'Price', bought: 'ordered already', waits: 'not agreed yet', none: 'No parts on the job', when: 'Collect', shop: 'Shop', shops: 'Shops', notPicked: 'not picked', noVat: 'no VAT', bare: 'no price: {{n}}', route: 'Route', places_one: '{{count}} address', places_few: '{{count}} addresses', places_many: '{{count}} addresses', places_other: '{{count}} addresses', placesOf_one: '{{n}} of {{count}} address', placesOf_few: '{{n}} of {{count}} addresses', placesOf_many: '{{n}} of {{count}} addresses', placesOf_other: '{{n}} of {{count}} addresses', go: 'Order · {{n}}', goSum: 'Order · {{sum}}', old: 'price {{n}} d old', askedOld: 'asked again {{at}}', nowPrice: 'shop: {{sum}} now', stillGoing: 'price question ready', still: 'Ask the price again · {{n}}', gone: 'shop: none left', comes: 'comes {{at}}', coming: '{{who}}: brings it {{at}}', prepaid: 'The customer has paid {{sum}}', cashOnly: '{{name}} gives no credit', weOwe: 'we owe {{sum}}', pickParts: 'Pick the parts', pickSupplier: 'Pick a shop', whens: { soon: 'Now', evening: 'Today 17:00', morning: 'Tomorrow 9:00', deliver: 'They deliver' }, kind: { oem: 'original', aftermarket: 'aftermarket', used: 'used' } },
   // v1.111 (№128): the golden rule of buying — the customer, then the owner, then the shop
   // v1.133: the mechanic confirms the parts
   pc: {
@@ -762,7 +762,9 @@ export const en: typeof ru = {
     free: 'No consent needed',
     left: 'not agreed yet',
     leftN: 'not agreed yet: {{n}}',
-    quoteAt: 'has the quote since {{at}}',
+    quoteSilent: 'quote sent {{for}} ago, no reply',
+    quoteWrote: 'quote sent {{for}} ago, new message',
+    quoteNo: 'quote not sent',
     noPrice: 'no customer price: {{n}}',
     askedAt: 'asked {{at}}',
     notAsked: 'not asked yet',
@@ -774,7 +776,6 @@ export const en: typeof ru = {
     shot: 'Photo',
     spoken: 'In person',
     open: 'Open the screenshot',
-    clientQ: 'Customer agrees?',
     ask: 'Ask the owner',
     okShot: 'Confirmed · screenshot',
     needPrice: 'Price needed · {{n}}',

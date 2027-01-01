@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const { unfoldBuy } = require('./buyfold.cjs');
 
 /*
  * v1.113 (the calm-decisions audit, release 2 «Честный заказ магазину»): a shop's old price said on «Заказать» and asked again, his answer
@@ -20,8 +21,8 @@ const H = Number(process.env.H || (desk ? 900 : 844));
 const SCHEME = process.env.SCHEME || 'light';
 const L = process.env.LANG_UI || 'ru';
 const T = {
-  ru: { suppliers: 'Поставщики', photos: /^Фото деталей · 1$/, order: 'Заказать', send: /^Отправить/, old: 'цене 9 дн.', asked: /переспросили \d\d:\d\d/, still: 'Переспросить цену · 1', now: 'магазин: теперь 235.00', gone: 'магазин: уже нет', go: /^Заказать · 399\.00 с VAT$/, cashOnly: /Al Noor в долг не даёт · должны 700\.00/, comes: /WATER PUMP.*Al\sNoor:\sпривезёт\s\d\d:\d\d.*LINK ROD.*Al\sNoor:\sпривезёт\s\d\d:\d\d/s, back: /до \d\d\/\d\d/, prepaid: 'Клиент уже заплатил 200.00 AED', discount: 'Скидка на всё', hist: [/Переспросили цену: Al Noor/, /Al Noor.*цена та же/, /Al Noor.*будет .*возврат 7 дн\./] },
-  en: { suppliers: 'Suppliers', photos: /^Photos of the parts · 1$/, order: 'Order', send: /^Send/, old: 'price 9 d old', asked: /asked again \d\d:\d\d/, still: 'Ask the price again · 1', now: 'shop: 235.00 now', gone: 'shop: none left', go: /^Order · 399\.00 with VAT$/, cashOnly: /Al Noor gives no credit · we owe 700\.00/, comes: /WATER PUMP.*Al\sNoor:\sbrings\sit\s\d\d:\d\d.*LINK ROD.*Al\sNoor:\sbrings\sit\s\d\d:\d\d/s, back: /until \d\d\/\d\d/, prepaid: 'The customer has paid 200.00 AED', discount: 'Discount on all', hist: [/Price asked again: Al Noor/, /Al Noor.*the price is the same/, /Al Noor.*comes .*return within 7 d/] },
+  ru: { suppliers: 'Поставщики', photos: /^Фото деталей · 1$/, order: 'Заказать', send: /^Отправить/, old: 'цене 9 дн.', asked: /переспросили \d\d:\d\d/, still: 'Переспросить цену · 1', now: 'магазин: теперь 235.00', gone: 'магазин: уже нет', go: /^Заказать · 399\.00$/, cashOnly: /Al Noor в долг не даёт · должны 700\.00/, comes: /WATER PUMP.*Al\sNoor:\sпривезёт\s\d\d:\d\d.*LINK ROD.*Al\sNoor:\sпривезёт\s\d\d:\d\d/s, back: /до \d\d\/\d\d/, prepaid: 'Клиент уже заплатил 200.00 AED', discount: 'Скидка на всё', hist: [/Переспросили цену: Al Noor/, /Al Noor.*цена та же/, /Al Noor.*будет .*возврат 7 дн\./] },
+  en: { suppliers: 'Suppliers', photos: /^Photos of the parts · 1$/, order: 'Order', send: /^Send/, old: 'price 9 d old', asked: /asked again \d\d:\d\d/, still: 'Ask the price again · 1', now: 'shop: 235.00 now', gone: 'shop: none left', go: /^Order · 399\.00$/, cashOnly: /Al Noor gives no credit · we owe 700\.00/, comes: /WATER PUMP.*Al\sNoor:\sbrings\sit\s\d\d:\d\d.*LINK ROD.*Al\sNoor:\sbrings\sit\s\d\d:\d\d/s, back: /until \d\d\/\d\d/, prepaid: 'The customer has paid 200.00 AED', discount: 'Discount on all', hist: [/Price asked again: Al Noor/, /Al Noor.*the price is the same/, /Al Noor.*comes .*return within 7 d/] },
 }[L];
 
 async function launch() {
@@ -141,10 +142,14 @@ async function launch() {
     });
     const sheet = page.locator('.mantine-Modal-content.buy-sheet');
     const line = (n) => sheet.locator(`[data-buy-part="${ids[n]}"]`);
+    const shut = [];
     const open = async () => {
       await press(top(`:is([data-line-act="buy"], [data-part-act="buy"])`));
       await sheet.waitFor({ timeout: 8000 });
       await wait(900);
+      // (v1.159: an old price is said on the closed «Магазин» too)
+      if (await sheet.locator('[data-buy-set="shops"] .buy-set-warn').count()) shut.push(await text(sheet.locator('[data-buy-set="shops"] .buy-set-warn')));
+      await unfoldBuy(sheet, 'shops', press);
     };
     const reads = (...said) =>
       page.evaluate(async (list) => {
@@ -200,16 +205,17 @@ async function launch() {
     await wait(500);
     // 2. «Заказать»: his price of nine days ago
     await open();
-    check((await text(line(0))).includes(T.old), `an old price said: ${await text(line(0))}`);
+    check((await text(line(0))).includes(T.old) && !!shut[0]?.includes(T.old), `an old price said: ${await text(line(0))}; on the closed row: ${shut[0]}`);
     check((await line(1).locator('[data-buy-old]').count()) === 1, 'the two rods together are over the trifle — said too');
     const his = await text(sheet.locator('[data-buy-client]'));
     check(/630\.00/.test(his) && his.includes(T.prepaid), `the customer’s debt and what he has paid: ${his}`);
     const go = sheet.locator('[data-buy-go]');
-    check(T.go.test(await text(go)), `the button says the sum with VAT: ${await text(go)}`);
+    check(T.go.test(await text(go)), `the button says the sum: ${await text(go)}`);
     check((await fits(sheet)).length === 0, `nothing cut in the sheet ${JSON.stringify(await fits(sheet))}`);
     await shot('1-old');
     // the shop gives no credit any more
     await page.evaluate(async (id) => (await import('/src/db/db.ts')).db.suppliers.update(id, { cashOnly: '2026-12-01' }), shop);
+    await unfoldBuy(sheet, 'pay', press);
     await press(sheet.locator('[data-buy-pay="credit"]'));
     const note = sheet.locator('[data-buy-cash-only]');
     await until(async () => T.cashOnly.test(await text(note).catch(() => '')));
@@ -240,6 +246,7 @@ async function launch() {
     await open();
     check((await line(0).locator('[data-buy-old]').count()) === 0, `«yes same» — the price is of today: ${await text(line(0))}`);
     // 3. the order, and what he answers
+    await unfoldBuy(sheet, 'when', press);
     await press(sheet.locator('[data-buy-when="deliver"]'));
     await wait(300);
     if ((await line(1).getAttribute('data-on')) === null) await press(line(1).locator('[aria-pressed], [role="checkbox"], button').first());

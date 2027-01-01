@@ -2,6 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { openJobTab } = require('./jobtab.cjs');
 const { chromium } = require('playwright');
+const { unfoldBuy } = require('./buyfold.cjs');
 
 /*
  * v1.111 (№128) — the golden rule of buying, as the manager's hand does it: «Заказать» on a job — the price first, then the customer's
@@ -21,8 +22,8 @@ const H = Number(process.env.H || (desk ? 900 : 844));
 const SCHEME = process.env.SCHEME || 'light';
 const L = process.env.LANG_UI || 'ru';
 const T = {
-  ru: { order: 'Заказать', price: /Нужна цена · 1/, clientQ: 'Клиент согласен?', ask: /^Владельцу на подтверждение$/, short: /В кассе 120\.00 · не хватает 226\.50/, okShot: /Подтвердил · скрин/, go: /Заказать · 346\.50 с VAT/, waits: /^ждём владельца · \d\d:\d\d/, said: /^владелец подтвердил · \d\d:\d\d/, off: 'Снять', undo: 'Отменить', original: /оригинал/i, hist: [/Клиент согласен/, /Владельцу на подтверждение закупки/, /Владелец подтвердил закупку/, /Подтверждение владельца снято/], send: /^Отправить/ },
-  en: { order: 'Order', price: /Price needed · 1/, clientQ: 'Customer agrees?', ask: /^Ask the owner$/, short: /In the till 120\.00 · short 226\.50/, okShot: /Confirmed · screenshot/, go: /Order · 346\.50 with VAT/, waits: /^waiting for the owner · \d\d:\d\d/, said: /^owner confirmed · \d\d:\d\d/, off: 'Take back', undo: 'Undo', original: /original|genuine/i, hist: [/customer agreed/i, /Purchase sent to the owner/, /Owner confirmed the purchase/, /confirmation taken back/], send: /^Send/ },
+  ru: { order: 'Заказать', price: /Нужна цена · 1/, clientQ: 'Клиент согласен', ask: /^Спросить владельца$/, short: /В кассе 120\.00 · не хватает 226\.50/, okShot: /Подтвердил · скрин/, go: /^Заказать · 346\.50$/, waits: /^ждём владельца · \d\d:\d\d/, said: /^владелец подтвердил · \d\d:\d\d/, off: 'Снять', undo: 'Отменить', original: /оригинал/i, hist: [/Клиент согласен/, /Владельцу на подтверждение закупки/, /Владелец подтвердил закупку/, /Подтверждение владельца снято/], send: /^Отправить/ },
+  en: { order: 'Order', price: /Price needed · 1/, clientQ: 'Customer agreed', ask: /^Ask the owner$/, short: /In the till 120\.00 · short 226\.50/, okShot: /Confirmed · screenshot/, go: /^Order · 346\.50$/, waits: /^waiting for the owner · \d\d:\d\d/, said: /^owner confirmed · \d\d:\d\d/, off: 'Take back', undo: 'Undo', original: /original|genuine/i, hist: [/customer agreed/i, /Purchase sent to the owner/, /Owner confirmed the purchase/, /confirmation taken back/], send: /^Send/ },
 }[L];
 
 async function launch() {
@@ -124,6 +125,7 @@ async function launch() {
     const file = { name: 'screenshot.png', mimeType: 'image/png', buffer: pic };
     const events = () => page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.events.where('orderId').equals(id).toArray()).filter((e) => e.type.startsWith('buy_')).map((e) => e.type), jobId);
     const sheet = page.locator('.mantine-Modal-content.buy-sheet');
+    const unfold = (name) => unfoldBuy(sheet, name, press);
     const row = (who) => sheet.locator(`[data-buy-step="${who}"]`);
     const open = async () => {
       await press(top(`:is([data-line-act="buy"], [data-part-act="buy"])`));
@@ -146,6 +148,7 @@ async function launch() {
     // 2. the customer
     check((await next.innerText()) === T.clientQ, 'then — whether the customer agrees');
     check((await sheet.locator('[data-buy-go]').count()) === 0, 'no order can go yet');
+    await unfold('pay');
     check(T.short.test(await sheet.locator('[data-buy-cash]').innerText()), `the cash box is short — said: ${await sheet.locator('[data-buy-cash]').innerText()}`);
     check((await sheet.locator('[data-buy-pay="card"]').getAttribute('aria-checked')) === 'true' && (await sheet.locator('[data-buy-pay="cash"]').getAttribute('aria-disabled')) === 'true', 'the card by itself, cash cannot be picked');
     await (desk ? sheet.locator('[data-buy-pay="cash"]').click({ force: true }) : sheet.locator('[data-buy-pay="cash"]').tap({ force: true }));
@@ -153,8 +156,6 @@ async function launch() {
     check((await row('owner').locator('[data-buy-spoken]').count()) === 0, 'the owner’s row waits for the customer');
     await press(sheet.locator('[data-buy-price]').nth(2));
     await wait(400);
-    await press(next);
-    await wait(250);
     await shot('2-client');
     const fits = await sheet.evaluate((el) => {
       const s = el.closest('.mantine-Modal-inner')?.querySelector('.mantine-Modal-body, .mantine-Modal-content') ?? el;
@@ -181,9 +182,10 @@ async function launch() {
     } else await row('client').locator('[data-buy-shot-input]').setInputFiles([file]);
     await sheet.locator('[data-buy-step="client"][data-state="ok"]').waitFor({ timeout: 8000 });
     await wait(500);
+    await row('client').locator('[data-buy-shot-open]').waitFor({ timeout: 8000 });
     check((await row('client').locator('[data-buy-shot-open]').count()) === 1, 'his screenshot — on the row');
     // 3. the owner asked
-    check(T.ask.test(await next.innerText()) && /^Omar · 346\.50 AED$/.test(await sheet.locator('[data-buy-to]').innerText()), `then the owner: ${await next.innerText()} — ${await sheet.locator('[data-buy-to]').innerText()}`);
+    check(T.ask.test(await next.innerText()) && /^Omar · /m.test(await row('owner').innerText()) && /^346\.50$/.test(await sheet.locator('.buy-sum-figure').innerText()), `then the owner: ${await next.innerText()} — ${(await row('owner').innerText()).replace(/\s+/g, ' ')}, ${await sheet.locator('.buy-sum-figure').innerText()}`);
     check(await next.evaluate((el) => el.querySelector('.mantine-Button-label').scrollWidth <= el.clientWidth - 8), 'the button’s words fit in it');
     await shot('3-owner');
     await press(sheet.locator('[data-buy-ask-owner]'));
@@ -213,6 +215,7 @@ async function launch() {
     await press(top('[data-part-act="buy"]'));
     await sheet.waitFor({ timeout: 8000 });
     await wait(900);
+    await unfold('shops');
     check((await row('owner').getAttribute('data-state')) === 'asked' && (await sheet.locator('[data-buy-part][data-on]').count()) === 3, 'opened again after a restart: the three parts and «asked»');
     check(T.okShot.test(await next.innerText()), `the button: ${await next.innerText()}`);
     await shot('6-asked');
@@ -319,6 +322,7 @@ async function launch() {
     await press(top('[data-part-act="buy"]'));
     await sheet.waitFor({ timeout: 8000 });
     await wait(700);
+    await unfold('when');
     await press(sheet.locator('[data-buy-when="deliver"]'));
     await wait(400);
     await press(sheet.locator('[data-buy-go]'));
@@ -335,6 +339,7 @@ async function launch() {
     await press(top('[data-part-act="buy"]'));
     await sheet.waitFor({ timeout: 8000 });
     await wait(700);
+    await unfold('shops');
     check((await sheet.locator('[data-buy-going]').count()) === 3 && (await sheet.locator('[data-buy-part][data-on]').count()) === 0 && (await sheet.locator('[data-buy-go]').count()) === 0, 'opened — the three parts on their way, none taken again');
     await shot('13-going-sheet');
     await page.keyboard.press('Escape');
