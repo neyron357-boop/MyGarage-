@@ -13,14 +13,13 @@ import { useAction } from '../../ui/hooks';
  * services/stock.ts `takeOwnStock`); on — tapped again, it is not (`dropOwnStock`). At once, with «Отменить», as «Взять» under the
  * line. `cost` — the cost typed in the sheet (a part made of the line costs it).
  * v1.160 (№39): the first of the list behind the lupa (it was a chip before the shops); taken — a tile of their row.
- * v1.164.1: the card has a side of its own (a shop touched takes the mark off, «Со склада» — the shop): `back` — the card as it was, with
- * «Отменить»; `failed` — nothing was written.
+ * v1.164.1: the card has a side of its own («Со склада» takes its shop off): `back` — the card as it was, with «Отменить». A shop touched
+ * takes the mark off with «Сохранить» (LineSheet.tsx).
  * None — not this line's (a new one, one of the customer's).
  */
 export interface StockMove {
   cost?: number;
   back?: () => void;
-  failed?: () => void;
 }
 export function useOwnStock(item: OrderItem | undefined): { busy: boolean; move: (x: StockMove) => void } | undefined {
   const { t } = useTranslation();
@@ -40,7 +39,6 @@ export function useOwnStock(item: OrderItem | undefined): { busy: boolean; move:
         haptic('success');
         undoToast(t('stock.took', { name, n: d.took }), t('common.undo'), undo(x, () => undoOwnStock(d)));
       }
-      return true;
-    }).then((ok) => ok || x.failed?.());
+    });
   return { busy, move };
 }

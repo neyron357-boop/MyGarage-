@@ -127,6 +127,12 @@ async function screen(browser, S) {
     await press(page.locator(S.desk ? `.job-lines [data-line="${id}"]:visible` : `.screen[data-role="top"] .job-lines [data-line="${id}"]`).first());
     await sheet.waitFor();
     await wait(700);
+    // (all its money in — it opens to be read)
+    if (!(await sheet.locator('[data-shop-strip]').count())) {
+      await press(sheet.locator('[data-line-more]'));
+      await wait(300);
+      await press(page.locator('[data-line-unlock]'));
+    }
     await sheet.locator('[data-shop-strip]').waitFor();
   };
   const save = async () => {
@@ -206,11 +212,39 @@ async function screen(browser, S) {
     const creek = await card();
     check((await lit()) === 'p1' && !(await sheet.locator('[data-own-stock="on"]').count()) && creek[0] === '250.00' && creek[2] === 'AFTERMARKET', 'a shop touched: it is lit, no «Со склада»', [await lit(), creek]);
     check(!(await sheet.locator('[data-was]').count()), 'the shelf’s own cost is not said as typed by hand');
-    check((await left()) === 2 && !(await item(ids.pump)).fromStock, 'the piece is back on the shelf', await left());
+    check((await left()) === 1 && !!(await item(ids.pump)).fromStock, 'nothing is written until «Сохранить»', await left());
     await shot('3-shop-over-stock');
     await undo();
     check((await lit()) === 'on' && JSON.stringify(await card()) === JSON.stringify(shelf) && (await left()) === 1, '«Отменить» — «Со склада» again, all as it was', [await lit(), await card(), await left()]);
     await shot('4-undone');
+    // closed without «Сохранить»: the line is from the shelf as it was
+    await press(tile('p1'));
+    await wait(500);
+    const had = await item(ids.pump);
+    await page.keyboard.press('Escape');
+    await wait(500);
+    await press(page.getByRole('dialog').last().getByRole('button', { name: S.lang === 'en' ? 'Close' : 'Закрыть', exact: true }).last());
+    await sheet.waitFor({ state: 'detached' });
+    await wait(500);
+    const still = await item(ids.pump);
+    check(JSON.stringify(still) === JSON.stringify(had) && !!still.fromStock && still.costPriceFils === 10000 && (await left()) === 1, '«Закрыть без сохранения»: still from the shelf', still);
+    // the shop, then «Со склада» again — in the card alone
+    await openLine(ids.pump);
+    await press(tile('p1'));
+    await wait(500);
+    await fromShelf();
+    check((await lit()) === 'on' && JSON.stringify(await card()) === JSON.stringify(shelf) && (await left()) === 1, 'the shop, then «Со склада» again', [await lit(), await card()]);
+    // saved with a shop; «Отменить» after it — the shelf's, the words too
+    await press(tile('p1'));
+    await wait(500);
+    await save();
+    await wait(300);
+    const shops = await item(ids.pump);
+    check(!shops.fromStock && shops.costPriceFils === 25000 && shops.detail === 'AFTERMARKET' && shops.procurementStatus !== 'received' && (await left()) === 2, '«Сохранить»: the shop’s, the piece is back on the shelf', { c: shops.costPriceFils, d: shops.detail, p: shops.procurementStatus });
+    await undo();
+    const again = await item(ids.pump);
+    check(!!again.fromStock && again.costPriceFils === 10000 && (again.detail ?? '') === (had.detail ?? '') && !again.autoDetail && (again.supplierId ?? '') === (had.supplierId ?? '') && again.procurementStatus === 'received' && (await left()) === 1, '«Отменить» after it: from the shelf, its words too', { c: again.costPriceFils, d: again.detail, s: again.supplierId });
+    await openLine(ids.pump);
     // from «Предложения» too
     await press(sheet.locator('[data-line-more]'));
     await wait(350);
@@ -221,7 +255,7 @@ async function screen(browser, S) {
     await press(offers.locator('[data-offer-row="p2"]'));
     await offers.waitFor({ state: 'detached' });
     await wait(900);
-    check((await lit()) === 'p2' && (await val('cost')) === '310.00' && (await left()) === 2, 'taken in «Предложения» — the same', [await lit(), await val('cost'), await left()]);
+    check((await lit()) === 'p2' && (await val('cost')) === '310.00' && (await left()) === 1, 'taken in «Предложения» — the same', [await lit(), await val('cost'), await left()]);
     await save();
     const pump = await item(ids.pump);
     check(pump.supplierId === ids.who.union && pump.costPriceFils === 31000 && !pump.fromStock && pump.procurementStatus !== 'received', 'saved: the shop’s, to be bought', { s: pump.supplierId === ids.who.union, c: pump.costPriceFils, f: pump.fromStock, p: pump.procurementStatus });

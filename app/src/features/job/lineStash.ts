@@ -13,7 +13,7 @@ export interface LineStash {
   typed: Record<string, unknown>;
   start: Record<string, unknown>;
   /** The card's own state beside the line's fields. */
-  more: { byHand: boolean; put: { cost?: number; price?: number }; was: ShopWas; took?: unknown; picked: string[]; shopTook?: string; qtyTop: boolean; outDays?: number; files: { id: string; file: File }[] };
+  more: { byHand: boolean; put: { cost?: number; price?: number }; was: ShopWas; took?: unknown; picked: string[]; shopTook?: string; /** A shop over «Со склада», not saved. */ unstock?: boolean; qtyTop: boolean; outDays?: number; files: { id: string; file: File }[] };
   /** Only looked at (not being changed) — it opens so again. */
   read: boolean;
 }

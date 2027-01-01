@@ -233,6 +233,19 @@ describe('«Со склада» in the part’s sheet (v1.98, note #91)', () => 
     expect((await loadStock()).find((r) => r.part.id === pads.id)).toMatchObject({ left: 2 });
     await undoDropOwnStock(off);
     expect((await db.items.get(i.id))!.fromStock).toMatchObject({ id: pads.id });
+
+    // v1.164.1: a shop's card saved over the stock — «Отменить» takes its words back too; words changed since stay
+    const own = { detail: (await db.items.get(i.id))!.detail };
+    const over = await dropOwnStock(i.id);
+    const shops = { detail: 'AFTERMARKET', autoDetail: { text: 'AFTERMARKET', from: 'offer' as const, offer: 'o1', at: '' } };
+    await db.items.update(i.id, shops);
+    await undoDropOwnStock(over, shops);
+    const line = (await db.items.get(i.id))!;
+    expect([line.fromStock?.id, line.detail, line.autoDetail]).toEqual([pads.id, own.detail, undefined]);
+    const next = await dropOwnStock(i.id);
+    await db.items.update(i.id, { detail: 'GENUINE' });
+    await undoDropOwnStock(next, shops);
+    expect((await db.items.get(i.id))!.detail).toBe('GENUINE');
   });
 
   it('none on the list — it was in the garage all the same: a shelf part is made of the line and taken whole; the chip off — it goes', async () => {
