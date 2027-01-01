@@ -51,8 +51,8 @@ const seed = (page) =>
     await (await import('/src/services/demo.ts')).loadDemoData();
     localStorage.setItem('mygarage.setupDismissed', '1');
     const { addTodo } = await import('/src/services/todos.ts');
-    await addTodo({ text: 'Call the glass shop' });
-    await addTodo({ text: 'Collect the radiator' });
+    await addTodo('Call the glass shop');
+    await addTodo('Collect the radiator');
     const ago = (d) => new Date(Date.now() - d * 864e5).toISOString();
     const open = (await db.orders.toArray()).filter((o) => [352, 353, 354].includes(o.number));
     for (const [k, o] of open.entries()) await db.orders.update(o.id, { queue: k + 1 });
