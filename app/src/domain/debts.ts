@@ -1,6 +1,6 @@
 import { daysBetween, dubaiDate } from './dates';
 import { activeInvoice, amountDue } from './invoice';
-import { summarize } from './items';
+import { agreedGross } from './discount';
 import { maybeOneSeller, sellerKey } from './suppliers';
 import type { CreditPayment, Customer, Debt, Expense, HistoryInvoice, Income, Invoice, Lender, Order, OrderItem, Payment, Supplier, Vehicle } from './types';
 
@@ -139,7 +139,7 @@ export const loudDebts = (list: readonly Debtor[]): Debtor[] =>
 export function orderDue(order: Pick<Order, 'imported' | 'waived'>, items: OrderItem[], invoices: Invoice[], payments: Payment[]): number {
   // History from Eaglecart: payments were not kept there consistently, so nothing is shown as owed.
   if (order.imported?.history) return 0;
-  const due = amountDue(summarize(items).approvedGross, invoices, payments);
+  const due = amountDue(agreedGross(items), invoices, payments);
   // Closed without payment: nothing is owed (money paid over is still shown as such).
   return order.waived ? Math.min(0, due) : due;
 }
@@ -187,7 +187,7 @@ export function jobsOwing(s: DebtSources): Omit<DebtJob, 'customer' | 'vehicle'>
     if (!isCustomerDebt(order, dueFils)) return [];
     const signed = (s.debts.get(order.id) ?? []).filter((d) => d.status === 'open').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
     const active = activeInvoice(inv);
-    const totalFils = active ? active.totalFils : summarize(items).approvedGross;
+    const totalFils = active ? active.totalFils : agreedGross(items);
     return [{ order, dueFils, totalFils, since: debtSince(order, active), workedAt: order.arrivedAt ?? order.createdAt, dueDate: signed?.dueDate, ...(signed?.id ? { debtId: signed.id } : {}) }];
   });
 }

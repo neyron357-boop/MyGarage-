@@ -7,13 +7,14 @@ import { dubaiDate, monthKey, nowIso, onDubaiDay } from '../domain/dates';
 import { partsFit, shareVat, type ExpensePart } from '../domain/expenseParts';
 import type { OwedPick } from '../domain/lenders';
 import { atDay, jobDay } from '../domain/jobDay';
-import { discountBase, discountGross, discountTo, grossOf, type DiscountSpec } from '../domain/discount';
+import { discountBase, discountGross, discountTo, grossOf, toInvoice, type DiscountSpec } from '../domain/discount';
+import { itemAmounts } from '../domain/items';
 import { activeInvoice, amendingInvoice, chooseInvoiceType, formatDocNumber, invoiceLines, invoiceSays, invoiceTotals, jobDocNumber, paidNet } from '../domain/invoice';
 import { formatAed } from '../domain/money';
 import { cleanPaperLines } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CashReason, Debt, Expense, ExpenseMethod, Invoice, InvoiceType, PaperLine, PartySnapshot, PayMethod, Payment, SalaryPayment } from '../domain/types';
 import { closingOfNew, countTables, entriesOf, entryOf, placeInDay, recountClosings } from './cashDays';
-import { billedOnly, setDiscount } from './discount';
+import { billedOnly, setDiscount, syncDiscount } from './discount';
 import { AppError } from './errors';
 import { addSignature } from './payroll';
 import { assertDayOpen, assertJobOpen } from './monthLock';
@@ -157,15 +158,14 @@ async function issueQuick(orderId: string, day: string | undefined, shelf?: bool
   let b = await loadOrderBundle(orderId);
   if (!b) throw new AppError('err.notFound');
   // (Not the unconfirmed lines — v0.88: they stay on the job, out of the invoice.)
-  // (nor a draft percentage as it stands: it is counted anew on the lines that go on the invoice — `sendVersion`)
-  invoiceCheck(b, day, b.items.filter((i) => !(isToSend(i) && i.discountPctBp)).map((i) => (isToSend(i) ? { ...i, approvalState: 'approved' as const } : i)));
+  invoiceCheck(b, day, toInvoice(b.items));
   // v1.138: rounded in the window — the discount only now, with nothing left to stop the invoice.
   const round = total === undefined ? undefined : discountTo(billedOnly(b.items), total);
   if (round) {
     await setDiscount(orderId, round, { quiet: true, billed: true });
     b = (await loadOrderBundle(orderId)) ?? b;
   }
-  const drafts = b.items.filter(isToSend);
+  const drafts = b.items.filter((i) => isToSend(i) && (i.kind !== 'discount' || itemAmounts(i).gross !== 0));
   if (drafts.length) {
     // v1.52 (the status audit: 139 of 154 «quotes sent in person» and 291 of 313 «agreed in person» were written here, in the
     // same minute): marked as agreed at the invoice — the history says so, not that a quote went.
@@ -178,6 +178,8 @@ async function issueQuick(orderId: string, day: string | undefined, shelf?: bool
       { atInvoice: true },
     );
   }
+  // (v1.154.1: a percentage waiting with a line he has not answered yet is on the invoice for the lines he agreed to)
+  await syncDiscount(orderId, { billed: true });
   const approved = (await db.items.where('orderId').equals(orderId).toArray()).filter((i) => i.approvalState === 'approved');
   // One write for all of them (v1.61.1: line by line, 16 lines took 2 s of the invoice's 4 on the iPhone).
   await setDoneMany(approved.map((i) => i.id), { receive: true });

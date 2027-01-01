@@ -1,4 +1,4 @@
-import { currentDiscount, discountGross, discountPrice, discountTitles, grossOf, splitDiscount } from './discount';
+import { currentDiscount, discountGross, discountPrice, discountTitles, grossOf, ownLines, splitDiscount } from './discount';
 import { byPosition, itemAmounts } from './items';
 import type { Lang, OrderItem, QuoteOption } from './types';
 
@@ -20,14 +20,16 @@ export function optionItems(items: OrderItem[], option: Pick<QuoteOption, 'itemI
   const has = new Set(option.itemIds);
   const lines = items.filter((i) => has.has(i.id) && optionable(i)).sort(byPosition);
   const spec = currentDiscount(items);
-  const base = grossOf(lines);
+  // (a percentage — of those it was given on: a line added after it was told is at its full price in the option too, v1.154.1)
+  const of = lines.filter(ownLines(items));
+  const base = grossOf(of);
   if (!spec || base <= 0) return lines;
   const off = Math.min(discountGross(spec, base), base);
   const [first] = items.filter((i) => i.kind === 'discount');
   const pct = 'pctBp' in spec ? spec.pctBp : undefined;
   return [
     ...lines,
-    ...splitDiscount(lines, off).map((p, k): OrderItem => ({
+    ...splitDiscount(of, off).map((p, k): OrderItem => ({
       ...(first ?? {}),
       id: `${option.id}:off:${k}`,
       orderId: lines[0].orderId,

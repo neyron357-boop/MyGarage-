@@ -2,12 +2,12 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { addItem, sendVersion } from './estimate';
-import { amendInvoice, answerLines, approveAll, archiveJob, carArrived, closeUnpaid, dropLine, leaveOnDebt, lineDone, partsToFind, phaseOf, refuseAll, noteLineQty, removeLines, reopenJob, restoreFromBin, restoreLines, setBoardStatus, setHold, restoreHold, statusOf, setLineQty, setUnconfirmed, syncStage, takeBack, undoLeave, undoRefuse } from './flow';
+import { amendInvoice, answerLines, approveAll, archiveJob, carArrived, closeUnpaid, dropLine, leaveOnDebt, lineDone, partsToFind, phaseOf, refuseAll, noteLineQty, removeLines, reopenJob, restoreFromBin, restoreLines, setBoardStatus, setHold, restoreHold, statusOf, setLineQty, setUnconfirmed, syncStage, takeBack, undoLeave } from './flow';
+import { withUndo } from './jobUndo';
 import { binOf } from '../domain/bin';
 import { isCustomerDebt } from '../domain/debts';
 import { buildHistory } from '../domain/jobHistory';
 import { liveLines } from '../domain/flow';
-import type { OrderItem } from '../domain/types';
 import { itemAmounts } from '../domain/items';
 import { addPayment, createDebt, quickInvoice } from './money';
 import { setDiscount } from './discount';
@@ -206,26 +206,30 @@ describe('lazy flow', () => {
   });
 
   it('v1.125: a refusal that closed the job, taken back — on the board again with every line, the sent and the never sent, and the discount', async () => {
-    // (a percentage follows the lines while they are drafts, a sum is a sum: of 6 195.00)
-    for (const [spec, total] of [[{ pctBp: 1000 }, 557550], [{ grossFils: 21000 }, 598500]] as const) {
+    // (v1.154.1: as they were — the sent ones wait again; a percentage is of the line it was told of)
+    for (const spec of [{ pctBp: 1000 }, { grossFils: 21000 }] as const) {
       const o = await job();
       await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'Oil change', unitPriceFils: 500000 });
       await setDiscount(o.id, spec);
       await sendVersion(o.id, { via: 'phone' });
-      await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Battery', unitPriceFils: 90000 });
-      const before = (await loadOrderBundle(o.id))!;
-      const on = (l: OrderItem[]) => l.filter((i) => i.approvalState === 'draft' || i.approvalState === 'pending');
-      expect(await refuseAll(o.id)).toBe('closed');
-      await undoRefuse(o.id, before.items);
-      const b = (await loadOrderBundle(o.id))!;
-      expect(b.order.stage).not.toBe('closed');
-      expect(phaseOf(b)).toBe('price');
-      const live = on(b.items);
-      expect(live.filter((i) => i.kind !== 'discount').map((i) => i.titleEn).sort()).toEqual(['BATTERY', 'OIL CHANGE']);
-      expect(live.reduce((s, i) => s + itemAmounts(i).gross, 0)).toBe(total);
-      // Tapped again, or on a job opened since: nothing more happens.
-      await undoRefuse(o.id, before.items);
-      expect(on((await loadOrderBundle(o.id))!.items)).toHaveLength(live.length);
+      const battery = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Battery', unitPriceFils: 90000 });
+      const seen = async () => {
+        const b = (await loadOrderBundle(o.id))!;
+        return { stage: b.order.stage, outcome: b.order.outcome, closedAt: b.order.closedAt, bin: b.order.removedLines?.length ?? 0, phase: phaseOf(b), quotes: b.versions.map((v) => v.status), lines: b.items.map((i) => [i.titleEn, i.approvalState, itemAmounts(i).gross]).sort() };
+      };
+      const before = await seen();
+      expect(before.lines.map((l) => l[1]).sort()).toEqual(['draft', 'pending', 'pending']);
+      const { done, undo } = await withUndo(o.id, () => refuseAll(o.id));
+      expect(done).toBe('closed');
+      expect(phaseOf((await loadOrderBundle(o.id))!)).toBe('closed');
+      await undo();
+      expect(await seen()).toEqual(before);
+      // One line brought back from the bin first: it is not there twice.
+      const again = await withUndo(o.id, () => refuseAll(o.id));
+      await restoreFromBin(o.id, [battery.id, (await db.items.where('orderId').equals(o.id).toArray()).find((i) => i.kind === 'labor')!.id]);
+      await again.undo();
+      const live = (await db.items.where('orderId').equals(o.id).toArray()).filter((i) => i.kind !== 'discount' && ['draft', 'pending'].includes(i.approvalState));
+      expect(live.map((i) => i.titleEn).sort()).toEqual(['BATTERY', 'OIL CHANGE']);
     }
   });
 

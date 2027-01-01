@@ -46,11 +46,11 @@ export const isToSend = (i: Pick<OrderItem, 'approvalState' | 'unconfirmed'>): b
 
 /**
  * Lines that still count: not declined and not cancelled — and not unconfirmed (v0.88). Every line gone — none: the discount kept for
- * them (v1.154.1, it is back with the first of them) is off nothing, no «−50.00» of an empty job.
+ * them (v1.154.1, it is back with the first of them) is off nothing, no «−50.00» of an empty job — nor a «0.00» one of lines gone.
  */
 export function liveLines(items: OrderItem[]): OrderItem[] {
   const live = items.filter((i) => isToSend(i) || i.approvalState === 'pending' || i.approvalState === 'approved');
-  return live.some(billable) ? live : [];
+  return live.some(billable) ? live.filter((i) => billable(i) || itemAmounts(i).gross !== 0) : [];
 }
 
 /** The lines the customer has not been told of: those that go with the next quote (the discount goes with any). */

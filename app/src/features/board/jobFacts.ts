@@ -2,7 +2,8 @@ import { dueShort, nowIso } from '../../domain/dates';
 import type { Phase } from '../../domain/flow';
 import { liveLines } from '../../domain/flow';
 import { activeInvoice } from '../../domain/invoice';
-import { itemAmounts, summarize } from '../../domain/items';
+import { agreedGross } from '../../domain/discount';
+import { itemAmounts } from '../../domain/items';
 import { quoteOut } from '../../domain/autopilot';
 import { quoteReady, type JobStatus } from '../../domain/jobStatus';
 import { jobSummary } from '../../domain/jobSummary';
@@ -32,7 +33,7 @@ export function jobAmount(b: OrderBundle): number {
 /** What a job came to: its invoice (with VAT), or the lines the customer agreed to — a closed or cancelled job in the archive. */
 export function jobTotal(b: OrderBundle): number {
   if (b.order.stage === 'cancelled') return 0;
-  return activeInvoice(b.invoices)?.totalFils ?? summarize(b.items).approvedGross;
+  return activeInvoice(b.invoices)?.totalFils ?? agreedGross(b.items);
 }
 
 /**

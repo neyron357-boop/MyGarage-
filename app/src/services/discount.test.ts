@@ -1,14 +1,14 @@
 import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { currentDiscount, discountBase, discountHolds, discountLines, discountWith, grossOf, roundTotals } from '../domain/discount';
+import { currentDiscount, discountBase, discountLines, grossOf, roundTotals } from '../domain/discount';
 import { liveLines, nothingToBill } from '../domain/flow';
 import { activeInvoice } from '../domain/invoice';
 import { itemAmounts } from '../domain/items';
-import type { OrderItem } from '../domain/types';
+
 import { setDiscount, syncDiscount } from './discount';
 import { addItem, recordDecisions, removeItem, sendVersion } from './estimate';
-import { agreeLines, answerLines, approveAll, dropLine, phaseOf, refuseAll, removeLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setLineQty, takeBack, takeBackYes } from './flow';
+import { agreeLines, answerLines, approveAll, dropLine, phaseOf, refuseAll, removeLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setLineQty, takeBack } from './flow';
 import { addPayment, discountIssuedInvoice, quickInvoice } from './money';
 import { bundleAmountDue, checkIn, loadOrderBundle } from './orders';
 import { ensureSeed } from './seed';
@@ -237,16 +237,16 @@ describe('discounts', () => {
       const q = await asked({ pctBp: 1000 });
       await answerLines([q.a], 'approve');
       await answerLines([q.b], 'approve');
-      await takeBackYes([q.b]);
+      await reviseLine(q.b);
       expect(await q.state()).toEqual(['approved', 'draft', 'draft', 'price']);
       expect((await sendVersion(q.o.id, { via: 'whatsapp' })).items.map((i) => i.itemId).sort()).toEqual([q.b, q.off].sort());
     });
 
-    it('agreed whole: one line changed — the discount stays agreed; the last of them too — a draft with it', async () => {
+    it('agreed whole: one line changed — the discount goes to him again with it; the last of them too', async () => {
       const q = await asked();
       await approveAll(q.o.id);
       await reviseLine(q.a);
-      expect(await q.state()).toEqual(['draft', 'approved', 'approved', 'price']);
+      expect(await q.state()).toEqual(['draft', 'approved', 'draft', 'price']);
       await reviseLine(q.b);
       expect(await q.state()).toEqual(['draft', 'draft', 'draft', 'price']);
     });
@@ -266,30 +266,6 @@ describe('discounts', () => {
       await db.items.bulkUpdate([q.a, q.b].map((key) => ({ key, changes: { approvalState: 'approved' as const } })));
       await answerLines([q.off], 'approve');
       expect((await q.state()).slice(2)).toEqual(['approved', 'work']);
-      await takeBackYes([q.off]);
-      expect((await db.items.get(q.off))!.approvalState).toBe('draft');
-    });
-
-    it('a line he said «do if needed» to is his yes: it holds nothing', () => {
-      const x = (approvalState: 'pending' | 'draft', over = {}) => ({ kind: 'part', block: 'B', approvalState, qty: 1, unitPriceFils: 10000, vatRateBp: 0, ...over }) as OrderItem;
-      const off = [x('pending', { kind: 'discount', unitPriceFils: 1000 })];
-      const said = (told: OrderItem[]) => discountWith(told, off, told);
-      expect(said([x('pending', { bChoice: 'do_if_needed' })])).toBe('approve');
-      expect(said([x('pending')])).toBeUndefined();
-      expect(said([x('draft', { unconfirmed: true }), x('pending', { bChoice: 'do_if_needed' })])).toBe('approve');
-    });
-
-    it('it is agreed as it is only while its lines are: 10 % of all of them, an amount no more than they come to', () => {
-      const x = (approvalState: OrderItem['approvalState'], unitPriceFils: number, over = {}) => ({ kind: 'part', block: 'A', approvalState, qty: 1, unitPriceFils, vatRateBp: 0, ...over }) as OrderItem;
-      const pct = [x('pending', 3000, { kind: 'discount', discountPctBp: 1000 })];
-      const sum = [x('pending', 3000, { kind: 'discount' })];
-      const [a, b] = [x('approved', 10000), x('approved', 20000)];
-      expect(discountWith([a, b], pct, [a, b])).toBe('approve');
-      const no = { ...b, approvalState: 'declined' as const };
-      expect([discountWith([a, no], pct, [a, no]), discountWith([a, no], sum, [a, no])]).toEqual(['draft', 'approve']);
-      expect(discountHolds([x('pending', 10001, { kind: 'discount' })], [a, no])).toBe(false);
-      // a line of the job beside the quote's own (agreed before) counts: the percentage was of it too
-      expect([discountWith([b], pct, [a, b]), discountWith([b], pct, [no, b])]).toEqual(['approve', 'draft']);
     });
   });
 
@@ -356,7 +332,7 @@ describe('discounts', () => {
       await reviseLine(again.ids[1]);
       expect(await again.off()).toEqual([['draft', -22050]]);
       await db.items.update(again.ids[1], { unitPriceFils: 20000, unitGrossFils: undefined });
-      expect((await sendVersion(again.o.id, { via: 'whatsapp' })).items.map((i) => i.gross).sort((a, b) => a - b)).toEqual([-3150, 21000]);
+      expect((await sendVersion(again.o.id, { via: 'whatsapp' })).items.map((i) => i.gross).sort((a, b) => a - b)).toEqual([-2100, 21000]);
     });
 
     it('a second quote full of its own: refused, the first keeps its discount; one still waiting is not on the invoice, nor its 10 %', async () => {

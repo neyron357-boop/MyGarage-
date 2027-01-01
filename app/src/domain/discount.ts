@@ -33,27 +33,53 @@ export function discountGross(spec: DiscountSpec, baseGross: number): number {
   return 'pctBp' in spec ? roundFils((baseGross * spec.pctBp) / 10000) : spec.grossFils;
 }
 
-/**
- * What a discount still waiting becomes with the lines of the quote it went in (v1.154.1) — it is their price, nobody answers it by itself.
- * `told` — those lines as they are now, `off` — the quote's discount, `over` — the lines it was counted on (`discountHolds`). Some still
- * wait — it waits with them (nothing). None does: some agreed, none to be told anew and the discount still theirs — agreed with them; else
- * a draft again: a line taken back or at a new price, one refused or taken off the job (10 % of it is no discount of the rest), all refused.
+/*
+ * One rule of a percentage (v1.154.1): it is always the percentage of its own lines that still count — no more, no less — and it stands
+ * where they stand. Its own lines: while nobody was told of it — all of the job's; once told or put on an invoice — those it was told of
+ * (`OrderItem.discountOf`): a line added after is at its full price until the discount is given anew. So nothing of it is remembered but
+ * the percentage and the lines: whatever order he answers in, whatever is taken off, priced anew or brought back — the sum is the same.
  */
-export function discountWith(told: OrderItem[], off: OrderItem[], over: OrderItem[]): 'approve' | 'draft' | undefined {
-  const own = told.filter((i) => i.kind !== 'discount');
-  if (own.some(isAwaitingClient)) return undefined;
-  if (own.some((i) => i.approvalState === 'draft' && !i.unconfirmed)) return 'draft';
-  return own.some((i) => i.approvalState === 'approved' || i.approvalState === 'pending') && discountHolds(off, over) ? 'approve' : 'draft';
+
+/** Told of before its lines were kept (v1.154.1): its sum stays as it is until one of its lines changes (services/discount.ts reads them of its quote). */
+const unknownLines = (off: OrderItem[]): boolean => off.some((i) => i.approvalState !== 'draft') && !off.some((i) => i.discountOf);
+
+/** The job's lines its percentage is of (all — nobody was told yet, or it is an amount: that is off the whole job). */
+export function ownLines(items: OrderItem[]): (line: Pick<OrderItem, 'id'>) => boolean {
+  const of = discountLines(items).find((i) => i.discountPctBp && i.discountOf)?.discountOf;
+  return (line) => !of || of.includes(line.id);
 }
 
 /**
- * Whether a discount told to the customer (`off`: its line of each VAT rate) is still the one of the lines it was counted on (`over`), as
- * they are now — those he agreed to or was told: a percentage — of all of them, to the fils; an amount — no more than they come to.
+ * The job's discount on some of its lines only — a quote's own, those agreed to, those going on the invoice: a percentage of its own lines
+ * among them; an amount (it is off the whole) — as it is, unless it waits for the answer. As discount lines, not stored.
  */
-export function discountHolds(off: OrderItem[], over: OrderItem[]): boolean {
-  const left = grossOf(over.filter((i) => i.kind !== 'discount' && (i.approvalState === 'approved' || i.approvalState === 'pending')));
+export function discountOn(items: OrderItem[], lines: OrderItem[]): OrderItem[] {
+  const off = discountLines(items);
   const pctBp = off.find((i) => i.discountPctBp)?.discountPctBp;
-  return pctBp ? discountGross({ pctBp }, left) === -grossOf(off) : -grossOf(off) <= left;
+  if (!pctBp || unknownLines(off)) return off.filter((i) => i.approvalState !== 'pending');
+  const ids = new Set(lines.map((i) => i.id));
+  const mine = ownLines(items);
+  const own = discountBase(items).filter((i) => ids.has(i.id) && mine(i));
+  return splitDiscount(own, discountGross({ pctBp }, grossOf(own))).map((p) => {
+    const line = off.find((i) => i.vatRateBp === p.rateBp);
+    return line && itemAmounts(line).gross === -p.grossFils ? line : { ...off[0], id: line?.id ?? `${off[0].id}:${p.rateBp}`, ...discountPrice(p) };
+  });
+}
+
+/** What the customer has agreed to pay: the lines he agreed to, with their discount — the job's sum before its invoice (`orderDue`). */
+export function agreedGross(items: OrderItem[]): number {
+  const base = discountBase(items);
+  const agreed = base.filter((i) => i.approvalState === 'approved');
+  const off = discountOn(items, agreed);
+  // (an amount is off the whole job: not agreed yet — it counts once nothing else waits, as the invoice will have it)
+  const early = off.some((i) => i.approvalState === 'draft' && !i.discountPctBp) && (base.length > agreed.length || discountOutgrows(items));
+  return grossOf(agreed) + (early ? 0 : grossOf(off));
+}
+
+/** The lines an invoice made now would have (`quickInvoice`): agreed, or agreed on the way — not one still waiting for his answer — and their discount. */
+export function toInvoice(items: OrderItem[]): OrderItem[] {
+  const lines = discountBase(items).filter((i) => i.approvalState !== 'pending');
+  return [...lines, ...discountOn(items, lines).filter((i) => itemAmounts(i).gross !== 0)].map((i) => ({ ...i, approvalState: 'approved' }));
 }
 
 /** An amount off that is more than the job's lines (a percentage never is: it follows them). */
@@ -119,17 +145,15 @@ export function placeDiscount(free: OrderItem[], parts: DiscountPart[]): { put: 
 }
 
 /**
- * The job's percentage discount as its lines (`base`) are now, while it is a draft; undefined — none, or it is right already. No lines —
- * kept at nothing (v1.154.1: it went with the last line, and «Отменить» brought the line back 10 % dearer).
+ * Where a discount stands and what it comes to, by its own lines (`own`) as they are now: one of them is to go to him (again) — it goes
+ * with them; one waits for his answer — it waits; all agreed — it is agreed. None left — a draft of nothing, kept for the line that comes
+ * back. Told of to nobody (`told` — no) — a draft. An amount more than the job's lines come to is no discount of theirs: a draft, to be put
+ * right. `parts` — of a percentage: an amount is as it was given.
  */
-export function fitPercent(items: OrderItem[], base: OrderItem[] = discountBase(items)): { pctBp: number; parts: DiscountPart[] } | undefined {
-  const drafts = items.filter((i) => i.kind === 'discount' && i.approvalState === 'draft');
-  const pctBp = drafts.find((d) => d.discountPctBp)?.discountPctBp;
-  if (!pctBp) return undefined;
-  const split = splitDiscount(base, discountGross({ pctBp }, grossOf(base)));
-  const parts = split.length ? split : [{ rateBp: drafts[0].vatRateBp, grossFils: 0 }];
-  const same = parts.length === drafts.length && parts.every((p) => drafts.some((d) => d.vatRateBp === p.rateBp && itemAmounts(d).gross === -p.grossFils));
-  return same ? undefined : { pctBp, parts };
+export function settledDiscount(items: OrderItem[], own: OrderItem[], told: boolean): { state: 'draft' | 'pending' | 'approved'; parts?: DiscountPart[] } {
+  const pctBp = discountLines(items).find((i) => i.discountPctBp)?.discountPctBp;
+  const state = !told || !own.length || own.some((i) => i.approvalState === 'draft') || (!pctBp && discountOutgrows(items)) ? 'draft' : own.some(isAwaitingClient) ? 'pending' : 'approved';
+  return { state, ...(pctBp ? { parts: splitDiscount(own, discountGross({ pctBp }, grossOf(own))) } : {}) };
 }
 
 /** Titles of a discount line: "Discount 10%" on the documents, "Скидка 10 %" on a Russian screen. */

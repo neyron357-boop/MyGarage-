@@ -9,7 +9,9 @@ import type { Employee, MediaOwner, Order, OrderItem, Vehicle } from '../domain/
 import { waDigits } from '../domain/whatsapp';
 import { AppError } from './errors';
 import { addItem, updateItem } from './estimate';
+import { syncDiscount } from './discount';
 import { reviseLine, takeBack } from './flow';
+import { withUndo } from './jobUndo';
 import { addMedia } from './media';
 import { callJson, SyncError } from './sync/api';
 import { syncConfig } from './sync/config';
@@ -201,24 +203,20 @@ const exactly = (p: PartState): Pick<OrderItem, 'qty' | 'qtyNoted'> => {
 
 /**
  * What the mechanic said it is, taken over to the job's line: its name and how many — the number that was another part's goes. A line the
- * customer agreed to becomes a draft again (his «yes» was to another part). The answer takes it back.
+ * customer agreed to becomes a draft again (his «yes» was to another part). The answer takes it back: the line, its discount and its quote as
+ * they were (services/jobUndo.ts).
  */
 export async function takeWords(p: PartState): Promise<() => Promise<void>> {
   const item = await db.items.get(p.id);
   if (!item) throw new AppError('err.notFound');
-  const was = { titleEn: item.titleEn, titleRu: item.titleRu, qty: item.qty, partNumber: item.partNumber, qtyNoted: item.qtyNoted };
-  const agreed = item.approvalState === 'approved';
-  // (the discount he agreed to goes back to a draft with the line — `reviseLine` — and is agreed again with it, as it was)
-  const offs = agreed ? (await db.items.where('orderId').equals(item.orderId).toArray()).filter((i) => i.kind === 'discount' && i.approvalState === 'approved') : [];
-  // Waiting for the customer's answer — out of the quote that is with him, as everywhere (the answer does not put it back there).
-  if (item.approvalState === 'pending') await takeBack([item.id]);
-  else if (item.approvalState !== 'draft') await reviseLine(item.id);
-  await updateItem(item.id, { titleEn: p.spec.name, titleRu: '', ...exactly(p), ...(p.spec.pn ? {} : { partNumber: undefined }) });
-  return async () => {
-    await updateItem(item.id, was);
-    if (agreed) await db.items.update(item.id, { approvalState: item.approvalState, done: item.done, doneAt: item.doneAt });
-    for (const d of offs) if (((await db.items.get(d.id)) ?? { approvalState: 'draft' }).approvalState === 'draft') await db.items.put(d);
-  };
+  const { undo } = await withUndo(item.orderId, async () => {
+    // Waiting for the customer's answer — out of the quote that is with him, as everywhere.
+    if (item.approvalState === 'pending') await takeBack([item.id]);
+    else if (item.approvalState !== 'draft') await reviseLine(item.id);
+    await updateItem(item.id, { titleEn: p.spec.name, titleRu: '', ...exactly(p), ...(p.spec.pn ? {} : { partNumber: undefined }) });
+    await syncDiscount(item.orderId);
+  });
+  return undo;
 }
 
 /** A part the mechanic asked for himself, put on the job under its own story. */

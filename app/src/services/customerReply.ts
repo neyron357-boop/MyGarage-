@@ -1,20 +1,19 @@
 import { db } from '../db/db';
-import { STAMP } from '../db/syncHooks';
 import { aiAnswerOf, carsAsked, readCustomerAnswer, whichJob, type AskedJob, type CustomerAnswer, type ReplyLine } from '../domain/customerReply';
 import { voiceWords } from '../domain/foreignText';
 import { kindOf, type WaMessage } from '../domain/whatsapp';
 import { aiCustomerAnswer, aiOn, aiVoiceText } from './ai';
 import { aiTrust } from './aiTrust';
 import { dubaiTime, nowIso } from '../domain/dates';
-import { activeInvoice } from '../domain/invoice';
 import { byPosition, isAwaitingClient, itemAmounts, itemTitle } from '../domain/items';
 import { isLabourCharge } from '../domain/linePrices';
 import { liveOptions, optionGross } from '../domain/quoteOptions';
-import type { Customer, EstimateVersion, Lang, Order, OrderItem, QuoteOption } from '../domain/types';
+import type { Customer, Lang, Order, OrderItem, QuoteOption } from '../domain/types';
 import { shownQuote } from '../domain/wholeQuote';
 import { waDigits } from '../domain/whatsapp';
 import { recordDecisions } from './estimate';
 import { AppError } from './errors';
+import { assertNoInvoice, putBack, shot, type JobUndo } from './jobUndo';
 import { logEvent } from './orders';
 import { oneAtATime } from './serial';
 import { approveAll, syncStage } from './flow';
@@ -335,29 +334,7 @@ export interface AnswerUndo {
   msgId: string;
   by?: 'ai';
   seen: AnswerSeen;
-  /** `at` — when it was recorded. */
-  jobs: { orderId: string; at: string; was: JobShot; now: JobShot }[];
-}
-interface JobShot {
-  order: Order;
-  items: OrderItem[];
-  versions: EstimateVersion[];
-}
-
-async function shot(orderId: string): Promise<JobShot> {
-  const [order, items, versions] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.versions.where('orderId').equals(orderId).toArray()]);
-  if (!order) throw new AppError('err.notFound');
-  return { order, items, versions };
-}
-
-const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
-/** Not of the answer: the step is put back apart, the message seen — `unseeAnswer`, the rest is the record's own. */
-const NOT_ITS = new Set<string>([STAMP, 'updatedAt', 'answerSeen', 'stage', 'stageChangedAt']);
-/** The fields the answer changed that are still as it left them, as they were before it. */
-function backTo<T extends object>(was: T, left: T, now: T): Partial<T> {
-  const out: Partial<T> = {};
-  for (const k of new Set([...Object.keys(was), ...Object.keys(left)]) as Set<keyof T & string>) if (!NOT_ITS.has(k) && !same(was[k], left[k]) && same(now[k], left[k])) out[k] = was[k];
-  return out;
+  jobs: JobUndo[];
 }
 
 async function markSeen(orderIds: string[], msgId: string): Promise<AnswerSeen> {
@@ -404,7 +381,7 @@ async function stillAsked(p: AnswerProposal): Promise<AnswerProposal | undefined
   return x.agree.length || x.refuse.length ? x : undefined;
 }
 
-async function record(p: AnswerProposal): Promise<AnswerUndo['jobs'][number]> {
+async function record(p: AnswerProposal): Promise<JobUndo> {
   // the words kept with the decision; a voice message's as written down, said so
   const note = `WhatsApp ${dubaiTime(new Date(p.at).toISOString())}: «${p.text.slice(0, 160)}»${p.voice ? ' (voice)' : ''}`;
   const at = nowIso();
@@ -439,45 +416,10 @@ async function record(p: AnswerProposal): Promise<AnswerUndo['jobs'][number]> {
  */
 export function undoCustomerAnswer(u: AnswerUndo): Promise<void> {
   return oneAtATime('customer-answer', async () => {
-    for (const j of u.jobs) if (activeInvoice(await db.invoices.where('orderId').equals(j.orderId).toArray())) throw new AppError('err.invoiceExists');
+    for (const j of u.jobs) await assertNoInvoice(j.orderId);
     if (u.by === 'ai') aiTrust('answer', 'undone');
     for (const j of u.jobs) {
-      await db.transaction('rw', db.orders, db.items, db.versions, db.events, async () => {
-        const order = await db.orders.get(j.orderId);
-        if (!order) return;
-        const items = new Map((await db.items.where('orderId').equals(j.orderId).toArray()).map((i) => [i.id, i]));
-        const left = new Map(j.now.items.map((i) => [i.id, i]));
-        const had = new Set(j.was.items.map((i) => i.id));
-        for (const i of j.was.items) {
-          const l = left.get(i.id);
-          const now = items.get(i.id);
-          // A line the answer itself took off the job is back; one taken off since stays off.
-          if (!l) {
-            if (!now) await db.items.add(i);
-            continue;
-          }
-          if (!now) continue;
-          const back = backTo(i, l, now);
-          // (agreed by this answer and marked done since: not agreed — not done)
-          if ('approvalState' in back && i.approvalState !== 'approved' && now.done) Object.assign(back, { done: i.done, doneAt: i.doneAt });
-          if (Object.keys(back).length) await db.items.update(i.id, back);
-        }
-        // A line the answer brought (a labour charge of the group chosen) goes, while it is as it came.
-        for (const l of j.now.items) if (!had.has(l.id) && items.has(l.id) && !Object.keys(l).some((k) => k !== STAMP && !same(l[k as keyof OrderItem], items.get(l.id)![k as keyof OrderItem]))) await db.items.delete(l.id);
-        const were = new Map(j.was.versions.map((v) => [v.id, v]));
-        for (const v of j.now.versions) {
-          const old = were.get(v.id);
-          // The version written for the answer (a chosen group's lines) no longer says anything; the quotes sent wait again.
-          if (!old) await db.versions.update(v.id, { status: 'withdrawn' });
-          else if (old.status !== v.status) await db.versions.update(v.id, { status: old.status, answeredAt: old.answeredAt });
-        }
-        const back = backTo(j.was.order, j.now.order, order);
-        // The step it moved to, while nothing moved it since.
-        const step = order.stage === j.now.order.stage && order.stage !== j.was.order.stage ? { stage: j.was.order.stage, stageChangedAt: j.was.order.stageChangedAt } : {};
-        await db.orders.update(j.orderId, { ...back, ...step, updatedAt: nowIso() });
-        await logEvent(j.orderId, 'answer_undone', { since: j.at });
-      });
-      await syncStage(j.orderId);
+      await putBack(j, () => logEvent(j.orderId, 'answer_undone', { since: j.at }));
       await agreementUndone(j.orderId);
     }
     await unseeAnswer(u.msgId, u.seen);

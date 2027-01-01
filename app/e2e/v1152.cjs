@@ -348,7 +348,7 @@ async function screen(browser, S) {
     await wait(500);
     await shot('1h-discount');
     await press(page.getByRole('button', { name: w.undo }).last());
-    check(await until(async () => (await states()) === 'draft,draft'), '«Отменить» — both drafts again', await states());
+    check(await until(async () => (await states()) === 'pending,pending'), '«Отменить» — both wait for him again', await states());
 
     // …the first agreed, the dear one refused in its card: 10 % of what is left, not of both — and the invoice so.
     await open(s.e);
@@ -379,15 +379,11 @@ async function screen(browser, S) {
     check(await until(async () => (await live(s.e)) === 198450), '«Отменить» — the gearbox and 10 % of both', await live(s.e));
     await wait(500);
     await shot('1k-refused-undo');
-    // (refused again, as a line of a second quote)
+    // (it waits for him again — refused once more)
     await page.evaluate(async (id) => {
-      const { db } = await import('/src/db/db.ts');
-      const { sendVersion } = await import('/src/services/estimate.ts');
       const { answerLines } = await import('/src/services/flow.ts');
-      const back = (await db.items.where('orderId').equals(id).toArray()).find((i) => i.approvalState === 'draft' && i.kind !== 'discount');
-      await sendVersion(id, { via: 'whatsapp' });
-      await answerLines([back.id], 'decline');
-    }, s.e);
+      await answerLines([id], 'decline');
+    }, s.dear);
     await until(async () => (await doneBtn.count()) === 1 && (await doneBtn.innerText()).includes('94.50'));
     await press(doneBtn);
     await card.waitFor();

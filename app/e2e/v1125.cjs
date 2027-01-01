@@ -463,7 +463,8 @@ async function launch() {
         await db.items.where('orderId').equals(id).delete();
         await addItem(id, { kind: 'labor', block: 'A', titleEn: 'Horn repair', unitPriceFils: 12500 });
         const o = await db.orders.get(id);
-        await db.vehicles.update(o.vehicleId, { vin: 'JTNB11HK6J3012345', regExpires: new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10), regFrom: 'hand' });
+        // (a VIN of its own make: the first job in this step is whichever it is)
+        await db.vehicles.update(o.vehicleId, { make: 'Toyota', model: 'Camry', vin: 'JTNB11HK6J3012345', regExpires: new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10), regFrom: 'hand' });
         return id;
       }, await ids());
       await row(lone).click();

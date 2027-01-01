@@ -6,7 +6,6 @@ import {
   byPosition,
   canMarkDone,
   decisionPatch,
-  isAwaitingClient,
   isAwaitingDisassembly,
   itemAmounts,
   itemOff,
@@ -17,13 +16,12 @@ import {
   resolveBlockB,
   summarize,
 } from '../domain/items';
-import { discountBase, discountHolds, discountWith } from '../domain/discount';
+import { discountBase, discountLines, discountOn, grossOf } from '../domain/discount';
 import type {
   Block,
   DecisionKind,
   DecisionVia,
   EstimateVersion,
-  ItemDecision,
   Order,
   OrderEvent,
   OrderItem,
@@ -34,7 +32,7 @@ import type {
 } from '../domain/types';
 import { toldLines, toldNow, neverSent, unsaidIn, wholeLines } from '../domain/wholeQuote';
 import type { LinePrice } from '../domain/vat';
-import { fitDiscount, syncDiscount } from './discount';
+import { DISCOUNT_TABLES, fitDiscount, syncDiscount } from './discount';
 import { oneAtATime } from './serial';
 import { AppError } from './errors';
 import { addMedia, deleteMedia } from './media';
@@ -401,11 +399,19 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
   // In the job's order (moved by hand, then as added): the quotation and the message list them as the job screen does.
   // (Not the unconfirmed ones — v0.88: they stay on the job, out of the quote.)
   const all = (await db.items.where('orderId').equals(orderId).sortBy('createdAt')).sort(byPosition);
-  const drafts = lines ?? all.filter((i) => isToSend(i) && (!opts.only || i.kind === 'discount' || opts.only.includes(i.id)));
+  const going = lines ?? all.filter((i) => isToSend(i) && i.kind !== 'discount' && (!opts.only || opts.only.includes(i.id)));
+  // The discount goes with its lines (v1.154.1): in the quote's own — what it is of those going now, in its whole — of the whole job. Alone
+  // (given on lines agreed before) — as it is.
+  const off = lines ? [] : discountLines(all).filter((i) => i.approvalState === 'draft' && itemAmounts(i).gross !== 0);
+  const drafts = [...going, ...(off.length && going.length ? discountOn(all, going).filter((i) => itemAmounts(i).gross !== 0) : off)];
   // (a discount alone, with no line it is taken off, is no quote)
   if (drafts.length === 0 || !discountBase(lines ?? all).length) throw new AppError('err.nothingToSend');
   // v1.51: the whole job in it — the lines agreed, done or waiting from before beside the ones going now, and the total of them all.
-  const whole = wholeLines(all, drafts);
+  const mine = new Set(drafts.map((i) => i.id));
+  const job = wholeLines(all, going);
+  const whole = job?.some((i) => !mine.has(i.id)) ? job : undefined;
+  // (an amount off that outgrew the lines: no quote below nothing)
+  if (grossOf(whole ?? drafts) < 0) throw new AppError('err.discountTooBig');
   // v1.56: the job's parts — a section each, in the quote and its whole (domain/lineGroups.ts).
   const sections = sectionsOf(order, all);
   const before = await db.versions.where('orderId').equals(orderId).toArray();
@@ -444,18 +450,27 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
  * customer. Called when the estimate really goes out (the message is sent, or the customer is there).
  */
 export async function sendVersion(orderId: string, opts: SendOptions): Promise<EstimateVersion> {
-  // A percentage discount is counted on the lines as they are now (at the invoice — on those that go on it).
-  await syncDiscount(orderId, { billed: opts.atInvoice });
+  // A percentage discount is counted on the lines as they are now.
+  await syncDiscount(orderId);
   const { version, drafts, order } = await buildVersion(orderId, opts);
-  await db.transaction('rw', db.versions, db.items, db.events, async () => {
+  await db.transaction('rw', DISCOUNT_TABLES(), async () => {
     await db.versions.add(version);
     for (const i of drafts) {
+      if (i.kind === 'discount') continue;
       await db.items.update(i.id, {
         approvalState: 'pending',
         lastVersionId: version.id,
         introducedInVersionId: i.introducedInVersionId ?? version.id,
       });
     }
+    // The discount goes with them (v1.154.1): from now on it is of the lines it was told of; given on lines agreed before — it is agreed at once.
+    const now = await db.items.where('orderId').equals(orderId).toArray();
+    const off = discountLines(now).filter((i) => i.approvalState === 'draft');
+    if (off.length && !discountBase(now).some(isToSend)) {
+      const of = off.find((i) => i.discountOf)?.discountOf ?? discountBase(now).map((i) => i.id);
+      for (const i of off) await db.items.update(i.id, { discountOf: of, lastVersionId: version.id, introducedInVersionId: i.introducedInVersionId ?? version.id });
+    }
+    await fitDiscount(orderId, { how: { via: 'in_person', decidedAt: version.sentAt, ...(opts.atInvoice ? { atInvoice: true as const } : {}) } });
     await logEvent(orderId, 'version_sent', { number: version.number, via: opts.via, fixed: version.fixedGross, max: version.maxGross });
   });
   if (order.stage === 'diagnostics') await tryStage(orderId, 'awaiting_approval');
@@ -468,75 +483,24 @@ export async function sendVersion(orderId: string, opts: SendOptions): Promise<E
  * nothing in it waits any more it is "answered" (the customer answered some) or "withdrawn".
  */
 export async function withdrawItems(itemIds: string[], opts: { cancel?: boolean; /** v1.151: said in the journal by who asked (a discount changed). */ quiet?: boolean } = {}): Promise<number> {
-  return db.transaction('rw', db.items, db.versions, db.decisions, db.events, async () => {
+  return db.transaction('rw', DISCOUNT_TABLES(), async () => {
     const items = (await db.items.bulkGet(itemIds)).filter((i): i is OrderItem => !!i && i.approvalState === 'pending');
     if (!items.length) return 0;
     const versionIds = new Set(items.map((i) => i.lastVersionId).filter((v): v is string => !!v));
     // A fresh draft: a block B choice made earlier ("do if needed") is asked again with the next version.
     for (const i of items) await db.items.update(i.id, { approvalState: opts.cancel ? 'cancelled' : 'draft', lastVersionId: undefined, bChoice: undefined });
-    await followDiscounts(items[0].orderId, items.map((i) => i.id));
+    await fitDiscount(items[0].orderId, { changed: items.map((i) => i.id) });
     for (const vid of versionIds) await settleVersion(vid);
     if (!opts.quiet) await logEvent(items[0].orderId, opts.cancel ? 'items_removed' : 'items_withdrawn', { count: items.length, titles: items.map((i) => i.titleRu || i.titleEn).join(', ') });
     return items.length;
   });
 }
 
-/**
- * The job's discount after its lines changed (v1.154.1) — answered, taken back, taken off, at a new price (`itemIds`); inside that
- * transaction (items, versions, decisions, events). It is the price of lines, so it goes with them:
- * — told in a quote: with its lines' answer (domain/discount.ts `discountWith`; `how` — that answer's own words, `said` — what it says of
- *   discounts). The last line agreed by a swipe left it waiting alone — an answer nobody owed;
- * — agreed: a draft again when the lines its percentage was of are not the same any more (`discountHolds`), or none of those agreed by the
- *   same yes is left — alone it was agreed on nothing, and the next quote went without it;
- * — a draft in per cent: counted anew on what is left (`fitDiscount`).
- */
-export async function followDiscounts(orderId: string, itemIds: string[], how?: Pick<ItemDecision, 'via' | 'note' | 'atInvoice' | 'decidedAt'>, said?: Map<string, DecisionKind>): Promise<void> {
-  const items = await db.items.where('orderId').equals(orderId).toArray();
-  const byId = new Map(items.map((i) => [i.id, i]));
-  const linesOf = (list: SnapshotItem[]) => list.map((s) => byId.get(s.itemId)).filter((i): i is OrderItem => !!i && i.kind !== 'discount');
-  /** The lines the discount of this quote was counted on: every line the job had then. */
-  const overOf = (v: EstimateVersion) => linesOf((v.whole ?? v).items);
-  const byVersion = new Map<string, OrderItem[]>();
-  for (const i of items) if (i.kind === 'discount' && i.lastVersionId && (i.approvalState === 'pending' || i.approvalState === 'approved')) byVersion.set(i.lastVersionId, [...(byVersion.get(i.lastVersionId) ?? []), i]);
-  for (const [versionId, all] of byVersion) {
-    const version = await db.versions.get(versionId);
-    const decided = await db.decisions.where('orderId').equals(orderId).toArray();
-    const waiting = all.filter((i) => i.approvalState === 'pending');
-    if (waiting.length && version) {
-      const told = linesOf(version.items);
-      const his = said && waiting.map((i) => said.get(i.id)).find(Boolean);
-      // (a quote of nothing but the discount — given after the invoice — or one left waiting alone by an older version: answered itself)
-      const alone = !told.length || (!itemIds.length && !told.some(isAwaitingClient));
-      const next = told.length ? discountWith(told, waiting, overOf(version)) : his === 'approve' ? 'approve' : undefined;
-      const no = his === 'decline' && (alone || (next === 'draft' && !items.some((i) => i.kind !== 'discount' && i.approvalState === 'approved')));
-      if (no || next === 'approve') {
-        // (the last line waiting was taken off the job: agreed as the rest of the quote was)
-        const yes = how ?? decided.filter((x) => x.versionId === versionId && x.decision === 'approve').sort((x, y) => x.decidedAt.localeCompare(y.decidedAt)).at(-1);
-        const decision = no ? 'decline' : 'approve';
-        for (const i of waiting) {
-          await db.items.update(i.id, decisionPatch(i, decision));
-          await db.decisions.add({ id: uid(), versionId, itemId: i.id, orderId, decision, via: yes?.via ?? 'in_person', decidedAt: how?.decidedAt ?? nowIso(), note: yes?.note, ...(how?.atInvoice ? { atInvoice: true as const } : {}) });
-        }
-      } else if (next === 'draft') for (const i of waiting) await db.items.update(i.id, { approvalState: 'draft', lastVersionId: undefined });
-      if (no || next) await settleVersion(versionId);
-    }
-    const agreed = all.filter((i) => i.approvalState === 'approved');
-    if (!agreed.length || !itemIds.length) continue;
-    const at = decided.filter((d) => d.itemId === agreed[0].id && d.decision === 'approve').map((d) => d.decidedAt).sort().at(-1);
-    const withIt = new Set(decided.filter((d) => d.decision === 'approve' && d.decidedAt === at && byId.get(d.itemId)?.kind !== 'discount').map((d) => d.itemId));
-    const over = version ? overOf(version) : [];
-    const other = agreed.some((i) => i.discountPctBp) && over.some((i) => itemIds.includes(i.id)) && !discountHolds(agreed, over);
-    const none = itemIds.some((id) => withIt.has(id)) && !items.some((i) => withIt.has(i.id) && i.approvalState === 'approved');
-    if (other || none) for (const i of agreed) await db.items.update(i.id, { approvalState: 'draft', lastVersionId: undefined, done: false, doneAt: undefined });
-  }
-  await fitDiscount(orderId);
-}
-
-/** A quote with nothing in it waiting any more: «answered» — the customer answered some of it — or «withdrawn». */
-async function settleVersion(versionId: string): Promise<void> {
+/** A quote with nothing in it waiting any more (a line told anew waits in the later one): «answered» — the customer answered some of it — or «withdrawn». */
+export async function settleVersion(versionId: string): Promise<void> {
   const v = await db.versions.get(versionId);
   if (!v || v.status !== 'sent') return;
-  if ((await db.items.bulkGet(v.items.map((s) => s.itemId))).some((i) => i?.approvalState === 'pending')) return;
+  if ((await db.items.bulkGet(v.items.map((s) => s.itemId))).some((i) => i?.approvalState === 'pending' && i.lastVersionId === versionId)) return;
   const answered = (await db.decisions.where('versionId').equals(versionId).count()) > 0;
   await db.versions.update(versionId, answered ? { status: 'answered', answeredAt: nowIso() } : { status: 'withdrawn' });
 }
@@ -557,24 +521,20 @@ export async function recordDecisions(versionId: string, decisions: DecisionInpu
   const version = await db.versions.get(versionId);
   if (!version) throw new AppError('err.notFound');
   const now = nowIso();
-  await db.transaction('rw', db.items, db.decisions, db.versions, db.events, async () => {
-    const said = new Map<string, DecisionKind>();
-    const lines: string[] = [];
+  await db.transaction('rw', DISCOUNT_TABLES(), async () => {
+    const changed: string[] = [];
     for (const d of decisions) {
       const item = await db.items.get(d.itemId);
       if (!item || item.approvalState !== 'pending') continue;
-      // (a discount is the price of its lines: it goes with what he said of them — `followDiscounts`)
-      if (item.kind === 'discount') {
-        said.set(item.id, d.decision);
-        continue;
-      }
-      lines.push(item.id);
+      changed.push(item.id);
+      // (a discount is the price of its lines: it goes with what he said of them — `fitDiscount`)
+      if (item.kind === 'discount') continue;
       await db.items.update(item.id, decisionPatch(item, d.decision));
       await db.decisions.add({ id: uid(), versionId, itemId: item.id, orderId: version.orderId, decision: d.decision, via, decidedAt: now, note, ...(opts.atInvoice ? { atInvoice: true as const } : {}) });
     }
-    await followDiscounts(version.orderId, lines, { via, decidedAt: now, note, ...(opts.atInvoice ? { atInvoice: true as const } : {}) }, said);
+    await fitDiscount(version.orderId, { changed, how: { via, decidedAt: now, note, ...(opts.atInvoice ? { atInvoice: true as const } : {}) } });
     const items = await db.items.bulkGet(version.items.map((s) => s.itemId));
-    const open = items.filter((i) => i && i.approvalState === 'pending' && !isAwaitingDisassembly(i));
+    const open = items.filter((i) => i && i.approvalState === 'pending' && i.lastVersionId === versionId && !isAwaitingDisassembly(i));
     if (open.length === 0 && version.status === 'sent') await db.versions.update(versionId, { status: 'answered', answeredAt: now });
     await logEvent(version.orderId, 'decision', {
       version: version.number,
@@ -593,10 +553,10 @@ export async function recordDecisions(versionId: string, decisions: DecisionInpu
  */
 export async function agreeNewPrice(item: OrderItem, price: LinePrice | Pick<OrderItem, 'qty'>): Promise<EstimateVersion> {
   if (item.approvalState !== 'approved') throw new AppError('err.itemSent');
-  return db.transaction('rw', [db.versions, db.items, db.decisions, db.events, db.orders, db.settings], async () => {
+  return db.transaction('rw', [...DISCOUNT_TABLES(), db.orders, db.settings], async () => {
     await db.items.update(item.id, { ...price });
     // (a percentage is of the new price — in this version's whole job too)
-    await followDiscounts(item.orderId, [item.id]);
+    await fitDiscount(item.orderId, { changed: [item.id] });
     const { version } = await buildVersion(item.orderId, { via: 'in_person', kind: 'price_change' }, [{ ...item, ...price }]);
     const agreed: EstimateVersion = { ...version, status: 'answered', answeredAt: version.sentAt };
     await db.versions.add(agreed);
@@ -617,12 +577,13 @@ export async function agreeDrafts(orderId: string, itemIds: string[], via: Decis
   if (!lines.length) return [];
   const { version } = await buildVersion(orderId, { via: 'in_person' }, lines);
   const agreed: EstimateVersion = { ...version, status: 'answered', answeredAt: version.sentAt };
-  await db.transaction('rw', db.versions, db.items, db.decisions, db.events, async () => {
+  await db.transaction('rw', DISCOUNT_TABLES(), async () => {
     await db.versions.add(agreed);
     for (const i of lines) {
       await db.items.update(i.id, { ...decisionPatch(i, 'approve'), lastVersionId: agreed.id, introducedInVersionId: i.introducedInVersionId ?? agreed.id });
       await db.decisions.add({ id: uid(), versionId: agreed.id, itemId: i.id, orderId, decision: 'approve', via, decidedAt: agreed.sentAt, ...(note ? { note } : {}) });
     }
+    await fitDiscount(orderId, { changed: lines.map((i) => i.id), how: { via, decidedAt: agreed.sentAt, note } });
     await logEvent(orderId, 'decision', { version: agreed.number, via, note, approved: lines.length, declined: 0 });
   });
   return lines.map((i) => i.id);
@@ -655,9 +616,9 @@ export async function resolveB(itemId: string, needed: boolean, actualNetFils: n
   const item = await db.items.get(itemId);
   if (!item) throw new AppError('err.notFound');
   const outcome = resolveBlockB(item, needed, actualNetFils);
-  await db.transaction('rw', db.items, db.decisions, db.versions, db.events, async () => {
+  await db.transaction('rw', DISCOUNT_TABLES(), async () => {
     await db.items.update(itemId, outcome.patch);
-    await followDiscounts(item.orderId, [itemId]);
+    await fitDiscount(item.orderId, { changed: [itemId] });
     if (outcome.kind === 'auto_approved' && item.lastVersionId) {
       await db.decisions.add({
         id: uid(),

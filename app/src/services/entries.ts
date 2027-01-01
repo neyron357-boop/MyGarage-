@@ -3,7 +3,7 @@ import type { ClosingShift } from '../domain/closingMoves';
 import { dubaiDate, nowIso, onDubaiDay } from '../domain/dates';
 import { isCustomerDebt, orderDue } from '../domain/debts';
 import { amountDue } from '../domain/invoice';
-import { summarize } from '../domain/items';
+import { agreedGross } from '../domain/discount';
 import { DEBTS_CODE } from '../domain/debtPay';
 import { partsFit, shareVat, type ExpensePart } from '../domain/expenseParts';
 import type { OwedPick } from '../domain/lenders';
@@ -309,7 +309,7 @@ async function resettle(orderIds: Iterable<string>) {
       db.debts.where('orderId').equals(id).toArray(),
     ]);
     if (order.waived) {
-      const unpaid = Math.max(0, amountDue(summarize(items).approvedGross, invoices, payments));
+      const unpaid = Math.max(0, amountDue(agreedGross(items), invoices, payments));
       if (unpaid !== order.waived.fils) await db.orders.update(id, { waived: { ...order.waived, fils: unpaid } });
       continue;
     }
@@ -401,7 +401,7 @@ export async function undoPaid(p: Pick<Payment, 'id' | 'orderId'>, signed: strin
     db.payments.where('orderId').equals(p.orderId).toArray(),
     db.debts.bulkGet(signed),
   ]);
-  if (!order || amountDue(summarize(items).approvedGross, invoices, payments) <= 0) return;
+  if (!order || amountDue(agreedGross(items), invoices, payments) <= 0) return;
   for (const d of debts) if (d?.status === 'paid') await db.debts.update(d.id, { status: 'open' });
 }
 

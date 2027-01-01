@@ -93,55 +93,6 @@ function amountsBeforeOff(item) {
   }
   return fromNet(signed(roundFils(item.qty * item.unitPriceFils)), item.vatRateBp);
 }
-function itemRangeGross(item) {
-  const actual = itemAmounts(item).gross;
-  if (item.block !== "B" || item.bNeeded === true || item.approvalState === "approved") return { min: actual, max: actual };
-  const min = item.priceMinFils !== void 0 ? fromNet(item.priceMinFils, item.vatRateBp).gross : actual;
-  const max = item.priceMaxFils !== void 0 ? fromNet(item.priceMaxFils, item.vatRateBp).gross : actual;
-  return { min: Math.min(min, max), max: Math.max(min, max) };
-}
-function isAwaitingDisassembly(item) {
-  return item.approvalState === "pending" && item.block === "B" && !!item.bChoice && item.bNeeded === void 0;
-}
-function isAwaitingClient(item) {
-  return item.approvalState === "pending" && !isAwaitingDisassembly(item);
-}
-function summarize(items) {
-  const s = {
-    fixedGross: 0,
-    minGross: 0,
-    maxGross: 0,
-    recommendedGross: 0,
-    approvedGross: 0,
-    pendingGross: 0,
-    declinedGross: 0
-  };
-  let bMin = 0;
-  let bMax = 0;
-  for (const i of items) {
-    const g = itemAmounts(i).gross;
-    if (i.approvalState === "cancelled") continue;
-    if (i.approvalState === "declined") {
-      s.declinedGross += g;
-      continue;
-    }
-    if (i.approvalState === "approved") {
-      s.approvedGross += g;
-      s.fixedGross += g;
-      continue;
-    }
-    if (i.block === "A") s.fixedGross += g;
-    else if (i.block === "B") {
-      const r = itemRangeGross(i);
-      bMin += r.min;
-      bMax += r.max;
-    } else s.recommendedGross += g;
-    if (isAwaitingClient(i)) s.pendingGross += i.block === "B" ? itemRangeGross(i).max : g;
-  }
-  s.minGross = s.fixedGross + bMin;
-  s.maxGross = s.fixedGross + bMax;
-  return s;
-}
 
 // src/domain/lineDetail.ts
 function detailCaps(detail) {
@@ -196,6 +147,81 @@ function amountDue(approvedGross, invoices, payments) {
   return base - paidNet(payments);
 }
 
+// src/domain/discount.ts
+var counted = (i) => i.approvalState === "draft" && !i.unconfirmed || i.approvalState === "pending" || i.approvalState === "approved";
+function discountBase(items) {
+  return items.filter((i) => counted(i) && i.kind !== "discount");
+}
+function discountLines(items) {
+  return items.filter((i) => counted(i) && i.kind === "discount");
+}
+function grossOf(items) {
+  return items.reduce((s, i) => s + itemAmounts(i).gross, 0);
+}
+function discountGross(spec, baseGross) {
+  return "pctBp" in spec ? roundFils(baseGross * spec.pctBp / 1e4) : spec.grossFils;
+}
+var unknownLines = (off) => off.some((i) => i.approvalState !== "draft") && !off.some((i) => i.discountOf);
+function ownLines(items) {
+  const of = discountLines(items).find((i) => i.discountPctBp && i.discountOf)?.discountOf;
+  return (line) => !of || of.includes(line.id);
+}
+function discountOn(items, lines2) {
+  const off = discountLines(items);
+  const pctBp = off.find((i) => i.discountPctBp)?.discountPctBp;
+  if (!pctBp || unknownLines(off)) return off.filter((i) => i.approvalState !== "pending");
+  const ids = new Set(lines2.map((i) => i.id));
+  const mine = ownLines(items);
+  const own2 = discountBase(items).filter((i) => ids.has(i.id) && mine(i));
+  return splitDiscount(own2, discountGross({ pctBp }, grossOf(own2))).map((p) => {
+    const line = off.find((i) => i.vatRateBp === p.rateBp);
+    return line && itemAmounts(line).gross === -p.grossFils ? line : { ...off[0], id: line?.id ?? `${off[0].id}:${p.rateBp}`, ...discountPrice(p) };
+  });
+}
+function agreedGross(items) {
+  const base = discountBase(items);
+  const agreed = base.filter((i) => i.approvalState === "approved");
+  const off = discountOn(items, agreed);
+  const early = off.some((i) => i.approvalState === "draft" && !i.discountPctBp) && (base.length > agreed.length || discountOutgrows(items));
+  return grossOf(agreed) + (early ? 0 : grossOf(off));
+}
+function discountOutgrows(items) {
+  return -grossOf(discountLines(items).filter((i) => !i.discountPctBp)) > grossOf(discountBase(items));
+}
+function splitDiscount(base, grossOff) {
+  const byRate = /* @__PURE__ */ new Map();
+  for (const i of base) {
+    const g = itemAmounts(i).gross;
+    if (g > 0) byRate.set(i.vatRateBp, (byRate.get(i.vatRateBp) ?? 0) + g);
+  }
+  const total2 = [...byRate.values()].reduce((a, b) => a + b, 0);
+  if (grossOff <= 0 || total2 <= 0) return [];
+  const rates = [...byRate.entries()].sort((a, b) => b[1] - a[1] || b[0] - a[0]);
+  let left = grossOff;
+  const parts3 = [];
+  rates.forEach(([rateBp, g], k) => {
+    const share = k === rates.length - 1 ? left : Math.min(left, roundFils(grossOff * g / total2));
+    left -= share;
+    if (share > 0) parts3.push({ rateBp, grossFils: share });
+  });
+  return parts3;
+}
+function discountPrice(p) {
+  return p.rateBp > 0 ? { unitPriceFils: netFromGross(p.grossFils, p.rateBp), unitGrossFils: p.grossFils, vatRateBp: p.rateBp } : { unitPriceFils: p.grossFils, unitGrossFils: void 0, vatRateBp: 0 };
+}
+function discountInTotals(lines2) {
+  const discounts = lines2.filter((l) => l.kind === "discount");
+  return {
+    lines: lines2.filter((l) => l.kind !== "discount").map((line) => ({ line, discount: line.discountFils ?? 0, vat: line.vat, gross: line.gross })),
+    discount: discounts.reduce((a, d) => a + d.gross, 0),
+    vat: discounts.reduce((a, d) => a + d.vat, 0)
+  };
+}
+function discountPctLabel(titles) {
+  const m = titles.map((s) => /(\d+(?:[.,]\d+)?)\s?%/.exec(s)).find(Boolean);
+  return m ? `${m[1].replace(",", ".")}%` : void 0;
+}
+
 // src/domain/suppliers.ts
 var LEGAL = /* @__PURE__ */ new Set(["llc", "fze", "fzco", "fzc", "fz", "est", "establishment", "trading", "tr", "trd", "co", "company", "ltd", "limited", "general", "gen", "br", "branch"]);
 function sellerKey(name) {
@@ -239,7 +265,7 @@ function debtTerms(d) {
 var debtorLateDays = (d, today) => debtTerms(d).reduce((most, x) => overdue(x.due, today) ? Math.max(most, daysBetween(x.due, today)) : most, 0);
 function orderDue(order, items, invoices, payments) {
   if (order.imported?.history) return 0;
-  const due = amountDue(summarize(items).approvedGross, invoices, payments);
+  const due = amountDue(agreedGross(items), invoices, payments);
   return order.waived ? Math.min(0, due) : due;
 }
 var isCustomerDebt = (order, dueFils) => (order.stage === "delivered" || order.stage === "closed") && dueFils > 0;
@@ -253,7 +279,7 @@ function jobsOwing(s) {
     if (!isCustomerDebt(order, dueFils)) return [];
     const signed = (s.debts.get(order.id) ?? []).filter((d) => d.status === "open").sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
     const active = activeInvoice(inv);
-    const totalFils = active ? active.totalFils : summarize(items).approvedGross;
+    const totalFils = active ? active.totalFils : agreedGross(items);
     return [{ order, dueFils, totalFils, since: debtSince(order, active), workedAt: order.arrivedAt ?? order.createdAt, dueDate: signed?.dueDate, ...signed?.id ? { debtId: signed.id } : {} }];
   });
 }
@@ -893,20 +919,6 @@ function financeOps(entries, ctx, tookByOwner = []) {
   return ops.sort(
     (a, b) => a.at.localeCompare(b.at) || Number(a.source === "closing") - Number(b.source === "closing") || rec(a).localeCompare(rec(b)) || a.key.localeCompare(b.key)
   );
-}
-
-// src/domain/discount.ts
-function discountInTotals(lines2) {
-  const discounts = lines2.filter((l) => l.kind === "discount");
-  return {
-    lines: lines2.filter((l) => l.kind !== "discount").map((line) => ({ line, discount: line.discountFils ?? 0, vat: line.vat, gross: line.gross })),
-    discount: discounts.reduce((a, d) => a + d.gross, 0),
-    vat: discounts.reduce((a, d) => a + d.vat, 0)
-  };
-}
-function discountPctLabel(titles) {
-  const m = titles.map((s) => /(\d+(?:[.,]\d+)?)\s?%/.exec(s)).find(Boolean);
-  return m ? `${m[1].replace(",", ".")}%` : void 0;
 }
 
 // src/domain/lineGroups.ts
@@ -2565,7 +2577,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     }
   }
   for (const l of Object.values(inv)) l.sort((a, b) => a.at.localeCompare(b.at) || a.j - b.j);
-  const counted = (l) => l.filter((i) => i.st !== "off");
+  const counted2 = (l) => l.filter((i) => i.st !== "off");
   const sumOf = (l, f) => l.reduce((s, i) => s + f(i), 0);
   const list = debtors.map((d) => debtorRow(d, today, carOf2)).sort((a, b) => (b.late ?? 0) - (a.late ?? 0) || b.f - a.f);
   const head = {
@@ -2576,7 +2588,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     cash: { f: book.cash, ...count ? { count } : {} },
     months: [...months.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([m, s]) => ({ m, ...s, h: hashOf(JSON.stringify(byMonth[m])) })),
     cats,
-    inv: Object.entries(inv).sort((a, b) => b[0].localeCompare(a[0])).map(([m, l]) => ({ m, n: counted(l).length, f: sumOf(counted(l), (i) => i.f), due: sumOf(l, (i) => i.due), h: hashOf(JSON.stringify(l)) })),
+    inv: Object.entries(inv).sort((a, b) => b[0].localeCompare(a[0])).map(([m, l]) => ({ m, n: counted2(l).length, f: sumOf(counted2(l), (i) => i.f), due: sumOf(l, (i) => i.due), h: hashOf(JSON.stringify(l)) })),
     debts: { toUs: { f: list.reduce((s, d) => s + d.f, 0), list }, weOwe: { f: owedTo.reduce((s, c) => s + c.f, 0), list: owedTo } }
   };
   return { head, ops: byMonth, inv };

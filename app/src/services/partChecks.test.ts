@@ -156,6 +156,15 @@ describe('the mechanic’s word on the job’s line', () => {
     expect(await off()).toEqual([['draft', 5250]]);
     await back();
     expect(await off()).toEqual([['approved', 3150]]);
+    // (v1.154.1: with a line without VAT added since — one discount, the sum it was)
+    await addItem(id, { kind: 'fee', block: 'A', titleEn: 'RTA fee', unitPriceFils: 5000, vatRateBp: 0 });
+    await syncDiscount(id);
+    const was = await db.items.where('orderId').equals(id).toArray();
+    const again = await takeWords({ ...p, spec: { ...p.spec, name: 'REAR MAIN SEAL', qty: 2 } });
+    await syncDiscount(id);
+    await again();
+    await syncDiscount(id);
+    expect((await db.items.where('orderId').equals(id).toArray()).map((i) => [i.id, i.approvalState, i.unitPriceFils])).toEqual(was.map((i) => [i.id, i.approvalState, i.unitPriceFils]));
   });
 
   it('both sides and one piece: put as he confirmed it, not made two by the name', async () => {

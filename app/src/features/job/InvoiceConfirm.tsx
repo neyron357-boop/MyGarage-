@@ -4,7 +4,7 @@ import { orderLocked } from '../../domain/orderLock';
 import { useTranslation } from 'react-i18next';
 import { isToSend, isUnconfirmed, jobLines, liveLines } from '../../domain/flow';
 import { dubaiDate } from '../../domain/dates';
-import { roundChoices } from '../../domain/discount';
+import { roundChoices, toInvoice } from '../../domain/discount';
 import { amendingInvoice, chooseInvoiceType, paidNet } from '../../domain/invoice';
 import { isAwaitingClient, itemAmounts, itemTitle } from '../../domain/items';
 import { jobDay } from '../../domain/jobDay';
@@ -31,14 +31,15 @@ import { ShelfOutBlock } from './ShelfUse';
  * клиента 2» — the other's invoice was cancelled by a credit note and the new one never issued).
  */
 
-/** The lines `quickInvoice` will put on the invoice (agreed, or agreed on the way) and the sum it comes to. */
+/**
+ * The lines `quickInvoice` will put on the invoice (agreed, or agreed on the way) and the sum it comes to (`toInvoice`; v1.154.1: not one
+ * still waiting for his answer — it was in the window, and not on the invoice).
+ */
 export function invoiceToBe(b: Pick<OrderBundle, 'items'>) {
+  const going = toInvoice(b.items);
+  const ids = new Set(going.map((i) => i.id));
   const live = liveLines(b.items);
-  return {
-    live,
-    lines: live.filter((i) => i.kind !== 'discount' && (i.approvalState === 'approved' || isToSend(i) || isAwaitingClient(i))),
-    sum: sumAmounts(live.map(itemAmounts)),
-  };
+  return { live, lines: live.filter((i) => i.kind !== 'discount' && ids.has(i.id)), sum: sumAmounts(going.map(itemAmounts)) };
 }
 
 /**

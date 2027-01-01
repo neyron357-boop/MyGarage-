@@ -93,7 +93,7 @@ import { lockedMonthOf } from '../../domain/monthLock';
 import { currentDiscount, discountBase } from '../../domain/discount';
 import { freeLine, isAside, isToSend, isUnconfirmed, jobLines, liveLines, newLines, quoteToRemind, type Phase } from '../../domain/flow';
 import { liveOptions, optionGross, optionName, optionsToChoose } from '../../domain/quoteOptions';
-import { chooseQuoteOption, putQuoteOptions } from '../../services/quoteOptions';
+import { chooseQuoteOption } from '../../services/quoteOptions';
 import type { QuoteOption } from '../../domain/types';
 import { activeInvoice, amendingInvoice, canAmendInvoice, invoiceBuyer, invoiceSince, paidNet, reissueDue } from '../../domain/invoice';
 import { canReprice, isAwaitingClient, itemAmounts, itemTitle, lineName, unitGross, unitGrossPrice } from '../../domain/items';
@@ -115,7 +115,7 @@ import { untouched as untouchedFollow } from '../../domain/followUps';
 import { askSuppliers, onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
-import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack, takeBackYes, undoRefuse } from '../../services/flow';
+import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
 import { chatGreeting, invoiceSend, optionsMessage, partNamesText, reportText, whatsappUrl } from '../../services/messages';
 import { waCan, waReady } from '../../services/whatsapp';
 import { forgetAsks, waAsks } from '../../services/waConfirm';
@@ -126,6 +126,7 @@ import { waAutoOf } from '../../domain/waAuto';
 import { getSettings } from '../../services/settings';
 import { sendClientReport, sendWorkReport } from '../../services/waAuto';
 import { copyText } from '../../ui/clipboard';
+import { withUndo } from '../../services/jobUndo';
 import { quickInvoice } from '../../services/money';
 import { bundleAmountDue, changeStage, toggleMechanic, updateOrder, type OrderBundle } from '../../services/orders';
 import { putDoneBy, setOutsource, setProcurement } from '../../services/parts';
@@ -464,15 +465,9 @@ function PriceField({ item, onDone }: { item: OrderItem; onDone: (now: 'draft' |
     run(async () => {
       if (!value) return;
       if (agreed && !how && value !== was) return setAsking(true);
-      const now = await repriceLine(item.id, value, how ?? 'in_person');
+      const { done: now, undo } = await withUndo(item.orderId, () => repriceLine(item.id, value, how ?? 'in_person'));
       if (now) haptic('light');
-      if (now === 'agreed')
-        undoToast(t('job.priceAgreed', { sum: formatAed(value) }), t('common.undo'), () =>
-          void (async () => {
-            await reviseLine(item.id);
-            await updateItem(item.id, unitGrossPrice(item, was));
-          })(),
-        );
+      if (now === 'agreed') undoToast(t('job.priceAgreed', { sum: formatAed(value) }), t('common.undo'), () => void run(undo));
       onDone(now);
     });
   if (asking)
@@ -591,10 +586,10 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
         )}
         {waiting && (
           <Group grow gap="sm">
-            <Button color="red" variant="light" loading={busy} onClick={() => act(() => answerOne(i, 'decline', t))}>
+            <Button color="red" variant="light" loading={busy} onClick={() => act(() => answerOne(i, 'decline', t, run))}>
               {t('job.refused')}
             </Button>
-            <Button color="green" loading={busy} leftSection={<IconCheck size={18} />} onClick={() => act(() => answerOne(i, 'approve', t))}>
+            <Button color="green" loading={busy} leftSection={<IconCheck size={18} />} onClick={() => act(() => answerOne(i, 'approve', t, run))}>
               {t('job.agreed')}
             </Button>
           </Group>
@@ -704,9 +699,9 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
             loading={busy}
             onClick={() =>
               act(async () => {
-                await (waiting ? takeBack([i.id], { cancel: true }) : dropLine(i.id));
-                // v0.99 (audit З12): «Отменить» — the line back from the job's bin.
-                undoToast(t('item.removed', { title: itemTitle(i, b.order.docLanguage) }), t('common.undo'), () => void restoreFromBin(i.orderId, [i.id]));
+                const { undo } = await withUndo(i.orderId, () => (waiting ? takeBack([i.id], { cancel: true }) : dropLine(i.id)));
+                // v0.99 (audit З12): «Отменить» — the line back (v1.154.1: agreed or waiting, as it was, with its discount).
+                undoToast(t('item.removed', { title: itemTitle(i, b.order.docLanguage) }), t('common.undo'), () => void run(undo));
               })
             }
           >
@@ -745,16 +740,11 @@ const JOB_TABS_PHONE = ['main', 'car', 'notes', 'expenses'] as const;
  */
 /**
  * The customer's answer on one line — with «Отменить» (v1.18.5, stress audit 30/11, В5: one tap in the line's sheet or a
- * swipe wrote it for good): an agreed line back to a draft, a refused one back from the job's bin.
+ * swipe wrote it for good): the line waits for him again, its discount with it, as before the tap (v1.154.1, services/jobUndo.ts).
  */
-async function answerOne(i: OrderItem, decision: 'approve' | 'decline', t: TFunction): Promise<void> {
-  await answerLines([i.id], decision);
-  undoToast(t(decision === 'approve' ? 'job.agreedOne' : 'job.refusedOne', { name: lineName(i.titleEn || i.titleRu || '') }), t('common.undo'), () =>
-    void (async () => {
-      if (decision === 'approve') await takeBackYes([i.id]);
-      else if (decision === 'decline') await restoreFromBin(i.orderId, [i.id]);
-    })(),
-  );
+async function answerOne(i: OrderItem, decision: 'approve' | 'decline', t: TFunction, run: (fn: () => Promise<void>) => unknown): Promise<void> {
+  const { undo } = await withUndo(i.orderId, () => answerLines([i.id], decision));
+  undoToast(t(decision === 'approve' ? 'job.agreedOne' : 'job.refusedOne', { name: lineName(i.titleEn || i.titleRu || '') }), t('common.undo'), () => void run(undo));
 }
 
 /**
@@ -967,7 +957,7 @@ const JobLine = memo(function JobLine({
       : picking || !canPick
       ? undefined
       : isAwaitingClient(i)
-        ? { label: t('job.agreed'), icon: IconCheck, color: 'green', full: false, onCommit: () => run(async () => (await answerOne(i, 'approve', t), haptic('success'))) }
+        ? { label: t('job.agreed'), icon: IconCheck, color: 'green', full: false, onCommit: () => run(async () => (await answerOne(i, 'approve', t, run), haptic('success'))) }
         : i.approvalState === 'approved'
           ? { label: i.done ? t('job.lineUndone') : t('job.lineDone'), icon: i.done ? IconArrowBackUp : IconChecks, color: i.done ? 'gray' : 'green', full: false, onCommit: () => run(async () => (await lineDone(i.id, !i.done), haptic(i.done ? 'light' : 'success'))) }
           : i.approvalState === 'draft' && i.kind !== 'discount' && !isAside(i)
@@ -2454,18 +2444,16 @@ export function JobPage() {
     });
 
   // «Согласен» (v0.99, audit З10 / С12): the customer's yes in person, with «Отменить» — a thumb that missed «Клиенту»
-  // sent the job «В работу» for good. Undo: the lines just agreed go back to drafts (`reviseLine`).
+  // sent the job «В работу» for good. Undo: the job as it was before the tap (v1.154.1, services/jobUndo.ts).
   const agreeAll = () =>
     run(async () => {
       const ids = live.filter((i) => i.kind !== 'discount' && (isToSend(i) || isAwaitingClient(i))).map((i) => i.id);
       // The lines that went to the customer are agreed the way they went (WhatsApp, a call — `answer`), only those never sent
       // «in person»: the toast says «лично» only then (v1.18.5, stress audit В8).
       const sentToo = live.some((i) => i.kind !== 'discount' && isAwaitingClient(i));
-      await approveAll(oid);
+      const { undo } = await withUndo(oid, () => approveAll(oid));
       haptic('success');
-      undoToast(t(sentToo ? 'job.answeredN' : 'job.agreedN', { n: ids.length }), t('common.undo'), () =>
-        void run(() => takeBackYes(ids)),
-      );
+      undoToast(t(sentToo ? 'job.answeredN' : 'job.agreedN', { n: ids.length }), t('common.undo'), () => void run(undo));
     });
   // The customer's «yes» to the quote that went (the audit of 30/11, В1): only the lines they saw — those waiting. «Согласен»
   // was `approveAll`: lines added after the quote went (even with no price — at 0 AED into the invoice) were agreed «in person»
@@ -2475,11 +2463,9 @@ export function JobPage() {
       // (the discount goes with its quote's lines, there and back (v1.154.1); one left waiting alone by an older version — answered itself)
       const asked = live.filter(isAwaitingClient);
       const ids = (asked.some((i) => i.kind !== 'discount') ? asked.filter((i) => i.kind !== 'discount') : asked).map((i) => i.id);
-      await answerLines(ids, 'approve');
+      const { undo } = await withUndo(oid, () => answerLines(ids, 'approve'));
       haptic('success');
-      undoToast(t('job.answeredN', { n: ids.length }), t('common.undo'), () =>
-        void run(() => takeBackYes(ids)),
-      );
+      undoToast(t('job.answeredN', { n: ids.length }), t('common.undo'), () => void run(undo));
     });
   // «Выдать» (v0.99, audit С38): back on the board, «Выдана · Отменить» — the closed job no longer stays on screen with
   // a big «Возобновить» where «Выдать» was.
@@ -2497,22 +2483,12 @@ export function JobPage() {
   // The customer's choice, told in person or read in WhatsApp: that option's lines, agreed — with «Отменить».
   const pickOption = (o: QuoteOption, name: string) =>
     run(async () => {
-      const options = b.order.quoteOptions ?? [];
-      const wasOff = new Set(b.items.filter(isUnconfirmed).map((i) => i.id));
-      await chooseQuoteOption(oid, o.id);
-      const agreed = (await db.items.where('orderId').equals(oid).toArray()).filter((i) => i.kind !== 'discount' && isToSend(i)).map((i) => i.id);
-      await approveAll(oid);
+      const { undo } = await withUndo(oid, async () => {
+        await chooseQuoteOption(oid, o.id);
+        await approveAll(oid);
+      });
       haptic('success');
-      undoToast(t('job.optionAgreed', { name }), t('common.undo'), () =>
-        void run(async () => {
-          await takeBackYes(agreed);
-          await putQuoteOptions(oid, options);
-          const drafts = (await db.items.where('orderId').equals(oid).toArray()).filter((i) => i.approvalState === 'draft' && i.kind !== 'discount');
-          await setUnconfirmed(drafts.filter((i) => wasOff.has(i.id) && !i.unconfirmed).map((i) => i.id), true);
-          await setUnconfirmed(drafts.filter((i) => !wasOff.has(i.id) && i.unconfirmed).map((i) => i.id), false);
-          await syncStage(oid);
-        }),
-      );
+      undoToast(t('job.optionAgreed', { name }), t('common.undo'), () => void run(undo));
     });
 
   let bar: ReactNode = null;
@@ -3805,11 +3781,10 @@ export function JobPage() {
         color="red"
         onConfirm={() =>
           run(async () => {
-            const were = b.items;
-            const left = await refuseAll(oid);
+            const { done: left, undo } = await withUndo(oid, () => refuseAll(oid));
             haptic('light');
             // (Beside the board's list, v1.125, the job closed goes and the next car takes its place: said which one went, with «Отменить».)
-            if (inPanel && left === 'closed') undoToast(t('job.refusedOne', { name: [b.vehicle.make, b.vehicle.model].filter(Boolean).join(' ') || t('payment.jobNo', { n: b.order.number }) }), t('common.undo'), () => void run(() => undoRefuse(oid, were)));
+            if (inPanel && left === 'closed') undoToast(t('job.refusedOne', { name: [b.vehicle.make, b.vehicle.model].filter(Boolean).join(' ') || t('payment.jobNo', { n: b.order.number }) }), t('common.undo'), () => void run(undo));
             return true;
           })
         }

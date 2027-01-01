@@ -1,5 +1,6 @@
+import { discountLines, discountOn } from './discount';
 import { isAside, isToSend, liveLines } from './flow';
-import { byPosition } from './items';
+import { byPosition, itemAmounts } from './items';
 import { draftGroup } from './lineGroups';
 import type { EstimateVersion, Order, OrderEvent, OrderItem, WholeQuote } from './types';
 
@@ -44,11 +45,12 @@ export function unsaidIn(
   return out;
 }
 
-/** The whole job as the customer has been told it now: every line that counts, the drafts not sent yet left out. */
-export const toldNow = (items: OrderItem[]): OrderItem[] =>
-  liveLines(items)
-    .filter((i) => !isToSend(i))
-    .sort(byPosition);
+/** The whole job as the customer has been told it now: every line that counts, the drafts not sent yet left out — the discount he was told, of the rest. */
+export function toldNow(items: OrderItem[]): OrderItem[] {
+  const told = liveLines(items).filter((i) => !isToSend(i));
+  const off = discountLines(items).some((i) => isToSend(i) && i.discountPctBp && i.discountOf) ? discountOn(items, told).filter((i) => itemAmounts(i).gross !== 0) : [];
+  return [...told, ...off].sort(byPosition);
+}
 
 /**
  * The lines a new quote prints: every line of the job that counts — its own going now (`going`, as they go: a new price told in

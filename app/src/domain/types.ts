@@ -1178,6 +1178,11 @@ export interface OrderItem {
   /** A discount line given as a percentage (basis points, 1000 = 10 %): it follows the lines while a draft. */
   discountPctBp?: number;
   /**
+   * The lines the discount was told of or invoiced with (v1.154.1): it is of them alone. None — nobody was told yet: of all the job's lines
+   * (or it was told before v1.154.1). domain/discount.ts.
+   */
+  discountOf?: string[];
+  /**
    * This line's own discount (v0.82, the user: «скидки не общую, а в отдельности на каждую позицию»): a percentage of its
    * total, or an amount off its total with VAT. Counted by `itemAmounts` (everything follows: totals, quotes, invoices,
    * profit); the documents print it in the line's Discount column. Set on a draft only (`LOCKED_FIELDS`).

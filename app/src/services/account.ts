@@ -3,7 +3,7 @@ import { dubaiDate, shiftDay } from '../domain/dates';
 import { appliedBy, momentOf, paymentRows, paymentsFor, statementOf, statementPeriod, type AccountPayment, type OwedLine, type PaymentRow, type Statement, type StatementLine } from '../domain/account';
 import { historyKey, historyKeyOf, owedIndex, owedSupplierIds, owedToOf, shopBeside } from '../domain/debts';
 import { activeInvoice } from '../domain/invoice';
-import { summarize } from '../domain/items';
+import { agreedGross } from '../domain/discount';
 import { numberAndNote, ofPeriod } from '../domain/owePaper';
 import { buildLedger, type LedgerEntry } from '../domain/ledger';
 import { lockedMonthOf } from '../domain/monthLock';
@@ -72,7 +72,7 @@ export async function customerAccount(customerId: string, opts: { issued?: boole
     // The car still here: on the statement once its invoice is issued — its lines are not owed yet.
     if (!inv && !counts({ ...o, waived: undefined })) continue;
     const iso = inv?.issuedAt ?? o.deliveredAt ?? o.closedAt ?? o.createdAt;
-    const totalFils = inv ? inv.totalFils : summarize(items.get(o.id) ?? []).approvedGross;
+    const totalFils = inv ? inv.totalFils : agreedGross(items.get(o.id) ?? []);
     if (totalFils <= 0) continue;
     listed.add(o.id);
     const v = car.get(o.vehicleId);

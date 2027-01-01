@@ -1,6 +1,6 @@
 import { liveLines } from './flow';
 import { byPosition, itemAmounts } from './items';
-import { apportion, discountPrice } from './discount';
+import { apportion, discountPrice, ownLines } from './discount';
 import { optionable, optionItems } from './quoteOptions';
 import type { Lang, LineGroup, Order, OrderItem } from './types';
 
@@ -138,13 +138,15 @@ export function groupLines(order: Pick<Order, 'lineGroups'>, items: OrderItem[],
 function partOfDiscount(order: Pick<Order, 'lineGroups'>, live: OrderItem[], id: string): OrderItem[] {
   const groups = groupsOf(order).filter((g) => isWork(g));
   const at = groups.findIndex((g) => g.id === id);
+  // (a percentage — of its own lines alone, v1.154.1)
+  const own = live.filter((i) => i.kind !== 'discount').filter(ownLines(live));
   return live
     .filter((i) => i.kind === 'discount')
     .flatMap((d) => {
-      const worth = (rateBp?: number) => groups.map((g) => groupLines(order, live, g.id).reduce((s, i) => s + (rateBp === undefined || i.vatRateBp === rateBp ? Math.max(0, itemAmounts(i).gross) : 0), 0));
+      const worth = (rateBp?: number) => groups.map((g) => groupLines(order, own, g.id).reduce((s, i) => s + (rateBp === undefined || i.vatRateBp === rateBp ? Math.max(0, itemAmounts(i).gross) : 0), 0));
       // (each VAT rate's discount on the lines of that rate; none left of it — on whatever there is)
-      const own = worth(d.vatRateBp);
-      const grossFils = apportion(-itemAmounts(d).gross, own.some((x) => x > 0) ? own : worth())[at];
+      const rate = worth(d.vatRateBp);
+      const grossFils = apportion(-itemAmounts(d).gross, rate.some((x) => x > 0) ? rate : worth())[at];
       return grossFils ? [{ ...d, id: `${id}:off:${d.id}`, qty: 1, ...discountPrice({ rateBp: d.vatRateBp, grossFils }) }] : [];
     });
 }

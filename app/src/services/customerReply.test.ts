@@ -397,7 +397,8 @@ describe('«Отменить» puts back all that recording changed (the review 
     expect(before).toEqual([['pending', expect.any(Number)]]);
     wrote(words, 30);
     const u = await acceptCustomerAnswer((await customerAnswerOf(o.id))!);
-    expect((await discount(o))[0][0]).toBe(words === 'no' ? 'declined' : 'approved');
+    // (all refused — of nothing left, kept for the line that comes back: v1.154.1)
+    expect((await discount(o))[0]).toEqual(words === 'no' ? ['draft', 0] : ['approved', before[0][1]]);
     await undoCustomerAnswer(u);
     expect(await discount(o)).toEqual(before);
   });
