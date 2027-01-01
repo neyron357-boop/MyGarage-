@@ -1974,7 +1974,7 @@ export function JobPage() {
       await ensureLabourLine(oid, multi ? openG : undefined);
       await syncStage(oid);
       haptic('light');
-      undoToast(t('job.addedLine', { name: lineName(added.titleEn || added.titleRu || '') }), t('common.undo'), () => void run(async () => (await removeLines([added.id]), await syncStage(oid))));
+      undoToast(t('job.addedLine', { name: lineName(added.titleEn || added.titleRu || '') }), t('common.undo'), () => void run(async () => (await removeLines([added.id], { added: true }), await syncStage(oid))));
     });
   // Picking: the lines that can come off (not the discount, not refused ones, not after the invoice).
   const canPick = (i: OrderItem) => editable && i.kind !== 'discount' && ['draft', 'pending', 'approved'].includes(i.approvalState);

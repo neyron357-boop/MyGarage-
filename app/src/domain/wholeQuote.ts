@@ -2,7 +2,7 @@ import { discountLines, discountOn } from './discount';
 import { isAside, isToSend, liveLines, newLines } from './flow';
 import { byPosition, itemAmounts, itemTitle } from './items';
 import { draftGroup } from './lineGroups';
-import type { EstimateVersion, Order, OrderEvent, OrderItem, WholeQuote } from './types';
+import type { EstimateVersion, ItemDecision, Order, OrderEvent, OrderItem, WholeQuote } from './types';
 
 /*
  * The whole job in every quote (v1.51, the owner 05/12: «я сегодня отправил смету, а в смете не все позиции и не вся сумма,
@@ -42,6 +42,33 @@ export function unsaidIn(
   const shown = new Set(shownQuote(v).items.map((s) => s.itemId));
   const draft = order && draftGroup(order)?.id;
   for (const i of items) if (isAside(i) && (own.has(i.id) || (!!draft && i.group === draft && shown.has(i.id)))) out.add(i.id);
+  return out;
+}
+
+/**
+ * The customer's answers taken back with «Отменить» (v1.110; v1.154.1 — whatever became of their lines since: «Согласен» → «Отменить», then
+ * the line taken off or at a new price, and the answer undone was on his page again as agreed to). The journal says which
+ * (`answer_undone` `decisions`); one of before v1.154.1 says only from when — every answer of the job since then and until it was undone, but
+ * one its line still stands by. And a line that waits for the same quote again was not answered in it. Their ids.
+ */
+export function undoneAnswers(
+  decisions: Pick<ItemDecision, 'id' | 'orderId' | 'itemId' | 'versionId' | 'decision' | 'decidedAt'>[],
+  items: Pick<OrderItem, 'id' | 'approvalState' | 'lastVersionId'>[],
+  events: Pick<OrderEvent, 'orderId' | 'type' | 'at' | 'payload'>[],
+): ReadonlySet<string> {
+  const now = new Map(items.map((i) => [i.id, i]));
+  const stands = (d: (typeof decisions)[number]) => {
+    const i = now.get(d.itemId);
+    return !!i && i.lastVersionId === d.versionId && i.approvalState === (d.decision === 'decline' ? 'declined' : 'approved');
+  };
+  const out = new Set(decisions.filter((d) => now.get(d.itemId)?.approvalState === 'pending' && now.get(d.itemId)?.lastVersionId === d.versionId).map((d) => d.id));
+  for (const e of events) {
+    // (a yes taken back from a line by hand, `itemIds`: the record of it says so itself — `unsaidIn`; a quote that went says what it said)
+    if (e.type !== 'answer_undone' || e.payload?.itemIds) continue;
+    const { since, decisions: ids } = (e.payload ?? {}) as { since?: string; decisions?: string[] };
+    if (ids) for (const id of ids) out.add(id);
+    else if (since) for (const d of decisions) if (d.orderId === e.orderId && d.decidedAt >= since && d.decidedAt <= e.at && !stands(d)) out.add(d.id);
+  }
   return out;
 }
 

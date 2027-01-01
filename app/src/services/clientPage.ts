@@ -5,7 +5,7 @@ import { nowIso } from '../domain/dates';
 import { sha256Bytes, toHex } from '../domain/sha256';
 import { mechanicsOf } from '../domain/crew';
 import { positionName, positionsOf } from '../domain/payroll';
-import { unsaidIn } from '../domain/wholeQuote';
+import { undoneAnswers, unsaidIn } from '../domain/wholeQuote';
 import type { ClientLink, DamageMark, Employee, EstimateVersion, Inspection, Invoice, ItemDecision, JobNote, Lang, Media, Order, OrderEvent, OrderItem, Payment } from '../domain/types';
 import { loadServicePlan } from './regularService';
 import { tFor } from '../i18n';
@@ -385,15 +385,15 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
   if (cover) wanted.add(cover);
   const listed = (await db.media.bulkGet([...wanted])).filter((m): m is Media => !!m);
   const media = new Map<string, Media>([...listed, ...actMedia, ...carMedia].map((m) => [m.id, m]));
-  // An answer taken back (v1.110): its line waits for the same quote again — nothing is agreed to on the page.
-  const waits = new Map(items.filter((i) => i.approvalState === 'pending').map((i) => [i.id, i.lastVersionId]));
+  // An answer taken back (v1.110): nothing is agreed to on the page — whatever became of its line since (v1.154.1).
+  const notSaid = undoneAnswers(decisions, items, journal);
   // (a quote with answers is withdrawn only so: written for a chosen group or option, and taken back)
   const undone = new Set(versions.filter((v) => v.status === 'withdrawn' && decisions.some((d) => d.versionId === v.id)).map((v) => v.id));
   // (v1.118: a yes said in the app and taken back on some of its lines — those are not the customer's, nor is its PDF, which shows them)
   const jobs = new Map(orders.map((o) => [o.id, o]));
   const unsaid = new Map(versions.map((v) => [v.id, unsaidIn(v, jobs.get(v.orderId), items, journal)]));
   for (const [id, gone] of unsaid) if (gone.size) pdfs.delete(id);
-  const answers = decisions.filter((d) => waits.get(d.itemId) !== d.versionId && !undone.has(d.versionId) && !unsaid.get(d.versionId)?.has(d.itemId));
+  const answers = decisions.filter((d) => !notSaid.has(d.id) && !undone.has(d.versionId) && !unsaid.get(d.versionId)?.has(d.itemId));
   const told = versions.filter((v) => !undone.has(v.id));
   // …nor did the work start on it: the steps between the answer and its taking back
   const takenBack = journal.filter((e) => e.type === 'answer_undone' && e.payload?.since);

@@ -9,7 +9,7 @@ import { createCustomer } from './customers';
 import { acceptCustomerAnswer, customerAnswerOf, dismissCustomerAnswer, undoCustomerAnswer, unseeAnswer, whichCarRequest } from './customerReply';
 import { addItem, sendVersion } from './estimate';
 import { setDiscount } from './discount';
-import { answerLines, repriceLine } from './flow';
+import { answerLines, repriceLine, takeBack } from './flow';
 import { quickInvoice } from './money';
 import { addLineGroup, markGroupsSent } from './lineGroups';
 import { setNewsTransport, type NewsItem } from './news';
@@ -507,6 +507,22 @@ describe('which of his jobs may have been meant (the review of v1.110)', () => {
 });
 
 describe('after «Отменить»: the customer’s page and the work group (the second review of v1.110)', () => {
+  it('v1.154.1: a quote agreed to, taken back, a line of it off: not on the page', async () => {
+    const o = await job('Toyota', 'Camry', '12345');
+    await part(o, 'WATER PUMP', 1000);
+    const radiator = await part(o, 'RADIATOR', 500);
+    await quote(o, 60);
+    wrote('ok', 30);
+    const link = await ensureLink(o.vehicleId);
+    const quotes = async () => (await pageForSheet(link.id))!.page.visits.flatMap((v) => v.quotes ?? []).map((q) => q.total);
+    const u = await acceptCustomerAnswer((await customerAnswerOf(o.id))!);
+    expect(await quotes()).toEqual([157500]);
+    await undoCustomerAnswer(u);
+    expect(await quotes()).toEqual([]);
+    await takeBack([radiator.id], { cancel: true });
+    expect(await quotes()).toEqual([]);
+  });
+
   it('a group chosen, taken back, the other one chosen: the page’s total is the job’s', async () => {
     const o = await job('Toyota', 'Camry', '12345');
     await part(o, 'CV JOINT ORIGINAL', 600);

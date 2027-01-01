@@ -13,7 +13,7 @@ import { saidNow, shownQuote } from '../domain/wholeQuote';
 import { waDigits } from '../domain/whatsapp';
 import { recordDecisions } from './estimate';
 import { AppError } from './errors';
-import { assertNoInvoice, putBack, shot, type JobUndo } from './jobUndo';
+import { assertNoInvoice, putBack, saidBy, shot, type JobUndo } from './jobUndo';
 import { logEvent } from './orders';
 import { oneAtATime } from './serial';
 import { approveAll, syncStage } from './flow';
@@ -420,7 +420,7 @@ export function undoCustomerAnswer(u: AnswerUndo): Promise<void> {
     for (const j of u.jobs) await assertNoInvoice(j.orderId);
     if (u.by === 'ai') aiTrust('answer', 'undone');
     for (const j of u.jobs) {
-      await putBack(j, () => logEvent(j.orderId, 'answer_undone', { since: j.at }));
+      await putBack(j, () => logEvent(j.orderId, 'answer_undone', { since: j.at, decisions: saidBy(j) }));
       await agreementUndone(j.orderId);
     }
     await unseeAnswer(u.msgId, u.seen);

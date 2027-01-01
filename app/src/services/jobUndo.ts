@@ -19,6 +19,8 @@ export interface JobShot {
   order: Order;
   items: OrderItem[];
   versions: EstimateVersion[];
+  /** The customer's answers recorded (their ids). */
+  said: string[];
 }
 /** `at` — when it was done. */
 export interface JobUndo {
@@ -29,9 +31,14 @@ export interface JobUndo {
 }
 
 export async function shot(orderId: string): Promise<JobShot> {
-  const [order, items, versions] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.versions.where('orderId').equals(orderId).toArray()]);
+  const [order, items, versions, said] = await Promise.all([
+    db.orders.get(orderId),
+    db.items.where('orderId').equals(orderId).toArray(),
+    db.versions.where('orderId').equals(orderId).toArray(),
+    db.decisions.where('orderId').equals(orderId).primaryKeys(),
+  ]);
   if (!order) throw new AppError('err.notFound');
-  return { order, items, versions };
+  return { order, items, versions, said };
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -43,6 +50,9 @@ function backTo<T extends object>(was: T, left: T, now: T): Partial<T> {
   for (const k of new Set([...Object.keys(was), ...Object.keys(left)]) as Set<keyof T & string>) if (!NOT_ITS.has(k) && !same(was[k], left[k]) && same(now[k], left[k])) out[k] = was[k];
   return out;
 }
+
+/** The answers this change recorded: a record is never changed — the journal says which are taken back (`undoneAnswers`, domain/wholeQuote.ts). */
+export const saidBy = (j: JobUndo): string[] => j.now.said.filter((id) => !j.was.said.includes(id));
 
 /** An invoice out meanwhile — nothing is taken back: the lines are the invoice's. */
 export async function assertNoInvoice(orderId: string): Promise<void> {
@@ -99,16 +109,16 @@ export async function putBack(j: JobUndo, log?: () => Promise<unknown>): Promise
 export async function withUndo<T>(orderId: string, change: () => Promise<T>): Promise<{ done: T; undo: () => Promise<void> }> {
   const at = nowIso();
   const was = await shot(orderId);
-  const yeses = await db.decisions.where('orderId').equals(orderId).count();
   const done = await change();
   const now = await shot(orderId);
-  const answered = (await db.decisions.where('orderId').equals(orderId).count()) > yeses;
+  const u: JobUndo = { orderId, at, was, now };
+  const decisions = saidBy(u);
   return {
     done,
     undo: async () => {
-      if (!(await putBack({ orderId, at, was, now }, answered ? () => logEvent(orderId, 'answer_undone', { since: at }) : undefined))) return;
+      if (!(await putBack(u, decisions.length ? () => logEvent(orderId, 'answer_undone', { since: at, decisions }) : undefined))) return;
       // («Agreed — to do» prepared for the mechanics and not sent yet goes too)
-      if (answered) await import('./waAuto').then((m) => m.agreementUndone(orderId));
+      if (decisions.length) await import('./waAuto').then((m) => m.agreementUndone(orderId));
     },
   };
 }

@@ -12,7 +12,7 @@ import { canBackToWork, canCloseUnpaid, canReopen, checkTransition, LEAVES_FROM,
 import type { DecisionVia, Order, OrderItem, SendVia, Stage } from '../domain/types';
 import { changeLines, DISCOUNT_TABLES, fitDiscount, syncDiscount } from './discount';
 import { syncLabourNames } from './labourName';
-import { isCharge } from './labourLine';
+import { isCharge, labourBack } from './labourLine';
 import { AppError } from './errors';
 import { assertJobOpen } from './monthLock';
 import { agreeDrafts, agreeNewPrice, ensureFollowUps, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
@@ -419,9 +419,10 @@ export async function takeBack(itemIds: string[], opts: { cancel?: boolean } = {
 /**
  * Several lines off the job at once (picked on the job screen): drafts are deleted and returned for
  * "Undo"; lines the customer was told are withdrawn (still waiting for the answer) or dropped
- * (agreed) — recorded as cancelled, the quotes sent stay as they were.
+ * (agreed) — recorded as cancelled, the quotes sent stay as they were. `added` — «Отменить» of a line just put: the app's labour
+ * charge that gave way to it (the line is the work itself) is back.
  */
-export async function removeLines(itemIds: string[]): Promise<OrderItem[]> {
+export async function removeLines(itemIds: string[], { added }: { added?: boolean } = {}): Promise<OrderItem[]> {
   const items = (await db.items.bulkGet(itemIds)).filter((i): i is OrderItem => !!i && i.kind !== 'discount');
   if (!items.length) return [];
   const orderId = items[0].orderId;
@@ -449,6 +450,7 @@ export async function removeLines(itemIds: string[]): Promise<OrderItem[]> {
   if (waiting.length) await withdrawItems(waiting, { cancel: true });
   for (const i of items.filter((x) => x.approvalState === 'approved')) await dropLine(i.id);
   await syncDiscount(orderId);
+  if (added) await labourBack(orderId);
   await syncLabourNames(orderId);
   await syncStage(orderId);
   return removed;
@@ -458,9 +460,10 @@ export async function removeLines(itemIds: string[]): Promise<OrderItem[]> {
  * Lines marked not confirmed yet — or confirmed (v0.88, the owner: «сделать так, чтобы можно было отмечать позиции как
  * неподтверждённые и они чтобы не попадали в смету или инвойс пока»): drafts only. While unconfirmed a line stays on the
  * job (its price, its supplier's answers, its photo) and is out of «Отправить», «Согласовано», «Готово» and every total;
- * confirmed — a draft as any other, it goes with the next quote. Not after the invoice (as any line's change).
+ * confirmed — a draft as any other, it goes with the next quote, the app's labour charge that went with it back (`labourBack`; not by the
+ * choice of an option — its sum is the one told). Not after the invoice (as any line's change).
  */
-export async function setUnconfirmed(itemIds: string[], on: boolean): Promise<void> {
+export async function setUnconfirmed(itemIds: string[], on: boolean, { option }: { option?: boolean } = {}): Promise<void> {
   // (Not a line of a group aside (v1.45): it is out of the totals by its group — chosen with it.)
   const items = (await db.items.bulkGet(itemIds)).filter((i): i is OrderItem => !!i && i.approvalState === 'draft' && i.kind !== 'discount' && i.unconfirmed !== 'group' && !!i.unconfirmed !== on);
   if (!items.length) return;
@@ -471,6 +474,7 @@ export async function setUnconfirmed(itemIds: string[], on: boolean): Promise<vo
     await logEvent(orderId, on ? 'lines_unconfirmed' : 'lines_confirmed', { n: items.length });
   });
   await syncDiscount(orderId);
+  if (!on && !option) await labourBack(orderId);
   await syncLabourNames(orderId);
   await syncStage(orderId);
 }
@@ -486,6 +490,7 @@ export async function restoreLines(items: OrderItem[]): Promise<void> {
   if (order && (order.removedLines || followOff?.length !== order.followOff?.length))
     await db.orders.update(order.id, { ...(order.removedLines ? { removedLines: withoutRemoved(order, items.map((i) => i.id)) } : {}), ...(followOff?.length !== order.followOff?.length ? { followOff: followOff?.length ? followOff : undefined } : {}) });
   await syncDiscount(items[0].orderId);
+  await labourBack(items[0].orderId);
   await syncLabourNames(items[0].orderId);
   await ensureFollowUps(items[0].orderId);
   // v1.129: «Отменить» of a labour charge taken off — wanted on this job again.
@@ -530,6 +535,7 @@ export async function restoreFromBin(orderId: string, ids: string[]): Promise<nu
   // v1.129 (№150): its labour charge brought back — wanted on this job after all.
   if (job.labourOff && back.some((l) => isCharge(l.item) && !isApart(job, l.item.group))) await db.orders.update(orderId, { labourOff: undefined });
   await syncDiscount(orderId);
+  await labourBack(orderId);
   await syncLabourNames(orderId);
   await ensureFollowUps(orderId);
   await syncStage(orderId);

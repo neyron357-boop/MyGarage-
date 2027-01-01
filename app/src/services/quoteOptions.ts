@@ -69,7 +69,7 @@ export async function chooseQuoteOption(orderId: string, optionId: string): Prom
   // (v1.154.1: a discount told by an older version — by the rule while the options are as he sees them)
   await syncDiscount(orderId, { changed: option.itemIds });
   const { confirm, unconfirm } = chosenLines(items, option);
-  if (confirm.length) await setUnconfirmed(confirm, false);
+  if (confirm.length) await setUnconfirmed(confirm, false, { option: true });
   if (unconfirm.length) await setUnconfirmed(unconfirm, true);
   const at = nowIso();
   await change(orderId, (all) => all.map((o) => (o.id === optionId ? { ...o, chosenAt: at } : { ...o, chosenAt: undefined })));

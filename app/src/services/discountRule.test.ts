@@ -9,6 +9,7 @@ import { groupGross, groupsOf } from '../domain/lineGroups';
 import { optionGross } from '../domain/quoteOptions';
 import { toInvoice } from '../domain/oldDiscount';
 import type { OrderItem } from '../domain/types';
+import { undoneAnswers } from '../domain/wholeQuote';
 import { setDiscount, syncDiscount } from './discount';
 import { addItem, ensureLabourLine, recordDecisions, removeItem, restoreItem, sendVersion, updateItem } from './estimate';
 import { answerLines, approveAll, dropLine, editInvoice, refuseAll, removeLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setLineQty, setUnconfirmed, takeBack } from './flow';
@@ -469,6 +470,20 @@ describe('a draft’s line changed — the discount with it, in the same write: 
     await syncLabourNames(id);
     expect(await rule()).toBe(one);
   });
+
+  it('a part off and «Отменить»: its labour charge with it — the sum as it was, and told so', async () => {
+    const { id } = await job();
+    const part = await addItem(id, { kind: 'part', block: 'A', titleEn: 'ALTERNATOR', unitPriceFils: 200000 });
+    await addItem(id, { kind: 'part', block: 'A', titleEn: 'BATTERY', unitPriceFils: 50000 });
+    await ensureLabourLine(id);
+    await setDiscount(id, { pctBp: 1000 });
+    const was = await total(id);
+    expect(was).toBeGreaterThan(236250);
+    const gone = await removeLines([part.id]);
+    expect(await total(id)).toBe(47250);
+    await restoreLines(gone);
+    expect([await total(id), await send(id)]).toEqual([was, was]);
+  });
 });
 
 /* ---------------- Random jobs ---------------- */
@@ -692,7 +707,8 @@ describe('random jobs against the rule', () => {
   it('the customer’s page: what he agreed to there is what the job has', async () => {
     const page = async (id: string) => {
       const b = (await loadOrderBundle(id))!;
-      return pageQuotes({ items: b.items, versions: b.versions, decisions: b.decisions, payments: [], invoices: [], pdfs: new Map() }).at(-1)?.total;
+      const undone = undoneAnswers(b.decisions, b.items, b.events);
+      return pageQuotes({ items: b.items, versions: b.versions.filter((v) => v.status !== 'withdrawn'), decisions: b.decisions.filter((d) => !undone.has(d.id)), payments: [], invoices: [], pdfs: new Map() }).at(-1)?.total;
     };
     // the two found: 1,000.00 and 1,449.00 on the page
     const one = await asked([100000, 100000], { grossFils: 10000 });
@@ -719,8 +735,14 @@ describe('random jobs against the rule', () => {
       for (let k = 0; k < 7; k++) {
         const l = (await items(id)).filter((i) => i.kind !== 'discount');
         const [waits, yes] = ['pending', 'approved'].map((x) => l.filter((i) => i.approvalState === x));
-        const act = r.int(8);
-        if (act < 3 && waits.length) await answerLines([r.pick(waits).id], 'approve');
+        const act = r.int(9);
+        if (act === 8 && waits.length) {
+          // (answered, taken back, and the line at another price or off: nothing of it on the page)
+          const i = r.pick(waits);
+          await (await withUndo(id, () => answerLines([i.id], r.pick(['approve', 'decline'] as const)))).undo();
+          if (r.int(2)) await repriceLine(i.id, 52500 + 100 * r.int(900));
+          else await takeBack([i.id], { cancel: true });
+        } else if (act < 3 && waits.length) await answerLines([r.pick(waits).id], 'approve');
         else if (act < 5 && waits.length) await answerLines([r.pick(waits).id], 'decline');
         else if (act === 5) (await add(`L${k}`), await send(id));
         else if (act === 6 && yes.length) await repriceLine(r.pick(yes).id, 52500 + 100 * r.int(900));

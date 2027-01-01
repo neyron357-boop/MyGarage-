@@ -3,7 +3,7 @@ import { wholeTable } from './tableCache';
 import { liveLines } from '../domain/flow';
 import { activeInvoice } from '../domain/invoice';
 import { byPosition, lineName } from '../domain/items';
-import { withRemoved } from '../domain/bin';
+import { withoutRemoved, withRemoved } from '../domain/bin';
 import { nowIso } from '../domain/dates';
 import { labourWords, plainLabour, workOfParts, workSaid } from '../domain/labourName';
 import { labourGuess, type LabourJob } from '../domain/labourPrice';
@@ -11,7 +11,7 @@ import { labourClassOf, labourPhrase, labourWork, listGuess, listPrice, ownRow, 
 import { likeJobs, type LearnJob, type LikeJob } from '../domain/labourLearn';
 import { isLabourCharge } from '../domain/linePrices';
 import type { Order, OrderItem, Vehicle } from '../domain/types';
-import { chosenGroup, groupsOf, hasGroups, linesByGroup } from '../domain/lineGroups';
+import { chosenGroup, groupOf, groupsOf, hasGroups, linesByGroup } from '../domain/lineGroups';
 import { changeLines } from './discount';
 import { learntRates } from './labourLearn';
 import { getSettings, saveSettings } from './settings';
@@ -211,6 +211,9 @@ const anyOwnWork = (items: OrderItem[]) => items.some((i) => i.kind === 'labor' 
 const ownWork = (items: OrderItem[]) =>
   items.some((i) => i.kind === 'labor' && !i.autoKind && !i.outsource && !i.follow && !isCharge(i) && ['draft', 'pending', 'approved'].includes(i.approvalState) && workOfParts(lineName((i.titleEn || i.titleRu || '').trim()), partsOf(items)));
 
+/** Nothing for a labour charge of the app's: the parts gone, the job's own work come, or only parts fitted free (v1.66: a battery, tyres). */
+const noLabourFor = (items: OrderItem[], rates: LabourRates | undefined) => !partsOf(items).length || ownWork(items) || freeOnly(items, rates);
+
 /** Who is told when the app's own labour charge goes by itself (the job's screen: «Оплата труда убрана · Отменить»). */
 const goneListeners = new Set<(orderId: string, itemId: string) => void>();
 export function onLabourGone(f: (orderId: string, itemId: string) => void): () => void {
@@ -267,6 +270,28 @@ export async function settleLabour(orderId: string): Promise<LabourRead | undefi
   return wrote ? undefined : { order, items: all };
 }
 
+/**
+ * The labour charge the app took off itself comes back with the parts it was for (v1.154.1, the check: a part off the job and «Отменить» —
+ * the part back, its labour not: 2,362.50 in place of 2,551.50): the same line, the app's own as before; its price and name follow the
+ * parts (`syncLabourNames`). Called where lines are brought back. Not one taken off by hand (`labourOff`), nor beside another charge.
+ */
+export async function labourBack(orderId: string): Promise<void> {
+  const [order, all, invoices] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
+  const here = new Set(all.map((i) => i.id));
+  const taken = order?.removedLines?.filter((r) => r.own && !here.has(r.item.id)) ?? [];
+  if (!order || !taken.length || order.labourOff || order.stage === 'closed' || order.stage === 'cancelled' || activeInvoice(invoices)) return;
+  const rates = (await getSettings()).labourRates;
+  const groups = groupsOf(order);
+  for (const [k, items] of linesByGroup(order, all).entries()) {
+    const line = taken.find((r) => !hasGroups(order) || groupOf(r.item, groups) === groups[k].id);
+    if (!line || items.some(liveCharge) || noLabourFor(items, rates)) continue;
+    await changeLines(orderId, async () => {
+      await db.items.put({ ...line.item, ...line.own });
+      await db.orders.update(orderId, { removedLines: withoutRemoved((await db.orders.get(orderId)) ?? order, [line.item.id]) });
+    });
+  }
+}
+
 /** The job and its lines as `settleLabour` read them, when it changed nothing (v1.65: `syncLabourNames` read them again). */
 export interface LabourRead {
   order?: Order;
@@ -321,16 +346,16 @@ async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
   if (!charges.length) return false;
   const parts = partsOf(items);
 
-  // Its own line, nobody's work in it, the parts gone, the job's own work come, or only parts fitted free (v1.66: a battery, tyres
-  // — the garage charges no labour for them): off again (as it came).
+  // Its own line, nobody's work in it, and nothing for it any more: off again (as it came).
   const lone = charges.length === 1 ? charges[0] : undefined;
-  if (lone?.autoLabour && (!parts.length || ownWork(items) || freeOnly(items, (await getSettings()).labourRates)) && lone.approvalState === 'draft' && !lone.ownName && byHistory(lone) && !lone.mediaIds?.length) {
+  if (lone?.autoLabour && noLabourFor(items, (await getSettings()).labourRates) && lone.approvalState === 'draft' && !lone.ownName && byHistory(lone) && !lone.mediaIds?.length) {
     // Into the job's bin, not gone for good (v1.18.4, Б4): back with «Отменить» as a line of the job's own.
     await changeLines(orderId, async () => {
       await db.items.delete(lone.id);
-      const { autoLabour: _own, labourGuess: _guess, ...kept } = lone;
+      const { autoLabour, labourGuess: guessed, ...kept } = lone;
       // (read again: another group's labour charge may have gone into the bin a moment ago)
-      await db.orders.update(orderId, { removedLines: withRemoved((await db.orders.get(orderId)) ?? order, [kept as OrderItem], nowIso()) });
+      const [bin, ...before] = withRemoved((await db.orders.get(orderId)) ?? order, [kept as OrderItem], nowIso());
+      await db.orders.update(orderId, { removedLines: [{ ...bin, own: { autoLabour, labourGuess: guessed } }, ...before] });
     });
     goneListeners.forEach((f) => f(orderId, lone.id));
     return true;

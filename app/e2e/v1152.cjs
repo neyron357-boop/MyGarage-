@@ -5,7 +5,8 @@ const { chromium } = require('playwright');
  * v1.152 — a job's lines: in parts («Согласовано · Ждёт клиента · Новое», №19), the pill of a line without a price says its own state («Ждём · Спросить · + Цена», №17), a line to
  * the left — «Мы сами · Отдать · Фото», its sign and second line say who does it (№22). Real fingers (CDP), what the base says after each; invented data only.
  * v1.154.1 — «Мы сами» and «Отдать» take the contractor's price with him; what is new or waits on another tab is said on this one; the discount of
- * a quote agreed by a swipe goes with it, and a draft's follows its line (× 2 in the sheet); «выбрать» of the shelf's oil is whole, 44 pt under the finger.
+ * a quote agreed by a swipe goes with it, and a draft's follows its line (× 2 in the sheet); a part back from the archive by «Отменить» — its labour
+ * with it; «Согласен» taken back is not on the customer's page, the line taken off after it or not; «выбрать» of the shelf's oil is whole, 44 pt under the finger.
  *   node e2e/v1152.cjs [base]        ONLY=390|en|320|320ru|desk — one of them
  * Shots — test-results/v1152/.
  */
@@ -54,7 +55,7 @@ const playWa = async () => {
 
 const seed = async () => {
   const { checkIn } = await import('/src/services/orders.ts');
-  const { addItem, sendVersion, recordDecisions } = await import('/src/services/estimate.ts');
+  const { addItem, ensureLabourLine, sendVersion, recordDecisions } = await import('/src/services/estimate.ts');
   const { setDiscount } = await import('/src/services/discount.ts');
   const { syncStage } = await import('/src/services/flow.ts');
   const { addShelfProduct, countShelf } = await import('/src/services/shelf.ts');
@@ -166,6 +167,20 @@ const seed = async () => {
   const alt = await line(q, 'ALTERNATOR', 100000);
   await setDiscount(q.id, { pctBp: 1000 });
   await syncStage(q.id);
+  // …the same with the labour the app put for its part; and a quote with the customer, the car's page made.
+  const t = await job('41966', 'Toyota', 'Avalon');
+  const altr = await line(t, 'ALTERNATOR', 200000);
+  await line(t, 'BATTERY', 50000);
+  await ensureLabourLine(t.id);
+  await setDiscount(t.id, { pctBp: 1000 });
+  await syncStage(t.id);
+  const h = await job('41967', 'Toyota', 'Yaris');
+  await db.orders.update(h.id, { labourOff: true });
+  await line(h, 'WATER PUMP', 100000);
+  const rad = await line(h, 'RADIATOR', 50000);
+  await sendVersion(h.id, { via: 'whatsapp' });
+  await syncStage(h.id);
+  await db.clientLinks.add({ id: 'TestLink22', vehicleId: h.vehicleId, customerId: h.customerId, createdAt: now });
   const k = await job('41962', 'Toyota', 'Corolla');
   await db.orders.update(k.id, { labourOff: true });
   for (const n of ['A', 'B']) await countShelf((await addShelfProduct({ name: `SAMPLELUBE ${n} 5W-30 4L`, role: 'engineOil', brand: `SAMPLELUBE ${n}` })).id, 20);
@@ -173,7 +188,7 @@ const seed = async () => {
   const change = await labour(k, 'ENGINE OIL CHANGE', 0);
   const gear = await labour(k, 'GEAR OIL CHANGE', 0);
   await syncStage(k.id);
-  return { q: q.id, alt: alt.id, e: e.id, cheap: cheap.id, dear: dear.id, f: f.id, brake: brake.id, u: u.id, more: more.id, d: d.id, disk: disk.id, k: k.id, change: change.id, gear: gear.id, r: r.id, a: a.id, fresh: fresh.id, p: p.id, pads: pads.id, disc: disc.id, belt: belt.id, wash: wash.id, g: g.id, oil: oil.id, align: align.id, skim: skim.id, clean: clean.id, filter: filter.id };
+  return { t: t.id, altr: altr.id, h: h.id, rad: rad.id, q: q.id, alt: alt.id, e: e.id, cheap: cheap.id, dear: dear.id, f: f.id, brake: brake.id, u: u.id, more: more.id, d: d.id, disk: disk.id, k: k.id, change: change.id, gear: gear.id, r: r.id, a: a.id, fresh: fresh.id, p: p.id, pads: pads.id, disc: disc.id, belt: belt.id, wash: wash.id, g: g.id, oil: oil.id, align: align.id, skim: skim.id, clean: clean.id, filter: filter.id };
 };
 
 async function screen(browser, S) {
@@ -461,6 +476,41 @@ async function screen(browser, S) {
       check(await until(async () => (await made()).length === 1) && (await made())[0] === 189000, 'the invoice — 1,890.00', await made());
       await wait(800);
     } else check(false, '«Согласовано лично» is there');
+
+    // …a part into the archive and «Отменить»: the labour the app took off with it is back, the same sum on the button.
+    await open(s.t);
+    const before = [await live(s.t), await toClient.innerText()];
+    if (S.desk) {
+      await row(s.altr).hover();
+      await wait(300);
+      const put = row(s.altr).locator('.row-hover-btn').filter({ hasText: 'В архив' }).first();
+      await put.click();
+      await wait(700);
+      if ((await row(s.altr).locator('.row-hover-btn[data-armed]').count()) > 0) await put.click();
+    } else {
+      await swipe(s.altr, 150);
+      await row(s.altr).locator('.swipe-action.lead .swipe-btn').first().tap();
+    }
+    check(await until(async () => (await live(s.t)) === 47250), 'the alternator in the archive, its labour off: 472.50', await live(s.t));
+    await wait(500);
+    await shot('1r-archived');
+    await press(page.getByRole('button', { name: w.undo }).last());
+    check(await until(async () => (await live(s.t)) === before[0]) && (await until(async () => (await toClient.innerText()) === before[1])), '«Отменить» — the labour too, the sum as it was', [before, await live(s.t), await toClient.innerText()]);
+    await wait(500);
+    await shot('1s-archived-undo');
+
+    // …«Согласен» taken back, then a line of it taken off: the customer's page says he agreed to nothing.
+    await open(s.h);
+    const quotes = () => page.evaluate(async () => (await (await import('/src/services/clientPage.ts')).makePage('TestLink22')).page.visits.flatMap((v) => v.quotes ?? []).map((x) => x.total));
+    await press(page.locator('[data-agree-waiting]:visible'));
+    check(await until(async () => (await quotes()).join() === '157500'), 'agreed to — on the page, 1,575.00', await quotes());
+    await press(page.getByRole('button', { name: w.undo }).last());
+    check(await until(async () => (await quotes()).length === 0), '«Отменить» — not on it', await quotes());
+    await wait(500);
+    await inCard(s.rad, L.drop);
+    check(await until(async () => (await live(s.h)) === 105000), 'the radiator off', await live(s.h));
+    check((await quotes()).length === 0, '…still nothing agreed to on the page', await quotes());
+    await shot('1t-off-after-undo');
 
     // v1.154.1: nothing picked for the oil — what to do is read whole, 44 pt under the finger, each use its own.
     await open(s.k);

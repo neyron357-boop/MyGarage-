@@ -404,7 +404,7 @@ export function QuickAddSheet({ b, kind, opened, onClose, suggestions, open, pla
     void run(async () => {
       // Its chip shows before its labour charge is settled: that first, then the line off (and the labour after it).
       await adding.current;
-      await removeLines([id]);
+      await removeLines([id], { added: true });
       haptic('light');
     });
   };
