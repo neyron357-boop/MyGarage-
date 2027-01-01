@@ -16,7 +16,7 @@ import { ensureSeed } from './seed';
 
 /*
  * v1.154.1 — whatever is done to the money, in whatever order (random days of a garage, the same each run): the cash is what was counted last
- * and the cash after it; every operation is counted once; «Отменить» puts everything back to the field.
+ * and the cash after it; every operation is counted once; «Отменить» — of a new one, a count, a change — puts everything back to the field.
  */
 
 /** A row of numbers from a seed (mulberry32). */
@@ -88,7 +88,10 @@ async function open(day: string) {
   return { job: job.id, category, owed: owed.id };
 }
 
-/** `steps` things done at the garage, one after another, each checked; every change is taken back at once, half of them done again — and some taken back later, with money written and the box counted since. */
+/**
+ * `steps` things done at the garage, one after another, each checked; every one — a new operation, a count, a change — is taken back at once and
+ * all stands as it stood, half of them done again; some changes taken back later, with money written and the box counted since.
+ */
 async function live(seed: number, steps: number) {
   const { below, of } = dice(seed);
   const D0 = of(['2027-03-02', '2027-02-26', '2026-12-29']);
@@ -97,7 +100,7 @@ async function live(seed: number, steps: number) {
   let minute = 8 * 60;
   const today = () => shiftDay(D0, n);
   const day = () => shiftDay(D0, Math.max(0, n - of([0, 0, 1, 1, 2, 3])));
-  const fils = () => (1 + below(40)) * 1_000;
+  const fils = () => (1 + below(6)) * 1_000;
   const way = () => of(['cash', 'cash', 'card'] as const);
   /** Every operation written, in the order it was. */
   const done: EntryRef[] = [];
@@ -112,6 +115,19 @@ async function live(seed: number, steps: number) {
     expect(await stands()).toEqual(was);
     toast = below(2) ? await what() : undefined;
   };
+  /** A new operation or count, «Отменить» at once — no trace of it — and written all the same, or not. */
+  const added = async (write: () => Promise<EntryRef>) => {
+    const was = await stands();
+    const ref = await write();
+    await holds();
+    const gone = await removeEntry(ref);
+    expect(await stands()).toEqual(was);
+    if (!below(4)) return ref.source === 'closing' ? void (await write()) : undefined;
+    // (taken back itself taken back — there again, as it was; or written anew)
+    if (ref.source === 'closing' || below(2)) await restoreEntry(gone);
+    else Object.assign(ref, await write());
+    if (ref.source !== 'closing') done.push(ref);
+  };
   for (let i = 0; i < steps; i++) {
     minute += 1 + below(200);
     if (minute >= 23 * 60) {
@@ -122,14 +138,16 @@ async function live(seed: number, steps: number) {
     const ops: EntryRef[] = [];
     for (const o of done) if (await db.table(`${{ movement: 'cashMovement', credit: 'creditPayment' }[o.source as string] ?? o.source}s`).get(o.id)) ops.push(o);
     const act = below(ops.length ? 14 : 4);
-    if (act === 0) done.push({ source: 'expense', id: (await addExpense({ date: day(), categoryId: category, amountFils: fils(), vatFils: 0, method: way() })).id });
-    else if (act === 1) done.push({ source: 'income', id: (await addIncome({ date: day(), category: 'sales', amountFils: fils(), method: way() })).id });
-    else if (act === 2) done.push({ source: 'payment', id: (await addPayment(job, { kind: 'payment', method: way(), amountFils: fils(), date: day() })).id });
-    else if (act === 3) done.push({ source: 'movement', id: await addCashMovement({ direction: of(['in', 'out']), amountFils: fils(), reason: 'other', note: 'Test' }) });
-    else if (act === 13) done.push({ source: 'credit', id: (await payCredit(owed, { method: way(), amountFils: fils(), date: day() })).id });
+    const money = { date: day(), amountFils: fils(), method: way() };
+    if (act === 0) await added(async () => ({ source: 'expense', id: (await addExpense({ ...money, categoryId: category, vatFils: 0 })).id }));
+    else if (act === 1) await added(async () => ({ source: 'income', id: (await addIncome({ ...money, category: 'sales' })).id }));
+    else if (act === 2) await added(async () => ({ source: 'payment', id: (await addPayment(job, { ...money, kind: 'payment' })).id }));
+    else if (act === 3) await added(async () => ({ source: 'movement', id: await addCashMovement({ direction: money.amountFils % 2_000 ? 'in' : 'out', amountFils: money.amountFils, reason: 'other', note: 'Test' }) }));
+    else if (act === 13) await added(async () => ({ source: 'credit', id: (await payCredit(owed, money)).id }));
     else if (act <= 6) {
       const st = await cashState();
-      if (st.movements.length) await closeCashDay(st.expected + of([0, 0, -10_000, 5_000]), 'Test');
+      const sum = st.expected + of([0, 0, -10_000, -4_000, -2_000, 3_000]);
+      if (st.movements.length) await added(async () => ({ source: 'closing', id: (await closeCashDay(sum, 'Test')).id }));
     } else if (act === 7) {
       const last = (await db.cashClosings.toArray()).sort((a, b) => a.closedAt.localeCompare(b.closedAt)) as CashClosing[];
       if (last.length)
@@ -162,22 +180,25 @@ async function live(seed: number, steps: number) {
 }
 
 describe('any order of things done to the money', () => {
-  it.each([1, 2, 3, 4, 5, 6])('seed %i', (seed) => live(seed, 40), 20_000);
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('seed %i', (seed) => live(seed, 40), 20_000);
 });
 
 /**
  * Nine days of a box counted right each time: at noon (a short day's only count, or the day goes on after it), in the evening, both, or not at
  * all. Money in and out is written in time, forgotten, or written with a wrong day, sum or way — and put right days later. Once all is written
- * and right, no count is short or over, and the box is what is in it.
+ * and right, no count is short or over, and the box is what is in it. `slips` — a coin or a note too many or too few in the count now and then
+ * (up to 4.00, the sums are of 20.00 and more): each count is out by its own slip and the one it started from, by nothing else.
  */
-async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'any') {
+async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'any', slips = false) {
   const { below, of } = dice(seed * 31);
   const D0 = of(['2027-03-02', '2027-02-26', '2026-12-29']);
   const { category } = await open(D0);
   const clock = (n: number, minute: number) => vi.setSystemTime(new Date(`${shiftDay(D0, n)}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}:00+04:00`));
   let inBox = 100_000;
   let later: [n: number, what: () => Promise<unknown>][] = [];
-  const fils = () => (1 + below(900)) * 25;
+  const fils = () => (slips ? (1 + below(50)) * 2_000 : (1 + below(900)) * 25);
+  /** What each count was out by. */
+  const slipped: number[] = [];
   const happens = async (n: number) => {
     const out = !!below(3);
     const right = { date: shiftDay(D0, n), amountFils: fils(), method: 'cash' as const };
@@ -187,6 +208,9 @@ async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'any')
     const mistake = of<EntryPatch | undefined>([undefined, undefined, undefined, { date: shiftDay(right.date, -1) }, { amountFils: fils() }, { method: 'card' }]);
     const back = n + 1 + below(2);
     const put = async (at: number) => {
+      const before = await stands();
+      await removeEntry(await write({ ...right, ...mistake } as typeof right));
+      expect(await stands()).toEqual(before);
       const ref = await write({ ...right, ...mistake } as typeof right);
       if (!mistake) return;
       const patch: EntryPatch = Object.fromEntries(Object.keys(mistake).map((k) => [k, right[k as keyof typeof right]]));
@@ -204,7 +228,12 @@ async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'any')
     else later.push([back, () => put(back + 1 + below(2))]);
   };
   const count = async () => {
-    if (below(5) && (await cashState()).movements.length) await closeCashDay(inBox, 'Test');
+    if (!below(5) || !(await cashState()).movements.length) return;
+    slipped.push(slips ? of([0, 0, 25, -100, 250, -400, 400]) : 0);
+    const before = await stands();
+    await removeEntry({ source: 'closing', id: (await closeCashDay(inBox + slipped.at(-1)!, 'Test')).id });
+    expect(await stands()).toEqual(before);
+    await closeCashDay(inBox + slipped.at(-1)!, 'Test');
   };
   for (let n = 1; n <= 13; n++) {
     const work = n <= 9;
@@ -231,9 +260,11 @@ async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'any')
   expect(later).toEqual([]);
   const made = (await db.cashClosings.toArray()).sort((a, b) => a.closedAt.localeCompare(b.closedAt));
   expect(made.length).toBeGreaterThan(0);
-  expect([made.map((c) => c.diffFils), (await cashState()).expected]).toEqual([made.map(() => 0), inBox]);
+  expect([made.map((c) => c.diffFils), (await cashState()).expected]).toEqual([slipped.map((by, i) => by - (slipped[i - 1] ?? 0)), inBox + slipped.at(-1)!]);
 }
 
+// (35, 49, 55, 1072 — days counted early one after another that only together say what each had)
 describe('a box counted right, something forgotten or written wrong till later: no count is short or over', () => {
-  for (const days of ['short', 'long', 'evenings', 'any'] as const) it.each(Array.from({ length: 5 }, (_, i) => i + 1))(`${days} days, seed %i`, (seed) => honest(seed, days), 20_000);
+  for (const days of ['short', 'long', 'evenings', 'any'] as const)
+    for (const slips of [false, true]) it.each(slips ? [1, 2, 3, 35, 49, 55, 1072] : [1, 2, 3, 4, 5])(`${days} days${slips ? ', a small slip in a count' : ''}, seed %i`, (seed) => honest(seed, days, slips), 20_000);
 });

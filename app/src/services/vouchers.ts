@@ -55,16 +55,16 @@ async function voucherNow(input: VoucherInput): Promise<CreditPayment> {
     if (rec.method === 'cash') await db.cashMovements.add({ id: movementId, at: now, direction: 'out', amountFils: rec.amountFils, reason: 'credit_payment', creditPaymentId: rec.id, note: [voucher.vendor, rec.note].filter(Boolean).join(' · ') });
     return rec;
   });
-  if (p.method === 'cash' && p.date !== dubaiDate(now)) await placeInDay(p.date, now, movementId);
+  if (p.method === 'cash' && p.date !== dubaiDate(now)) await placeInDay(`credit:${p.id}`, p.date, now, movementId);
   if (input.signature) await signPaid('credit', [p.id], input.signature);
   return p;
 }
 
 export const addVoucher = (input: VoucherInput): Promise<CreditPayment> => oneAtATime('credit', () => voucherNow(input));
 
-/** Payments of credits, vouchers and what was taken from them — off, as operations of the book go. */
+/** Payments of credits, vouchers and what was taken from them — off, as operations of the book go; the last one first: each leaves all as it was before it. */
 export async function undoPayments(list: readonly Pick<CreditPayment, 'id'>[]): Promise<void> {
-  for (const p of list) await removeEntry({ source: 'credit', id: p.id }).catch(() => undefined);
+  for (const p of [...list].reverse()) await removeEntry({ source: 'credit', id: p.id }).catch(() => undefined);
 }
 
 /**

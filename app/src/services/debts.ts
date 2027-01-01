@@ -230,7 +230,7 @@ async function payDebts(input: DebtPaymentInput): Promise<{ income: Income; part
     }
   });
   // Taken on a day already counted: the cash into that day's closing; its jobs' card payments in that day's card total.
-  if (date !== dubaiDate(now)) await placeInDay(date, now, income.method === 'cash' ? movementId : undefined);
+  if (date !== dubaiDate(now)) await placeInDay(`income:${income.id}`, date, now, income.method === 'cash' ? movementId : undefined);
   for (const part of parts) await settleIfPaid(part.orderId);
   return { income, parts, historyParts, restFils };
 }
@@ -399,7 +399,7 @@ async function payOne(expenseId: string, input: { amountFils: number; method: Pa
     return p;
   });
   // Paid on a day already counted (v0.23: the day is picked): into that day's closing — the count had it gone already.
-  if (paid.method === 'cash' && paid.date !== dubaiDate(now)) await placeInDay(paid.date, now, movementId);
+  if (paid.method === 'cash' && paid.date !== dubaiDate(now)) await placeInDay(`credit:${paid.id}`, paid.date, now, movementId);
   return paid;
 }
 

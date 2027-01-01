@@ -78,31 +78,36 @@ export function earlyCount<T extends Count>(day: string, counts: readonly T[]): 
 const SPLITS = 4096;
 
 /**
- * The forgotten cash of a day counted early (v1.154.1): which of it changes places between that count and the next one, for both to come out
- * nearer to what was in the box. `early`, `next` — what each was over (+) or short (−) by without any of this cash; `sums` — the cash, in + and
- * out −, the newest first; `inEarly` — where each stands now. Undefined — it stands best as it is: by the hour, or as it was split before.
- * All of it together, not one by one: 100.00 out and 30.00 in forgotten, short 70.00 — neither alone says it. No next count yet: nothing tells
- * what was not in the early one, so it takes no more than it was out by.
+ * The forgotten cash of a day counted early (v1.154.1): which of it changes places between that count and the next one, for all of them to come
+ * out nearer to what was in the box. `outs` — the counts one after another, what each is over (+) or short (−) by now; `late` — the forgotten
+ * cash, the newest first: between which two it stands (`at` and the one after), and what the first would hold more by with it there (or,
+ * standing there, out of it). Nothing — it stands best as it is.
+ * All of it together, not one by one: 100.00 out and 30.00 in forgotten, short 70.00 — neither alone says it. No next count yet — the early one
+ * alone says it: short 95.00 (100.00 spent, 5.00 too many in the drawer), it had the forgotten 100.00 gone; the next one made, both are asked.
  */
-export function betterSplit(early: number, next: number | undefined, sums: readonly number[], inEarly: readonly boolean[]): number[] | undefined {
-  const total = sums.reduce((s, f) => s + f, 0);
-  const off = (held: number) => {
-    // (as near both ways — the early one right to the fils: the next one waits for what is not written yet)
-    if (next !== undefined) return Math.abs(early - held) + Math.abs(next - (total - held)) - (held === early ? 0.5 : 0);
-    return held * early < 0 || Math.abs(held) > Math.abs(early) ? Infinity : Math.abs(early - held);
+export function betterSplit(outs: readonly number[], late: readonly { at: number; more: number }[]): number[] {
+  // As near all the same — one count right and the other out by it all sooner than both out by some; then the earlier one right: the next one
+  // waits for what is not written yet.
+  const off = (more: readonly number[]) => {
+    const left = outs.map((out, i) => Math.abs(out - (more[i] ?? 0) + (more[i - 1] ?? 0)));
+    const sum = (of: (x: number, i: number) => number) => left.reduce((s, x, i) => s + of(x, i), 0);
+    return [sum((x) => x), -sum((x) => x * x), -sum((x, i) => x * i)];
   };
-  const now = sums.reduce((s, f, i) => s + (inEarly[i] ? f : 0), 0);
-  // What the early count may hold → which operations change places for it.
-  const splits = new Map<number, number[]>([[now, []]]);
-  for (const [i, f] of sums.entries()) {
-    for (const [held, moved] of [...splits]) {
-      const to = held + (inEarly[i] ? -f : f);
-      if (splits.size < SPLITS && !splits.has(to)) splits.set(to, [...moved, i]);
+  const nearer = (a: number[], b: number[]) => a.reduce((d, x, i) => d || x - b[i], 0) < 0;
+  // What each count may hold more by → which operations change places for it.
+  const splits = new Map<string, { more: number[]; moved: number[] }>([['', { more: [], moved: [] }]]);
+  for (const [i, { at, more }] of late.entries()) {
+    for (const x of [...splits.values()]) {
+      const to = outs.map((_, k) => (x.more[k] ?? 0) + (k === at ? more : 0));
+      if (splits.size < SPLITS && !splits.has(`${to}`)) splits.set(`${to}`, { more: to, moved: [...x.moved, i] });
     }
   }
-  let best = now;
-  for (const held of splits.keys()) if (off(held) < off(best)) best = held;
-  return best === now ? undefined : splits.get(best);
+  let best = { off: off([]), moved: [] as number[] };
+  for (const x of splits.values()) {
+    const by = off(x.more);
+    if (nearer(by, best.off)) best = { off: by, moved: x.moved };
+  }
+  return best.moved;
 }
 
 /**

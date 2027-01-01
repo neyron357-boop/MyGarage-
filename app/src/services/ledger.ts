@@ -125,7 +125,7 @@ export async function addIncome(input: IncomeInput): Promise<Income> {
     }
   });
   // Taken on a day already counted: into that day's closing (the count had this money already).
-  if (income.method === 'cash' && income.date !== dubaiDate(now)) await placeInDay(income.date, now, movementId);
+  if (income.method === 'cash' && income.date !== dubaiDate(now)) await placeInDay(`income:${income.id}`, income.date, now, movementId);
   return income;
 }
 

@@ -6,13 +6,14 @@ import { dubaiDate, forgetLastNow, shiftDay } from '../domain/dates';
 import { isOwnerSlot, OWNER_TABLES, ownerFeed, type OwnerRecords } from '../owner/feed';
 import { cashNow, newestFirst } from '../owner/sums';
 import { dayToSummarize } from './dailySummary';
+import { openCreditors, payDebtTo, undoDebtPaid } from './debtPay';
 import { dayChecks, dayText, loadDay } from './dayReport';
 import { removeEntry, restoreEntry, splitExpense, undoSplitExpense, updateEntry, type EntryPatch, type EntryRef } from './entries';
 import { addItem } from './estimate';
 import { loadFinance, reportOf } from './finance';
 import { approveAll } from './flow';
 import { addIncome, loadLedger, setOpeningBalances } from './ledger';
-import { addCashMovement, addExpense, addPayment, cashBoxFor, cashState, closeCashDay, quickInvoice } from './money';
+import { addCashMovement, addExpense, addPayment, cashBoxFor, cashState, closeCashDay, quickInvoice, setClosingReason } from './money';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
 
@@ -250,6 +251,133 @@ describe.each([['2027-03-02'], ['2027-02-27'], ['2026-12-30']])('cash and its co
       expect(await two()).toEqual([0, 0]);
     }
     await agree(191_000 + came);
+  });
+
+  it.each([
+    ['5.00 too many in the drawer', 500],
+    ['5.00 too few', -500],
+  ])('a short day, %s, 100.00 spent and not written: written the next morning it is in that count — the slip alone is left', async (_what, slip) => {
+    at(0, '19:00');
+    await closeCashDay(150_000);
+    at(1, '12:00');
+    await sell(1, 20_000);
+    at(1, '13:30');
+    const c1 = await closeCashDay(160_000 + slip, 'not written');
+    expect(c1.diffFils).toBe(slip - 10_000);
+    at(2, '08:30');
+    expect(await cashBoxFor(d(1), 10_000)).toBeUndefined();
+    const e: EntryRef = { source: 'expense', id: (await spend(1, 10_000)).id };
+    expect((await closing(c1.id)).diffFils).toBe(slip);
+    await agree(160_000 + slip);
+    for (const patch of [{ method: 'card' }, { date: d(0) }, { amountFils: 2_000 }, undefined] as (EntryPatch | undefined)[]) await andBack(e, patch);
+    at(2, '19:00');
+    await sell(2, 1_000);
+    const c2 = await closeCashDay(161_000 + slip);
+    expect([(await closing(c1.id)).diffFils, c2.diffFils]).toEqual([slip, 0]);
+  });
+
+  it('the morning’s count short of something else, more spent after it and forgotten: the next count says whose it is — that count taken back, all as before it', async () => {
+    at(0, '19:00');
+    await closeCashDay(150_000);
+    at(1, '09:00');
+    await sell(1, 1_000);
+    const c1 = await closeCashDay(149_000, 'change');
+    // (16:00 — 30.00 spent and not written)
+    at(2, '08:30');
+    await spend(1, 3_000);
+    // Nobody counted since: the morning's one is nearer with it.
+    const before = async () => {
+      expect(await closing(c1.id)).toMatchObject({ diffFils: 1_000, moved: [{ byFils: 3_000 }] });
+      await agree(149_000);
+    };
+    await before();
+    at(2, '09:00');
+    await sell(2, 2_000);
+    const open = await all();
+    const c2 = await closeCashDay(148_000, 'not written');
+    const counted = async () => {
+      expect([(await closing(c1.id)).diffFils, (await closing(c1.id)).moved, (await closing(c2.id)).diffFils, (await closing(c2.id)).moved]).toEqual([-2_000, undefined, 0, undefined]);
+      await agree(148_000);
+    };
+    await counted();
+    // «Отменить» at once — to the field; there again — the same.
+    const gone = await removeEntry({ source: 'closing', id: c2.id });
+    expect(await all()).toEqual(open);
+    await restoreEntry(gone);
+    await counted();
+    // Taken back with something changed since: decided anew — the same.
+    await setClosingReason(c2.id, 'why');
+    const later = await removeEntry({ source: 'closing', id: c2.id });
+    expect((await closing(c1.id)).diffFils).toBe(1_000);
+    await agree(151_000);
+    await restoreEntry(later);
+    await counted();
+  });
+
+  it.each([
+    ['an income', 1, async (): Promise<EntryRef> => ({ source: 'income', id: (await sell(1, 2_000)).id })],
+    ['an expense', -1, async (): Promise<EntryRef> => ({ source: 'expense', id: (await spend(1, 2_000)).id })],
+    ['money on a job', 1, async (o: string): Promise<EntryRef> => ({ source: 'payment', id: (await addPayment(o, { kind: 'payment', method: 'cash', amountFils: 2_000, date: d(1) })).id })],
+  ] as const)('%s of yesterday written and «Отменить» at once: the cash and the counts as they stood, another’s money among them', async (_what, sign, write) => {
+    const o = await job();
+    at(0, '18:00');
+    const e = await spend(0, 5_000);
+    at(1, '09:00');
+    await closeCashDay(140_000, 'not written');
+    at(1, '11:00');
+    await updateEntry({ source: 'expense', id: e.id }, { date: d(1) });
+    await agree(135_000);
+    const was = await all();
+    at(2, '08:30');
+    const ref = await write(o);
+    // (the box moves by it alone, or not at all: the expense moved to that day is not counted, whatever else is written)
+    await agree(135_000 + (sign > 0 ? 2_000 : 0));
+    const gone = await removeEntry(ref);
+    expect(await all()).toEqual(was);
+    await agree(135_000);
+    // …and that taken back too: written, and off once more
+    await restoreEntry(gone);
+    await removeEntry({ source: gone.cause!.key.split(':')[0] as EntryRef['source'], id: gone.cause!.key.split(':')[1] });
+    expect(await all()).toEqual(was);
+  });
+
+  it('written beside another forgotten one it takes that one into the count; «Отменить» — that one is open again, as it was', async () => {
+    at(0, '19:00');
+    await closeCashDay(150_000);
+    at(1, '12:00');
+    await sell(1, 1_000);
+    at(1, '13:00');
+    const c = await closeCashDay(149_000, 'not written');
+    at(2, '08:30');
+    // 40.00 of 20.00 short: as near with it as without — not counted yet
+    await spend(1, 4_000);
+    await agree(145_000);
+    const was = await all();
+    const i = await sell(1, 2_000);
+    expect((await closing(c.id)).diffFils).toBe(0);
+    await agree(149_000);
+    expect((await removeEntry({ source: 'income', id: i.id })).shifts).toMatchObject([{ was: 0, now: -2_000 }]);
+    expect(await all()).toEqual(was);
+    await agree(145_000);
+  });
+
+  it('a debt given back for yesterday — several payments and an expense at once — and «Отменить»: all as it stood', async () => {
+    const to = { kind: 'new' as const, name: 'Test Person' };
+    for (const fils of [3_000, 4_000]) await addExpense({ date: d(0), categoryId: await parts(), amountFils: fils, vatFils: 0, method: 'credit', owedTo: to });
+    at(0, '19:00');
+    await closeCashDay(150_000);
+    at(1, '13:00');
+    await sell(1, 1_000);
+    const c = await closeCashDay(146_000, 'not written');
+    at(2, '08:30');
+    await spend(1, 2_500);
+    const was = await all();
+    const before = (await closing(c.id)).diffFils;
+    const paid = await payDebtTo({ to: (await openCreditors())[0].pick, amountFils: 9_000, method: 'cash', date: d(1) });
+    expect([paid.payments.length, !!paid.expense]).toEqual([2, true]);
+    await undoDebtPaid(paid);
+    expect(await all()).toEqual(was);
+    expect((await closing(c.id)).diffFils).toBe(before);
   });
 
   it('a count taken back and back again: cash open before it went stays open, what is moved while it is gone goes by its new day', async () => {

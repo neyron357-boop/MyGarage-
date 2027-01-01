@@ -678,9 +678,7 @@ function payBy(t: TFunction, method: PayMethod): string {
 /** «Оплачено … · Отменить» after paying what the garage owes: the payments go as an operation of the book does. */
 function undoCredit(t: TFunction, ids: string[], fils: number, method: PayMethod) {
   undoToast(`${t('debt.paid')} · ${formatAed(fils)} · ${wayLabel(t, method, 'out')}`, t('common.undo'), () =>
-    void (async () => {
-      for (const id of ids) await removeEntry({ source: 'credit', id });
-    })(),
+    void undoPayments(ids.map((id) => ({ id }))),
   );
 }
 

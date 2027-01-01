@@ -128,28 +128,39 @@ describe('countedBy', () => {
     expect(of(count('a', day, day, '09:00'), count('b', day, day, '13:30'), count('c', day, day, '15:00'), count('d', day, day, '20:00'), count('e', '2027-03-04'))).toEqual(['b', 'd']);
   });
 
-  it.each<[string, number, number | undefined, number[], boolean[], number[] | undefined]>([
-    // what · the early count, the next one (out by, without any of it) · the forgotten cash · is it in the early one · what changes places
-    ['a short day: the early one was out by it', -100, 0, [-100], [false], [0]],
-    ['…nobody counted since', -100, undefined, [-100], [false], [0]],
-    ['the day was ahead: the next one was out by it', 0, -100, [-100], [false], undefined],
-    ['…nobody counted since', 0, undefined, [-100], [false], undefined],
-    ['put into the early one, and it was not short', 0, -100, [-100], [true], [0]],
-    ['one before the count, one after it', -60, -50, [-50, -60], [false, false], [1]],
-    ['money in and out, neither alone', -70, undefined, [30, -100], [false, false], [0, 1]],
-    ['short by less, nobody counted since: not by it', -20, undefined, [-30], [false], undefined],
-    ['short by less, the next one — by it all', -20, -30, [-30], [false], undefined],
-    ['over, and it is money out', 100, undefined, [-100], [false], undefined],
-    ['the early one short of something else, the next one by it', -100, -80, [-80], [false], undefined],
-    ['both short, one thing is written: the early one first', -100, -100, [-100], [false], [0]],
-    ['nothing forgotten', -100, -100, [], [], undefined],
-  ])('betterSplit: %s', (_what, early, next, sums, inEarly, moves) => {
-    expect(betterSplit(early, next, sums, inEarly)).toEqual(moves);
+  it.each<[string, number, number | undefined, number[], number[]]>([
+    // what · the early count, the next one (out by, as it stands) · the forgotten cash, what the early one would hold more by · what changes places
+    ['a short day: the early one was out by it', -100, 100, [-100], [0]],
+    ['…nobody counted since', -100, undefined, [-100], [0]],
+    ['the day was ahead: the next one was out by it', 0, 0, [-100], []],
+    ['…nobody counted since', 0, undefined, [-100], []],
+    ['put into the early one, and it was not short', 100, -100, [100], [0]],
+    ['one before the count, one after it', -60, 60, [-50, -60], [1]],
+    ['money in and out, neither alone', -70, undefined, [30, -100], [0, 1]],
+    ['short by less than it — a little too much in the drawer', -95, undefined, [-100], [0]],
+    ['…the next one without it is right', -95, 100, [-100], [0]],
+    ['short by more — a little too little', -105, undefined, [-100], [0]],
+    ['short by half of it: as near both ways — not counted yet', -50, undefined, [-100], []],
+    ['short by most of it, nobody counted since: nearer with it', -20, undefined, [-30], [0]],
+    ['…then the next one is short by it all', 10, -30, [30], [0]],
+    ['over by a little, money in forgotten', 95, undefined, [100], [0]],
+    ['over, and it is money out', 100, undefined, [-100], []],
+    ['the early one short of something else, the next one by it', -100, 0, [-80], []],
+    ['as near both ways: one right, the other out by it all', -50, -50, [50], [0]],
+    ['both short, one thing is written: the early one first', -100, 0, [-100], [0]],
+    ['nothing forgotten', -100, -100, [], []],
+  ])('betterSplit: %s', (_what, early, next, sums, moved) => {
+    expect(betterSplit(next === undefined ? [early] : [early, next], sums.map((more) => ({ at: 0, more })))).toEqual(moved);
   });
   it('betterSplit: a whole sheet of one day, written one by one', () => {
-    const sums = Array.from({ length: 60 }, (_, i) => -(i * i + 7));
-    const held = sums.slice(1).reduce((s, f) => s + f, 0);
-    expect(betterSplit(held + sums[0], 0, sums, sums.map((_, i) => i > 0))).toEqual([0]);
+    const sums = Array.from({ length: 60 }, (_, i) => (i ? 1 : -1) * (i * i + 7));
+    expect(betterSplit([sums[0], -sums[0]], sums.map((more) => ({ at: 0, more })))).toEqual([0]);
+  });
+  it('betterSplit: two days counted early, one after another — neither alone says it', () => {
+    // 740.00 of the first day stands in its count, 860.00 of the second — in its own; both were spent after them, each count 1.00 and 5.00 out.
+    expect(betterSplit([73_900, 12_500], [{ at: 0, more: 74_000 }])).toEqual([]);
+    expect(betterSplit([73_900, 12_500], [{ at: 1, more: 86_000 }])).toEqual([]);
+    expect(betterSplit([73_900, 12_500], [{ at: 0, more: 74_000 }, { at: 1, more: 86_000 }])).toEqual([0, 1]);
   });
 
   it('nothing counted yet', () => {

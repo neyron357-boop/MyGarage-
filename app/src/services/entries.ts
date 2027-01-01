@@ -11,7 +11,7 @@ import { opKey, writtenAtOf } from '../domain/finance';
 import type { LedgerSource } from '../domain/ledger';
 import { cleanPaperLines, expenseNoteLine } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CreditPayment, Expense, ExpenseMethod, Income, Media, PaperLine, PayMethod, Payment } from '../domain/types';
-import { cashStood, closingFor, closingOfPayment, recountClosings, settleEarly, type ClosingCause } from './cashDays';
+import { besideOf, cashStood, closingFor, closingOfPayment, putBeside, putInto, recountClosings, settleByCount, settleEarly, type ClosingCause } from './cashDays';
 import { AppError } from './errors';
 import { owedFields } from './lenders';
 import { copyMedia } from './media';
@@ -130,11 +130,17 @@ class Touch {
     await db.table(t).delete(rec.id);
   }
 
+  /** (A record changed twice — cash put into one count and then into another — is one change: from what it was to what it is.) */
   async change(t: Kept, rec: Rec, patch: Fields, of?: string) {
     const was = rec as unknown as Fields;
-    this.changed.push({ table: t, id: rec.id, before: Object.fromEntries(Object.keys(patch).map((k) => [k, was[k]])), after: patch, of });
+    const before = Object.fromEntries(Object.keys(patch).map((k) => [k, was[k]]));
+    const had = this.changed.find((c) => c.table === t && c.id === rec.id && c.of === of);
+    if (had) Object.assign(had, { before: { ...before, ...had.before }, after: { ...had.after, ...patch } });
+    else this.changed.push({ table: t, id: rec.id, before, after: patch, of });
     await db.table(t).update(rec.id, patch);
   }
+
+  readonly putInto = (m: CashMovement, closingId: string | undefined) => this.change('cashMovements', m, { closingId });
 
   async add(t: Kept, rec: Rec) {
     this.added.push([t, rec.id]);
@@ -143,7 +149,7 @@ class Touch {
 
   /** Once the operation is changed: the forgotten cash of a day counted early follows its counts (`settleEarly`); `day` — the operation's. */
   async settle(day?: string) {
-    await settleEarly(this.closings, day, (m, closingId) => this.change('cashMovements', m, { closingId }));
+    await settleEarly(this.closings, day, this.putInto);
   }
 
   /** A closing whose figures follow (the one that holds a movement, or counted a job's card payment). */
@@ -405,15 +411,26 @@ export async function undoPaid(p: Pick<Payment, 'id' | 'orderId'>, signed: strin
   for (const d of debts) if (d?.status === 'paid') await db.debts.update(d.id, { status: 'open' });
 }
 
+/** The day a count was made on. */
+const madeOn = async (id: string | undefined) => {
+  const c = id ? await db.cashClosings.get(id) : undefined;
+  return c && dubaiDate(c.closedAt);
+};
+
 /** Delete an operation of the money book — whatever it is, with everything that hangs on it. Returns it for "Undo". */
 export async function removeEntry(ref: EntryRef): Promise<EntryBack> {
   const removed = await db.transaction('rw', db.tables, async () => {
     const t = await Touch.start();
     const cause = await causeOf(ref);
+    // «Отменить» of what was just written (v1.154.1): all it changed besides it goes back as it stood, not decided a second time.
+    const beside = await besideOf(cause?.key ?? `closing:${ref.id}`);
     await takeRef(t, ref);
-    // (a count deleted: its cash went to the next one whole, and comes back whole)
-    if (ref.source !== 'closing') await t.settle();
-    const shifts = await followUp(t.closings, t.orders, cause);
+    const back = beside && (await putBeside(beside, t.putInto));
+    // (a count deleted — another one is the next: the forgotten cash before it is asked of that one, or of nobody)
+    if (!back && ref.source === 'closing') await settleByCount(t.closings, await madeOn(t.after[ref.id]), t.putInto, [...t.closings][0]);
+    else if (!back) await t.settle();
+    const shifts = [...(back ?? []), ...(await followUp(back ? [] : t.closings, t.orders, cause))];
+    for (const c of back ?? []) t.closings.add(c.id);
     return { ...(await t.removed()), ...(cause ? { cause } : {}), ...(shifts.length ? { shifts } : {}) };
   });
   // A refund gone may leave a job paid in full: settled as after any payment.
@@ -542,8 +559,7 @@ export async function restoreEntry(r: EntryBack): Promise<void> {
       const list = [...back.get(k)!.values()];
       if (list.length) await db.table(k).bulkPut(list);
     }
-    // (the last change first: cash put into one count and then into another goes back to where it was before both)
-    for (const c of [...r.changed].reverse()) {
+    for (const c of r.changed) {
       if (skip.has(c) || !left.has(c)) continue;
       const before = { ...c.before };
       if (c.table === 'cashMovements') {
@@ -602,7 +618,7 @@ async function holdSince(counts: ReadonlySet<string>, which: (m: CashMovement) =
     await db.cashMovements.update(m.id, { closingId });
     for (const id of [m.closingId, closingId]) if (id) closings.add(id);
   }
-  for (const day of days) await settleEarly(closings, day, (m, closingId) => db.cashMovements.update(m.id, { closingId }));
+  for (const day of days) await settleEarly(closings, day, putInto);
 }
 
 export interface EntryPatch {

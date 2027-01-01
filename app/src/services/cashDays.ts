@@ -1,4 +1,5 @@
 import { db } from '../db/db';
+import { isMuted, isQuiet } from '../db/syncHooks';
 import { betterSplit, cashTotals, countDay, countedBy, earlyCount, nonCashTotals } from '../domain/cash';
 import { noteMove, type ClosingShift } from '../domain/closingMoves';
 import { dubaiDate, nowIso } from '../domain/dates';
@@ -28,7 +29,7 @@ export async function closingFor(day: string, typedAt: string, money: 'cash' | '
 export async function closingOfNew(day: string, fils: number): Promise<string | undefined> {
   const counts = await closingsByTime();
   const split = fils ? await splitOf(day, counts, fils) : undefined;
-  return split?.moves.some((x) => !x.m) ? split.early.id : countedBy(day, nowIso(), counts, nowIso());
+  return split?.moved.some((x) => !x.m) ? split.early.id : countedBy(day, nowIso(), counts, nowIso());
 }
 
 /** The income, expense or payment of a credit each cash movement came with, by its id: its own day, and when it was typed. */
@@ -66,23 +67,43 @@ export async function cashStood(which: (m: CashMovement) => boolean) {
   });
 }
 
+export const putInto = (m: Pick<CashMovement, 'id'>, closingId: string | undefined) => db.cashMovements.update(m.id, { closingId });
+
 const signed = (m: CashMovement) => (m.direction === 'in' ? m.amountFils : -m.amountFils);
+
+/** So many days counted early, one after another, are split together. */
+const IN_A_ROW = 3;
 
 /**
  * The cash written on a later day for a day counted early (`earlyCount`) — what of it changes places between that count and the next one
- * (`betterSplit`). `fils` — one more about to be written: it has no movement yet.
+ * (`betterSplit`); the next one early on its own day too — with that day's, and so on: each says what the other had. `fils` — one more of
+ * `day` about to be written: it has no movement yet. (Moved to a day after the one it was typed on — not a forgotten one: it stands where that
+ * day put it.)
  */
-async function splitOf(day: string, counts: readonly CashClosing[], fils?: number) {
-  const two = day < dubaiDate() ? earlyCount(day, counts) : undefined;
-  if (!two) return undefined;
-  const { early, next } = two;
-  const held = (await cashStood((m) => m.closingId === early.id || m.closingId === next?.id)).sort((a, b) => b.typedAt.localeCompare(a.typedAt) || b.m.id.localeCompare(a.m.id));
-  const late = held.filter((x) => x.day === day && dubaiDate(x.typedAt) !== day).map((x) => ({ m: x.m as CashMovement | undefined, fils: signed(x.m) }));
-  // (not one by one: what the count was out by without any of it)
-  const without = (c: CashClosing) => c.actualFils - c.openingFils - held.reduce((s, x) => s + (x.m.closingId === c.id && !late.some((l) => l.m === x.m) ? signed(x.m) : 0), 0);
-  if (fils) late.unshift({ m: undefined, fils });
-  const moved = betterSplit(without(early), next && without(next), late.map((x) => x.fils), late.map((x) => x.m?.closingId === early.id));
-  return { early, next, moves: (moved ?? []).map((i) => late[i]) };
+async function splitOf(day: string, counts: readonly CashClosing[], fils = 0) {
+  const pairs: { day: string; early: CashClosing; next?: CashClosing }[] = [];
+  for (let d = day; pairs.length < IN_A_ROW && d < dubaiDate(); ) {
+    const two = earlyCount(d, counts);
+    if (!two || (pairs.length && two.early !== pairs.at(-1)!.next)) break;
+    pairs.push({ day: d, ...two });
+    if (!two.next) break;
+    d = dubaiDate(two.next.closedAt);
+  }
+  if (!pairs.length) return undefined;
+  const row = [pairs[0].early, ...pairs.map((p) => p.next)].filter((c) => !!c);
+  const held = (await cashStood((m) => pairs.some((p) => m.closingId === p.early.id || m.closingId === p.next?.id))).sort((a, b) => b.typedAt.localeCompare(a.typedAt) || b.m.id.localeCompare(a.m.id));
+  const late = pairs.flatMap((p, at) =>
+    held
+      .filter((x) => x.day === p.day && dubaiDate(x.typedAt) > p.day && (x.m.closingId === p.early.id || x.m.closingId === p.next?.id))
+      .map(({ m }) => {
+        const out = m.closingId === p.early.id;
+        return { m: m as CashMovement | undefined, at, more: out ? -signed(m) : signed(m), to: out ? p.next?.id : p.early.id };
+      }),
+  );
+  if (fils) late.unshift({ m: undefined, at: 0, more: fils, to: pairs[0].early.id });
+  // What each is out by now (the one about to be written — as if in the next).
+  const outs = row.map((c, i) => c.actualFils - c.openingFils - held.reduce((s, x) => s + (x.m.closingId === c.id ? signed(x.m) : 0), i === 1 ? fils : 0));
+  return { early: pairs[0].early, moved: betterSplit(outs, late).map((i) => late[i]) };
 }
 
 /**
@@ -92,23 +113,87 @@ async function splitOf(day: string, counts: readonly CashClosing[], fils?: numbe
 export async function settleEarly(closings: Set<string>, day: string | undefined, move: (m: CashMovement, closingId: string | undefined) => Promise<unknown>): Promise<void> {
   const counts = await closingsByTime();
   const days = new Set(day ? [day] : []);
-  const around = (id: string) => {
-    const i = counts.findIndex((c) => c.id === id);
-    for (const c of counts.slice(Math.max(0, i - 1), i + 1)) days.add(dubaiDate(c.closedAt));
-  };
+  // (each with the counts before it: their forgotten cash is split with this one's)
+  const upTo = (n: number) => counts.slice(Math.max(0, n - IN_A_ROW), n).forEach((c) => days.add(dubaiDate(c.closedAt)));
+  const around = (id: string) => upTo(counts.findIndex((c) => c.id === id) + 1);
+  if (day) upTo(counts.filter((c) => dubaiDate(c.closedAt) <= day).length);
   closings.forEach(around);
   for (const d of days) {
     // (out of the set: one it touches later is asked again)
     days.delete(d);
     const split = await splitOf(d, counts);
-    if (!split?.moves.length) continue;
-    for (const { m } of split.moves) await move(m!, m!.closingId === split.early.id ? split.next?.id : split.early.id);
-    for (const c of [split.early, split.next]) {
-      if (!c) continue;
-      closings.add(c.id);
-      around(c.id);
+    if (!split?.moved.length) continue;
+    for (const { m, to } of split.moved) {
+      for (const id of [m!.closingId, to]) {
+        if (!id) continue;
+        closings.add(id);
+        around(id);
+      }
+      await move(m!, to);
     }
   }
+}
+
+/**
+ * A count just made (`made`), or one taken back — which changes the next count of a day: its forgotten cash is asked anew (`settleEarly`), and
+ * what changes places is told by the other counts as that operation's own («Правка …»), not as one just written.
+ */
+export async function settleByCount(closings: Set<string>, day: string | undefined, move: (m: CashMovement, closingId: string | undefined) => Promise<unknown>, made?: string): Promise<void> {
+  await settleEarly(closings, day, async (m, closingId) => {
+    await move(m, closingId);
+    await recountClosings([m.closingId, closingId].filter((id): id is string => !!id && id !== made), await causeOf(m));
+  });
+}
+
+/** What writing an operation of an earlier day, or a count, changed besides it: the cash of others, the counts' figures as they were. */
+interface Beside {
+  moved: { id: string; was?: string; now?: string }[];
+  counts: CashClosing[];
+  /** The counts and the open cash box as it left them. */
+  left: string;
+}
+/** …of the last written here, by its key (`expense:<id>`, `closing:<id>`). In memory: «Отменить» of a new record lives no longer. */
+const written = new Map<string, Beside>();
+const KEPT_WRITTEN = 30;
+
+const plain = (x: object) => Object.entries(x).filter(([k, v]) => k !== '_t' && v !== undefined).sort(([a], [b]) => a.localeCompare(b));
+const countsNow = async () => JSON.stringify([(await closingsByTime()).map(plain), (await db.cashMovements.filter((m) => !m.closingId).toArray()).map((m) => [m.id, signed(m)])]);
+
+/**
+ * Writes an operation into the counts (or a count), keeping what it changed besides it — for `besideOf`. (A sheet's rows, a copy brought back:
+ * no «Отменить» of each.) Call inside a transaction.
+ */
+export async function keepBeside(key: string, write: () => Promise<unknown>): Promise<void> {
+  if (isQuiet() || isMuted()) return void (await write());
+  const held = async () => new Map((await db.cashMovements.toArray()).map((m) => [m.id, m.closingId]));
+  const [counts, was] = [await closingsByTime(), await held()];
+  await write();
+  const now = await held();
+  written.delete(key);
+  written.set(key, { moved: [...was].filter(([id, c]) => c !== now.get(id)).map(([id, c]) => ({ id, was: c, now: now.get(id) })), counts, left: await countsNow() });
+  for (const old of written.keys()) if (written.size > KEPT_WRITTEN) written.delete(old);
+}
+
+/** …while all still stands as it left it: taken off now, it leaves no trace (`putBeside`). Undefined — something changed since, decided anew. */
+export async function besideOf(key: string): Promise<Beside | undefined> {
+  const b = written.get(key);
+  return b && b.left === (await countsNow()) ? b : undefined;
+}
+
+/** The record itself is gone: the cash of others where it was, the counts' figures to the field. Returns how the counts moved. */
+export async function putBeside(b: Beside, move: (m: CashMovement, closingId: string | undefined) => Promise<unknown>): Promise<ClosingShift[]> {
+  for (const { id, was } of b.moved) {
+    const m = await db.cashMovements.get(id);
+    if (m && m.closingId !== was) await move(m, was);
+  }
+  const shifts: ClosingShift[] = [];
+  for (const c of b.counts) {
+    const now = (await db.cashClosings.get(c.id))!;
+    if (JSON.stringify(plain(now)) === JSON.stringify(plain(c))) continue;
+    await db.cashClosings.put(c);
+    if (now.diffFils !== c.diffFils) shifts.push({ id: c.id, date: c.date, was: now.diffFils, now: c.diffFils });
+  }
+  return shifts;
 }
 
 /** What a closing's figures are made of. */
@@ -183,17 +268,18 @@ async function causeOf(m: CashMovement | undefined): Promise<ClosingCause | unde
 /**
  * An operation typed for an earlier day (a job paid, money in or out, a credit paid): its cash movement goes into the
  * closing that counted that day, and that closing's figures follow (a card payment — its card total). Nothing when the
- * day is not counted yet.
+ * day is not counted yet. `key` — the operation (`expense:<id>`).
  */
-export async function placeInDay(day: string, typedAt: string, movementId?: string): Promise<void> {
-  await db.transaction('rw', [...countTables(), db.orders], async () => {
-    const cid = await closingFor(day, typedAt, movementId ? 'cash' : 'card');
-    const closings = new Set(cid ? [cid] : []);
-    const put = (m: Pick<CashMovement, 'id'>, closingId: string | undefined) => db.cashMovements.update(m.id, { closingId });
-    if (movementId) {
-      if (cid) await put({ id: movementId }, cid);
-      await settleEarly(closings, day, put);
-    }
-    await recountClosings(closings, movementId ? await causeOf(await db.cashMovements.get(movementId)) : undefined);
-  });
+export async function placeInDay(key: string, day: string, typedAt: string, movementId?: string): Promise<void> {
+  await db.transaction('rw', [...countTables(), db.orders], async () =>
+    keepBeside(key, async () => {
+      const cid = await closingFor(day, typedAt, movementId ? 'cash' : 'card');
+      const closings = new Set(cid ? [cid] : []);
+      if (movementId) {
+        if (cid) await putInto({ id: movementId }, cid);
+        await settleEarly(closings, day, putInto);
+      }
+      await recountClosings(closings, movementId ? await causeOf(await db.cashMovements.get(movementId)) : undefined);
+    }),
+  );
 }

@@ -14,7 +14,7 @@ import { activeInvoice, amendingInvoice, chooseInvoiceType, formatDocNumber, inv
 import { formatAed } from '../domain/money';
 import { cleanPaperLines } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CashReason, Debt, Expense, ExpenseMethod, Invoice, InvoiceType, PaperLine, PartySnapshot, PayMethod, Payment, SalaryPayment } from '../domain/types';
-import { closingOfNew, countTables, entriesOf, entryOf, placeInDay, recountClosings } from './cashDays';
+import { closingOfNew, countTables, entriesOf, entryOf, keepBeside, placeInDay, putInto, recountClosings, settleByCount } from './cashDays';
 import { billedOnly, setDiscount, syncDiscount } from './discount';
 import { AppError } from './errors';
 import { addSignature } from './payroll';
@@ -107,7 +107,7 @@ export async function addPayment(orderId: string, input: PaymentInput): Promise<
     return p;
   });
   // Paid on a day already counted: into that day's closing (the count had this money already).
-  if (earlier) await placeInDay(input.date!, typedAt, payment.method === 'cash' ? movementId : undefined);
+  if (earlier) await placeInDay(`payment:${payment.id}`, input.date!, typedAt, payment.method === 'cash' ? movementId : undefined);
   await settleIfPaid(orderId);
   return payment;
 }
@@ -448,13 +448,18 @@ export async function closeCashDay(actualFils: number, comment?: string): Promis
     transferTotalFils: 0,
     closedAt: nowIso(),
   };
-  await db.transaction('rw', countTables(), async () => {
-    await db.cashClosings.add(closing);
-    for (const m of st.movements) await db.cashMovements.update(m.id, { closingId: closing.id });
-    // Card and transfer: the job payments this count counted (services/cashDays.ts) — not one typed for a day
-    // counted before, nor one moved past this moment.
-    await recountClosings([closing.id]);
-  });
+  await db.transaction('rw', [...countTables(), db.orders], async () =>
+    keepBeside(`closing:${closing.id}`, async () => {
+      await db.cashClosings.add(closing);
+      for (const m of st.movements) await putInto(m, closing.id);
+      const closings = new Set([closing.id]);
+      // (v1.154.1: not what was expected — was it this count, not the early one of the day before, that missed its forgotten cash?)
+      if (diff) await settleByCount(closings, undefined, putInto, closing.id);
+      // Card and transfer: the job payments this count counted (services/cashDays.ts) — not one typed for a day
+      // counted before, nor one moved past this moment.
+      await recountClosings(closings);
+    }),
+  );
   return (await db.cashClosings.get(closing.id)) ?? closing;
 }
 
@@ -586,7 +591,7 @@ export async function addExpense(input: ExpenseInput): Promise<Expense> {
     }
   });
   // Spent on a day already counted: into that day's closing (the count had this money gone already).
-  for (const { e, movementId } of cash) if (e.date !== dubaiDate(e.createdAt)) await placeInDay(e.date, e.createdAt, movementId);
+  for (const { e, movementId } of cash) if (e.date !== dubaiDate(e.createdAt)) await placeInDay(`expense:${e.id}`, e.date, e.createdAt, movementId);
   return list[0];
 }
 

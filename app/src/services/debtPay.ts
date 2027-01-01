@@ -129,8 +129,8 @@ export function payDebtTo(input: DebtPayInput): Promise<DebtPaid> {
   });
 }
 
-/** «Отменить»: every payment and the expense it wrote, as operations of the book go (their cash, photos, signature). */
+/** «Отменить»: every payment and the expense it wrote, as operations of the book go (their cash, photos, signature); the last written first. */
 export async function undoDebtPaid(paid: DebtPaid): Promise<void> {
-  for (const p of paid.payments) await removeEntry({ source: 'credit', id: p.id }).catch(() => undefined);
   if (paid.expense) await removeEntry({ source: 'expense', id: paid.expense.id }).catch(() => undefined);
+  await undoPayments(paid.payments);
 }
