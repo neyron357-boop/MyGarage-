@@ -16,7 +16,8 @@ import { LineCheckList, useLineCheck } from './LineCheck';
 import { formatAed } from '../../domain/money';
 import { qtyShort } from '../../domain/sides';
 import { sumAmounts } from '../../domain/vat';
-import { removeLines, restoreLines, setUnconfirmed } from '../../services/flow';
+import { removeLines, setUnconfirmed } from '../../services/flow';
+import { withUndo } from '../../services/jobUndo';
 import type { OrderBundle } from '../../services/orders';
 import { DayPill } from '../../ui/DateFields';
 import { Money, undoToast } from '../../ui/components';
@@ -92,9 +93,9 @@ export function InvoiceConfirmBody({ b, day, onDay, total, onTotal, agreeing, on
   const extra = extraTwins(twinsOf, b.items);
   const dropExtra = () =>
     run(async () => {
-      const removed = await removeLines(extra.map((i) => i.id));
+      const { done: removed, undo } = await withUndo(b.order.id, () => removeLines(extra.map((i) => i.id)));
       haptic('light');
-      if (removed.length) undoToast(t('job.twin.removed', { count: removed.length }), t('common.undo'), () => void restoreLines(removed));
+      if (removed.length) undoToast(t('job.twin.removed', { count: removed.length }), t('common.undo'), () => void run(undo));
     });
   const freeLines = live.filter((i) => i.kind !== 'discount' && !i.customerSupplied && !i.zeroByHand && (i.approvalState === 'approved' || isToSend(i)) && itemAmounts(i).gross === 0);
   // v1.106 (the owner's note №105): the rest of what the rules and the garage's AI found in the lines (the same line twice — above).

@@ -7,7 +7,8 @@ import { adviceLines, canBeChoice, chosenGroup, copyable, draftLines, groupGross
 import { itemAmounts } from '../../domain/items';
 import { formatAed } from '../../domain/money';
 import type { LineGroup, Order, OrderItem } from '../../domain/types';
-import { copyToGroup, dropCopies, intoNewGroup, moveToGroup, putLinesBack, renameLineGroup } from '../../services/lineGroups';
+import { copyToGroup, dropCopies, intoNewGroup, moveToGroup, renameLineGroup } from '../../services/lineGroups';
+import { withUndo } from '../../services/jobUndo';
 import type { OrderBundle } from '../../services/orders';
 import { ScrollTabs, undoToast } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
@@ -218,10 +219,10 @@ export function GroupMoveSheet({ b, lines, opened, onClose, onDone }: { b: Order
     const k = Math.max(0, now.findIndex((g) => g.id === target));
     const name = groupName(now[k], k + 1, lang, parts);
     if (moving) {
-      const was = await moveToGroup(canMove.map((i) => i.id), target);
+      const { done: was, undo } = await withUndo(b.order.id, () => moveToGroup(canMove.map((i) => i.id), target));
       haptic('success');
       if (!was) return false;
-      undoToast(t('lg.movedN', { name, n: was.lines.length }), t('common.undo'), () => void putLinesBack(was));
+      undoToast(t('lg.movedN', { name, n: was.lines.length }), t('common.undo'), () => void run(undo));
     } else {
       const made = await copyToGroup(lines.map((i) => i.id), target);
       haptic('success');

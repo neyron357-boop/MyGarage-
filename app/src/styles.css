@@ -2672,16 +2672,19 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   text-align: left;
   cursor: pointer;
 }
-/* The whole upper half of the picked row is its part, the whole lower half — its kind. */
+/* The whole upper half of the picked row is its part, the whole lower half — its kind: 44 each (v1.154.1). */
+.jc-row .list-row:has(button.jc-part) {
+  min-height: 88px;
+}
 .jc-row button.jc-part::after {
   content: '';
   position: absolute;
-  inset: -12px -14px 0 -8px;
+  inset: -24px -14px 2px -8px;
 }
 .jc-row button.jc-kind::after {
   content: '';
   position: absolute;
-  inset: 0 -16px -14px -8px;
+  inset: -2px -16px -24px -8px;
 }
 .jc-part {
   font-weight: 600;
@@ -3341,7 +3344,7 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   padding: 18px 20px 20px;
 }
 /* The same card over «Отчёт дня» (CloseDaySheet): the sheet is its ground. */
-.cash-over > .cash-ask {
+html .cash-over > .cash-ask.surface {
   padding: 0;
   background: none;
   box-shadow: none;

@@ -22,6 +22,7 @@ import { LineFacts, LineRead } from './LineRead';
 import { VinCatalogsRow } from './VinCatalogs';
 import { addItem, ensureFollowUps, ensureLabourLine, setLinePhotos, updateItem } from '../../services/estimate';
 import { setUnconfirmed, syncStage } from '../../services/flow';
+import { withUndo } from '../../services/jobUndo';
 import { optionsText } from '../../services/messages';
 import { OfferTable, PurchaseTable } from './Offers';
 import { purchasesFor, type Purchase } from '../../services/priceBook';
@@ -668,9 +669,9 @@ export function LineSheet({
   const toArchive = () =>
     void run(async () => {
       const on = !live?.unconfirmed;
-      await setUnconfirmed([item!.id], on);
+      const { undo } = await withUndo(item!.orderId, () => setUnconfirmed([item!.id], on));
       haptic(on ? 'light' : 'success');
-      if (on) undoToast(t('job.archive.done', { name: itemTitle(item!, lang) }), t('common.undo'), () => void run(() => setUnconfirmed([item!.id], false)));
+      if (on) undoToast(t('job.archive.done', { name: itemTitle(item!, lang) }), t('common.undo'), () => void run(undo));
     });
   const withGroupPhoto = (add: React.ReactNode) => (groupPhoto ? <GroupPhoto key={groupPhoto.msg} from={groupPhoto} title={title}>{add}</GroupPhoto> : add);
   const sheetTitle = item ? t(service ? 'job.addService' : kind === 'labor' ? 'job.addWork' : 'job.addPart') : service ? t('qi.addService') : kind === 'labor' ? t('qi.addWork') : t('qi.addPart');

@@ -12,6 +12,8 @@ import { oneAtATime } from './serial';
 import { ensureLabourLine, removeItem } from './estimate';
 import { approveAll, restoreLines, reviseLine, syncStage, takeBack, type AgreedHow } from './flow';
 import { settleGroups } from './groupFlags';
+import { followsBack } from './followUps';
+import { labourBack } from './labourLine';
 import { syncLabourNames } from './labourName';
 import { logEvent } from './orders';
 
@@ -30,9 +32,9 @@ async function changeable(orderId: string): Promise<{ order: Order; items: Order
 }
 
 /** What follows any change of the job's lines: its discount, labour charges, groups' flags and stage. */
-async function after(orderId: string): Promise<void> {
+async function after(orderId: string, moved?: string[]): Promise<void> {
   await syncDiscount(orderId);
-  await syncLabourNames(orderId);
+  await syncLabourNames(orderId, moved);
   await syncStage(orderId);
 }
 
@@ -189,16 +191,19 @@ export async function moveToGroup(itemIds: string[], to: string): Promise<LinesW
     for (const i of moving) await db.items.update(i.id, movedTo(order, i, to));
     await logEvent(order.id, 'lines_moved', { n: moving.length, name: nameOf(order, to) });
   });
-  await after(order.id);
+  await after(order.id, moving.map((i) => i.id));
   return { orderId: order.id, lines: moving.map((i) => ({ id: i.id, group: i.group, unconfirmed: i.unconfirmed })) };
 }
 
-/** «Отменить» of a move: each line back in its group (its flags settle by the group chosen now). */
+/** «Отменить» of a move: each line back in its group (its flags settle by the group chosen now), and what the app took off after it. */
 export async function putLinesBack(u: LinesWere): Promise<void> {
   await changeLines(u.orderId, async () => {
     for (const l of u.lines) if (await db.items.get(l.id)) await db.items.update(l.id, { group: l.group, unconfirmed: l.unconfirmed });
   });
-  await after(u.orderId);
+  const ids = u.lines.map((l) => l.id);
+  await labourBack(u.orderId, ids);
+  await followsBack(u.orderId, ids);
+  await after(u.orderId, ids);
 }
 
 /**

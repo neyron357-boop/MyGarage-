@@ -6,6 +6,7 @@ import { addItem, addLabour, ensureLabourLine, updateItem } from './estimate';
 import type { OrderItem } from '../domain/types';
 import { removeLines, restoreFromBin, restoreLines, setUnconfirmed } from './flow';
 import { syncLabourNames } from './labourName';
+import { addLineGroup, moveToGroup, putLinesBack } from './lineGroups';
 import { freeLine, unpriced } from '../domain/flow';
 import { checkIn } from './orders';
 import { chooseQuoteOption, putQuoteOptions } from './quoteOptions';
@@ -473,6 +474,56 @@ describe('a labour charge described by hand (v1.129, №150)', () => {
     await removeLines([(await charge(o.id))!.id]);
     await restoreLines(await removeLines([part.id]));
     expect(await charge(o.id)).toBeUndefined();
+  });
+
+  it('v1.154.1: another line off and back brings no labour charge that went because of something else', async () => {
+    const all = async (id: string) => (await lines(id)).filter((i) => i.approvalState !== 'cancelled' && i.approvalState !== 'declined').map((i) => `${i.titleEn} ${i.unitPriceFils} ${i.qty} ${!!i.unconfirmed}`).sort();
+    const o = await job();
+    const part = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'ALTERNATOR', unitPriceFils: 105_000 });
+    const battery = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'BATTERY', unitPriceFils: 31_500 });
+    await ensureLabourLine(o.id);
+    const wash = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'CAR WASH', unitPriceFils: 5_250 });
+    const auto = async () => (await lines(o.id)).filter((i) => i.autoLabour).length;
+    expect(await auto()).toBe(1);
+    // the labour gives way to the work itself; the work is taken off by hand — the job stays with no labour
+    const work = await addItem(o.id, { kind: 'labor', block: 'A', titleEn: 'ALTERNATOR REPLACEMENT', unitPriceFils: 31_500 });
+    await syncLabourNames(o.id);
+    expect(await auto()).toBe(0);
+    await removeLines([work.id]);
+    const before = await all(o.id);
+    for (const x of [battery, wash, part]) {
+      await restoreLines(await removeLines([x.id]));
+      expect(await all(o.id)).toEqual(before);
+      await setUnconfirmed([x.id], true);
+      await setUnconfirmed([x.id], false);
+      expect(await all(o.id)).toEqual(before);
+    }
+  });
+
+  it('v1.154.1: into the archive or another tab and «Отменить» — its labour and the service it brought are back', async () => {
+    const all = async (id: string) => (await lines(id)).map((i) => `${i.id} ${i.titleEn} ${i.unitPriceFils} ${i.qty} ${!!i.unconfirmed} ${i.group ?? ''}`).sort();
+    const o = await job();
+    await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'ALTERNATOR', unitPriceFils: 105_000 });
+    const pads = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'FRONT BRAKE PADS', unitPriceFils: 31_500 });
+    await ensureLabourLine(o.id);
+    expect((await lines(o.id)).some((i) => i.follow)).toBe(true);
+    const before = await all(o.id);
+    await setUnconfirmed([pads.id], true);
+    expect((await lines(o.id)).some((i) => i.follow)).toBe(false);
+    await setUnconfirmed([pads.id], false);
+    expect(await all(o.id)).toEqual(before);
+
+    const two = await job();
+    const alt = await addItem(two.id, { kind: 'part', block: 'A', titleEn: 'FRONT BRAKE PADS', unitPriceFils: 105_000 });
+    await ensureLabourLine(two.id);
+    const g = await addLineGroup(two.id);
+    await addItem(two.id, { kind: 'part', block: 'A', titleEn: 'STARTER MOTOR', unitPriceFils: 52_500, group: g.id });
+    await ensureLabourLine(two.id, g.id);
+    const was = await all(two.id);
+    const moved = await moveToGroup([alt.id], g.id);
+    expect(await all(two.id)).not.toEqual(was);
+    await putLinesBack(moved!);
+    expect(await all(two.id)).toEqual(was);
   });
 
   it('v1.154.1: an option chosen — the sum he was told, no labour charge come back into it', async () => {

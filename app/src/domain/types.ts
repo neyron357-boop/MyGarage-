@@ -565,8 +565,9 @@ export interface Order {
    * Its lines deleted (drafts — nothing was told of them), the newest first, the last 30 (v0.68, the user: «корзина в
    * каждой карточке заказа — вернуть удалённые позиции или посмотреть их»): as they were, to bring back (domain/bin.ts). `own` — the
    * app's own labour charge it took off itself when its parts went (v1.154.1): what made it the app's, back with the parts (`labourBack`).
+   * `with` — the lines it went because of (the app's labour charge, a service the parts brought): it comes back with them, not with others.
    */
-  removedLines?: { item: OrderItem; at: string; own?: Pick<OrderItem, 'autoLabour' | 'labourGuess'> }[];
+  removedLines?: { item: OrderItem; at: string; own?: Pick<OrderItem, 'autoLabour' | 'labourGuess'>; with?: string[] }[];
   /**
    * Its labour charge taken off by hand (v0.90, #70): the app does not add one again to this job by itself.
    */

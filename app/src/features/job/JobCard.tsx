@@ -378,6 +378,8 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
   const flat: DamageView = view === '3d' ? 'top' : view;
   const carName = [card.vehicle?.make, card.vehicle?.model].filter(Boolean).join(' ');
   const plate = card.vehicle ? formatPlate(card.vehicle.plate, lang) : '';
+  // (v1.154.1: on a phone the plate first — «Скопировать места» and «PDF» beside leave the line no room for its end)
+  const number = card.order ? `№${card.order.number}` : '';
   return createPortal(
     <div className="jc-full" role="dialog" aria-modal="true" aria-label={t('jobCard.title')} data-phone={phone || undefined}>
       <header className="jc-top">
@@ -386,7 +388,7 @@ function JobCardScreen({ orderId, card, onClose }: { orderId: string; card: Card
         </ActionIcon>
         <div className="jc-title">
           <div className="jc-title-main">{t('jobCard.title')}</div>
-          <div className="jc-title-sub">{[card.order ? `№${card.order.number}` : '', carName, plate].filter(Boolean).join(' · ')}</div>
+          <div className="jc-title-sub">{(phone ? [plate, carName, number] : [number, carName, plate]).filter(Boolean).join(' · ')}</div>
         </div>
         {marks.length > 0 && (
           <ActionIcon size={40} radius="xl" variant="subtle" color="gray" className="jc-copy" aria-label={t('jobCard.copyPlaces')} onClick={() => void copyPlaces()} data-copy-places>

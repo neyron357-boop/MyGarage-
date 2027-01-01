@@ -1,3 +1,4 @@
+import { causeName } from '../domain/followUps';
 import { isToSend } from '../domain/flow';
 import { notePrices } from './priceBook';
 import { db, uid } from '../db/db';
@@ -142,14 +143,16 @@ export async function addLabour(orderId: string, input: { text?: string; group?:
  * управлением… alignment… сумма фиксированная, 100 дирхамов… приложение из позиции сразу определяло и сразу добавляло»; «колодки… диск
  * скимминг… на каждый диск… 30»): each missing one added (the garage's own name, the owner's price or the history's), the app's own
  * ones put right by the parts. Called where a line is added by hand (with the labour charge), a line renamed, the AI's word heard;
- * the documents carried over, the demo and the services' own work do not. Returns the lines added.
+ * the documents carried over, the demo and the services' own work do not. Returns the lines added. `by` — only what these lines bring
+ * (v1.154.1: brought back by hand — nothing for the job's other lines).
  */
-export async function ensureFollowUps(orderId: string): Promise<OrderItem[]> {
+export async function ensureFollowUps(orderId: string, by?: OrderItem[]): Promise<OrderItem[]> {
   const now = await followStepsOf(orderId);
   if (!now) return [];
+  const names = by && new Set(by.map(causeName));
   const added: OrderItem[] = [];
   for (const s of now.steps) {
-    if (s.do !== 'add') continue;
+    if (s.do !== 'add' || (names && !s.want.causes.some((c) => names.has(c)))) continue;
     // The app's own taken into the bin when its parts went (not by hand): the same line back, counted as the parts are now.
     const order = (await db.orders.get(orderId)) ?? now.order;
     const binned = order.removedLines?.find((r) => r.item.follow?.id === s.want.id && r.item.approvalState === 'draft' && (r.item.group ?? '') === (s.want.group ?? ''));

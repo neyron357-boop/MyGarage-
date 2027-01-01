@@ -230,6 +230,19 @@ async function screen(browser, S) {
 
     // Another part: the point goes there, on the car and in the PDF; «Отменить» — back.
     const roof = card.locator('.jc-row[data-active]');
+    // v1.154.1: the part and the kind — 44 pt each; the plate is read whole in the head beside «copy» and «PDF».
+    const tall = await roof.evaluate((r) => ['.jc-part', '.jc-kind'].map((q) => parseFloat(getComputedStyle(r.querySelector(q), '::after').height)));
+    check(S.desk || tall.every((h) => h >= 43.9), 'the part and the kind of the picked point — 44 pt each on a phone', tall);
+    if (!S.desk) {
+      const cut = await card.locator('.jc-title-sub').evaluate((e) => {
+        const r = document.createRange();
+        const text = e.firstChild;
+        r.setStart(text, 0);
+        r.setEnd(text, text.data.indexOf(' · '));
+        return r.getBoundingClientRect().right - e.getBoundingClientRect().right;
+      });
+      check(cut <= 0, 'the plate is whole in the head of the card', cut);
+    }
     await press(roof.locator('.jc-part'));
     await card.locator('[data-choose="part"]').waitFor();
     await wait(350);

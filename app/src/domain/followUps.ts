@@ -270,7 +270,7 @@ export interface FollowWant {
   ai?: boolean;
 }
 
-const causeName = (i: OrderItem) => (i.titleEn || i.titleRu || '').trim().toLocaleUpperCase('en');
+export const causeName = (i: OrderItem) => (i.titleEn || i.titleRu || '').trim().toLocaleUpperCase('en');
 
 /** What a scope wants of each service, by its lines (the owner's switches and the job's «taken off» read). */
 export function followWants(scope: FollowScope, opts: { own?: FollowSettings; off?: FollowId[] } = {}): FollowWant[] {

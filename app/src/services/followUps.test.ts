@@ -97,7 +97,7 @@ describe('a tie rod end — the wheel alignment comes by itself, 100 AED (v1.76)
     expect((await db.orders.get(o.id))?.removedLines?.some((r) => r.item.id === a.id)).toBe(true);
     await restoreLines(gone);
     expect((await followOf(o.id, 'align'))?.id).toBe(a.id);
-    expect((await db.orders.get(o.id))?.removedLines?.some((r) => r.item.id === a.id)).toBe(false);
+    expect((await db.orders.get(o.id))?.removedLines?.some((r) => r.item.id === a.id)).toBeFalsy();
   });
 
   it('its price typed by hand — the person’s: stays when the part goes', async () => {

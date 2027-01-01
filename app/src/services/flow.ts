@@ -16,7 +16,7 @@ import { isCharge, labourBack } from './labourLine';
 import { AppError } from './errors';
 import { assertJobOpen } from './monthLock';
 import { agreeDrafts, agreeNewPrice, ensureFollowUps, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
-import { noteFollowOff } from './followUps';
+import { followsBack, noteFollowOff } from './followUps';
 import { settleGroups } from './groupFlags';
 import { createDebt, issueCreditNote, settleIfPaid } from './money';
 import { bundleAmountDue, changeStage, loadOrderBundle, loadRowBundles, logEvent, stageContext, tryStage, type OrderBundle } from './orders';
@@ -450,8 +450,8 @@ export async function removeLines(itemIds: string[], { added }: { added?: boolea
   if (waiting.length) await withdrawItems(waiting, { cancel: true });
   for (const i of items.filter((x) => x.approvalState === 'approved')) await dropLine(i.id);
   await syncDiscount(orderId);
-  if (added) await labourBack(orderId);
-  await syncLabourNames(orderId);
+  if (added) await labourBack(orderId, itemIds);
+  await syncLabourNames(orderId, itemIds);
   await syncStage(orderId);
   return removed;
 }
@@ -474,8 +474,11 @@ export async function setUnconfirmed(itemIds: string[], on: boolean, { option }:
     await logEvent(orderId, on ? 'lines_unconfirmed' : 'lines_confirmed', { n: items.length });
   });
   await syncDiscount(orderId);
-  if (!on && !option) await labourBack(orderId);
-  await syncLabourNames(orderId);
+  if (!on && !option) {
+    await labourBack(orderId, itemIds);
+    await followsBack(orderId, itemIds);
+  }
+  await syncLabourNames(orderId, itemIds);
   await syncStage(orderId);
 }
 
@@ -490,9 +493,9 @@ export async function restoreLines(items: OrderItem[]): Promise<void> {
   if (order && (order.removedLines || followOff?.length !== order.followOff?.length))
     await db.orders.update(order.id, { ...(order.removedLines ? { removedLines: withoutRemoved(order, items.map((i) => i.id)) } : {}), ...(followOff?.length !== order.followOff?.length ? { followOff: followOff?.length ? followOff : undefined } : {}) });
   await syncDiscount(items[0].orderId);
-  await labourBack(items[0].orderId);
+  await labourBack(items[0].orderId, items.map((i) => i.id));
+  await followsBack(items[0].orderId, items.map((i) => i.id));
   await syncLabourNames(items[0].orderId);
-  await ensureFollowUps(items[0].orderId);
   // v1.129: «Отменить» of a labour charge taken off — wanted on this job again.
   if (order?.labourOff && items.some((i) => isCharge(i) && !isApart(order, i.group))) await db.orders.update(order.id, { labourOff: undefined });
   await syncStage(items[0].orderId);
@@ -535,9 +538,10 @@ export async function restoreFromBin(orderId: string, ids: string[]): Promise<nu
   // v1.129 (№150): its labour charge brought back — wanted on this job after all.
   if (job.labourOff && back.some((l) => isCharge(l.item) && !isApart(job, l.item.group))) await db.orders.update(orderId, { labourOff: undefined });
   await syncDiscount(orderId);
-  await labourBack(orderId);
+  await labourBack(orderId, ids);
+  await followsBack(orderId, ids);
   await syncLabourNames(orderId);
-  await ensureFollowUps(orderId);
+  await ensureFollowUps(orderId, back.map((l) => l.item));
   await syncStage(orderId);
   return back.length;
 }

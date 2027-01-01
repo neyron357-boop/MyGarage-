@@ -6,10 +6,11 @@ import type { EstimateVersion, Order, OrderItem } from '../domain/types';
 import { DISCOUNT_TABLES, fitDiscount } from './discount';
 import { AppError } from './errors';
 import { syncStage } from './flow';
+import { settleGroups } from './groupFlags';
 import { logEvent } from './orders';
 
 /*
- * «Отменить» by what was there (v1.110, Н5 — a recorded answer; v1.154.1 — every change of a line the customer has seen): the job, its
+ * «Отменить» by what was there (v1.110, Н5 — a recorded answer; v1.154.1 — every change of a line, a draft off or moved too): the job, its
  * lines and its quotes as they were before the tap and as it left them. Undone — each field the tap changed and nobody has changed since
  * goes back as it was: the line waits for him again or is agreed again, its discount with the same sum and state, the labour charge named as
  * it was. Nothing is counted anew, and only what the tap did is taken back.
@@ -98,6 +99,8 @@ export async function putBack(j: JobUndo, log?: () => Promise<unknown>): Promise
     // The step it moved to, while nothing moved it since.
     const step = order.stage === j.now.order.stage && order.stage !== j.was.order.stage ? { stage: j.was.order.stage, stageChangedAt: j.was.order.stageChangedAt } : {};
     await db.orders.update(j.orderId, { ...back, ...step, updatedAt: nowIso() });
+    // (another group chosen since: a line back aside, or the job's, by it)
+    await settleGroups(j.orderId);
     await log?.();
     return true;
   });

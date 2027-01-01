@@ -10,7 +10,8 @@ import { aiIssuesOf, checkInput, keepOne, openIssues, ruleIssues, type LineIssue
 import { orderLocked } from '../../domain/orderLock';
 import { qtyShort } from '../../domain/sides';
 import type { Lang, OrderItem } from '../../domain/types';
-import { removeLines, restoreLines, setLineQty } from '../../services/flow';
+import { removeLines, setLineQty } from '../../services/flow';
+import { withUndo } from '../../services/jobUndo';
 import { askLineCheck, lineCheckAnswer, lineCheckBusy, lineCheckOk, lineCheckWanted, onLineCheck, undoLineCheckOk } from '../../services/lineCheck';
 import type { OrderBundle } from '../../services/orders';
 import { undoToast } from '../../ui/components';
@@ -82,9 +83,9 @@ export function LineCheckList({ b, issues, onOpen }: { b: OrderBundle; issues: L
   const byId = new Map(b.items.map((i) => [i.id, i] as const));
   const drop = (ids: string[]) =>
     void run(async () => {
-      const removed = await removeLines(ids);
+      const { done: removed, undo } = await withUndo(b.order.id, () => removeLines(ids));
       haptic('light');
-      if (removed.length) undoToast(t('job.twin.removed', { count: removed.length }), t('common.undo'), () => void restoreLines(removed));
+      if (removed.length) undoToast(t('job.twin.removed', { count: removed.length }), t('common.undo'), () => void run(undo));
     });
   const ok = (x: LineIssue) =>
     void run(async () => {

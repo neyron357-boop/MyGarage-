@@ -208,11 +208,11 @@ export async function labourPreview(orderId: string, text: string, group?: strin
 // (Not a service the parts brought by themselves — an alignment, a skimming, v1.76: they are not the labour of the parts.)
 const anyOwnWork = (items: OrderItem[]) => items.some((i) => i.kind === 'labor' && !i.autoKind && !i.outsource && !i.follow && !isCharge(i) && ['draft', 'pending', 'approved'].includes(i.approvalState));
 /** Work about the parts — it takes the app's labour charge off once it is there (v1.18.4, Б4). */
-const ownWork = (items: OrderItem[]) =>
-  items.some((i) => i.kind === 'labor' && !i.autoKind && !i.outsource && !i.follow && !isCharge(i) && ['draft', 'pending', 'approved'].includes(i.approvalState) && workOfParts(lineName((i.titleEn || i.titleRu || '').trim()), partsOf(items)));
+const ownWorks = (items: OrderItem[]) =>
+  items.filter((i) => i.kind === 'labor' && !i.autoKind && !i.outsource && !i.follow && !isCharge(i) && ['draft', 'pending', 'approved'].includes(i.approvalState) && workOfParts(lineName((i.titleEn || i.titleRu || '').trim()), partsOf(items)));
 
 /** Nothing for a labour charge of the app's: the parts gone, the job's own work come, or only parts fitted free (v1.66: a battery, tyres). */
-const noLabourFor = (items: OrderItem[], rates: LabourRates | undefined) => !partsOf(items).length || ownWork(items) || freeOnly(items, rates);
+const noLabourFor = (items: OrderItem[], rates: LabourRates | undefined) => !partsOf(items).length || ownWorks(items).length > 0 || freeOnly(items, rates);
 
 /** Who is told when the app's own labour charge goes by itself (the job's screen: «Оплата труда убрана · Отменить»). */
 const goneListeners = new Set<(orderId: string, itemId: string) => void>();
@@ -261,24 +261,25 @@ export async function placeLabourLast(orderId: string): Promise<void> {
  * app's own, untouched, goes when the parts it was for have all gone, or work of the job's own came (that carries the
  * labour). Not on a closed job or after the invoice.
  */
-export async function settleLabour(orderId: string): Promise<LabourRead | undefined> {
+export async function settleLabour(orderId: string, left?: string[]): Promise<LabourRead | undefined> {
   const [order, all, invoices] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
   if (!order || order.stage === 'closed' || order.stage === 'cancelled' || activeInvoice(invoices)) return { order, items: all };
   // Each group its own labour charge (v1.45, #40): the rules below on its lines, as if it were the job's.
   let wrote = false;
-  for (const items of linesByGroup(order, all)) if (await settleIn(order, items)) wrote = true;
+  for (const items of linesByGroup(order, all)) if (await settleIn(order, items, left)) wrote = true;
   return wrote ? undefined : { order, items: all };
 }
 
 /**
  * The labour charge the app took off itself comes back with the parts it was for (v1.154.1, the check: a part off the job and «Отменить» —
  * the part back, its labour not: 2,362.50 in place of 2,551.50): the same line, the app's own as before; its price and name follow the
- * parts (`syncLabourNames`). Called where lines are brought back. Not one taken off by hand (`labourOff`), nor beside another charge.
+ * parts (`syncLabourNames`). Called where lines are brought back (`ids`) — only one that went because of them: another line back beside
+ * it brings none. Not one taken off by hand (`labourOff`), nor beside another charge.
  */
-export async function labourBack(orderId: string): Promise<void> {
+export async function labourBack(orderId: string, ids: string[]): Promise<void> {
   const [order, all, invoices] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray(), db.invoices.where('orderId').equals(orderId).toArray()]);
   const here = new Set(all.map((i) => i.id));
-  const taken = order?.removedLines?.filter((r) => r.own && !here.has(r.item.id)) ?? [];
+  const taken = order?.removedLines?.filter((r) => r.own && r.with?.some((id) => ids.includes(id)) && !here.has(r.item.id)) ?? [];
   if (!order || !taken.length || order.labourOff || order.stage === 'closed' || order.stage === 'cancelled' || activeInvoice(invoices)) return;
   const rates = (await getSettings()).labourRates;
   const groups = groupsOf(order);
@@ -340,7 +341,7 @@ export function labourSaidAs(was: OrderItem, now: OrderItem): Record<string, num
 }
 
 /** True — it changed the lines. */
-async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
+async function settleIn(order: Order, items: OrderItem[], left?: string[]): Promise<boolean> {
   const orderId = order.id;
   const charges = items.filter(liveCharge);
   if (!charges.length) return false;
@@ -349,13 +350,16 @@ async function settleIn(order: Order, items: OrderItem[]): Promise<boolean> {
   // Its own line, nobody's work in it, and nothing for it any more: off again (as it came).
   const lone = charges.length === 1 ? charges[0] : undefined;
   if (lone?.autoLabour && noLabourFor(items, (await getSettings()).labourRates) && lone.approvalState === 'draft' && !lone.ownName && byHistory(lone) && !lone.mediaIds?.length) {
+    // (what it went because of: the work that carries the labour now, else the lines that left)
+    const work = ownWorks(items);
+    const why = work.length ? work.map((i) => i.id) : (left ?? []);
     // Into the job's bin, not gone for good (v1.18.4, Б4): back with «Отменить» as a line of the job's own.
     await changeLines(orderId, async () => {
       await db.items.delete(lone.id);
       const { autoLabour, labourGuess: guessed, ...kept } = lone;
       // (read again: another group's labour charge may have gone into the bin a moment ago)
       const [bin, ...before] = withRemoved((await db.orders.get(orderId)) ?? order, [kept as OrderItem], nowIso());
-      await db.orders.update(orderId, { removedLines: [{ ...bin, own: { autoLabour, labourGuess: guessed } }, ...before] });
+      await db.orders.update(orderId, { removedLines: [{ ...bin, own: { autoLabour, labourGuess: guessed }, with: why }, ...before] });
     });
     goneListeners.forEach((f) => f(orderId, lone.id));
     return true;

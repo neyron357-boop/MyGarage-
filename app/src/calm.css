@@ -1716,6 +1716,8 @@ button.entry-line:active,
   border-radius: 10px;
   background: var(--app-fill);
   position: relative;
+  /* (a white receipt on the white sheet has an edge of its own — v1.154.1) */
+  box-shadow: 0 0 0 1px var(--app-hairline);
   cursor: pointer;
 }
 .entry-shot::after {

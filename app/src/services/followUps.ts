@@ -1,6 +1,6 @@
 import { db } from '../db/db';
 import { wholeTable } from './tableCache';
-import { withRemoved } from '../domain/bin';
+import { withoutRemoved, withRemoved } from '../domain/bin';
 import { nowIso } from '../domain/dates';
 import {
   followFils,
@@ -51,7 +51,7 @@ export async function followStepsOf(orderId: string, read?: { order?: Order; ite
  * The app's own services as the parts are now: the count of discs, the lines that brought it; gone into the job's bin when nothing
  * brings it (it comes back with the parts — `ensureFollowUps`; from the bin by hand). Never adds. True — it changed the lines.
  */
-export async function settleFollowUps(orderId: string, read?: { order?: Order; items: OrderItem[] }): Promise<boolean> {
+export async function settleFollowUps(orderId: string, read?: { order?: Order; items: OrderItem[] }, left?: string[]): Promise<boolean> {
   // (nothing of the app's own on the job — nothing to settle: no settings read, nothing more)
   if (read && !read.items.some((i) => i.follow)) return false;
   const now = await followStepsOf(orderId, read);
@@ -67,10 +67,26 @@ export async function settleFollowUps(orderId: string, read?: { order?: Order; i
       } else await db.items.delete(s.id);
     if (gone.length) {
       const order = (await db.orders.get(orderId)) ?? now.order;
-      await db.orders.update(orderId, { removedLines: withRemoved(order, gone, nowIso()) });
+      const ids = new Set(gone.map((i) => i.id));
+      await db.orders.update(orderId, { removedLines: withRemoved(order, gone, nowIso()).map((r) => (left?.length && ids.has(r.item.id) ? { ...r, with: left } : r)) });
     }
   });
   return true;
+}
+
+/**
+ * The app's own services that went with these lines, back with them (v1.154.1: «В архив», «В группу» and «Отменить» — the pads back, their
+ * skimming not): the same lines, counted by the parts after (`settleFollowUps`).
+ */
+export async function followsBack(orderId: string, ids: string[]): Promise<void> {
+  const now = await followStepsOf(orderId);
+  const here = new Set(now?.items.map((i) => i.id));
+  const back = (now?.order.removedLines ?? []).filter((r) => r.item.follow && r.with?.some((id) => ids.includes(id)) && !here.has(r.item.id));
+  if (!now || !back.length) return;
+  await changeLines(orderId, async () => {
+    await db.items.bulkPut(back.map((r) => r.item));
+    await db.orders.update(orderId, { removedLines: withoutRemoved((await db.orders.get(orderId)) ?? now.order, back.map((r) => r.item.id)) });
+  });
 }
 
 /** Lines taken off a job by hand: a service of these rules among them — not added again to that job. */

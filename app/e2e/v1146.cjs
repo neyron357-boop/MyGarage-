@@ -196,6 +196,7 @@ async function screen(browser, S) {
     check(await count.locator('[data-cash-close]').isDisabled(), 'the count: a difference asks why first');
     await press(count.locator('[data-diff-reasons] .chip').first());
     await wait(200);
+    check((await page.locator('.cash-over > .cash-ask').evaluate((e) => getComputedStyle(e).boxShadow)) === 'none', 'the count over the report has no frame of its own');
     await shot('3-count');
     await press(count.locator('[data-cash-close]'));
     await count.waitFor({ state: 'detached' });

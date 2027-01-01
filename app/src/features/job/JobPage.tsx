@@ -115,7 +115,7 @@ import { untouched as untouchedFollow } from '../../domain/followUps';
 import { askSuppliers, onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
-import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, restoreLines, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
+import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
 import { chatGreeting, invoiceSend, optionsMessage, partNamesText, reportText, whatsappUrl } from '../../services/messages';
 import { waCan, waReady } from '../../services/whatsapp';
 import { forgetAsks, waAsks } from '../../services/waConfirm';
@@ -1864,9 +1864,10 @@ export function JobPage() {
 
   const removeLine = (i: OrderItem) =>
     run(async () => {
-      const [removed] = await removeLines([i.id]);
+      const { done, undo } = await withUndo(oid, () => removeLines([i.id]));
+      const [removed] = done;
       setSheet(null);
-      if (removed) undoToast(t('item.removed', { title: itemTitle(removed, lang) }), t('common.undo'), () => void restoreLines([removed]));
+      if (removed) undoToast(t('item.removed', { title: itemTitle(removed, lang) }), t('common.undo'), () => void run(undo));
     });
   /** The quote to the customer's chat; the lines wait for the answer only once it really went. */
   const sendNow = () => run(() => sv.prepare(oid, { via: c.preferredChannel === 'telegram' ? 'telegram' : 'whatsapp' }));
@@ -2109,12 +2110,10 @@ export function JobPage() {
     archive: (ids, on) =>
       void run(async () => {
         const first = b.items.find((i) => i.id === ids[0]);
-        await setUnconfirmed(ids, on);
+        const { undo } = await withUndo(oid, () => setUnconfirmed(ids, on));
         haptic(on ? 'light' : 'success');
         if (on)
-          undoToast(ids.length === 1 && first ? t('job.archive.done', { name: itemTitle(first, lang) }) : t('job.archive.doneN', { n: ids.length }), t('common.undo'), () =>
-            void run(() => setUnconfirmed(ids, false)),
-          );
+          undoToast(ids.length === 1 && first ? t('job.archive.done', { name: itemTitle(first, lang) }) : t('job.archive.doneN', { n: ids.length }), t('common.undo'), () => void run(undo));
       }),
   };
   // v1.152 (№19): the lines in parts — what is agreed, what the customer is asked about, what he has not seen. The recommendations, the
@@ -2735,11 +2734,11 @@ export function JobPage() {
   };
   const removePicked = () =>
     run(async () => {
-      const removed = await removeLines(pickedLines.map((i) => i.id));
+      const { done: removed, undo } = await withUndo(oid, () => removeLines(pickedLines.map((i) => i.id)));
       setPicked(null);
       setConfirmPicked(false);
       haptic('light');
-      if (removed.length && removed.length === pickedLines.length) undoToast(t('item.removedN', { n: removed.length }), t('common.undo'), () => void restoreLines(removed));
+      if (removed.length && removed.length === pickedLines.length) undoToast(t('item.removedN', { n: removed.length }), t('common.undo'), () => void run(undo));
       return true;
     });
   if (picking)
