@@ -191,6 +191,10 @@ async function playServer(page) {
     await wait.click();
     await p.waitForTimeout(700);
     check(/p=custom/.test(p.url()) && /tab=overview/.test(p.url()), 'the operations to look at — on the tracker', p.url());
+    // (v1.162: folded there otherwise; asked for — open, in sight.)
+    await p.waitForTimeout(900);
+    const asked = await p.evaluate(() => [...document.querySelectorAll('[data-fin-proposals]')].filter((x) => x.offsetParent).map((x) => { const r = x.getBoundingClientRect(); return [x.querySelector('[data-fin-proposals-open]').getAttribute('aria-expanded'), r.top > 0 && r.top < innerHeight - 100]; }));
+    check(asked.length === 1 && asked[0][0] === 'true' && asked[0][1], 'the operations themselves — open, in sight', asked);
     await p.screenshot({ path: path.join(OUT, `${TAG}${name}-6-check.png`) });
     await ctx.close();
   };

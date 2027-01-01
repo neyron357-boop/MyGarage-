@@ -1,10 +1,10 @@
-import { IconChevronRight } from '@tabler/icons-react';
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useRef, type CSSProperties, type MouseEvent, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { shiftDay } from '../../../domain/dates';
+import { weekdayShort } from '../../../domain/dates';
 import { formatAed } from '../../../domain/money';
-import { shiftMonth } from '../../../domain/payroll';
-import type { ProfitStep } from '../../../domain/reports';
+import { slotAt, slotTapped, type ProfitSlot } from '../../../domain/profitDays';
+import { haptic } from '../../../ui/haptics';
+import { useLang } from '../../../ui/hooks';
 
 /*
  * The Money Tracker's pictures (v1.96): the cash from opening to closing (a waterfall), the cash at the end of each day (a
@@ -125,68 +125,146 @@ export function BalanceLine({ points }: { points: { label: string; fils: number 
   );
 }
 
+/** Held this long without going anywhere, a finger on the bars is reading them, not scrolling the page. */
+const HOLD_MS = 180;
+/** Gone this far sideways it reads them too. */
+const SLOP = 8;
+/** This far above or under the bars the finger is off them: let go there — the whole time again. */
+const OFF = 36;
+
 /**
- * The net profit day by day (v1.116; a long period — month by month): up from the line — what the cars and other money in brought, down —
- * the garage's own expenses. A tap on a day says its three figures under the bars; a tap on them opens that day.
+ * The net profit day by day (v1.116; a long period — month by month): up from the line — what the cars and other money in brought, down — the
+ * garage's own expenses. v1.162 (№36 «Сначала дни»): a tap picks the day meant (a column is 10 px, a finger — four of them: domain/profitDays.ts),
+ * the finger led along them says each day's sum on top as it goes (`onOver`), let go — that day is picked, let go off them — the month. Up and
+ * down it is the page's scroll, as anywhere. A mouse: over a day — its sum, a click picks it.
  */
-export function ProfitBars({ steps, by, from, to, onDay }: { steps: ProfitStep[]; by: 'day' | 'month'; from: string; to: string; onDay: (at: string) => void }) {
+export function ProfitBars({ slots, by, to, week, at, picked, onOver, onPick }: { slots: ProfitSlot[]; by: 'day' | 'month'; /** The last day that can be picked (the days to come stand empty). */ to: string; week?: boolean; at?: string; picked?: string; onOver: (at: string | null | undefined) => void; onPick: (at: string | undefined) => void }) {
   const { t } = useTranslation();
-  const known = new Map(steps.map((s) => [s.at, s]));
-  const slots: ProfitStep[] = [];
-  // (Months begin with the first that has anything: «всё время» is not a dozen empty years.)
-  for (let at = by === 'day' ? from : steps[0].at, end = by === 'day' ? to : to.slice(0, 7); at <= end; at = by === 'day' ? shiftDay(at, 1) : shiftMonth(at, 1)) slots.push(known.get(at) ?? { at, net: 0, general: 0 });
-  const [picked, setPicked] = useState<string>();
-  const sel = slots.find((s) => s.at === picked) ?? steps[steps.length - 1];
+  const lang = useLang();
+  const box = useRef<HTMLDivElement>(null);
+  const count = by === 'day' ? slots.filter((s) => s.at <= to).length : slots.length;
   const up = Math.max(...slots.map((s) => Math.max(0, s.net)), 0);
   const down = Math.max(...slots.map((s) => Math.max(0, -s.net) + Math.max(0, s.general)), 0);
   const span = up + down || 1;
   const pct = (f: number) => `${(f / span) * 100}%`;
-  const word = (at: string) => (by === 'day' ? `${at.slice(8)}/${at.slice(5, 7)}` : `${at.slice(5, 7)}/${at.slice(0, 4)}`);
-  const says = (s: ProfitStep) => `${word(s.at)}: ${t('fin.profit.title')} ${plain(s.net)}, ${t('fin.profit.general')} ${plain(-s.general)}, ${t('fin.profit.total')} ${plain(s.net - s.general)}`;
+  const word = (d: string) => (by === 'day' ? `${d.slice(8)}/${d.slice(5, 7)}` : `${d.slice(5, 7)}/${d.slice(0, 4)}`);
   // A few days named under the bars: the first, the last, every fifth or so between them — never one on another.
   const every = Math.max(1, Math.ceil(slots.length / 6));
   const named = (i: number) => i === slots.length - 1 || (i % every === 0 && slots.length - 1 - i >= Math.ceil(every / 2));
+  const live = { slots, count, picked, onOver, onPick };
+  const now = useRef(live);
+  now.current = live;
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    let g: { id: number; x: number; y: number; on: boolean; at?: string | null; hold: number } | null = null;
+    // (Measured once, as the finger comes down: under it the page does not move.)
+    let r = new DOMRect();
+    const show = (x: number, y: number) => {
+      const s = now.current;
+      const off = y < r.top - OFF || y > r.bottom + OFF;
+      const i = off ? -1 : slotAt(x - r.left, r.width, s.slots.length, s.count);
+      const next = i < 0 ? null : s.slots[i].at;
+      if (!g || next === g.at) return;
+      g.at = next;
+      if (next) haptic('selection');
+      s.onOver(next);
+    };
+    const begin = () => {
+      if (!g || g.on) return;
+      g.on = true;
+      show(g.x, g.y);
+    };
+    const drop = () => {
+      if (!g) return;
+      window.clearTimeout(g.hold);
+      if (g.on) now.current.onOver(undefined);
+      g = null;
+    };
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return drop();
+      const p = e.touches[0];
+      r = el.getBoundingClientRect();
+      g = { id: p.identifier, x: p.clientX, y: p.clientY, on: false, hold: window.setTimeout(begin, HOLD_MS) };
+    };
+    const move = (e: TouchEvent) => {
+      const p = g && Array.from(e.touches).find((x) => x.identifier === g!.id);
+      if (!g || !p) return;
+      if (!g.on) {
+        const [dx, dy] = [Math.abs(p.clientX - g.x), Math.abs(p.clientY - g.y)];
+        // Up or down — the page scrolls, nothing is picked.
+        if (dy > SLOP && dy >= dx) return drop();
+        if (dx <= SLOP) return;
+        window.clearTimeout(g.hold);
+        g.on = true;
+      }
+      // (Reading, it does not scroll: iOS would begin to, the finger drifting down.)
+      if (e.cancelable) e.preventDefault();
+      show(p.clientX, p.clientY);
+    };
+    const end = (e: TouchEvent) => {
+      if (!g || !Array.from(e.changedTouches).some((x) => x.identifier === g!.id)) return;
+      const last = g.at ?? undefined;
+      // (A plain tap — the click that follows.)
+      if (!g.on) return drop();
+      if (e.cancelable) e.preventDefault();
+      // (Its sum stands on top till the address says the day: no blink of the month between.)
+      if (last === now.current.picked) return drop();
+      g = null;
+      now.current.onPick(last);
+    };
+    el.addEventListener('touchstart', start, { passive: true });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end, { passive: false });
+    el.addEventListener('touchcancel', drop);
+    return () => {
+      drop();
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', end);
+      el.removeEventListener('touchcancel', drop);
+    };
+  }, []);
+
+  const mouseOver = (e: PointerEvent) => {
+    if (e.pointerType !== 'mouse') return;
+    const r = e.currentTarget.getBoundingClientRect();
+    onOver(slots[slotAt(e.clientX - r.left, r.width, slots.length, count)]?.at);
+  };
+  const press = (e: MouseEvent) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const key = (e.target as Element).closest<HTMLElement>('[data-fin-bar]')?.dataset.finBar;
+    // (A key on a day — that day; a mouse — the day it is on; a finger — the one meant.)
+    const i = e.detail === 0 ? slots.findIndex((s) => s.at === key) : slotTapped(slots, e.clientX - r.left, r.width, count);
+    const one = slots[i]?.at;
+    if (one) onPick(one === picked ? undefined : one);
+  };
   return (
-    <div data-fin-bars>
-      <div className="fin-bars-head">
-        <span className="fin-card-title">{t(by === 'day' ? 'fin.profit.byDays' : 'fin.profit.byMonths')}</span>
-        <span className="fin-legend">
-          <span>
-            <i data-of="net" aria-hidden /> {t('fin.profit.legendNet')}
+    <div
+      ref={box}
+      className="fin-pbars"
+      role="group"
+      aria-label={t(by === 'day' ? 'fin.profit.byDays' : 'fin.profit.byMonths')}
+      style={{ '--zero': pct(up) } as CSSProperties}
+      onPointerMove={mouseOver}
+      onPointerLeave={(e) => e.pointerType === 'mouse' && onOver(undefined)}
+      onClick={press}
+      data-own-swipe
+      data-fin-bars
+    >
+      {slots.map((s, i) => (
+        <button key={s.at} type="button" className="fin-pbar" disabled={i >= count} aria-label={`${word(s.at)}: ${t('fin.profit.title')} ${plain(s.net)}, ${t('fin.profit.general')} ${plain(-s.general)}, ${t('fin.profit.total')} ${plain(s.net - s.general)}`} aria-pressed={at === s.at} data-fin-bar={s.at}>
+          <span className="fin-pbar-in" aria-hidden>
+            {s.net > 0 ? <i data-of="net" style={{ bottom: pct(down), height: pct(s.net) }} /> : null}
+            {s.net < 0 ? <i data-of="loss" style={{ top: pct(up), height: pct(-s.net) }} /> : null}
+            {s.general > 0 ? <i data-of="general" style={{ top: pct(up + Math.max(0, -s.net)), height: pct(s.general) }} /> : null}
           </span>
-          <span>
-            <i data-of="general" aria-hidden /> {t('fin.profit.legendGeneral')}
+          <span className="fin-pbar-day tnum" aria-hidden>
+            {week ? `${weekdayShort(`${s.at}T12:00:00Z`, lang)} ${Number(s.at.slice(8))}` : named(i) ? (by === 'day' ? Number(s.at.slice(8)) : word(s.at).slice(0, 2)) : ''}
           </span>
-        </span>
-      </div>
-      <div className="fin-pbars" role="group" aria-label={t(by === 'day' ? 'fin.profit.byDays' : 'fin.profit.byMonths')} style={{ '--zero': pct(up) } as CSSProperties}>
-        {slots.map((s, i) => (
-          <button key={s.at} type="button" className="fin-pbar" aria-label={says(s)} aria-pressed={sel?.at === s.at} onClick={() => setPicked(s.at)} data-fin-bar={s.at}>
-            <span className="fin-pbar-in" aria-hidden>
-              {s.net > 0 ? <i data-of="net" style={{ bottom: pct(down), height: pct(s.net) }} /> : null}
-              {s.net < 0 ? <i data-of="loss" style={{ top: pct(up), height: pct(-s.net) }} /> : null}
-              {s.general > 0 ? <i data-of="general" style={{ top: pct(up + Math.max(0, -s.net)), height: pct(s.general) }} /> : null}
-            </span>
-            <span className="fin-pbar-day tnum" aria-hidden>
-              {named(i) ? (by === 'day' ? Number(s.at.slice(8)) : word(s.at).slice(0, 2)) : ''}
-            </span>
-          </button>
-        ))}
-      </div>
-      {sel ? (
-        <button type="button" className="fin-pbar-says tap" onClick={() => onDay(sel.at)} data-fin-bar-says={sel.at}>
-          <span className="fin-pbar-made">
-            <b className="tnum">{word(sel.at)}</b>
-            <span className="tnum">
-              {signed(sel.net)} {sel.general ? signed(-sel.general) : ''}
-            </span>
-          </span>
-          <span className="tnum fin-pbar-total" data-tone={sel.net - sel.general < 0 ? 'bad' : sel.net - sel.general > 0 ? 'good' : undefined}>
-            {plain(sel.net - sel.general)}
-          </span>
-          <IconChevronRight size={16} className="fin-profit-go" aria-hidden />
         </button>
-      ) : null}
+      ))}
     </div>
   );
 }

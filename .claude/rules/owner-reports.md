@@ -8,6 +8,7 @@ paths:
   - "app/src/domain/financeReport.ts"
   - "app/src/domain/ownerCheck.ts"
   - "app/src/domain/profit.ts"
+  - "app/src/domain/profitDays.ts"
   - "app/src/domain/reports.ts"
   - "app/src/features/job/OwnerCheck.tsx"
   - "app/src/features/money/CloseDay.tsx"

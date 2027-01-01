@@ -80,6 +80,12 @@ interface Entry {
   idx: number;
 }
 
+/**
+ * A step inside the screen in front (`navigate(…, { state: { inner: true } })` — a day open on the Money Tracker, v1.162): Back and the swipe
+ * leave that step, not the screen. (Opened on it — a reload, a link — there is no step under it.)
+ */
+const isInner = (e: Entry | undefined) => !!(e?.location.state as { inner?: boolean } | null)?.inner && historyIdx() > 0;
+
 type Kind = 'push' | 'pop' | 'present' | 'dismiss' | 'fade' | 'slide-next' | 'slide-prev';
 
 interface Anim {
@@ -583,6 +589,8 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
     const m = modelRef.current;
     const t = m.entries[m.entries.length - 1];
     const p = m.entries[m.entries.length - 2];
+    // (A step inside the screen in front — `inner`, below: it alone is left.)
+    if (isInner(t)) return void navRef.current(-1);
     if (p && t) {
       navRef.current(Math.min(-1, p.idx - t.idx));
       return;
@@ -602,6 +610,8 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
     let lock: 'h' | 'v' | null = null;
     let topEl: HTMLElement | null = null;
     let prevEl: HTMLElement | null = null;
+    // (A step inside the screen: no screen is uncovered under the finger.)
+    let inner = false;
     const speed = new Velocity();
     const width = () => root.clientWidth || window.innerWidth;
     const finger = (e: TouchEvent) => Array.from(e.changedTouches).find((t) => t.identifier === id);
@@ -635,6 +645,7 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
       if (isModal(topEntry.location.pathname) || layers.open > 0 || document.querySelector('.mantine-Modal-content, .mantine-Drawer-content')) return;
       // A signature, a slider or a drawing owns its strokes.
       if ((t.target as Element | null)?.closest?.('canvas, .sig-pad, input[type="range"], [data-no-swipe]')) return;
+      inner = isInner(topEntry);
       id = t.identifier;
       x0 = t.clientX;
       y0 = t.clientY;
@@ -662,6 +673,11 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
           return;
         }
         const m = modelRef.current;
+        if (inner) {
+          topEl = prevEl = null;
+          if (e.cancelable) e.preventDefault();
+          return;
+        }
         topEl = el(m.entries[m.entries.length - 1]?.id);
         prevEl = el(m.entries[m.entries.length - 2]?.id);
         if (!topEl || !prevEl) {
@@ -680,6 +696,12 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
     const end = (e: TouchEvent) => {
       if (id === -1 || !finger(e)) return;
       id = -1;
+      if (inner && lock === 'h') {
+        lock = null;
+        const w = width();
+        if (e.type !== 'touchcancel' && speed.now(e.timeStamp) > -0.1 && (dx + project(speed.now(e.timeStamp))) / w > 0.5) back();
+        return;
+      }
       if (lock !== 'h' || !topEl || !prevEl) {
         lock = null;
         return;

@@ -327,13 +327,17 @@ async function seed(page) {
           result: Number(document.querySelector('[data-fin-profit]').dataset.finResult),
           sum: document.querySelector('.fin-profit-sum').textContent,
           rows: [...document.querySelectorAll('[data-fin-profit-row]')].map((r) => [r.dataset.finProfitRow, r.querySelector('.fin-profit-fils').textContent]),
-          top: document.querySelector('[data-fin-profit]').getBoundingClientRect().top < document.querySelector('[data-fin-kpis]').getBoundingClientRect().top,
+          top: document.querySelector('[data-fin-profit]').getBoundingClientRect().top < (document.querySelector('[data-fin-kpis], [data-fin-rest]')?.getBoundingClientRect().top ?? 0) + 1,
         }));
         // 4,200 invoiced; 1,500 rent, 315 on credit, 75 taxi — the garage's own (v1.116: off the result, not off the profit); the owner's 8,000 is not earned.
         check(said.fils === 420_000 && said.result === 420_000 - 150_000 - 31_500 - 7_500, `${name} №134: the invoice, less every expense in the result, without the owner's money`, said);
         check(said.top && said.rows.some(([k]) => k === 'invoices') && said.rows.some(([k]) => k === 'general') && !said.rows.some(([k]) => k === 'other'), `${name} №134: first on the page, what it is made of`, said);
         await shot('134-1-tracker');
         check((await spills()).length === 0, `${name} №134: nothing past the edge`, await spills());
+        // (v1.162: what it is made of — folded on a phone.)
+        const why = page.locator('[data-fin-why-open][aria-expanded="false"]');
+        if (await why.count()) await why.click();
+        await page.waitForTimeout(400);
         await page.locator('[data-fin-profit-row="invoices"]').click();
         await page.locator('[data-fin-invoices]').waitFor();
         await page.waitForTimeout(500);
@@ -354,7 +358,8 @@ async function seed(page) {
       },
       /* ---------- what to check — folded ---------- */
       async 135() {
-        await go('#/money/tracker');
+        // (v1.162: on a phone — on «Сверка», its row at the end of the overview.)
+        await go('#/money/tracker?tab=count');
         const st = page.locator('[data-fin-status]').first();
         await st.waitFor();
         await page.waitForTimeout(400);

@@ -234,6 +234,7 @@ const TAPPABLE = [
   'button.plate-taken',
   'button.fin-status-line',
   'button.fin-profit-row',
+  'button.fin-go-row',
   '.scroll-tabs > button',
   '.tab-bar button',
   'button.tab-plus',

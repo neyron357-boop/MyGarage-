@@ -520,7 +520,8 @@ export function EntryDetails({
             variant="subtle"
             color="gray"
             onClick={() => {
-              const go = () => navigate(`/money/tracker?p=day&d=${entry.date}&tab=days&op=${encodeURIComponent(`${entry.source}:${entry.id}`)}`);
+              // (Asked for on the tracker itself: a step of that very screen — «Назад» is its overview, not «Деньги».)
+              const go = () => navigate(`/money/tracker?p=day&d=${entry.date}&tab=days&op=${encodeURIComponent(`${entry.source}:${entry.id}`)}`, { state: window.location.hash.startsWith('#/money/tracker?') || window.location.hash === '#/money/tracker' ? { inner: true } : null });
               // (a phone: the sheets' own steps of the history first — left under the new screen, one «Назад» later did nothing)
               if (phone) return afterStep(onReport ?? onClose, go);
               (onReport ?? onClose)();

@@ -1,3 +1,4 @@
+import type { TFunction } from 'i18next';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -39,10 +40,14 @@ function Thumb({ car }: { car?: ReportCar }) {
   return car ? <CarThumb vehicleId={car.vehicleId} visit={car.visit} w={52} h={40} /> : <span className="car-thumb" style={{ width: 52, height: 40 }} />;
 }
 
+/** What else is to know of an invoice's money: paid in part, closed without a payment, paid to the owner, a part off the garage's own shelf. */
+export const jobSays = (j: JobResult, t: TFunction): string[] =>
+  [j.part ? t('report.flag.part', { paid: plain(j.part.paid), of: plain(j.part.invoiced) }) : '', j.free ? t('report.flag.free') : '', j.toOwner ? t('report.flag.toOwner') : '', j.stock ? t('report.flag.stock', { sum: plain(j.stock) }) : ''].filter(Boolean);
+
 /** One invoice paid: the car, «23/12 · INV-2026-319», what was paid less what the car cost — and what is left of it. */
 const JobLine = memo(function JobLine({ j, car, onOpen }: { j: JobResult; car?: ReportCar; onOpen: (orderId: string) => void }) {
   const { t } = useTranslation();
-  const says = [j.part ? t('report.flag.part', { paid: plain(j.part.paid), of: plain(j.part.invoiced) }) : '', j.free ? t('report.flag.free') : '', j.toOwner ? t('report.flag.toOwner') : '', j.stock ? t('report.flag.stock', { sum: plain(j.stock) }) : ''].filter(Boolean);
+  const says = jobSays(j, t);
   return (
     <button type="button" className="fin-job tap" onClick={() => onOpen(j.orderId)} data-route={`/orders/${j.orderId}`} data-fin-job={j.orderId} data-fils={j.profit}>
       <Thumb car={car} />
