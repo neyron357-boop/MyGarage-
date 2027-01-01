@@ -1,3 +1,4 @@
+import type { Arrived } from './arrival';
 import { dubaiDate, inRange } from './dates';
 import { owedToOf, type OwedIndex, shopBeside } from './debts';
 import { expenseNoteLine, paperOf } from './paperLines';
@@ -60,6 +61,8 @@ export interface LedgerEntry {
   shop?: string;
   /** v1.138: how it was paid is a guess (`Expense.wayAsk`). */
   wayAsk?: true;
+  /** v1.163: a transfer in — whether it came to the account (domain/arrival.ts); a word on the line, in no sum. */
+  arrived?: Arrived;
   note?: string;
   /** Expenses: where it was bought and the note as typed (`note` shows both, and the positions after them). */
   vendor?: string;
@@ -219,8 +222,12 @@ export function incomeEntry(i: Income): Omit<LedgerEntry, 'cashAfter' | 'cardAft
     orderId: i.orderId,
     vehicleId: i.vehicleId,
     customerId: i.customerId,
+    ...(i.arrived !== undefined ? { arrived: i.arrived } : {}),
   };
 }
+
+/** Bought and paid whole from the shop's voucher (v1.127): nothing on credit about it. */
+export const fullyFromVoucher = (e: LedgerEntry) => !!e.vouchers && e.vouchers.reduce((s, v) => s + v.fils, 0) >= e.amountFils;
 
 /**
  * A line's note beside whom it is owed to (v0.61): the seller owed is named once — «Al Noor · pads» owed to Al Noor is
@@ -330,6 +337,7 @@ export function buildLedger(input: LedgerInput): LedgerResult {
       category: p.kind === 'refund' ? 'refund' : p.kind === 'prepayment' ? 'prepayment' : 'order',
       note: p.reference,
       ...linkOf(p.orderId, undefined, p.customerId),
+      ...(p.arrived !== undefined ? { arrived: p.arrived } : {}),
     });
   }
   for (const i of input.incomes) {

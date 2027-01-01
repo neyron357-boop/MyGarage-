@@ -1933,6 +1933,117 @@ button.entry-line:active,
     display: none;
   }
 }
+/* v1.163 — an operation's sheet (№37 «Как в банке», EntryDetails.tsx): its sum, the same rows; one unfolded turns its arrow up. */
+.entry-sum {
+  font-size: 34px;
+  line-height: 1.1;
+}
+.entry-sum > .price-tap {
+  margin-block: 0;
+  font-size: inherit;
+  line-height: inherit;
+}
+.entry-go {
+  transition: transform var(--dur-2) var(--ease-out);
+}
+.entry-line[aria-expanded='true'] > .entry-go {
+  transform: rotate(-90deg);
+}
+/* A row and what it asks on its right: two buttons side by side. */
+.entry-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.entry-pair > .entry-line {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+}
+button.entry-act {
+  border: 0;
+  color: var(--mantine-color-text);
+  font-family: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity var(--dur-1) ease;
+}
+button.entry-act:active {
+  opacity: 0.55;
+}
+/* The day: the calendar's own field lies unseen over the row that says it. */
+.entry-over {
+  position: relative;
+}
+.entry-over:active {
+  opacity: 0.55;
+}
+.entry-cover,
+.entry-cover * {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.entry-cover button {
+  border: 0;
+  background: none;
+  opacity: 0;
+  cursor: pointer;
+}
+.entry-over:focus-within {
+  border-radius: 12px;
+}
+.entry-over:has(:focus-visible) {
+  outline: 2px solid var(--mantine-color-cobalt-5);
+}
+.entry-opened {
+  padding: 4px 0 14px;
+}
+/* The ways in columns — the rare one with its picture in two. */
+.entry-pick {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.entry-pick > .chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 8px;
+  font-weight: 600;
+}
+.entry-pick > .chip:has(svg) {
+  grid-column: span 2;
+}
+.entry-plate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  padding-top: 2px;
+}
+.entry-ai {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+/* The foot: one main button, the camera, «…». */
+.entry-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.entry-foot > .mantine-Button-root {
+  flex: 1;
+  min-width: 0;
+  --button-height: 52px;
+}
+.entry-foot > .mantine-ActionIcon-root {
+  flex-shrink: 0;
+}
 /* (scrolled to, it stops under the sheet's head) */
 .entry-block {
   scroll-margin-top: 76px;

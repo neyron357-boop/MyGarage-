@@ -1,37 +1,39 @@
 import { ActionIcon, Button, Group, Modal, Skeleton, Stack, Text, Textarea } from '@mantine/core';
-import { IconAlertTriangle, IconBrandWhatsapp, IconCircleCheck, IconDownload, IconFileTypePdf, IconSend, IconShare } from '@tabler/icons-react';
+import { IconAlertTriangle, IconArrowsExchange, IconBrandWhatsapp, IconCircleCheck, IconDownload, IconFileTypePdf, IconSend, IconShare } from '@tabler/icons-react';
 import { notifications } from '@mantine/notifications';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { dubaiDate } from '../../domain/dates';
+import { dubaiDate, formatDate } from '../../domain/dates';
 import { fitsCaption } from '../../domain/docMessage';
 import type { LedgerEntry } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { hasTrail, type MoneyTrail } from '../../domain/moneyTrail';
+import type { ExpenseCategory } from '../../domain/types';
 import type { WaTarget } from '../../domain/waAuto';
-import { openPdf, viewPdf } from '../../services/documents';
-import { loadTrail, loadTrailData, trailFile, trailKey, trailMark, trailNoReceipt, trailPdf, trailText, type TrailData, type TrailFile } from '../../services/moneyTrail';
+import { openPdf } from '../../services/documents';
+import { loadTrail, loadTrailData, trailFile, trailKey, trailMark, trailNoReceipt, trailText, type TrailData, type TrailFile } from '../../services/moneyTrail';
 import { saveWaAuto } from '../../services/waAuto';
 import { sendWaFile, sendWaText, waReady } from '../../services/whatsapp';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { DayPill } from '../../ui/DateFields';
+import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
 import { EmptyState } from '../../ui/components';
 import { isDbLost, reopenForDb } from '../../ui/dbLost';
 import { useAction, usePhone } from '../../ui/hooks';
-import { LazySheet } from '../../ui/lazy';
 import { downloadFile, shareOrDownload } from '../../ui/share';
 import { useWaSel } from '../../ui/waSel';
 import { ChatPicker } from '../whatsapp/ChatPicker';
 import { useCategoryLabel } from './LedgerTab';
+import { EntryLine } from './EntryRows';
 import { useOwnerChat } from './ownerChat';
 import { OwnerVideoButton } from './OwnerVideo';
 import { Proofs } from './Proofs';
 
 /*
  * Where a money that came in went (v1.141, the manager: «на любой приход, если нажал, открывается мини-карточка… и в нём чтобы мог скачать
- * PDF-файл… куда эти деньги ушли… осталось вот столько»): in every money in's sheet — how much went since, what is left, the PDF by a tap;
- * and the sheet it goes to the owner from, as the debt's one (OwePaper.tsx): the message, the receipts that are missing, the file.
+ * PDF-файл… куда эти деньги ушли… осталось вот столько»): in every money in's sheet — how much went since, what is left (a row of it since
+ * v1.163; the PDF and the video — in its «…»); and the sheet it goes to the owner from, as the debt's one (OwePaper.tsx): the message, the receipts that are missing, the file.
  */
 
 const TABLES = ['payments', 'incomes', 'expenses', 'cashMovements', 'cashClosings', 'creditPayments', 'orders', 'salaryPayments', 'settings'];
@@ -40,36 +42,65 @@ const PAPER_TABLES = [...TABLES, 'media', 'invoices', 'vehicles', 'customers', '
 
 const sum = (fils: number) => formatAed(fils, 'en', false).replace(/^-/, '−');
 
-export function MoneyTrailBlock({ entry }: { entry: LedgerEntry }) {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
+/** What went of a money in, for its sheet (v1.163: its row, and the report's lines in its «…»). Undefined — being read; null — none. */
+export function useMoneyTrail(entry: LedgerEntry): { trail: MoneyTrail; cats: ExpenseCategory[] } | null | undefined {
   const ref = { source: entry.source, id: entry.id };
-  const trail = useCalmQuery(TABLES, async () => (hasTrail(entry) ? ((await loadTrail(ref))?.trail ?? null) : null), [entry.id, entry.source, entry.purse], 400);
-  if (entry.kind !== 'in' || entry.source === 'closing' || entry.cancelled) return null;
-  if (entry.purse === 'outside')
-    return (
-      <Text size="sm" c="dimmed" data-trail-owner>
-        {t('moneyTrail.atOwner')}
-      </Text>
-    );
-  // (deleted elsewhere while its sheet is open: the sheet says so itself)
-  if (!hasTrail(entry) || (trail === null && !open)) return null;
+  return useCalmQuery(
+    TABLES,
+    async () => {
+      const got = hasTrail(entry) ? await loadTrail(ref) : undefined;
+      return got ? { trail: got.trail, cats: got.cats } : null;
+    },
+    [entry.id, entry.source, entry.purse],
+    400,
+  );
+}
+
+/** What went out, shown at once in the unfolded row; the rest — by a tap. */
+const WENT = 4;
+
+/**
+ * «Куда ушли деньги» as a row of the sheet (v1.163, №37: «одна строка, пока ничего не ушло»): what went since and what is left; a tap — what
+ * it went for, the newest first, and the report for the owner.
+ */
+export function TrailLine({ got, open, onOpen, onReport }: { got: { trail: MoneyTrail; cats: ExpenseCategory[] } | undefined; open: boolean; onOpen: () => void; onReport: () => void }) {
+  const { t } = useTranslation();
+  const label = useCategoryLabel(got?.cats);
+  const [all, setAll] = useState(false);
+  const trail = got?.trail;
+  const went = trail ? trail.rows.filter((r) => r.e.kind === 'out' && r.e.source !== 'closing').reverse() : [];
+  const shown = all || went.length <= WENT + 1 ? went : went.slice(0, WENT);
   return (
-    <div className="money-trail" data-money-trail={trail ? 'ready' : 'reading'}>
-      <Text fw={600} size="sm">
-        {t('moneyTrail.title')}
-      </Text>
-      <Figures trail={trail ?? undefined} />
-      <div className="money-trail-buttons">
-        <Button variant="default" px="xs" leftSection={<IconFileTypePdf size={18} />} disabled={!trail} onClick={() => viewPdf(trailPdf(ref), t('moneyTrail.title'))} data-trail-pdf>
-          {t('moneyTrail.pdf1')}
-        </Button>
-        <Button variant="default" px="xs" leftSection={<IconBrandWhatsapp size={18} />} disabled={!trail} onClick={() => setOpen(true)} data-trail-open>
-          {t('moneyTrail.toOwner1')}
-        </Button>
-        <OwnerVideoButton of={ref} disabled={!trail} variant="default" />
-      </div>
-      <LazySheet opened={open}>{(o) => <MoneyTrailSheet entry={entry} opened={o} onClose={() => setOpen(false)} />}</LazySheet>
+    <div data-money-trail={trail ? 'ready' : 'reading'}>
+      <EntryLine
+        icon={<IconArrowsExchange size={20} stroke={2} aria-hidden />}
+        title={t('moneyTrail.title')}
+        sub={trail ? (trail.outFils ? t('moneyTrail.line', { out: sum(trail.outFils), left: sum(trail.leftFils) }) : t('moneyTrail.none1')) : '\u00a0'}
+        open={open}
+        onClick={onOpen}
+        data-trail-row-open=""
+      />
+      <Fold open={open} lazy>
+        <div className="money-trail">
+          {shown.map(({ e }) => (
+            <div key={trailKey(e)} className="money-trail-went" data-trail-went={trailKey(e)}>
+              <span>{[label(e), e.shop ?? e.vendor ?? e.owedTo].filter(Boolean).join(' · ')}</span>
+              <span className="tnum">{formatDate(e.date).slice(0, 5)}</span>
+              <b className="tnum">{`−${sum(e.amountFils)}`}</b>
+            </div>
+          ))}
+          {shown.length < went.length && (
+            <button type="button" className="money-trail-more" onClick={() => setAll(true)} data-trail-all>
+              {t('ledger.moreLines', { n: went.length - shown.length })}
+            </button>
+          )}
+          {/* (nothing went — the row has said it: «четверть экрана под „ушло 0.00“») */}
+          {!!trail?.outFils && <Figures trail={trail} />}
+          <Button variant="default" leftSection={<IconBrandWhatsapp size={18} />} disabled={!trail} onClick={onReport} data-trail-open>
+            {t('moneyTrail.toOwner1')}
+          </Button>
+        </div>
+      </Fold>
     </div>
   );
 }

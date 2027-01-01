@@ -2157,6 +2157,11 @@ async function launchBrowser() {
       await scope.locator('button.day-pill-input').click();
       await page.locator('button.mantine-DatePickerInput-day:not([data-outside])').filter({ hasText: new RegExp(`^${day}$`) }).first().click();
     };
+    // v1.163: an operation is deleted from its sheet's «…».
+    const removeOp = async () => {
+      await dlg.locator('[data-entry-more]').last().click();
+      await page.locator('[data-entry-menu] [data-entry-delete]').click();
+    };
     // An open cash box for this step: the day an earlier step closed is deleted — a closing is an operation too (an
     // operation typed for a counted day goes into that day's closing, not into the open cash box). The book and the
     // cash box still agree.
@@ -2188,7 +2193,7 @@ async function launchBrowser() {
     await pair.filter({ hasText: 'Корректировка' }).click();
     await dlg.getByRole('button', { name: 'Удалить' }).waitFor();
     if (await dlg.getByLabel('Изменить сумму').count()) throw new Error('a cancelled pair offers a new sum');
-    if (await dlg.locator('button.day-pill-input').count()) throw new Error('a cancelled pair offers a new day');
+    if (await dlg.locator('.entry-cover').count()) throw new Error('a cancelled pair offers a new day');
     await shot('23a-cancelled-pair');
     await dlg.getByRole('button', { name: 'Удалить' }).click();
     await dlg.waitFor({ state: 'detached' });
@@ -2203,8 +2208,9 @@ async function launchBrowser() {
     await pair.first().waitFor({ state: 'detached' });
     // The cash expense was really on credit: its way changed in its sheet — the row leaves the cash box, the cash is back.
     await front('.list-row').filter({ hasText: 'E2E AHMAD' }).first().click();
-    await dlg.locator('button.day-pill-input').waitFor();
+    await dlg.locator('.entry-cover button').waitFor();
     await shot('23b-operation');
+    await dlg.locator('[data-way-row]').click();
     await dlg.getByRole('radio', { name: 'В кредит' }).click();
     await dlg.waitFor({ state: 'detached' });
     if ((await cashNow()) - before !== 18000) throw new Error('cash → credit: the cash moved by ' + ((await cashNow()) - before));
@@ -2279,7 +2285,7 @@ async function launchBrowser() {
     await dlg.getByLabel('Изменить сумму').fill('200');
     await dlg.getByLabel('Изменить сумму').press('Enter');
     await page.waitForFunction(async (id) => { const m = await import('/src/services/orders.ts'); return m.bundleAmountDue(await m.loadOrderBundle(id)) === 10000; }, jobId);
-    await dlg.getByRole('button', { name: 'Удалить' }).click();
+    await removeOp();
     await dlg.waitFor({ state: 'detached' });
     await keep();
     if ((await jobDue()) !== 30000) throw new Error('the payment deleted: the job owes ' + (await jobDue()));
@@ -2626,13 +2632,13 @@ async function launchBrowser() {
     await front('button').filter({ hasText: /^Приход$/ }).first().click();
     await sheet.getByLabel('Сумма').fill('50');
     await sheet.locator('[data-way-row]').click();
-    await sheet.getByRole('radio', { name: 'Владельцу' }).click();
+    await sheet.getByRole('radio', { name: 'Забрал владелец' }).click();
     await sheet.getByRole('button', { name: /^Записать приход/ }).click();
     await sheet.waitFor({ state: 'detached' });
     if ((await cashNow()) !== before) throw new Error('money past the cash box moved the cash by ' + ((await cashNow()) - before));
     // In the book: lines of their own, the month's row of them on the card (under its one line — v1.108), a filter.
     await front('.list-row').filter({ hasText: 'Не из кассы' }).filter({ hasText: '70.00' }).first().waitFor();
-    await front('.list-row').filter({ hasText: 'Владельцу' }).filter({ hasText: '50.00' }).first().waitFor();
+    await front('.list-row').filter({ hasText: 'Забрал владелец' }).filter({ hasText: '50.00' }).first().waitFor();
     const row = front('.money-card [data-month-purse="outside"]');
     await front('.money-card [data-month-moves]').click();
     await row.waitFor();
@@ -4010,10 +4016,11 @@ async function launchBrowser() {
     if ((await list.locator('[data-paper-line]').count()) !== 5) throw new Error('a long list shows five first: ' + (await list.locator('[data-paper-line]').count()));
     const first = (await list.locator('.list-row').first().innerText()).replace(/\s+/g, ' ').trim();
     if (first !== 'SWITCH ON OFF 3PIN D ×2') throw new Error('a position is its name and how many: ' + first);
+    await dlg.locator('[data-entry-note]').click(); // v1.163: its row opens the field
     if ((await dlg.getByLabel('Заметка').inputValue()) !== '#98352') throw new Error('the note is the paper’s number, not the positions: ' + (await dlg.getByLabel('Заметка').inputValue()));
     // The receipt's photo on top: above the ways it was paid.
     const strip = await dlg.locator('.strip-row').first().boundingBox();
-    const way = await dlg.locator('[data-way]').first().boundingBox();
+    const way = await dlg.locator('[data-way-row]').first().boundingBox();
     if (!strip || !way || strip.y > way.y) throw new Error('the receipt’s photo must be on top of the sheet: ' + JSON.stringify({ strip, way }));
     await shot('77-expense-lines');
     await list.getByText('Ещё 2').click();
@@ -4036,6 +4043,7 @@ async function launchBrowser() {
     // Recorded before v0.77: the same list out of its note; the note edited — the positions are kept by themselves.
     await front('.list-row').filter({ hasText: 'Old Paper Parts' }).first().click();
     await dlg.locator('[data-paper-lines="2"]').waitFor();
+    await dlg.locator('[data-entry-note]').click();
     if ((await dlg.getByLabel('Заметка').inputValue()) !== '#77') throw new Error('an old receipt’s note: ' + (await dlg.getByLabel('Заметка').inputValue()));
     await dlg.getByLabel('Заметка').fill('#77 paid by Ali');
     await dlg.getByLabel('Заметка').blur();

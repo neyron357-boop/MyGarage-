@@ -1,6 +1,4 @@
-import { Button } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconShare2 } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
@@ -27,9 +25,9 @@ import { wayLabel } from './MoneyEntry';
  * share sheet with what it was (the sum, how, the day, the job and its car, whom it is owed, the note), its photos (the
  * receipt, the proofs — at the card's size) and, money in for a job, the job's invoice. An iPhone shares only right in
  * the tap: the files are made beforehand, a moment after the sheet opens. Where nothing can be shared (a PC browser
- * without it), the text is copied and the files are saved.
+ * without it), the text is copied and the files are saved. v1.163: the sheet's own button, or a line of its «…» — `ready` once the files are made.
  */
-export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: string }) {
+export function useShareEntry(entry: LedgerEntry, label: string): { ready: boolean; share: () => void } {
   const { t } = useTranslation();
   const lang = useLang();
   const about = useScreenLiveQuery(async () => {
@@ -92,7 +90,7 @@ export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: 
     const head = [
       [label, entry.vendor].filter(Boolean).join(' · '),
       `${sign}${formatAed(entry.amountFils, lang)}`,
-      [wayLabel(t, entry.method ?? (entry.purse === 'credit' ? 'credit' : 'cash'), entry.source === 'payment' ? 'in' : entry.kind), formatDate(entry.date)].join(' · '),
+      [wayLabel(t, entry.method ?? (entry.purse === 'credit' ? 'credit' : 'cash'), entry.kind), formatDate(entry.date)].join(' · '),
       [about?.order ? `№${about.order.number}` : '', car, who].filter(Boolean).join(' · '),
       // Owed to him (on credit), or paid to him (a debt given back — v1.61, a payment of a credit too).
       entry.owedTo ? t(entry.purse === 'credit' ? 'ledger.shareOwed' : 'ledger.sharePaidTo', { name: entry.owedTo }) : '',
@@ -115,9 +113,5 @@ export function ShareEntryButton({ entry, label }: { entry: LedgerEntry; label: 
     void copyText(body).then((ok) => ok && notifications.show({ color: 'green', message: t('common.copied') }));
     list.forEach(downloadFile);
   };
-  return (
-    <Button variant="light" fullWidth leftSection={<IconShare2 size={18} />} loading={!files} onClick={share} data-share-entry>
-      {t('common.share')}
-    </Button>
-  );
+  return { ready: !!files, share };
 }

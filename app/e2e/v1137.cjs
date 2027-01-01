@@ -204,7 +204,7 @@ async function launch() {
       await wait(500);
       await ask.locator('[data-way="cash"]').tap();
       check(await until(async () => !(await e()).wayAsk), 'cash said by a person — no question left', await e());
-      check((await page.locator('[data-way-ask]').count()) === 0 && (await ask.locator('[data-way="cash"]').getAttribute('data-active')) === 'true', 'cash is lit');
+      check(await until(async () => (await page.locator('[data-way-ask]').count()) === 0 && (await ask.locator('[data-way-row="cash"] .entry-ic[data-on]').count()) === 1), 'cash is named in its row, on the ink');
       await shot('7-receipt-said');
       const moves = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.cashMovements.toArray()).length);
       check(moves === 1, 'one movement of the cash', moves);

@@ -10550,24 +10550,45 @@ button.day-check {
 .day-check-photo {
   padding: 2px 0 4px 26px;
 }
-/* v1.141: in a money in's sheet — what went out since, what is left, its PDF. */
+/* v1.141: in a money in's sheet — what went out since, what is left (v1.163: its row unfolded). */
 .money-trail {
   display: grid;
   gap: 12px;
-  padding: 12px 14px 14px;
-  border-radius: 16px;
-  background: var(--app-soft);
+  padding: 4px 0 14px;
+}
+.money-trail-went {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: baseline;
+  gap: 10px;
+  font-size: 15px;
+  line-height: 20px;
+}
+.money-trail-went > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.money-trail-went > span:nth-child(2) {
+  color: var(--app-label-2);
+  font-size: 14px;
+}
+.money-trail-more {
+  justify-self: start;
+  min-height: 44px;
+  margin-block: -8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
 }
 .money-trail-figures {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-}
-/* One under another where two do not fit (a 320 px phone). */
-.money-trail-buttons {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 10px;
 }
 .money-trail-figures > div {
   display: grid;
@@ -10583,9 +10604,6 @@ button.day-check {
 }
 .money-trail-figures b[data-low] {
   color: var(--mantine-color-red-7);
-}
-.money-trail-buttons > [data-owner-video] {
-  grid-column: 1 / -1;
 }
 /* v1.142: the owner's video — the same place while it is made and once it plays (nothing jumps). */
 .owner-video {

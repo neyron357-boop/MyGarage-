@@ -1,3 +1,4 @@
+import type { Arrived } from './arrival';
 import type { WaAuto, WaTarget } from './waAuto';
 import type { NotifySettings } from './notify';
 import type { ChatSigns, Turn } from './chatStudy';
@@ -2049,6 +2050,8 @@ export interface Payment {
   incomeId?: string;
   /** v1.122: the owner told of it in WhatsApp. */
   toBoss?: ToldBoss;
+  /** v1.163: a transfer — has it come to the account (domain/arrival.ts)? Older ones, other ways, a debt payment's parts — not asked. */
+  arrived?: Arrived;
 }
 
 export type InvoiceType = 'tax_invoice' | 'simplified_tax_invoice' | 'credit_note';
@@ -2204,6 +2207,8 @@ export interface Income {
   historyParts?: { invoiceId: string; amountFils: number }[];
   /** v1.122: the owner told of it in WhatsApp. */
   toBoss?: ToldBoss;
+  /** v1.163: a transfer — has it come to the account (domain/arrival.ts)? */
+  arrived?: Arrived;
 }
 
 export interface CashClosing {

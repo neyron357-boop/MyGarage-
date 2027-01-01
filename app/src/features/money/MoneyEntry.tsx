@@ -176,7 +176,7 @@ function IncomeCategorySheet({ opened, category, onClose, onAdded }: { opened: b
 /**
  * Cash / Card / Bank transfer — for an expense also "On credit" (nothing is paid yet, the garage owes it) — and, v0.27,
  * money past the cash box (`outside`): an expense paid with other money — «Не из кассы» (the owner's own; not a debt),
- * money in the owner took — «Владельцу».
+ * money in the owner took — «Забрал владелец».
  */
 export const PURSE_ICON: Record<ExpenseMethod, typeof IconCash> = { cash: IconCash, card: IconCreditCard, transfer: IconBuildingBank, cheque: IconCashBanknoteEdit, credit: IconClockDollar, outside: IconUserDollar };
 
@@ -185,11 +185,14 @@ export function useCompany(customerId?: string): boolean {
   return !!useLiveQuery(async () => (customerId ? (await db.customers.get(customerId))?.type === 'company' : false), [customerId]);
 }
 
-/** How a way is said: money out past the cash box is «Не из кассы», money in — «Владельцу». */
+/** How a way is said: money out past the cash box is «Не из кассы», money in — «Забрал владелец» (v1.163; «Владельцу» until then: it read as sending him something). */
 export function wayLabel(t: TFunction, m: ExpenseMethod, kind: 'in' | 'out'): string {
   if (m === 'outside') return kind === 'out' ? t('ledger.outsideOut') : t('payment.method.outside');
   return t(`payment.method.${m}`);
 }
+
+/** The same in a row of an entry's sheet: one's own money — «Свои» («не из кассы» under it). */
+export const wayShort = (t: TFunction, m: ExpenseMethod, kind: 'in' | 'out'): string => (m === 'outside' && kind === 'out' ? t('ledger.own') : wayLabel(t, m, kind));
 
 /**
  * How money went: a way a chip. A new expense may be paid in parts (v0.58): «Частями» — and the chips pick several
@@ -203,7 +206,10 @@ export function PursePicker({
   cheque,
   parts,
   onParts,
+  grid,
 }: {
+  /** v1.163: unfolded from a row of a recorded operation (EntryDetails.tsx) — the ways in columns, by their short names. */
+  grid?: boolean;
   /** Undefined (v1.138) — nobody picked it yet: no chip is lit. */
   value?: ExpenseMethod;
   onChange: (m: ExpenseMethod) => void;
@@ -238,20 +244,20 @@ export function PursePicker({
   };
   return (
     <Stack gap={4}>
-      <div className="chip-row wrap" role={parts ? 'group' : 'radiogroup'}>
+      <div className={grid ? 'entry-pick' : 'chip-row wrap'} role={parts ? 'group' : 'radiogroup'}>
         {ways.map((m) => {
           const I = PURSE_ICON[m];
           const on = parts ? parts.includes(m) : value === m;
           return (
             <button key={m} type="button" className="chip" role={parts ? 'checkbox' : 'radio'} aria-checked={on} data-active={on} data-way={m} onClick={() => tap(m)}>
-              <I size={17} stroke={2} aria-hidden />
-              {m === 'transfer' ? t('ledger.transferFull') : wayLabel(t, m, kind)}
+              {(!grid || (m === 'outside' && kind === 'in')) && <I size={17} stroke={2} aria-hidden />}
+              {grid ? wayShort(t, m, kind) : m === 'transfer' ? t('ledger.transferFull') : wayLabel(t, m, kind)}
             </button>
           );
         })}
         {onParts && (
           <button type="button" className="chip" aria-pressed={!!parts} data-active={!!parts} data-way="parts" onClick={toggle}>
-            <IconArrowsSplit2 size={17} stroke={2} aria-hidden />
+            {!grid && <IconArrowsSplit2 size={17} stroke={2} aria-hidden />}
             {t('expense.parts')}
           </button>
         )}
@@ -280,7 +286,7 @@ function WayRow({
 }: Parameters<typeof PursePicker>[0] & { /** What is said of the cash box, and whether it is short. */ box?: { text: string; short: boolean }; open: boolean; onOpen: (open: boolean) => void }) {
   const { t } = useTranslation();
   const I = value ? PURSE_ICON[value] : IconCash;
-  const say = (m: ExpenseMethod) => (m === 'outside' && kind === 'out' ? t('ledger.own') : wayLabel(t, m, kind));
+  const say = (m: ExpenseMethod) => wayShort(t, m, kind);
   const rare: ExpenseMethod[] = [...(credit ? (['credit'] as const) : []), ...(cheque || value === 'cheque' ? (['cheque'] as const) : []), 'outside'];
   const pick = (m: ExpenseMethod) => {
     onChange(m);

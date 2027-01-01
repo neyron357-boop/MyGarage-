@@ -19,10 +19,14 @@ import { CatIcon } from './CatIcon';
  * «Как в банке»): the day, how it was paid, the receipt, the category. A row says what is taken now and why; a tap opens it in its place.
  */
 
-/** A row: its symbol in a round, what is taken, a word under it, what is on the right. The whole of it is the button. */
-export function EntryLine({ icon, title, sub, warn, on, right, open, onClick, ...rest }: { icon: ReactNode; title: ReactNode; sub?: ReactNode; /** The word under it is a warning. */ warn?: boolean; /** Its symbol on the ink: taken. */ on?: boolean; right?: ReactNode; open?: boolean; onClick: () => void } & { [k: `data-${string}`]: string | number | undefined }) {
+/**
+ * A row: its symbol in a round, what is taken, a word under it, what is on the right. The whole of it is the button; one with nothing to open
+ * (v1.163: whom a credit was paid to) — only said. `open` — its arrow is turned up.
+ */
+export function EntryLine({ icon, title, sub, warn, on, right, open, onClick, ...rest }: { icon: ReactNode; title: ReactNode; sub?: ReactNode; /** The word under it is a warning. */ warn?: boolean; /** Its symbol on the ink: taken. */ on?: boolean; right?: ReactNode; open?: boolean; onClick?: () => void } & { [k: `data-${string}`]: string | number | undefined }) {
+  const Tag = onClick ? 'button' : 'div';
   return (
-    <button type="button" className="entry-line" aria-expanded={open} onClick={onClick} {...rest}>
+    <Tag className="entry-line" {...(onClick ? { type: 'button' as const, 'aria-expanded': open, onClick } : {})} {...rest}>
       <span className="entry-ic" data-on={on || undefined}>
         {icon}
       </span>
@@ -34,8 +38,8 @@ export function EntryLine({ icon, title, sub, warn, on, right, open, onClick, ..
           </span>
         )}
       </span>
-      {right ?? <IconChevronRight className="entry-go" size={18} stroke={2} aria-hidden />}
-    </button>
+      {right ?? (onClick && <IconChevronRight className="entry-go" size={18} stroke={2} aria-hidden />)}
+    </Tag>
   );
 }
 
@@ -91,6 +95,7 @@ export function CategoryRow({
   cats,
   cat,
   why,
+  sub: given,
   said,
   amountFils,
   ai,
@@ -102,7 +107,9 @@ export function CategoryRow({
   cat?: ExpenseCategory;
   /** Offered by the app — by what; none — picked by hand. */
   why?: CatGuess['by'] | 'receipt';
-  said: { note: string; vendor: string };
+  /** v1.163: what is said under it instead (a recorded expense: the AI picked it). */
+  sub?: ReactNode;
+  said?: { note: string; vendor: string };
   amountFils?: number;
   /** The garage's AI may sort it: `on` — it will (nothing picked), `ready` — it knows what for. */
   ai?: { on: boolean; ready: boolean };
@@ -114,7 +121,7 @@ export function CategoryRow({
   const { t } = useTranslation();
   const lang = useLang();
   const name = cat && expenseCatName(cat, lang);
-  const sub = !cat
+  const own = !cat
     ? ai?.on
       ? t(ai.ready ? 'ledger.catAiLater' : 'ledger.catAiAsk')
       : undefined
@@ -123,8 +130,9 @@ export function CategoryRow({
       : why === 'receipt'
         ? t('ledger.catReceipt')
         : why
-          ? t('ledger.catWas', { what: said[why].trim() })
+          ? t('ledger.catWas', { what: said?.[why].trim() })
           : undefined;
+  const sub = given === undefined ? own : given;
   const pick = (c: ExpenseCategory | undefined) => {
     onPick(c);
     onOpen(false);

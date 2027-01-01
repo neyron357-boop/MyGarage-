@@ -2,6 +2,7 @@ import { outShelf } from './shelf';
 import { isToSend } from '../domain/flow';
 import { sectionsOf } from '../domain/lineGroups';
 import { db, nextNumber, rewriteInvoice, uid } from '../db/db';
+import { asksArrival } from '../domain/arrival';
 import { boxDay, cashTotals } from '../domain/cash';
 import { dubaiDate, monthKey, nowIso, onDubaiDay } from '../domain/dates';
 import { partsFit, shareVat, type ExpensePart } from '../domain/expenseParts';
@@ -90,6 +91,7 @@ export async function addPayment(orderId: string, input: PaymentInput): Promise<
       receiptNumber: formatDocNumber('RC', year(), n),
       receivedAt: now,
       typedAt,
+      ...(asksArrival({ method: input.method, kind: input.kind === 'refund' ? 'out' : 'in', date: dubaiDate(now) }) ? { arrived: false as const } : {}),
     };
     await db.payments.add(p);
     if (p.method === 'cash') {

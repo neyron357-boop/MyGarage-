@@ -455,6 +455,7 @@ async function seed(page) {
       await unfold();
       await page.locator('[data-fin-profit-check="loose"]').locator('visible=true').first().click();
       await page.locator('.mantine-Modal-content .list-row').first().click();
+      await page.locator('[data-entry-more]').last().click(); // v1.163: in the sheet's «…»
       await page.locator('[data-fin-from-entry]').first().click();
       await page.waitForTimeout(1500);
       check((await page.locator('.mantine-Modal-content').locator('visible=true').count()) === 1 && /tab=days/.test(page.url()) && !/op=/.test(page.url()), `${name}: «В отчёте» of a receipt with no job — its operation, the list under it gone`, page.url());

@@ -1,4 +1,5 @@
 import { db, uid } from '../db/db';
+import { asksArrival } from '../domain/arrival';
 import { dubaiDate, nowIso } from '../domain/dates';
 import { owedIndex, owedSupplierIds } from '../domain/debts';
 import { buildLedger, openingCash, type LedgerResult } from '../domain/ledger';
@@ -96,6 +97,8 @@ export interface IncomeInput extends Links {
   months?: string[];
   /** A «debt payment» (v0.63): the invoices to pay off first — a job's id, `h:` one from before the app. */
   keys?: string[];
+  /** v1.163: the book's past brought in — a transfer of it is not asked whether it came. */
+  past?: boolean;
 }
 
 /**
@@ -104,7 +107,7 @@ export interface IncomeInput extends Links {
  */
 export async function addIncome(input: IncomeInput): Promise<Income> {
   if (!(input.amountFils > 0)) throw new AppError('err.amountRequired');
-  if (input.category === 'debt') return (await addDebtPayment({ amountFils: input.amountFils, method: input.method, customerId: input.customerId, orderId: input.orderId, months: input.months, keys: input.keys, date: input.date, note: input.note })).income;
+  if (input.category === 'debt') return (await addDebtPayment({ amountFils: input.amountFils, method: input.method, customerId: input.customerId, orderId: input.orderId, months: input.months, keys: input.keys, date: input.date, note: input.note, past: input.past })).income;
   const links = await resolveLinks(input);
   const now = nowIso();
   const income: Income = {
@@ -117,6 +120,7 @@ export async function addIncome(input: IncomeInput): Promise<Income> {
     note: input.note?.trim() || undefined,
     createdAt: now,
   };
+  if (!input.past && asksArrival({ method: income.method, kind: 'in', date: income.date })) income.arrived = false;
   const movementId = uid();
   await db.transaction('rw', db.incomes, db.cashMovements, async () => {
     await db.incomes.add(income);

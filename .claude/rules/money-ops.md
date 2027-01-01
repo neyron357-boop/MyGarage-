@@ -1,6 +1,7 @@
 ---
 paths:
   - "app/src/features/money/**"
+  - "app/src/domain/arrival.ts"
   - "app/src/domain/carFind.ts"
   - "app/src/domain/cash.ts"
   - "app/src/domain/debtPay.ts"

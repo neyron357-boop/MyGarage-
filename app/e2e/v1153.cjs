@@ -372,9 +372,10 @@ async function screen(browser, S) {
 
     // Its way tapped by mistake on this next day, and «Отменить» at once: still not counted — not put into the count it came after.
     await press(top('[data-cash-lines] .list-row, .list-row').filter({ hasText: '100.00' }).first());
-    const sheet = page.locator('.mantine-Modal-content:has([data-way="card"])');
+    const sheet = page.locator('.mantine-Modal-content:has([data-entry-sheet])');
     await sheet.waitFor();
     await wait(500);
+    await press(sheet.locator('[data-way-row]')); // v1.163: the ways open by their row
     await press(sheet.locator('[data-way="card"]'));
     const toast = page.locator('.mantine-Notification-root').filter({ hasText: S.lang === 'ru' ? 'Отменить' : 'Undo' }).last();
     await toast.waitFor();

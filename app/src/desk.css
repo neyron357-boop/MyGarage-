@@ -4991,3 +4991,7 @@ html.desk .board-push .mantine-Button-root {
 html.desk .board-push .mantine-ActionIcon-root {
   --ai-size: 34px !important;
 }
+/* v1.163: an operation's sheet — the camera and «…» as tall as its main button. */
+html.desk .entry-foot > .mantine-ActionIcon-root {
+  --ai-size: 40px !important;
+}

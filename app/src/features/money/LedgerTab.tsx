@@ -1,52 +1,34 @@
-import { moveWords, shiftWords } from './closingWords';
-import type { ClosingShift } from '../../domain/closingMoves';
-import { ActionIcon, Box, Button, Group, Modal, Stack, Text, TextInput, ThemeIcon, UnstyledButton } from '@mantine/core';
-import { BossSend } from './BossSend';
+import { Box, Button, Group, Modal, Stack, Text, ThemeIcon, UnstyledButton } from '@mantine/core';
 import { DayReportButton } from './DayReport';
-import { useLiveQuery } from 'dexie-react-hooks';
-import { IconArrowDownLeft, IconArrowUpRight, IconBook2, IconCash, IconCheck, IconChevronDown, IconCreditCard, IconLock, IconPaperclip, IconPencil, IconPlus, IconReceipt, IconTrash, IconUserDollar } from '@tabler/icons-react';
+import { IconArrowDownLeft, IconArrowUpRight, IconBook2, IconCash, IconChevronDown, IconCreditCard, IconLock, IconPaperclip, IconPencil, IconPlus, IconUserDollar } from '@tabler/icons-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';
-import { dayHeading, dubaiDate, formatDate, monthKey, monthLong, monthRange } from '../../domain/dates';
-import { DEBTS_CODE } from '../../domain/debtPay';
-import { moved, noteBesides, periodTotals, type LedgerEntry, type Purse } from '../../domain/ledger';
+import { dayHeading, dubaiDate, formatDate, monthKey, monthRange } from '../../domain/dates';
+import { fullyFromVoucher, moved, noteBesides, periodTotals, type LedgerEntry, type Purse } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { keepGrade, NBSP } from '../../domain/nbsp';
-import type { ExpenseCategory, ExpenseMethod } from '../../domain/types';
-import { companyDebtOf, debtPaymentHistory, debtPaymentParts } from '../../services/debts';
-import { debtReceiptPdf, receiptPdf, viewPdf } from '../../services/documents';
-import { canSplitExpense, removeEntry, restoreEntry, updateEntry, type EntryPatch } from '../../services/entries';
-import { linkSplit, loadLedger, setOpeningBalances, updateExpense, updateIncome, type Links } from '../../services/ledger';
+import type { ExpenseCategory } from '../../domain/types';
+import { loadLedger, setOpeningBalances } from '../../services/ledger';
 import { proofIndex } from '../../services/proofs';
-import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PlateLine, PlateText, SearchField, undoToast } from '../../ui/components';
-import { DayPill, MonthField } from '../../ui/DateFields';
-import { haptic } from '../../ui/haptics';
+import { EmptyState, List, ListRow, Money, MoneyInput, PageSkeleton, PlateText, SearchField } from '../../ui/components';
+import { MonthField } from '../../ui/DateFields';
 import { Fold } from '../../ui/Fold';
-import { afterStep } from '../../ui/historyLayer';
 import { useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { DataTable, type Column } from '../../ui/DataTable';
 import { useMoreRows } from '../../ui/moreRows';
-import { CreditSheet } from './Debts';
-import { ShareEntryButton } from './ShareEntry';
-import { PaperLines } from './PaperLines';
-import { AiMark } from '../ai/Ai';
-import { EntrySheet, expenseCatOrder, IncomeChips, PURSE_ICON, PursePicker, SplitExpense, SplitParts, useCompany, useIncomeCategories, useIncomeLabel, wayLabel, type EntryPreset } from './MoneyEntry';
-import { LinkPicker } from './LinkPicker';
-import { ExpenseOwedTo, OwedName } from './OwedTo';
-import { PaidSignLine } from './PaidSign';
-import { ExpenseSeller } from './ExpenseSeller';
-import { MoneyTrailBlock } from './MoneyTrail';
-import { Proofs } from './Proofs';
-import { VoucherOffer, VoucherUses } from './Vouchers';
-import { EntryWritten } from './WrittenAt';
-import { SalaryEntryBlock, salaryLabel } from './Salaries';
+import { EntrySheet, PURSE_ICON, useIncomeCategories, useIncomeLabel, wayLabel, type EntryPreset } from './MoneyEntry';
+import { OwedName } from './OwedTo';
+import { salaryLabel } from './Salaries';
 import { SheetFor } from '../../ui/lazy';
-import { ShelfIntake } from '../parts/ShelfIntake';
-import { receiptSeen } from '../../domain/shelfRead';
 import { expenseCatName } from '../../domain/expenseCats';
+import { awaitsArrival } from '../../domain/arrival';
+import { EntryDetails } from './EntryDetails';
+
+// An operation's sheet — its own file since v1.163; the screens that open one take it from the book, as before.
+export { EntryDetails };
 
 type KindFilter = 'all' | 'in' | 'out';
 
@@ -102,447 +84,6 @@ function OpeningSheet({ opened, onClose, cash, card, cashLocked }: { opened: boo
         <Button loading={busy} onClick={() => run(async () => { await setOpeningBalances(cashLocked ? cash : c ?? 0, card); onClose(); }, 'common.saved')}>
           {t('common.save')}
         </Button>
-      </Stack>
-    </Modal>
-  );
-}
-
-/** A debt payment: the jobs it went to, with what each got, the invoices from before the app (v0.47), what no debt took. */
-function DebtParts({ entry }: { entry: LedgerEntry }) {
-  const { t } = useTranslation();
-  const lang = useLang();
-  const navigate = useNavigate();
-  const data = useLiveQuery(async () => {
-    const [parts, months] = await Promise.all([debtPaymentParts(entry.id), debtPaymentHistory(entry.id)]);
-    const orders = await db.orders.bulkGet(parts.map((p) => p.orderId));
-    const vehicles = await db.vehicles.bulkGet(orders.map((o) => o?.vehicleId ?? ''));
-    const customer = entry.customerId ? await db.customers.get(entry.customerId) : undefined;
-    return { parts: parts.map((p, i) => ({ ...p, order: orders[i], vehicle: vehicles[i] })), months, customer };
-  }, [entry.id, entry.customerId]);
-  if (!data) return null;
-  const rest = entry.amountFils - data.parts.reduce((s, p) => s + p.amountFils, 0) - data.months.reduce((s, m) => s + m.amountFils, 0);
-  const who = data.customer ? (data.customer.type === 'company' && data.customer.companyName ? data.customer.companyName : data.customer.name) || t('customer.noName') : '';
-  return (
-    <Box>
-      <div className="group-title">{who ? `${t('debt.wentTo')} · ${who}` : t('debt.wentTo')}</div>
-      <List>
-        {data.parts.map((p) => (
-          <ListRow
-            key={p.orderId}
-            chevron
-            data-route={`/orders/${p.orderId}`} onClick={() => navigate(`/orders/${p.orderId}`)}
-            title={p.order ? `№${p.order.number}` : ''}
-            subtitle={p.vehicle && <PlateLine plate={p.vehicle.plate}>{[p.vehicle.make, p.vehicle.model].filter(Boolean).join(' ')}</PlateLine>}
-            right={<Money fils={p.amountFils} size="sm" />}
-          />
-        ))}
-        {data.months.map((m) => (
-          <ListRow
-            key={m.month}
-            chevron={!!data.customer}
-            onClick={data.customer ? () => navigate(`/customers/${data.customer!.id}`) : undefined}
-            title={m.month ? monthLong(m.month, lang) : ''}
-            subtitle={t('history.count', { count: m.invoices })}
-            right={<Money fils={m.amountFils} size="sm" />}
-          />
-        ))}
-        {rest > 0 && <ListRow title={t('debt.rest')} right={<Money fils={rest} size="sm" c="dimmed" />} />}
-      </List>
-    </Box>
-  );
-}
-
-/** v1.107: the expense's category is the AI's — being picked, or picked (a tap on another one below is the manager's word). */
-function CatByAi({ expenseId }: { expenseId: string }) {
-  const { t } = useTranslation();
-  const by = useLiveQuery(async () => (await db.expenses.get(expenseId))?.catAi, [expenseId]);
-  if (!by || by === 'off') return null;
-  return (
-    <Group gap={6} mb={-8} data-cat-by-ai={by === 'wait' ? 'wait' : 'done'}>
-      <AiMark size={16} busy={by === 'wait'} />
-      <Text size="sm" c="dimmed">
-        {t(by === 'wait' ? 'ledger.catWaiting' : 'ledger.catByAi')}
-      </Text>
-    </Group>
-  );
-}
-
-/** An expense on credit: what is still owed on it, and the way to pay it. */
-function CreditLeft({ expenseId }: { expenseId: string }) {
-  const { t } = useTranslation();
-  const d = useLiveQuery(async () => (await companyDebtOf(expenseId)) ?? null, [expenseId]);
-  const [open, setOpen] = useState(false);
-  if (!d) return null;
-  return (
-    <>
-      <Group justify="space-between" wrap="nowrap" className="surface-soft" p="sm">
-        <Stack gap={0}>
-          <Text size="sm" c="dimmed">
-            {t('debt.left')}
-          </Text>
-          <Money fils={d.leftFils} c={d.leftFils > 0 ? 'orange.7' : 'green.7'} />
-        </Stack>
-        {d.leftFils > 0 && (
-          <Button variant="light" color="gray" onClick={() => setOpen(true)}>
-            {t('debt.payCredit')}
-          </Button>
-        )}
-      </Group>
-      <SheetFor value={open && expenseId}>{(id, o) => <CreditSheet expenseId={id} opened={o} onClose={() => setOpen(false)} />}</SheetFor>
-    </>
-  );
-}
-
-/** Whose an operation is, under its sum (v0.99, audit Ф20): the job's plate, number and customer; to whom a credit was paid. */
-function EntryWho({ entry }: { entry: LedgerEntry }) {
-  const { t } = useTranslation();
-  const job = useScreenLiveQuery(async () => {
-    if (!entry.orderId) return null;
-    const o = await db.orders.get(entry.orderId);
-    if (!o) return null;
-    const [v, c] = await Promise.all([db.vehicles.get(o.vehicleId), db.customers.get(o.customerId)]);
-    return { number: o.number, plate: v?.plate, car: [v?.make, v?.model].filter(Boolean).join(' '), who: c ? (c.type === 'company' && c.companyName) || c.name : '' };
-  }, [entry.orderId]);
-  if (job)
-    return (
-      <Group gap={8} wrap="nowrap" mt={-6} data-entry-who>
-        {job.plate && <PlateText plate={job.plate} size="xs" />}
-        <Text size="sm" c="dimmed" lineClamp={1}>
-          {['№' + job.number, job.car, job.who || t('customer.noName')].filter(Boolean).join(' · ')}
-        </Text>
-      </Group>
-    );
-  if (entry.source === 'credit' && entry.owedTo)
-    return (
-      <Text size="sm" c="dimmed" mt={-6} data-entry-who>
-        → {entry.owedTo}
-      </Text>
-    );
-  return null;
-}
-
-/** A new sum for an operation: typed over the old one, saved with the check (or Enter); the same sum — nothing. */
-function AmountEdit({ fils, onSave, onCancel }: { fils: number; onSave: (fils: number) => void; onCancel: () => void }) {
-  const { t } = useTranslation();
-  const [value, setValue] = useState<number | undefined>(fils);
-  const save = () => (value && value !== fils ? onSave(value) : onCancel());
-  return (
-    <Group gap="sm" wrap="nowrap" className="rise-enter" style={{ flex: 1 }} onKeyDown={(e) => e.key === 'Enter' && save()}>
-      <Box style={{ flex: 1, minWidth: 0 }}>
-        <MoneyInput label={undefined} ariaLabel={t('ledger.changeAmount')} value={value} onChange={setValue} autoFocus />
-      </Box>
-      <ActionIcon size={44} radius="xl" variant="filled" disabled={!value} aria-label={t('common.save')} onClick={save}>
-        <IconCheck size={22} />
-      </ActionIcon>
-    </Group>
-  );
-}
-
-/**
- * An operation opened from the book, the cash box, the expenses or a debt — any of them (v0.23, the user's call): its sum
- * (a tap — a new one), its day (a tap — the calendar), its way (cash, card, transfer; an expense — on credit too), what
- * it was for, a note and proofs; «Удалить» takes it whole, with «Отменить» right after (services/entries.ts). A cancelled
- * operation (a pair the old «Отменить запись» left in the cash box) and a day closing are only deleted; a debt payment
- * keeps its sum and customer (it was spread over the jobs) — its day and way change. Opened for a value — `SheetFor`.
- */
-export function EntryDetails({
-  entry,
-  label,
-  onClose,
-  cats,
-  opened = true,
-  suggest,
-  onReport,
-}: {
-  /** What «В отчёте» closes — and «Отправить владельцу» put into the review (v1.143.6) — when it is more than this sheet (v1.118): the
-   *  sheet it was opened from too. */
-  onReport?: () => void;
-  entry: LedgerEntry;
-  label: string;
-  onClose: () => void;
-  cats?: ExpenseCategory[];
-  opened?: boolean;
-  /** Other jobs it may be for (v0.50.2: a receipt's likely jobs), a tap each. */
-  suggest?: { orderId: string; vehicleId: string; customerId: string; number: number; car: string }[];
-}) {
-  const { t } = useTranslation();
-  const lang = useLang();
-  const navigate = useNavigate();
-  const { run, busy } = useAction();
-  const phone = usePhone();
-  // The note saves on its own (on leaving the field): «Удалить» tapped right after it is not held up by that save.
-  const noteSave = useAction();
-  const [pricing, setPricing] = useState(false);
-  /** The ways it is being split into (v1.132, №158); none — not being split. */
-  const [ways, setWays] = useState<ExpenseMethod[]>();
-  const splittable = useLiveQuery(async () => entry.source === 'expense' && !entry.cancelled && (await canSplitExpense(entry.id)), [entry.source, entry.id, entry.cancelled]) ?? false;
-  const splitting = splittable ? ways : undefined;
-  const ref = { source: entry.source, id: entry.id };
-  const debt = entry.source === 'income' && entry.category === 'debt';
-  const live = !entry.cancelled && entry.source !== 'closing';
-  // What it was for (category, job, car, customer) — money in or out of its own; a debt payment keeps its customer.
-  // A salary (v1.25) is for an employee, not a job or a category: whose and for which month — its own block.
-  const salary = useLiveQuery(async () => (entry.source === 'expense' ? !!(await db.salaryPayments.filter((s) => s.expenseId === entry.id).count()) : false), [entry.source, entry.id]) ?? !!entry.salary;
-  const relinkable = live && !salary && ((entry.source === 'income' && !debt) || entry.source === 'expense');
-  // A debt given back (v1.61): an expense of «Долги» paid at once — whom it was paid to and his signature.
-  const debtGiven =
-    useLiveQuery(async () => (entry.source === 'expense' && entry.method !== 'credit' && entry.category ? (await db.expenseCategories.get(entry.category))?.code === DEBTS_CODE : false), [entry.source, entry.method, entry.category]) ?? false;
-  const amountable = live && !debt;
-  const wayable = live && entry.source !== 'movement';
-  // Money in from a company may be a cheque (v1.71).
-  const chequeOk = useCompany(entry.kind === 'in' ? entry.customerId : undefined);
-  const noteable = live && entry.source !== 'credit';
-  // An expense shows its vendor with the note; only the note itself is edited here.
-  const typed = (entry.source === 'expense' ? entry.expenseNote : entry.note) ?? '';
-  const [note, setNote] = useState(typed);
-  const signedFils = entry.kind === 'in' ? entry.amountFils : -entry.amountFils;
-  // Every change says what it did, with «Отменить» back to what it was (v0.99, audit Ф19): a dirty finger on «Карта»
-  // while scrolling moved the money out of the cash, and «Сохранено» did not say so.
-  // …and a day counted already: how its difference moved (v1.140, the audit of 30/12, №28).
-  const withShift = (words: string, shifts: ClosingShift[] | undefined) => [words, ...shiftWords(t, shifts)].join(' · ');
-  const undoable = (words: string, back: () => Promise<unknown>) => undoToast(words, t('common.undo'), () => void run(back));
-  const change = (patch: EntryPatch) =>
-    run(async () => {
-      const back = await updateEntry(ref, patch);
-      if (patch.method) undoable(withShift(t('ledger.changedWay', { way: wayLabel(t, patch.method, entry.source === 'payment' ? 'in' : entry.kind) }), back.shifts), () => restoreEntry(back));
-      else if (patch.date) undoable(withShift(t('ledger.changedDay', { day: formatDate(patch.date) }), back.shifts), () => restoreEntry(back));
-    });
-  const linkTo = (l: Links) =>
-    entry.source === 'income' ? updateIncome(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId }) : updateExpense(entry.id, { orderId: l.orderId, vehicleId: l.vehicleId, customerId: l.customerId });
-  // Moved to another job or let go of it — with «Отменить» (v1.18.3, audit Д13: one tap moved an expense, nothing said).
-  // (A likely job picked from the chips under it — a choice in sight, «Отвязать» beside it: no toast over the receipt's card.)
-  // (v1.138: paid in parts — the likely job is of the whole purchase, every part of it)
-  const relink = (l: Links, quiet = false) =>
-    run(async () => {
-      const was: Links = { orderId: entry.orderId, vehicleId: entry.vehicleId, customerId: entry.customerId };
-      if (quiet && entry.source === 'expense' && entry.splitId) await linkSplit(entry.id, l);
-      else await linkTo(l);
-      if (!quiet) undoable(t(l.orderId || l.vehicleId || l.customerId ? 'ledger.changedLink' : 'ledger.unlinked'), () => linkTo(was));
-    });
-  const remove = () =>
-    run(async () => {
-      const removed = await removeEntry(ref);
-      onClose();
-      haptic('light');
-      undoToast(withShift(t('ledger.removed'), removed.shifts), t('common.undo'), () => void restoreEntry(removed));
-    });
-  /** Its sheet right after the photo (the likely jobs are given): the way and the jobs go first. */
-  const receipt = !!suggest;
-  const wayNode = wayable && (
-          // A job's refund leaves the card account (no "it does not reduce the card" note under it): passed as money in.
-          <PursePicker value={entry.wayAsk ? undefined : (entry.method ?? 'cash')} onChange={(method) => !splitting && (method !== entry.method || entry.wayAsk) && change({ method })} kind={entry.source === 'payment' ? 'in' : entry.kind} credit={entry.source === 'expense' && !salary && !debtGiven} cheque={chequeOk} parts={splitting} onParts={splittable ? setWays : undefined} />
-        );
-  const splitNode = splitting && <SplitExpense id={entry.id} amountFils={entry.amountFils} method={entry.method ?? 'cash'} ways={splitting} onDone={() => setWays(undefined)} />;
-  const jobsNode = relinkable && !!suggest?.length && (
-    <div className="chip-row" aria-label={t('ledger.otherJobs')} data-suggest-jobs>
-      {suggest.map((s) => (
-        <button
-          key={s.orderId}
-          type="button"
-          className="chip"
-          aria-pressed={entry.orderId === s.orderId}
-          data-active={entry.orderId === s.orderId}
-          // (a second tap — off it again)
-          onClick={() => relink(entry.orderId === s.orderId ? {} : { orderId: s.orderId, vehicleId: s.vehicleId, customerId: s.customerId }, true)}
-        >
-          №{s.number}
-          {s.car && <span className="chip-note">{s.car}</span>}
-        </button>
-      ))}
-    </div>
-  );
-  return (
-    // Whom it was paid to is said once (Л18: «Al Futtaim Parts» in the title and again in the sheet's own row). v1.111 (№127): the shop
-    // when another one paid for it.
-    <Modal opened={opened} onClose={onClose} title={[label, entry.shop ?? (entry.owedTo ? undefined : entry.vendor)].filter(Boolean).join(' · ')}>
-      <Stack gap="md">
-        <Group justify="space-between" align="center" wrap="nowrap" gap="sm" mih={44}>
-          {pricing ? (
-            <AmountEdit
-              fils={entry.amountFils}
-              onCancel={() => setPricing(false)}
-              onSave={(amountFils) =>
-                run(async () => {
-                  const back = await updateEntry(ref, { amountFils });
-                  haptic('light');
-                  setPricing(false);
-                  // v1.18.3, audit Д9: a new sum — with «Отменить», as the day and the way.
-                  undoable(withShift(t('ledger.changedAmount', { sum: formatAed(amountFils) }), back.shifts), () => restoreEntry(back));
-                })
-              }
-            />
-          ) : amountable ? (
-            <UnstyledButton className="tap price-tap" aria-label={t('ledger.changeAmount')} onClick={() => setPricing(true)}>
-              <Text span fz={28} lh={1.1} c={entry.kind === 'in' ? 'green.7' : undefined}>
-                <Money fils={signedFils} display signed roll />
-              </Text>
-              <IconPencil size={18} stroke={1.8} color="var(--app-label-3)" aria-hidden />
-            </UnstyledButton>
-          ) : (
-            <Text fz={28} lh={1.1} c={entry.kind === 'in' ? 'green.7' : undefined}>
-              <Money fils={signedFils} display signed />
-            </Text>
-          )}
-          {!pricing &&
-            (live ? (
-              <DayPill value={entry.date} onChange={(date) => change({ date })} />
-            ) : (
-              <Text size="sm" c="dimmed">
-                {formatDate(entry.date)}
-              </Text>
-            ))}
-        </Group>
-        {/* When it was written down (v1.115, №136) — whatever day it is said to be of. */}
-        <EntryWritten entry={entry} />
-        {/* Whose it is (v0.99, audit Ф20): a job's car, number and customer; a credit's payment — to whom. */}
-        <EntryWho entry={entry} />
-        {/* v1.141: money in — what went out of it since, what is left; its PDF for the owner. */}
-        <MoneyTrailBlock entry={entry} />
-        {/* v1.138 (the audit of 30/12, №3): a receipt just photographed — first how it was paid and which job, then its photo and the rest. */}
-        {receipt && (
-          <div className="receipt-ask" data-receipt-ask>
-            {entry.wayAsk && (
-              <Text size="sm" fw={600} c="orange.7" data-way-ask>
-                {t('ledger.howPaid')}
-              </Text>
-            )}
-            {wayNode}
-            {splitNode}
-            {jobsNode}
-          </div>
-        )}
-        {salary && <SalaryEntryBlock expenseId={entry.id} />}
-        {/* The receipt and the proofs on top (v0.77, the owner: «фотографии чеков — сверху»), what the paper lists under them. */}
-        <Proofs entry={entry} />
-        {entry.lines && <PaperLines lines={entry.lines} />}
-        {/* v1.79: a receipt's oils and filters — onto the shelf by a tap */}
-        {live && entry.source === 'expense' && entry.lines && <ShelfIntake seen={receiptSeen(entry.lines)} keyOf={(n) => `expense:${entry.splitId ?? entry.id}:${n}`} expenseId={entry.splitId ?? entry.id} />}
-        {/* The receiver's signature (v1.61): a debt paid — taken with the money, or here later. */}
-        {live && (entry.source === 'credit' || debtGiven) && <PaidSignLine owner={entry.source === 'credit' ? 'credit' : 'expense'} id={entry.id} name={entry.owedTo} />}
-        {!receipt && wayNode}
-        {!receipt && splitNode}
-        {entry.source === 'expense' && entry.splitId && <SplitParts splitId={entry.splitId} current={entry.id} />}
-        {/* v1.111 (№127): where it was bought, then whom the garage owes — the one who brought it is not always the one who paid. */}
-        {entry.source === 'expense' && entry.method === 'credit' && live && (
-          <>
-            <ExpenseSeller expenseId={entry.id} credit />
-            <ExpenseOwedTo expenseId={entry.id} />
-          </>
-        )}
-        {debtGiven && live && <ExpenseOwedTo expenseId={entry.id} title={t('debtPay.to')} />}
-        {entry.source === 'expense' && entry.method === 'credit' && <CreditLeft expenseId={entry.id} />}
-        {/* v1.127: the shop keeps our money — this one paid from it (a scanned receipt too: it was written as cash). */}
-        {entry.source === 'expense' && live && !salary && !debtGiven && <VoucherOffer expenseId={entry.id} onDone={onClose} />}
-        {entry.voucher && <VoucherUses id={entry.id} />}
-        {debt && <DebtParts entry={entry} />}
-        {entry.closing && (
-          <Text size="sm">
-            {t('ledger.closingText', { actual: formatAed(entry.closing.actualFils), diff: formatAed(entry.closing.diffFils) })}
-            {moveWords(t, entry.closing.moved).map((w, i) => (
-              <Text key={i} span display="block" size="sm" c="dimmed" data-closing-moved>
-                {w}
-              </Text>
-            ))}
-          </Text>
-        )}
-        {relinkable && entry.source === 'income' && (
-          <IncomeChips
-            value={entry.category}
-            onChange={(category) =>
-              category !== entry.category &&
-              run(async () => {
-                const was = entry.category;
-                await updateIncome(entry.id, { category });
-                if (was) undoable(t('ledger.changedCategory'), () => updateIncome(entry.id, { category: was }));
-              })
-            }
-          />
-        )}
-        {relinkable && entry.source === 'expense' && <CatByAi expenseId={entry.id} />}
-        {relinkable && entry.source === 'expense' && (
-          <div className="chip-row wrap">
-            {(cats ?? []).filter((c) => c.active).sort(expenseCatOrder).map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                className="chip"
-                data-active={entry.category === c.id}
-                onClick={() =>
-                  entry.category !== c.id &&
-                  run(async () => {
-                    const was = entry.category;
-                    await updateExpense(entry.id, { categoryId: c.id });
-                    if (was) undoable(t('ledger.changedCategory'), () => updateExpense(entry.id, { categoryId: was }));
-                  })
-                }
-              >
-                {expenseCatName(c, lang)}
-              </button>
-            ))}
-          </div>
-        )}
-        {/* Who sold it — put right by hand (v1.26.1, ZIP 02/12 #32: the AI may name the seller wrong). */}
-        {relinkable && entry.source === 'expense' && <ExpenseSeller expenseId={entry.id} />}
-        {relinkable && <LinkPicker value={{ orderId: entry.orderId, vehicleId: entry.vehicleId, customerId: entry.customerId }} onChange={relink} />}
-        {noteable ? (
-          // A receipt's positions go with its note (an old one kept them in it): from then on they are kept by themselves.
-          <TextInput label={t('ledger.note')} value={note} onChange={(e) => setNote(e.currentTarget.value)} onBlur={() => note !== typed && noteSave.run(() => updateEntry(ref, entry.lines ? { note, lines: entry.lines } : { note }))} />
-        ) : (
-          // (the seller owed is named over it: not a second time — v1.123)
-          noteBesides(entry) && <Text size="sm">{noteBesides(entry)}</Text>
-        )}
-        {/* To the boss's WhatsApp by hand (v0.81): an expense on a job — a scanned one only so. */}
-        {/* (over another sheet — the day's report, «Чеки без заказа» — both go: `onReport`, v1.143.6) */}
-        {live && entry.source === 'expense' && <BossSend expenseId={entry.id} onAsk={onReport ?? onClose} />}
-        {/* To the owner (v0.68): what it was, its photos and — money for a job — the job's invoice. */}
-        {/* A job's payment — its receipt beside it (v1.67, note №50: «добавить кнопку скачивания квитанции платежа (receipt)»): the
-            PDF in the app's viewer — share, save, print. A debt payment too (v1.91, note №79: «печать пдф квитанции, для подтверждения
-            что я получил деньги») — the invoices it paid and the debt left. */}
-        {entry.source === 'payment' || (debt && live) ? (
-          <Group grow gap="sm" wrap="nowrap">
-            <Button
-              variant="light"
-              leftSection={<IconReceipt size={18} />}
-              data-payment-receipt={entry.source === 'payment' || undefined}
-              data-debt-receipt={debt || undefined}
-              onClick={() => viewPdf(debt ? debtReceiptPdf(entry.id) : receiptPdf(entry.id))}
-            >
-              {t('ledger.receipt')}
-            </Button>
-            <ShareEntryButton entry={entry} label={label} />
-          </Group>
-        ) : (
-          entry.source !== 'closing' && <ShareEntryButton entry={entry} label={label} />
-        )}
-        {/* v1.96: the operation in the owner's report — its type, what paid it, the cash after it (features/money/tracker). */}
-        {!entry.cancelled && (
-          <Button
-            variant="subtle"
-            color="gray"
-            onClick={() => {
-              // (Asked for on the tracker itself: a step of that very screen — «Назад» is its overview, not «Деньги».)
-              const go = () => navigate(`/money/tracker?p=day&d=${entry.date}&tab=days&op=${encodeURIComponent(`${entry.source}:${entry.id}`)}`, { state: window.location.hash.startsWith('#/money/tracker?') || window.location.hash === '#/money/tracker' ? { inner: true } : null });
-              // (a phone: the sheets' own steps of the history first — left under the new screen, one «Назад» later did nothing)
-              if (phone) return afterStep(onReport ?? onClose, go);
-              (onReport ?? onClose)();
-              go();
-            }}
-            data-fin-from-entry
-          >
-            {t('fin.ui.inReport')}
-          </Button>
-        )}
-        {/* Alone, «Удалить» stands in the middle under the buttons above (Л18: pushed to the right edge). */}
-        <Group justify={entry.orderId ? 'space-between' : 'center'}>
-          {entry.orderId && (
-            <Button variant="light" data-route={`/orders/${entry.orderId}`} onClick={() => navigate(`/orders/${entry.orderId}`)}>
-              {t('order.open')}
-            </Button>
-          )}
-          <Button variant="subtle" color="red" loading={busy} leftSection={<IconTrash size={18} />} onClick={() => void remove()}>
-            {t('common.delete')}
-          </Button>
-        </Group>
       </Stack>
     </Modal>
   );
@@ -609,8 +150,6 @@ const netOf = (list: LedgerEntry[]) => list.filter(moved).reduce((s, e) => s + (
  */
 const afterOf = (e: LedgerEntry, t: TFunction, bare = false): string =>
   e.purse === 'cash' ? `${t('ledger.cashShort')} ${formatAed(e.cashAfter, undefined, !bare).replace(/^-/, '−')}` : e.purse === 'credit' ? (e.leftFils ? t('debt.leftSum', { sum: formatAed(e.leftFils, undefined, !bare) }) : t('payment.paidFull')) : '';
-/** Bought and paid whole from the shop's voucher (v1.127): nothing on credit about it. */
-const fullyFromVoucher = (e: LedgerEntry) => !!e.vouchers && e.vouchers.reduce((s, v) => s + v.fils, 0) >= e.amountFils;
 /** A line's mark: in — green, out — red, out on credit — orange (as in the expenses), a day closing — grey. */
 const markColor = (e: LedgerEntry) => (e.kind === 'in' ? 'green' : e.purse === 'credit' ? 'orange' : 'red');
 const whoOf = (e: LedgerEntry, book: Book): string => {
@@ -686,6 +225,12 @@ const BookLine = memo(function BookLine({ e, book, label, onOpen }: LineProps) {
           {after && (
             <Text size="xs" c={e.purse === 'credit' && e.leftFils ? 'orange.7' : 'dimmed'} fw={e.purse === 'credit' && e.leftFils ? 600 : undefined} className="tnum" style={{ whiteSpace: 'nowrap' }}>
               {after}
+            </Text>
+          )}
+          {/* v1.163 (№37): a transfer nobody said has come — a promise is not taken for money that came. */}
+          {awaitsArrival(e) && (
+            <Text size="xs" c="orange.7" fw={600} style={{ whiteSpace: 'nowrap' }} data-arrive-mark>
+              {t('ledger.arrivedMark')}
             </Text>
           )}
         </Stack>
@@ -884,6 +429,11 @@ export function LedgerTab() {
         {e.purse === 'credit' && (
           <span className="dt-sub dt-clip" style={{ color: e.leftFils ? 'var(--mantine-color-orange-7)' : undefined }}>
             {afterOf(e, t, true)}
+          </span>
+        )}
+        {awaitsArrival(e) && (
+          <span className="dt-sub dt-clip" style={{ color: 'var(--mantine-color-orange-7)' }} data-arrive-mark>
+            {t('ledger.arrivedAsk')}
           </span>
         )}
         </>

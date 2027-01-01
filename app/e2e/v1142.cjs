@@ -184,8 +184,14 @@ async function launch() {
     const again = page.locator('[data-video-again]');
     const whole = () => again.evaluate((e) => { const l = e.querySelector('.mantine-Button-label'); return l.scrollWidth <= l.clientWidth + 1 && l.getBoundingClientRect().left >= e.getBoundingClientRect().left; });
     const block = page.locator('[data-money-trail="ready"]').filter({ visible: true }).first();
+    /** v1.163: the video — in the sheet's «…». */
+    const video = async () => {
+      await press(page.locator('[data-entry-more]').filter({ visible: true }).last());
+      await press(page.locator('[data-entry-menu] [data-owner-video]'));
+    };
     const toPlus = async () => {
-      await page.evaluate(() => (location.hash = '#/money?tab=ledger'));
+      // (the 1st–3rd of a month: three days ago is the month before)
+      await page.evaluate(async () => { const d = await import('/src/domain/dates.ts'); location.hash = '#/money?tab=ledger&month=' + d.shiftDay(d.dubaiDate(), -3).slice(0, 7); });
       await wait(1800);
       await page.locator('input[placeholder]').filter({ visible: true }).first().fill('11901');
       await wait(1200);
@@ -202,7 +208,7 @@ async function launch() {
     await shot('1-plus');
     check((await page.evaluate(() => window.__ai.length)) === 0, 'nothing is asked before the tap');
     const began = Date.now();
-    await press(block.locator('[data-owner-video]'));
+    await video();
     await page.locator('[data-video-stage]').waitFor({ timeout: 10000 });
     await wait(900);
     await shot('2-making');
@@ -228,7 +234,7 @@ async function launch() {
     // 2. Closed and opened again — there at once, nothing asked again.
     await page.keyboard.press('Escape');
     await wait(700);
-    await press(block.locator('[data-owner-video]'));
+    await video();
     await box.waitFor({ timeout: 4000 });
     check((await page.evaluate(() => window.__ai.length)) === ai.length, 'opened again — nothing asked again');
 
@@ -241,7 +247,7 @@ async function launch() {
     check(await until(async () => (await page.locator('[data-video-sheet]').filter({ visible: true }).count()) === 0), 'the sheet closes');
 
     // 4. An expense from elsewhere: not the video of before.
-    await press(block.locator('[data-owner-video]'));
+    await video();
     await box.waitFor({ timeout: 4000 });
     await spend();
     check(await until(async () => (await again.getAttribute('data-video-again').catch(() => '')) === 'changed'), 'the figures changed — said');
@@ -296,8 +302,13 @@ async function launch() {
     if (!PART || PART === 'quiet') {
     // 6. No voice: the same video without it, and it says so; a tap tries again.
     await page.evaluate(() => (window.__voice = false));
+    // (the day's report and its video of the part before are open still)
+    for (let i = 0; i < 3 && (await page.locator('.mantine-Modal-content').filter({ visible: true }).count()); i++) {
+      await page.keyboard.press('Escape');
+      await wait(700);
+    }
     await toPlus();
-    await press(block.locator('[data-owner-video]'));
+    await video();
     const quiet = await ready();
     check(quiet.dur > 30 && quiet.top < 0.1 && (await again.getAttribute('data-video-again')) === 'voice', 'no voice — the same video without it, and it says so', quiet);
     await shot('5-quiet');

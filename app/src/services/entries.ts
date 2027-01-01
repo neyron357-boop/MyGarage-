@@ -1,4 +1,5 @@
 import { db, uid } from '../db/db';
+import { arrivalAfter } from '../domain/arrival';
 import type { ClosingShift } from '../domain/closingMoves';
 import { dubaiDate, nowIso, onDubaiDay } from '../domain/dates';
 import { isCustomerDebt, orderDue } from '../domain/debts';
@@ -419,6 +420,24 @@ const madeOn = async (id: string | undefined) => {
   return c && dubaiDate(c.closedAt);
 };
 
+/**
+ * «Пришёл на счёт? · Да» (v1.163, №37): the transfer is on the account — a moment on the operation itself, nothing else of it or of its job
+ * moves. Returns its «Отменить» (asked again, if nothing was changed since); nothing to say — undefined.
+ */
+export async function markArrived(ref: EntryRef): Promise<(() => Promise<void>) | undefined> {
+  if (ref.source !== 'payment' && ref.source !== 'income') return undefined;
+  const table = ref.source === 'payment' ? db.payments : db.incomes;
+  const put = (from: Payment['arrived'], to: Payment['arrived']) =>
+    db.transaction('rw', table, async () => {
+      const r = await table.get(ref.id);
+      if (!r || r.method !== 'transfer' || r.arrived !== from) return false;
+      await table.update(ref.id, { arrived: to });
+      return true;
+    });
+  const at = nowIso();
+  return (await put(false, at)) ? async () => void (await put(at, false)) : undefined;
+}
+
 /** Delete an operation of the money book — whatever it is, with everything that hangs on it. Returns it for "Undo". */
 export async function removeEntry(ref: EntryRef): Promise<EntryBack> {
   const removed = await db.transaction('rw', db.tables, async () => {
@@ -761,7 +780,7 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<Ent
         const date = patch.date ?? i.date;
         const note = patch.note !== undefined ? clean(patch.note) : i.note;
         was = { date: i.date, amountFils: i.amountFils, method: i.method, note: i.note ?? '' };
-        await t.change('incomes', i, { date, amountFils, method, note });
+        await t.change('incomes', i, { date, amountFils, method, note, ...(method !== i.method ? { arrived: arrivalAfter(i, { method, kind: 'in', date }) } : {}) });
         const who = debt && i.customerId ? nameOf(await db.customers.get(i.customerId)) : '';
         const reason = debt ? 'debt_payment' : 'income';
         await syncCash(
@@ -790,7 +809,7 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<Ent
         const receivedAt = moved.receivedAt;
         const reference = patch.note !== undefined ? clean(patch.note) : p.reference;
         was = { date: dubaiDate(p.receivedAt), amountFils: p.amountFils, method: p.method, note: p.reference ?? '' };
-        await t.change('payments', p, { method, amountFils, ...moved, reference });
+        await t.change('payments', p, { method, amountFils, ...moved, reference, ...(method !== p.method ? { arrived: arrivalAfter(p, { method, kind: p.kind === 'refund' ? 'out' : 'in', date: dubaiDate(receivedAt) }) } : {}) });
         const reason = p.kind === 'refund' ? 'refund' : p.kind === 'prepayment' ? 'prepayment' : 'order_payment';
         await syncCash(t, 'paymentId', p.id, method === 'cash' ? { at: receivedAt, direction: p.kind === 'refund' ? 'out' : 'in', amountFils, reason, orderId: p.orderId, paymentId: p.id } : null, {
           becameCash: p.method !== 'cash',
