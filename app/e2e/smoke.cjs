@@ -3967,12 +3967,15 @@ async function launchBrowser() {
     await note.waitFor();
     if ((await page.evaluate(() => location.hash)) !== '#/todo') throw new Error('a notification of before must open «Зам»: ' + (await page.evaluate(() => location.hash)));
     const said = await note.getAttribute('data-zam-story');
-    await page.evaluate((k) => {
-      const el = document.querySelector('[data-zam-pager]');
-      const i = [...el.children].findIndex((x) => x.querySelector(`[data-zam-story="${k}"]`));
-      el.scrollTo({ left: i * el.clientWidth, behavior: 'instant' });
-    }, said);
-    await page.waitForTimeout(500);
+    // (the deck is put in order as it is read: to its page again, should the stories have changed places meanwhile)
+    for (let n = 0; n < 8 && !(await front(`[data-zam-acts="${said}"]`).count()); n++) {
+      await page.evaluate((k) => {
+        const el = document.querySelector('[data-zam-pager]');
+        const i = [...el.children].findIndex((x) => x.querySelector(`[data-zam-story="${k}"]`));
+        el.scrollTo({ left: i * el.clientWidth, behavior: 'instant' });
+      }, said);
+      await page.waitForTimeout(600);
+    }
     await shot('74-zam-reminder');
     await front(`[data-zam-acts="${said}"] [data-zam-main]`).click();
     await note.waitFor({ state: 'detached' });
