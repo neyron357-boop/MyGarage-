@@ -2609,6 +2609,8 @@ async function launchBrowser() {
       await removeIncomeCategory((await db.incomeCategories.filter((c) => c.nameRu === 'Чаевые').first()).id);
     });
     await row.click();
+    // (v1.163: a row of its own, the chips under it once tapped)
+    await sheet.locator('[data-cat-row]').filter({ hasText: 'Чаевые' }).click();
     await sheet.locator('button.chip[data-active="true"]').filter({ hasText: 'Чаевые' }).waitFor();
     await shot('38d-income-entry-removed-category');
     await closeModal();
