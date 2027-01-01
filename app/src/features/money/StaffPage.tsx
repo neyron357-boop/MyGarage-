@@ -3,12 +3,10 @@ import { IconFileText, IconPencil, IconSignature } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { db } from '../../db/db';
 import { dayShort, formatDate, monthKey, monthLong, monthSince } from '../../domain/dates';
-import { expenseEntry, salaryOf, type LedgerEntry } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { needsSignature, positionName, roleFor, toPay, type PayRow, type Position, type StaffMonth } from '../../domain/payroll';
-import type { Employee, Expense } from '../../domain/types';
+import type { Employee } from '../../domain/types';
 import { openPdf, viewPdf } from '../../services/documents';
 import { loadStaff, payslipPdf } from '../../services/payroll';
 import { EmptyState, List, ListRow, MediaImage, Money, PageHeader, PageSkeleton, PersonAvatar, RowGroup, FormRow } from '../../ui/components';
@@ -20,6 +18,7 @@ import { SheetFor } from '../../ui/lazy';
 import { SimpleGrid } from '../../ui/SimpleGrid';
 import { EmployeeSheet } from './Employee';
 import { EntryDetails } from './LedgerTab';
+import { useOpenedEntry, type OpenedEntry } from './LinkedMoney';
 import { wayLabel } from './MoneyEntry';
 import { DeductionDetails, DeductionSheet, KIND_COLOR, KIND_ICON, SalaryPaySheet, salaryLabel, type MoneyKind } from './Salaries';
 
@@ -38,17 +37,13 @@ export function StaffPage() {
   const setMonth = (m: string) => setParams((p) => (p.set('month', m), p), { replace: true });
   const { run, busy } = useAction();
   const phone = usePhone();
-  const data = useScreenLiveQuery(async () => {
-    const view = await loadStaff(id, month);
-    if (!view) return null;
-    const ids = view.month.rows.map((r) => r.expenseId).filter((x): x is string => !!x);
-    const exps = new Map((await db.expenses.bulkGet(ids)).filter((e): e is Expense => !!e).map((e) => [e.id, e]));
-    return { ...view, exps };
-  }, [id, month]);
+  const data = useScreenLiveQuery(async () => (await loadStaff(id, month)) ?? null, [id, month]);
   const [pay, setPay] = useState<MoneyKind | null>(null);
   const [holding, setHolding] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [opened, setOpened] = useState<{ entry: LedgerEntry } | { row: PayRow } | null>(null);
+  const [opened, setOpened] = useState<OpenedEntry | null>(null);
+  const entry = useOpenedEntry(opened);
+  const [held, setHeld] = useState<PayRow | null>(null);
   if (data === undefined) return <PageSkeleton />;
   if (!data)
     return (
@@ -60,15 +55,7 @@ export function StaffPage() {
   const e = data.employee;
   const m = data.month;
   const role = positionName(roleFor(e, month), data.positions, lang);
-  const entryOf = (r: PayRow): LedgerEntry | undefined => {
-    const x = r.expenseId ? data.exps.get(r.expenseId) : undefined;
-    return x ? { ...expenseEntry(x), salary: salaryOf(r), cashAfter: 0, cardAfter: 0 } : undefined;
-  };
-  const open = (r: PayRow) => {
-    if (r.kind === 'deduction') return setOpened({ row: r });
-    const entry = entryOf(r);
-    if (entry) setOpened({ entry });
-  };
+  const open = (r: PayRow) => (r.kind === 'deduction' ? setHeld(r) : r.expenseId && setOpened({ source: 'expense', id: r.expenseId }));
   // His payslip in the app's own viewer (made while it opens); where there is none — the device's way.
   const slip = () =>
     run(async () => {
@@ -192,12 +179,10 @@ export function StaffPage() {
       <SheetFor value={pay} keyboard={(k) => k !== 'salary'}>{(k, o) => <SalaryPaySheet opened={o} employeeId={e.id} kind={k} month={month} onClose={() => setPay(null)} />}</SheetFor>
       <SheetFor value={holding && e.id} keyboard>{(eid, o) => <DeductionSheet opened={o} employeeId={eid} month={month} onClose={() => setHolding(false)} />}</SheetFor>
       <SheetFor value={editing && e}>{(emp, o) => <EmployeeSheet opened={o} employee={emp} onClose={() => setEditing(false)} />}</SheetFor>
-      <SheetFor value={opened && 'entry' in opened ? opened.entry : null}>
-        {(entry, o) => (
-          <EntryDetails opened={o} entry={entry} label={entry.salary ? salaryLabel(t, lang, entry.salary, entry.date) : t('salary.kind.salary')} onClose={() => setOpened(null)} />
-        )}
+      <SheetFor value={entry}>
+        {(x, o) => <EntryDetails opened={o} entry={x} label={x.salary ? salaryLabel(t, lang, x.salary, x.date) : t('salary.kind.salary')} onClose={() => setOpened(null)} />}
       </SheetFor>
-      <SheetFor value={opened && 'row' in opened ? opened.row : null}>{(row, o) => <DeductionDetails opened={o} row={row} onClose={() => setOpened(null)} />}</SheetFor>
+      <SheetFor value={held}>{(row, o) => <DeductionDetails opened={o} row={row} onClose={() => setHeld(null)} />}</SheetFor>
     </>
   );
 }

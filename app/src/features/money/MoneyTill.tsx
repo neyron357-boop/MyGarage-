@@ -1,6 +1,5 @@
 import { VisuallyHidden } from '@mantine/core';
 import { useTranslation } from 'react-i18next';
-import { dubaiDate } from '../../domain/dates';
 import { cashToday } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { loadLedger } from '../../services/ledger';
@@ -8,7 +7,7 @@ import { keptRead } from '../../services/tableCache';
 import { useCalmQuery } from '../../ui/calmQuery';
 import { Money } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useLang } from '../../ui/hooks';
+import { useDubaiDay, useLang } from '../../ui/hooks';
 
 /** What the book is made of (services/ledger.ts `loadLedgerWith`). */
 const BOOK = ['settings', 'payments', 'incomes', 'expenses', 'cashMovements', 'cashClosings', 'orders', 'creditPayments', 'salaryPayments', 'lenders', 'suppliers'];
@@ -25,7 +24,7 @@ let seen: (Till & { day: string }) | undefined;
 export function MoneyTill({ here, onOpen }: { here: boolean; onOpen: () => void }) {
   const { t } = useTranslation();
   const lang = useLang();
-  const day = dubaiDate();
+  const day = useDubaiDay();
   const till =
     useCalmQuery(
       BOOK,

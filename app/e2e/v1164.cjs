@@ -318,7 +318,24 @@ async function screen(browser, S) {
     await shot('11-long');
 
     /* ---------- the morning: nothing yet ---------- */
-    await db(() => void (window.__shift += 18 * 3600000));
+    // v1.164.1: the screen stood open all night (the app under the iPhone's lock) — nothing was written, only the day is another.
+    await db(async () => {
+      const { db: d } = await import('/src/db/db.ts');
+      await d.settings.update('main', { dayReportSent: '2027-01-14' });
+      localStorage.removeItem('mygarage.daily.hand');
+    });
+    await go('#/');
+    await go('#/money?tab=book');
+    await wait(1200);
+    check((await text(till)).includes(w.since) && (await waits()) === 'true,true', 'the evening: a change, the report did not go', [await text(till), await waits()]);
+    await db(() => {
+      window.__shift += 18 * 3600000;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    const quiet = async () => !(await text(till)).includes(w.since) && (await waits()) === 'false,false';
+    for (const end = Date.now() + 6000; Date.now() < end && !(await quiet()); ) await wait(200);
+    check(await quiet(), 'opened in the morning as it was left: no change, no dot', [await text(till), await waits()]);
+    await shot('12-same-screen');
     await go('#/');
     await go('#/money?tab=book');
     await wait(800);

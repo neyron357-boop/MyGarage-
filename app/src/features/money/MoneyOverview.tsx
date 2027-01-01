@@ -1,6 +1,6 @@
 import { IconArrowDownLeft, IconArrowUpRight, IconCash, IconClockDollar, IconUserDollar, type Icon } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
-import { dubaiDate, monthKey, monthRange, monthWord } from '../../domain/dates';
+import { dubaiDate, monthRange, monthWord } from '../../domain/dates';
 import { cashToday, periodTotals } from '../../domain/ledger';
 import { formatAed } from '../../domain/money';
 import { keepTogether } from '../../domain/nbsp';
@@ -9,7 +9,7 @@ import { loadLedger } from '../../services/ledger';
 import { cashState } from '../../services/money';
 import { Money } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useLang, useScreenLiveQuery } from '../../ui/hooks';
+import { useDubaiDay, useLang, useScreenLiveQuery } from '../../ui/hooks';
 
 /*
  * «Деньги» at a glance (v1.19.6, the owner: «финансы — самый важный модуль… максимально качественно и понятно, особенно на ПК…
@@ -29,13 +29,13 @@ export interface Glance extends Owing {
   credit: number;
 }
 
-export async function loadGlance(month = monthKey()): Promise<Glance> {
+export async function loadGlance(today = dubaiDate()): Promise<Glance> {
   const [cash, book, owing] = await Promise.all([cashState(), loadLedger(), loadOwing()]);
-  const [from, to] = monthRange(month);
+  const [from, to] = monthRange(today.slice(0, 7));
   const t = periodTotals(book.entries, from, to);
   return {
     box: cash.expected,
-    since: cashToday(book, dubaiDate()).sinceFils,
+    since: cashToday(book, today).sinceFils,
     inFils: t.cash.inFils + t.card.inFils + t.outside.inFils,
     outFils: t.cash.outFils + t.card.outFils + t.outside.outFils,
     inWays: { cash: t.cash.inFils, card: t.card.inFils, outside: t.outside.inFils },
@@ -50,7 +50,8 @@ type Go = (tab: string, side?: 'owed' | 'owe') => void;
 export function MoneyOverview({ tab, side, onGo }: { tab: string; side?: string; onGo: Go }) {
   const { t } = useTranslation();
   const lang = useLang();
-  const g = useScreenLiveQuery(() => loadGlance(), []);
+  const today = useDubaiDay();
+  const g = useScreenLiveQuery(() => loadGlance(today), [today]);
   const ways = (w: Glance['inWays']) =>
     (['cash', 'card', 'outside'] as const)
       .filter((k) => w[k] > 0)
@@ -81,7 +82,7 @@ export function MoneyOverview({ tab, side, onGo }: { tab: string; side?: string;
             </span>
             {x.label}
             {/* «Пришло за декабрь» (v1.69, PC audit Ф2: «Пришло · месяц» did not say which) */}
-            {(x.key === 'in' || x.key === 'out') && <span className="money-glance-month">{t('glance.forMonth', { month: monthWord(monthKey(), lang) })}</span>}
+            {(x.key === 'in' || x.key === 'out') && <span className="money-glance-month">{t('glance.forMonth', { month: monthWord(today.slice(0, 7), lang) })}</span>}
           </span>
           <span className="money-glance-value" style={x.tone ? { color: `var(--mantine-color-${x.tone}-text, var(--mantine-color-${x.tone}-6))` } : undefined}>
             {/* «Ушло» says it went: no minus before the sum (Ф2). */}

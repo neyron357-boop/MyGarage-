@@ -19,6 +19,7 @@ import { SimpleGrid } from '../../ui/SimpleGrid';
 import { OwePaperSheet } from './OwePaper';
 import { StatementSheet } from './Statement';
 import { EntryDetails, useCategoryLabel } from './LedgerTab';
+import { useOpenedEntry, type OpenedEntry } from './LinkedMoney';
 import { wayLabel } from './MoneyEntry';
 
 /*
@@ -82,7 +83,8 @@ export function DebtPaymentsPage() {
     return { ...view, cats };
   }, [side, from, to, by, old]);
   const label = useCategoryLabel(data?.cats);
-  const [open, setOpen] = useState<LedgerEntry | null>(null);
+  const [opened, setOpen] = useState<OpenedEntry | null>(null);
+  const open = useOpenedEntry(opened);
   const owners = data?.owners ?? [];
   const owner = owners.find((o) => o.key === who);
   const rows = (data?.rows ?? []).filter((r) => !who || r.owner === who);

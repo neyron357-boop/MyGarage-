@@ -318,10 +318,12 @@ export interface PayrollRow {
 
 export interface Payroll {
   rows: PayrollRow[];
-  /** Owed for the month (salaries + bonuses − deductions). */
+  /** Owed for the month (salaries + bonuses − deductions) — to those counted in it, as what is left is (v1.164.1). */
   dueFils: number;
-  /** Given for it. */
+  /** Given them for it. */
   paidFils: number;
+  /** Anything given in it — to one not counted in it yet too. */
+  given: boolean;
   /** Still to pay, everyone — the sum of the rows' (paid ahead does not take from another's). */
   leftFils: number;
 }
@@ -348,10 +350,12 @@ export function payrollOf(emps: readonly Employee[], pays: readonly PayRow[], mo
     });
   }
   rows.sort((a, b) => Number(b.employee.active) - Number(a.employee.active) || a.employee.name.localeCompare(b.employee.name));
+  const counted = rows.filter((r) => r.month.counted);
   return {
     rows,
-    dueFils: rows.reduce((s, r) => s + r.month.dueFils, 0),
-    paidFils: rows.reduce((s, r) => s + r.month.paidFils, 0),
+    dueFils: counted.reduce((s, r) => s + r.month.dueFils, 0),
+    paidFils: counted.reduce((s, r) => s + r.month.paidFils, 0),
+    given: rows.some((r) => r.month.paidFils > 0),
     leftFils: rows.reduce((s, r) => s + r.leftFils, 0),
   };
 }

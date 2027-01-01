@@ -149,6 +149,19 @@ async function screen(browser, S) {
     if (S.desk) {
       check(/Начислено 15,600\.00.*Выдано 8,800\.00.*С прошлых месяцев 500\.00.*Выдано вперёд 200\.00/s.test((await top('[data-payroll-totals]').innerText()).replace(/\s+/g, ' ')), 'all the sum is made of at the end of the line', await top('[data-payroll-totals]').innerText());
       check((await top('[data-pay-salary]').count()) === 4 && (await top('[data-pay-advance]').count()) === 6, '«Зарплата» — only where there is some to give');
+      // v1.164.1: one taken on from January is not of December — neither his salary nor an advance of his; the parts are still the sum.
+      const parts = async () => (await top('[data-payroll-totals]').innerText()).replace(/\s+/g, ' ');
+      const was = await parts();
+      await page.evaluate(async () => {
+        const { db } = await import('/src/db/db.ts');
+        await db.employees.add({ id: 'nxt', name: 'Yusuf Karim', role: 'helper', monthlySalaryFils: 250000, active: true, since: '2027-01' });
+      });
+      await wait(900);
+      check((await parts()) === was && (await left()) === 750000 && (await top('tr[data-row]').filter({ hasText: 'Yusuf' }).count()) === 0, 'one from January: not in December’s sums', await parts());
+      await shot('1-later');
+      await page.evaluate(async () => (await import('/src/services/money.ts')).paySalary({ employeeId: 'nxt', month: '2026-12', kind: 'advance', amountFils: 30000, method: 'transfer', date: '2026-12-20' }));
+      await wait(900);
+      check((await parts()) === was && /300\.00/.test(await top('tr[data-row]').filter({ hasText: 'Yusuf' }).innerText()), 'his advance — in his own row alone', await parts());
       await top('tr[data-row]').filter({ hasText: 'Imran' }).locator('[data-pay-salary]').click();
       await sheet('[data-salary-sheet]').waitFor();
       await wait(500);

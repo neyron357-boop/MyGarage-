@@ -244,6 +244,7 @@ export function ProfitBars({ slots, by, to, week, at, picked, onOver, onPick }: 
     <div
       ref={box}
       className="fin-pbars"
+      data-week={week || undefined}
       role="group"
       aria-label={t(by === 'day' ? 'fin.profit.byDays' : 'fin.profit.byMonths')}
       style={{ '--zero': pct(up) } as CSSProperties}
@@ -261,7 +262,7 @@ export function ProfitBars({ slots, by, to, week, at, picked, onOver, onPick }: 
             {s.general > 0 ? <i data-of="general" style={{ top: pct(up + Math.max(0, -s.net)), height: pct(s.general) }} /> : null}
           </span>
           <span className="fin-pbar-day tnum" aria-hidden>
-            {week ? `${weekdayShort(`${s.at}T12:00:00Z`, lang)} ${Number(s.at.slice(8))}` : named(i) ? (by === 'day' ? Number(s.at.slice(8)) : word(s.at).slice(0, 2)) : ''}
+            {week ? <><span>{weekdayShort(`${s.at}T12:00:00Z`, lang)}</span> <span>{Number(s.at.slice(8))}</span></> : named(i) ? (by === 'day' ? Number(s.at.slice(8)) : word(s.at).slice(0, 2)) : ''}
           </span>
         </button>
       ))}

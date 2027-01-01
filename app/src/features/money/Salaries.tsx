@@ -228,7 +228,7 @@ export function SalariesTab() {
           {t('salary.monthEmpty')}
         </Text>
       ) : (
-        <ToGive leftFils={data.leftFils} cashFils={data.cashFils} given={data.paidFils > 0}>
+        <ToGive leftFils={data.leftFils} cashFils={data.cashFils} given={data.given}>
           {!phone && (
             // All it is made of: accrued − given + what the months before left + taken ahead is the sum beside it.
             <div className="pay-sums" data-payroll-totals>

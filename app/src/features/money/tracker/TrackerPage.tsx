@@ -125,7 +125,8 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
     setOpOpen(opAsked);
     set({ op: undefined });
   }, [opAsked, set]);
-  const [record, setRecord] = useState<FinOp | null>(null);
+  // (by its key, read from the money as it is now: «Да», another way or day is seen in the sheet at once — v1.164.1)
+  const [record, setRecord] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [receiving, setReceiving] = useState(false);
   const [owning, setOwning] = useState(false);
@@ -138,9 +139,8 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
   const [appOpen, setAppOpen] = useState(() => params.get('app') === '1');
   // (the address changes once the sheet's own step of the history is gone: written on it, «Назад» would first come back to this screen)
   // (a PC's window has no such step: at once — later it would be written over a screen opened meanwhile)
-  const closeApp = (patch: Record<string, string | undefined>) => {
+  const closeApp = (go: () => void = () => params.get('app') && set({ app: undefined })) => {
     const close = () => setAppOpen(false);
-    const go = () => void ((patch.p || params.get('app')) && set(patch));
     if (phone) return afterStep(close, go);
     close();
     go();
@@ -229,7 +229,7 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
             onRecord={
               it.op.entry
                 ? () => {
-                    setRecord(it.op);
+                    setRecord(it.op.key);
                     setOpOpen(null);
                   }
                 : undefined
@@ -237,8 +237,8 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
           />
         )}
       </SheetFor>
-      <SheetFor value={record?.entry ?? null}>{(e, o) => <EntryDetails opened={o} entry={e} label={label(e)} cats={cats} onClose={() => setRecord(null)} />}</SheetFor>
-      <LazySheet opened={appOpen}>{(o) => <OwnerAppSheet opened={o} data={data} onClose={() => closeApp({ app: undefined })} onCheck={(from) => (setToAsk(true), closeApp({ app: undefined, tab: 'overview', p: 'custom', from, to: today }))} />}</LazySheet>
+      <SheetFor value={record ? data.ops.find((o) => o.key === record)?.entry : null}>{(e, o) => <EntryDetails opened={o} entry={e} label={label(e)} cats={cats} onClose={() => setRecord(null)} />}</SheetFor>
+      <LazySheet opened={appOpen}>{(o) => <OwnerAppSheet opened={o} data={data} onClose={() => closeApp()} onCheck={(from) => (setToAsk(true), closeApp(() => setDays({ app: undefined, tab: 'overview', p: 'custom', from, to: today })))} />}</LazySheet>
       <LazySheet opened={exporting}>{(o) => <ExportSheet opened={o} onClose={() => setExporting(false)} period={exportPeriod} data={data} />}</LazySheet>
       <LazySheet opened={receiving}>{(o) => <ReceiveSheet opened={o} onClose={() => setReceiving(false)} />}</LazySheet>
       <LazySheet opened={owning}>{(o) => <OwnerSheet opened={o} onClose={() => setOwning(false)} data={data} />}</LazySheet>
@@ -303,7 +303,8 @@ function Overview({
   const [asking, setAsking] = useState(false);
   const askRef = useRef<HTMLDivElement>(null);
   const proposals = v.r.summary.proposals;
-  const askable = ask && !!profit && proposals.length > 0;
+  // (with a day open they are not there: asked for, they wait till it is closed — v1.164.1)
+  const askable = ask && !picked && !!profit && proposals.length > 0;
   useEffect(() => {
     if (!askable) return;
     setAsking(true);

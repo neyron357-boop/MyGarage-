@@ -318,6 +318,26 @@ async function screen(browser, S) {
     check((await top('[data-fin-bar]').count()) === 7, 'a week — seven columns');
     await fits('a week');
     await shot('6-week');
+    // v1.164.1: a word and a number under each — never run into the next one's.
+    const apart = () =>
+      top('[data-fin-bars]').evaluate((root) => {
+        // (the words themselves, not their boxes: one above the other each is as wide as its column)
+        const at = [...root.querySelectorAll('.fin-pbar-day')].map((e) => {
+          const words = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+          const day = [];
+          while (words.nextNode()) {
+            if (!words.currentNode.data.trim()) continue;
+            const range = document.createRange();
+            range.selectNodeContents(words.currentNode);
+            day.push(range.getBoundingClientRect());
+          }
+          const of = (k, pick) => pick(...day.map((r) => r[k]));
+          return { text: e.innerText.replace(/\s+/g, ' ').trim(), left: of('left', Math.min), right: of('right', Math.max), top: of('top', Math.min), bottom: of('bottom', Math.max), box: e.getBoundingClientRect() };
+        });
+        return { words: at.map((x) => x.text), gap: Math.min(...at.slice(1).map((x, i) => x.left - at[i].right)), inside: at.every((x) => x.bottom <= x.box.bottom + 1 && x.top >= x.box.top - 1) };
+      });
+    const week = await apart();
+    check(week.gap >= 3 && week.inside && week.words.every((x) => /^\S+ \d+$/.test(x)), 'the days of a week stand apart', week);
     await press(top('[data-fin-period] [role="tab"]').nth(2));
     await wait(900);
     await tap(await barAt(d(16)));
@@ -402,6 +422,35 @@ async function screen(browser, S) {
     check((await open()) === '' && /#\/money\/tracker/.test(await hash()), '«×» — its month', await hash());
     await go(monthUrl(last, `&on=${prev}-05`));
     check((await open()) === '', 'a day of other days is no day of these');
+    // A week of numbers of two figures — the widest words.
+    await go(`#/money/tracker?p=week&d=${d(22)}`);
+    const wide = await apart();
+    check(wide.words.length === 7 && wide.gap >= 3 && wide.inside, 'two figures — apart too', wide);
+    await shot('12-week-wide');
+
+    /* ---------- «Проверьте операции» of the owner's app, a day open (v1.164.1) ---------- */
+    await page.evaluate(async (date) => (await import('/src/services/ledger.ts')).addIncome({ category: 'other', amountFils: 50, method: 'cash', date, note: 'Even the cash' }), d(5));
+    for (const how of ['touched', 'of the address']) {
+      await go('#/money');
+      if (how === 'touched') {
+        await go(monthUrl(last));
+        await tap(await barAt(d(10)));
+        await wait(600);
+      } else await go(monthUrl(last, `&on=${d(10)}`));
+      check((await open()) === d(10), `a day open — ${how}`, await open());
+      await press(top('[data-owner-app-open]').first());
+      const ask = page.locator('[data-owner-app] .list-row').filter({ hasText: /Проверьте операции|Check the operations/ });
+      await ask.waitFor();
+      await wait(500);
+      await press(ask);
+      await wait(2200);
+      const list = await page.evaluate(() => [...document.querySelectorAll('[data-fin-proposals]')].filter((x) => x.offsetParent).map((x) => ({ open: x.querySelector('[data-fin-proposals-open]').getAttribute('aria-expanded'), seen: x.getBoundingClientRect().top > 0 && x.getBoundingClientRect().top < innerHeight - 100, rows: x.querySelectorAll('[data-fin-row]').length })));
+      check((await open()) === '' && /p=custom/.test(await hash()) && !/on=/.test(await hash()) && list.length === 1 && list[0].open === 'true' && list[0].seen && list[0].rows === 1, `…${how}: the operations themselves — unfolded, in sight`, [await hash(), list]);
+      if (how === 'touched') await shot('13-to-check');
+      await (S.desk ? page.goBack() : top('.nav-back').tap());
+      await wait(900);
+      check(!/\/money\/tracker/.test(await hash()) || !/on=/.test(await hash()), `…${how}: «Назад» is not the day again`, await hash());
+    }
   } catch (e) {
     check(false, `broke: ${e.message.slice(0, 400)}`);
     await shot('broke').catch(() => undefined);

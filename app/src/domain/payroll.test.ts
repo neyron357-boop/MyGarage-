@@ -316,6 +316,35 @@ describe('the staff’s month', () => {
   });
 });
 
+describe('what «Осталось раздать» is made of (v1.164.1)', () => {
+  const ali = emp();
+  const later = emp({ id: 'e2', name: 'Bilal', monthlySalaryFils: aed(2500), since: '2026-12' });
+  const made = (p: ReturnType<typeof payrollOf>) =>
+    p.dueFils - p.paidFils + p.rows.reduce((s, r) => s + r.month.carryFils, 0) + p.rows.reduce((s, r) => s + Math.max(0, r.month.counted ? -r.month.leftFils : 0), 0);
+
+  it('one counted from a later month is in none of it — with an advance in this one too', () => {
+    for (const pays of [[], [pay({ employeeId: 'e2', amountFils: aed(300) })], [pay({ amountFils: aed(2200) }), pay({ employeeId: 'e2', amountFils: aed(300) })]]) {
+      const p = payrollOf([ali, later], pays, '2026-11');
+      expect(made(p)).toBe(p.leftFils);
+      expect(p.dueFils).toBe(aed(2000));
+    }
+    // What he was given stays in his own row.
+    expect(payrollOf([ali, later], [pay({ employeeId: 'e2', amountFils: aed(300) })], '2026-11').rows.map((r) => r.month.paidFils)).toEqual([0, aed(300)]);
+  });
+
+  it('…and is counted from his own month', () => {
+    const p = payrollOf([ali, later], [pay({ month: '2026-12', employeeId: 'e2', amountFils: aed(300) })], '2026-12');
+    expect([p.dueFils, p.paidFils, p.leftFils]).toEqual([aed(4500), aed(300), aed(6200)]);
+    expect(made(p)).toBe(p.leftFils);
+  });
+
+  it('«Всё роздано» — something was given in the month, to one not counted in it too; nothing given — not said', () => {
+    expect(payrollOf([later], [pay({ employeeId: 'e2', amountFils: aed(300) })], '2026-11')).toMatchObject({ given: true, paidFils: 0, leftFils: 0 });
+    expect(payrollOf([later], [], '2026-11')).toMatchObject({ given: false, leftFils: 0 });
+    expect(payrollOf([ali], [pay({ kind: 'salary', amountFils: aed(2000) })], '2026-11')).toMatchObject({ given: true, leftFils: 0 });
+  });
+});
+
 describe('«Осталось раздать» (v1.161, №35 «Одна цифра»)', () => {
   const ali = emp();
   const bilal = emp({ id: 'e2', name: 'Bilal', monthlySalaryFils: aed(1000) });

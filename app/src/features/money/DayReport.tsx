@@ -20,13 +20,14 @@ import { DayPill } from '../../ui/DateFields';
 import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
 import { LazySheet, SheetFor } from '../../ui/lazy';
-import { useAction, useLang, useSettings } from '../../ui/hooks';
+import { useAction, useDubaiDay, useLang, useSettings } from '../../ui/hooks';
 import { useLongPress } from '../../ui/longPress';
 import { downloadFile } from '../../ui/share';
 import { useWaSel } from '../../ui/waSel';
 import { ChatPicker } from '../whatsapp/ChatPicker';
 import { CloseDaySheet, ClosingReasonSheet } from './CloseDay';
 import { EntryDetails, useCategoryLabel } from './LedgerTab';
+import { useOpenedEntry, type OpenedEntry } from './LinkedMoney';
 import { useOwnerChat } from './ownerChat';
 import { OwnerVideoSheet } from './OwnerVideo';
 
@@ -55,7 +56,8 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
   const [checks, setChecks] = useState<DayCheck[]>();
   const [unfolded, setUnfolded] = useState(false);
   // A remark opened: its line of the book (the photo, the signature), the count, the count's reason; the day is read again after.
-  const [fixing, setFixing] = useState<LedgerEntry | null>(null);
+  const [fixing, setFixing] = useState<OpenedEntry | null>(null);
+  const fixingNow = useOpenedEntry(fixing);
   const [counting, setCounting] = useState(false);
   const [reason, setReason] = useState<DayCheck | null>(null);
   const [round, setRound] = useState(0);
@@ -238,7 +240,7 @@ export function DayReportSheet({ opened, onClose }: { opened: boolean; onClose: 
           </div>
         </div>
       </Stack>
-      <SheetFor value={fixing}>
+      <SheetFor value={fixingNow}>
         {(e, o) => (
           <EntryDetails
             opened={o}
@@ -330,8 +332,9 @@ export function DayReportButton({ entries }: { entries: readonly LedgerEntry[] }
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const settings = useSettings();
+  const today = useDubaiDay();
   // (read anew with every look: sent by hand, the sheet closes — and this is drawn again)
-  const waits = !!settings && reportWaits(entries, dubaiDate(), [settings.dayReportSent, sentByHand()]);
+  const waits = !!settings && reportWaits(entries, today, [settings.dayReportSent, sentByHand()]);
   const name = waits ? `${t('dayReport.open')} — ${t('dayReport.notSent')}` : t('dayReport.open');
   return (
     <>

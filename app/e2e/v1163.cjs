@@ -106,8 +106,7 @@ async function screen(browser, S) {
       return JSON.stringify([b.cash, b.card, (await cashState()).expected, b.entries.map((e) => [e.id, e.amountFils, e.method, e.purse, e.date])]);
     });
   const lineOf = (sum) => page.locator('.ledger-row, .list-row, tr').filter({ hasText: sum }).filter({ visible: true }).first();
-  const open = async (sum) => {
-    const l = lineOf(sum);
+  const open = async (sum, l = lineOf(sum)) => {
     await l.waitFor();
     await l.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     await wait(200);
@@ -325,6 +324,97 @@ async function screen(browser, S) {
     await open('111.00');
     check((await row('[data-arrived-yes]').count()) === 0, 'a transfer from before the question asks nothing');
     await shut();
+
+    /* ---------- Opened from elsewhere, it follows the record all the same (v1.164.1) ---------- */
+    const pick = async (way) => {
+      await press(row('[data-way-row]'));
+      await row(`[data-way="${way}"]`).waitFor();
+      await wait(450);
+      await press(row(`[data-way="${way}"]`));
+    };
+    const way = () => row('[data-way-row]').getAttribute('data-way-row');
+    /** Another way and the one it had: written both times, said both times. */
+    const bothWays = async (table, rid, what) => {
+      const had = await way();
+      const other = had === 'card' ? 'transfer' : 'card';
+      for (const m of [other, had]) {
+        await pick(m);
+        check(await until(async () => (await rec(table, rid)).method === m && (await way()) === m, 5000), `${what}: ${m} — written, and the sheet says it`, [(await rec(table, rid)).method, await way()]);
+        await wait(400);
+      }
+    };
+    const asksAndHears = async (table, rid, what) => {
+      check((await row('[data-arrived-yes]').count()) === 1, `${what}: the transfer asks`);
+      await press(row('[data-arrived-yes]'));
+      check(await until(async () => typeof (await rec(table, rid)).arrived === 'string' && (await row('[data-arrived-yes]').count()) === 0, 5000), `${what}: «Да» — it asks no more`);
+      await wait(400);
+      await undo();
+      check(await until(async () => (await row('[data-arrived-yes]').count()) === 1, 5000), `${what}: «Отменить» — it asks again`);
+      await bothWays(table, rid, what);
+      await wait(400);
+    };
+    const go = async (h) => (await page.evaluate((x) => void (location.hash = x), h), wait(1500));
+    const more2 = await page.evaluate(async (o) => {
+      const { addDebtPayment } = await import('/src/services/debts.ts');
+      const { paySalary, addExpense } = await import('/src/services/money.ts');
+      const { dubaiDate } = await import('/src/domain/dates.ts');
+      const { db } = await import('/src/db/db.ts');
+      const debt = await addDebtPayment({ amountFils: 2345, method: 'transfer', customerId: (await db.orders.get(o)).customerId });
+      const today = dubaiDate();
+      await db.employees.add({ id: 'emp1', name: 'Test Mechanic', role: 'mechanic', monthlySalaryFils: 200000, active: true, since: today.slice(0, 7) });
+      await paySalary({ employeeId: 'emp1', month: today.slice(0, 7), kind: 'advance', amountFils: 15000, method: 'card', date: today });
+      const pay = (await db.salaryPayments.toArray())[0];
+      const rent = await addExpense({ date: today, categoryId: (await db.expenseCategories.where('code').equals('tools').first()).id, amountFils: 64100, vatFils: 0, method: 'card', vendor: 'Demo Hardware', note: 'Jack' });
+      return { today, debt: debt.income.id, adv: pay.expenseId, tool: rent.id };
+    }, id.o2);
+
+    await go('#/money/payments?by=payment');
+    await open('23.45');
+    await shot('18-payments');
+    await asksAndHears('incomes', more2.debt, '«Платежи»');
+    await page.evaluate(async (i) => (await import('/src/services/entries.ts')).updateEntry({ source: 'income', id: i }, { date: '2026-01-05' }), more2.debt);
+    await wait(700);
+    check(await sheet.isVisible(), 'moved to a day out of the period — still open');
+    await shut();
+
+    // (What the garage paid for: a part of a credit, and the purchase itself.)
+    const part = await page.evaluate(async (e) => {
+      const { payCreditsNow } = await import('/src/services/debts.ts');
+      await payCreditsNow([e], { amountFils: 3131, method: 'card' });
+      return (await (await import('/src/db/db.ts')).db.creditPayments.where('expenseId').equals(e).first()).id;
+    }, id.owed);
+    await go('#/money/payments?side=owe&by=payment');
+    // (the payment itself: above it stands whom it was paid to, with the same sum)
+    await open('31.31', (S.desk ? page.locator('tr[data-row]') : page.locator('.list-row').filter({ has: page.locator('[data-pays-row]') })).filter({ hasText: '31.31' }).filter({ visible: true }).first());
+    await bothWays('creditPayments', part, '«Платежи», a credit paid');
+    await shut();
+
+    await go(`#/money/tracker?p=day&d=${more2.today}&tab=days&op=${encodeURIComponent(`payment:${id.old}`)}`);
+    await page.evaluate(async (i) => (await import('/src/db/db.ts')).db.payments.update(i, { arrived: false }), id.old);
+    await wait(900);
+    await press(page.locator('[data-fin-record]').filter({ visible: true }).last());
+    await sheet.waitFor();
+    await wait(900);
+    await asksAndHears('payments', id.old, 'the Money Tracker');
+    await shut();
+
+    await go('#/money/staff/emp1');
+    await open('150.00');
+    await bothWays('expenses', more2.adv, 'his page');
+    await shut();
+
+    await go('#/money?tab=ledger');
+    await press(page.locator('[data-day-report-open]').filter({ visible: true }).first());
+    await press(page.locator('[data-day-checks-row]'));
+    await wait(600);
+    await press(page.locator(`[data-day-check="receipt ${more2.tool}"]`));
+    await sheet.waitFor();
+    await wait(900);
+    await bothWays('expenses', more2.tool, 'the day’s report');
+    await shot('19-from-report');
+    await press((await more()).locator('[data-entry-delete]'));
+    check(await until(async () => !(await rec('expenses', more2.tool))) && (await until(async () => (await page.locator('[data-entry-sheet]').filter({ visible: true }).count()) === 0)), 'deleted there — its sheet is gone, the report stays');
+    check(await until(async () => (await page.locator(`[data-day-check="receipt ${more2.tool}"]`).count()) === 0 && (await page.locator('[data-day-report]').count()) === 1), 'the day is read again');
   } catch (e) {
     failed.push(`[${S.name}] ${e.message.split('\n')[0]}`);
     say.push(`✗ [${S.name}] ${e.message.slice(0, 900)}`);

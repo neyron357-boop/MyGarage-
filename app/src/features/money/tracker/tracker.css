@@ -377,6 +377,19 @@ button.fin-profit-row {
   white-space: nowrap;
   color: var(--app-label-2);
 }
+/* A week of a narrow phone (v1.164.1): «Mon 21Tue 22» ran together — the number under the word. */
+.fin-pbars[data-week] {
+  container-type: inline-size;
+}
+@container (max-width: 300px) {
+  .fin-pbars[data-week] .fin-pbar-day {
+    height: 30px;
+    line-height: 15px;
+  }
+  .fin-pbars[data-week] .fin-pbar-day > span {
+    display: block;
+  }
+}
 /* The cash of the period. */
 .fin-old,
 .fin-cash {

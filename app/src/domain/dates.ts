@@ -116,6 +116,11 @@ export function dubaiAt(day: string, hour: number, minute = 0): string {
   return new Date(`${day}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00+04:00`).toISOString();
 }
 
+/** So many ms are left of the day in Dubai (at midnight itself — a whole day). */
+export function untilNextDay(now: Date = new Date()): number {
+  return new Date(dubaiAt(shiftDay(dubaiDate(now), 1), 0)).getTime() - now.getTime();
+}
+
 /** A calendar day (YYYY-MM-DD) moved by whole days. */
 export function shiftDay(day: string, days: number): string {
   const d = new Date(`${day}T12:00:00Z`);
