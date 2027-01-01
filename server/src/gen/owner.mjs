@@ -161,7 +161,7 @@ function grossOf(items) {
 function discountGross(spec, baseGross) {
   return "pctBp" in spec ? roundFils(baseGross * spec.pctBp / 1e4) : spec.grossFils;
 }
-var unknownLines = (off) => off.some((i) => i.approvalState !== "draft") && !off.some((i) => i.discountOf);
+var isOldDiscount = (off) => off.some((i) => i.approvalState !== off[0].approvalState || i.approvalState !== "draft" && !i.discountOf);
 function ownLines(items) {
   const of = discountLines(items).find((i) => i.discountPctBp && i.discountOf)?.discountOf;
   return (line) => !of || of.includes(line.id);
@@ -169,7 +169,8 @@ function ownLines(items) {
 function discountOn(items, lines2) {
   const off = discountLines(items);
   const pctBp = off.find((i) => i.discountPctBp)?.discountPctBp;
-  if (!pctBp || unknownLines(off)) return off.filter((i) => i.approvalState !== "pending");
+  if (isOldDiscount(off)) return off.filter((i) => i.approvalState === "approved");
+  if (!pctBp) return off.filter((i) => i.approvalState !== "pending");
   const ids = new Set(lines2.map((i) => i.id));
   const mine = ownLines(items);
   const own2 = discountBase(items).filter((i) => ids.has(i.id) && mine(i));

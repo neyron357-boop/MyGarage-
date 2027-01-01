@@ -52,7 +52,7 @@ export async function assertNoInvoice(orderId: string): Promise<void> {
 /** The change taken back, in one write; `log` — what the journal says of it, inside the same write. False — the job is gone. */
 export async function putBack(j: JobUndo, log?: () => Promise<unknown>): Promise<boolean> {
   await assertNoInvoice(j.orderId);
-  const done = await db.transaction('rw', [...DISCOUNT_TABLES(), db.orders], async () => {
+  const done = await db.transaction('rw', DISCOUNT_TABLES(), async () => {
     const order = await db.orders.get(j.orderId);
     if (!order) return false;
     const items = new Map((await db.items.where('orderId').equals(j.orderId).toArray()).map((i) => [i.id, i]));

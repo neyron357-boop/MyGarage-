@@ -172,6 +172,16 @@ export function groupQuote(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groups
   return ids.length ? optionItems(items, { id, itemIds: ids }) : [];
 }
 
+/**
+ * The lines beside the job's own that the customer may take instead (v1.154.1): those aside of its other groups and of its options. A discount
+ * told is of them too — their tabs and quotes show it (`OrderItem.discountOf`): he takes another group after all — at the sum he was told.
+ */
+export function besideLines(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre' | 'quoteOptions'>, items: OrderItem[]): string[] {
+  const groups = groupsChoice(order) ? groupsOf(order).filter(isWork).flatMap((g) => groupLines(order, items, g.id)).filter((i) => i.unconfirmed === 'group') : [];
+  const options = new Set((order.quoteOptions ?? []).flatMap((o) => o.itemIds));
+  return [...groups, ...items.filter((i) => options.has(i.id) && i.unconfirmed)].filter(optionable).map((i) => i.id);
+}
+
 /** What the customer would pay for the group (with VAT). */
 export const groupGross = (order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre'>, items: OrderItem[], id: string): number => groupQuote(order, items, id).reduce((s, i) => s + itemAmounts(i).gross, 0);
 

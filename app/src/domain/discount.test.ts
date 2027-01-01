@@ -34,8 +34,8 @@ describe('a percentage — of its own lines, where they stand (v1.154.1)', () =>
     expect(grossOf(discountOn(items, [items[0]]))).toBe(-100);
     expect(discountOn(items, [items[2]])).toEqual([]);
     expect(agreedGross(items)).toBe(9900);
-    expect(toInvoice(items).map((i) => [i.id, i.approvalState])).toEqual([['a', 'approved'], ['c', 'approved'], ['d', 'approved']]);
-    expect(grossOf(toInvoice(items))).toBe(9900);
+    expect(toInvoice({ items, versions: [], decisions: [] }).map((i) => [i.id, i.approvalState])).toEqual([['a', 'approved'], ['c', 'approved'], ['d', 'approved']]);
+    expect(grossOf(toInvoice({ items, versions: [], decisions: [] }))).toBe(9900);
     // nobody told yet — of every line
     expect(grossOf(discountOn([items[0], items[2], pct(1000, 'draft')], [items[0], items[2]]))).toBe(-1000);
   });
@@ -43,7 +43,7 @@ describe('a percentage — of its own lines, where they stand (v1.154.1)', () =>
   it('told before its lines were kept: the sum as it is', () => {
     const items = [line('a', 1000, 'approved'), line('b', 5000, 'declined'), pct(600, 'approved')];
     expect(agreedGross(items)).toBe(400);
-    expect(grossOf(toInvoice(items))).toBe(400);
+    expect(grossOf(toInvoice({ items, versions: [], decisions: [] }))).toBe(400);
   });
 
   it('one of nothing is not seen, nor any on a job with no lines', () => {

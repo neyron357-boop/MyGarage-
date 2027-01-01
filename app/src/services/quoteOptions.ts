@@ -3,6 +3,7 @@ import { nowIso } from '../domain/dates';
 import { activeInvoice } from '../domain/invoice';
 import { chosenLines, freshOptionLines, liveOptions } from '../domain/quoteOptions';
 import type { QuoteOption } from '../domain/types';
+import { DISCOUNT_TABLES, tellDiscount } from './discount';
 import { AppError } from './errors';
 import { setUnconfirmed, syncStage } from './flow';
 import { logEvent } from './orders';
@@ -50,8 +51,11 @@ export async function removeQuoteOption(orderId: string, optionId: string): Prom
 /** Gone to the customer (after «Отправить» really sent them). */
 export async function markOptionsSent(orderId: string, ids: string[]): Promise<void> {
   const at = nowIso();
-  await change(orderId, (all) => all.map((o) => (ids.includes(o.id) ? { ...o, sentAt: at } : o)));
-  await logEvent(orderId, 'quote_options_sent', { options: ids.length });
+  await db.transaction('rw', DISCOUNT_TABLES(), async () => {
+    await change(orderId, (all) => all.map((o) => (ids.includes(o.id) ? { ...o, sentAt: at } : o)));
+    await tellDiscount(orderId);
+    await logEvent(orderId, 'quote_options_sent', { options: ids.length });
+  });
 }
 
 /**

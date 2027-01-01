@@ -1,9 +1,10 @@
 import { db, uid } from '../db/db';
 import { nowIso } from '../domain/dates';
-import { discountBase, discountGross, discountLines, discountPrice, discountTitles, grossOf, placeDiscount, settledDiscount, splitDiscount, type DiscountPart, type DiscountSpec } from '../domain/discount';
+import { discountBase, discountGross, discountLines, discountPrice, discountTitles, grossOf, isOldDiscount, oldDiscount, placeDiscount, settledDiscount, splitDiscount, type DiscountPart, type DiscountSpec } from '../domain/discount';
 import { activeInvoice } from '../domain/invoice';
 import { isAwaitingClient, itemAmounts } from '../domain/items';
-import type { EstimateVersion, ItemDecision, OrderItem } from '../domain/types';
+import { besideLines } from '../domain/lineGroups';
+import type { ItemDecision, OrderItem } from '../domain/types';
 import { AppError } from './errors';
 import { settleVersion, withdrawItems } from './estimate';
 import { settleGroups } from './groupFlags';
@@ -24,7 +25,7 @@ export async function setDiscount(orderId: string, spec: DiscountSpec | null, op
   await assertUnlocked(orderId);
   await settleGroups(orderId);
   let asked = false;
-  const made = await db.transaction('rw', [db.items, db.invoices, db.events, db.versions, db.decisions], async () => {
+  const made = await db.transaction('rw', DISCOUNT_TABLES(), async () => {
     const invoices = await db.invoices.where('orderId').equals(orderId).toArray();
     if (activeInvoice(invoices)) throw new AppError('err.invoiceExists');
     const items = await db.items.where('orderId').equals(orderId).toArray();
@@ -76,11 +77,13 @@ async function writeDiscount(orderId: string, free: OrderItem[], spec: DiscountS
 }
 
 /** The tables `fitDiscount` reads and writes: those of any transaction that changes a job's lines. */
-export const DISCOUNT_TABLES = () => [db.items, db.invoices, db.versions, db.decisions, db.events];
+export const DISCOUNT_TABLES = () => [db.orders, db.items, db.invoices, db.versions, db.decisions, db.events];
 
 export interface FitDiscount {
-  /** The lines just changed (answered, taken back or off, at a new price): a discount told before v1.154.1 is counted anew only when it is of one of them. */
+  /** The lines just changed (refused, taken back or off, at a new price): a discount told before v1.154.1 is counted anew when it is of one of them. */
   changed?: readonly string[];
+  /** What is made of the lines now, for the same one (`oldDiscount`). None — the job is only looked at: it stays as it is. */
+  why?: 'quote' | 'answer' | 'invoice';
   /** The customer's answer it goes with, in his words. */
   how?: Pick<ItemDecision, 'via' | 'note' | 'atInvoice' | 'decidedAt'>;
   /** Going on the invoice now: of the lines he agreed to — the rest of a percentage stays with the lines that still wait. */
@@ -94,36 +97,39 @@ export interface FitDiscount {
  * transaction of what changed them (`DISCOUNT_TABLES`). The same lines — the same discount: nothing is written. Not while an invoice is in
  * force: the discount is the invoice's, whatever he answers on the lines beside it. True — something of it changed.
  */
-export async function fitDiscount(orderId: string, { changed, how, billed, look }: FitDiscount = {}): Promise<boolean> {
+export async function fitDiscount(orderId: string, { changed, why, how, billed, look }: FitDiscount = {}): Promise<boolean> {
   if (activeInvoice(await db.invoices.where('orderId').equals(orderId).toArray())) return false;
   let items = await db.items.where('orderId').equals(orderId).toArray();
   let off = discountLines(items);
-  if (off.some((i) => i.approvalState !== off[0].approvalState)) {
-    // (an older version left a draft beside one told or agreed: the draft was given after it)
-    if (!changed) return false;
-    if (look) return true;
-    for (const i of off) if (i.approvalState !== 'draft') await db.items.update(i.id, { approvalState: 'cancelled' });
-    items = await db.items.where('orderId').equals(orderId).toArray();
-    off = discountLines(items);
-  }
   if (!off.length) return false;
+  let kept: string[] | undefined;
+  if (isOldDiscount(off)) {
+    const [versions, decisions, order] = await Promise.all([db.versions.where('orderId').equals(orderId).toArray(), db.decisions.where('orderId').equals(orderId).toArray(), db.orders.get(orderId)]);
+    const old = oldDiscount(items, { versions, decisions }, why, changed);
+    if (!old) return false;
+    const now = old.items.filter((i, k) => i !== items[k]);
+    if (look && now.length) return true;
+    const beside = order ? besideLines(order, items) : [];
+    for (const i of now) await db.items.update(i.id, { approvalState: i.approvalState, ...(i.discountOf ? { discountOf: [...new Set([...i.discountOf, ...beside])] } : {}) });
+    items = old.items;
+    off = discountLines(items);
+    kept = old.kept;
+  }
   const was = off[0].approvalState;
   let of = off.find((i) => i.discountOf)?.discountOf;
-  if (!of && was !== 'draft') {
-    of = await toldOf(off[0], items);
-    if (!changed?.some((id) => of!.includes(id) || off.some((i) => i.id === id))) return false;
-  }
   // (an amount is off the whole job: none of the lines it was told with left — it is off the others he was told of, else as given anew)
   if (of && !off[0].discountPctBp && !discountBase(items).some((i) => of!.includes(i.id))) {
     const others = discountBase(items).filter((i) => i.approvalState !== 'draft').map((i) => i.id);
     of = others.length ? others : undefined;
   }
+  const mine = kept ?? of;
   // (an amount that waits for his answer is not on an invoice made meanwhile)
   const part = billed && !(was === 'pending' && !off[0].discountPctBp);
-  const own = discountBase(items).filter((i) => (!of || of.includes(i.id)) && (!part || i.approvalState !== 'pending'));
+  const own = discountBase(items).filter((i) => (!mine || mine.includes(i.id)) && (!part || i.approvalState !== 'pending'));
   // (given for the invoice, `setDiscount` `billed`: of its lines already, told with it)
-  const told = !!of && (was !== 'draft' || off.some((i) => i.introducedInVersionId));
-  const { state, parts } = settledDiscount(items, own, told);
+  const told = !!mine && (was !== 'draft' || off.some((i) => i.introducedInVersionId));
+  const { state, parts: sums } = settledDiscount(items, own, told);
+  const parts = kept ? undefined : sums;
   const waits = state === 'pending' ? own.find(isAwaitingClient)?.lastVersionId : undefined;
   const at: Partial<OrderItem> =
     state === 'approved'
@@ -153,13 +159,17 @@ export async function fitDiscount(orderId: string, { changed, how, billed, look 
   return wrote;
 }
 
-/** The lines a discount told before v1.154.1 was of: every line its quote showed (one written by «Готово» — not those that waited then). */
-async function toldOf(off: OrderItem, items: OrderItem[]): Promise<string[]> {
-  const v: EstimateVersion | undefined = off.lastVersionId ? await db.versions.get(off.lastVersionId) : undefined;
-  if (!v) return items.filter((i) => i.kind !== 'discount').map((i) => i.id);
-  const own = new Set(v.items.map((s) => s.itemId));
-  const said = v.atInvoice ? new Set((await db.decisions.where('orderId').equals(off.orderId).toArray()).filter((d) => d.decision === 'approve' && d.decidedAt <= v.sentAt).map((d) => d.itemId)) : undefined;
-  return (v.whole ?? v).items.filter((s) => s.kind !== 'discount' && (!said || own.has(s.itemId) || said.has(s.itemId))).map((s) => s.itemId);
+/**
+ * Said to the customer: from now on the discount is of the lines there are now — the job's, and those of the groups and options beside them
+ * (`besideLines`), not one added after. Inside a transaction; with a quote of its own (`versionId`) — told in it.
+ */
+export async function tellDiscount(orderId: string, versionId?: string): Promise<void> {
+  const [order, items] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray()]);
+  if (!order) return;
+  const all = [...discountBase(items).map((i) => i.id), ...besideLines(order, items)];
+  for (const i of discountLines(items))
+    if (i.approvalState === 'draft' && (versionId || !i.discountOf))
+      await db.items.update(i.id, { discountOf: i.discountOf ?? all, ...(versionId ? { lastVersionId: versionId, introducedInVersionId: i.introducedInVersionId ?? versionId } : {}) });
 }
 
 /** The answer on its lines is the answer on the discount: written as his, with their quote — in the words of this one, else of the last on it. */

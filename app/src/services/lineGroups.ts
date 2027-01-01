@@ -6,7 +6,7 @@ import { byPosition } from '../domain/items';
 import { lineCopy } from '../domain/jobCopy';
 import { adviceGroup, canBeChoice, chosenGroup, copyable, draftGroup, emptyAddition, draftLines, FIRST_GROUP, groupLines, groupOf, groupsChoice, groupsOf, groupTitle, hasGroups, isApart, isWork, movable, movedTo, switchOf } from '../domain/lineGroups';
 import type { LineGroup, Order, OrderItem } from '../domain/types';
-import { syncDiscount } from './discount';
+import { DISCOUNT_TABLES, syncDiscount, tellDiscount } from './discount';
 import { AppError } from './errors';
 import { oneAtATime } from './serial';
 import { ensureLabourLine, removeItem } from './estimate';
@@ -324,8 +324,9 @@ export async function draftBack(u: DraftMoved): Promise<void> {
  * saw — his answer «2» is read against them (services/customerReply.ts).
  */
 export async function markGroupsSent(orderId: string, ids: string[]): Promise<void> {
-  await db.transaction('rw', db.orders, db.events, async () => {
+  await db.transaction('rw', DISCOUNT_TABLES(), async () => {
     await db.orders.update(orderId, { groupsSent: { at: nowIso(), ids } });
+    await tellDiscount(orderId);
     await logEvent(orderId, 'line_groups_sent', { n: ids.length });
   });
 }

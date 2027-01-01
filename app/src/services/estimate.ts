@@ -32,7 +32,7 @@ import type {
 } from '../domain/types';
 import { toldLines, toldNow, neverSent, unsaidIn, wholeLines } from '../domain/wholeQuote';
 import type { LinePrice } from '../domain/vat';
-import { DISCOUNT_TABLES, fitDiscount, syncDiscount } from './discount';
+import { DISCOUNT_TABLES, fitDiscount, syncDiscount, tellDiscount } from './discount';
 import { oneAtATime } from './serial';
 import { AppError } from './errors';
 import { addMedia, deleteMedia } from './media';
@@ -451,7 +451,7 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
  */
 export async function sendVersion(orderId: string, opts: SendOptions): Promise<EstimateVersion> {
   // A percentage discount is counted on the lines as they are now.
-  await syncDiscount(orderId);
+  await syncDiscount(orderId, { why: opts.atInvoice ? 'invoice' : 'quote' });
   const { version, drafts, order } = await buildVersion(orderId, opts);
   await db.transaction('rw', DISCOUNT_TABLES(), async () => {
     await db.versions.add(version);
@@ -465,11 +465,7 @@ export async function sendVersion(orderId: string, opts: SendOptions): Promise<E
     }
     // The discount goes with them (v1.154.1): from now on it is of the lines it was told of; given on lines agreed before — it is agreed at once.
     const now = await db.items.where('orderId').equals(orderId).toArray();
-    const off = discountLines(now).filter((i) => i.approvalState === 'draft');
-    if (off.length && !discountBase(now).some(isToSend)) {
-      const of = off.find((i) => i.discountOf)?.discountOf ?? discountBase(now).map((i) => i.id);
-      for (const i of off) await db.items.update(i.id, { discountOf: of, lastVersionId: version.id, introducedInVersionId: i.introducedInVersionId ?? version.id });
-    }
+    if (!discountBase(now).some(isToSend)) await tellDiscount(orderId, version.id);
     await fitDiscount(orderId, { how: { via: 'in_person', decidedAt: version.sentAt, ...(opts.atInvoice ? { atInvoice: true as const } : {}) } });
     await logEvent(orderId, 'version_sent', { number: version.number, via: opts.via, fixed: version.fixedGross, max: version.maxGross });
   });
@@ -507,7 +503,7 @@ export async function settleVersion(versionId: string): Promise<void> {
 
 /** The version that "send" would freeze now, without freezing it (to show the message before it goes). */
 export async function previewVersion(orderId: string, opts: SendOptions): Promise<EstimateVersion> {
-  await syncDiscount(orderId);
+  await syncDiscount(orderId, { why: 'quote' });
   return (await buildVersion(orderId, opts)).version;
 }
 
@@ -526,13 +522,14 @@ export async function recordDecisions(versionId: string, decisions: DecisionInpu
     for (const d of decisions) {
       const item = await db.items.get(d.itemId);
       if (!item || item.approvalState !== 'pending') continue;
-      changed.push(item.id);
+      // (his «yes» changes nothing of what he was told)
+      if (d.decision !== 'approve' && item.kind !== 'discount') changed.push(item.id);
       // (a discount is the price of its lines: it goes with what he said of them — `fitDiscount`)
       if (item.kind === 'discount') continue;
       await db.items.update(item.id, decisionPatch(item, d.decision));
       await db.decisions.add({ id: uid(), versionId, itemId: item.id, orderId: version.orderId, decision: d.decision, via, decidedAt: now, note, ...(opts.atInvoice ? { atInvoice: true as const } : {}) });
     }
-    await fitDiscount(version.orderId, { changed, how: { via, decidedAt: now, note, ...(opts.atInvoice ? { atInvoice: true as const } : {}) } });
+    await fitDiscount(version.orderId, { changed, why: 'answer', how: { via, decidedAt: now, note, ...(opts.atInvoice ? { atInvoice: true as const } : {}) } });
     const items = await db.items.bulkGet(version.items.map((s) => s.itemId));
     const open = items.filter((i) => i && i.approvalState === 'pending' && i.lastVersionId === versionId && !isAwaitingDisassembly(i));
     if (open.length === 0 && version.status === 'sent') await db.versions.update(versionId, { status: 'answered', answeredAt: now });
@@ -553,7 +550,7 @@ export async function recordDecisions(versionId: string, decisions: DecisionInpu
  */
 export async function agreeNewPrice(item: OrderItem, price: LinePrice | Pick<OrderItem, 'qty'>): Promise<EstimateVersion> {
   if (item.approvalState !== 'approved') throw new AppError('err.itemSent');
-  return db.transaction('rw', [...DISCOUNT_TABLES(), db.orders, db.settings], async () => {
+  return db.transaction('rw', [...DISCOUNT_TABLES(), db.settings], async () => {
     await db.items.update(item.id, { ...price });
     // (a percentage is of the new price — in this version's whole job too)
     await fitDiscount(item.orderId, { changed: [item.id] });
@@ -572,7 +569,7 @@ export async function agreeNewPrice(item: OrderItem, price: LinePrice | Pick<Ord
  * the boss is not told of an estimate.
  */
 export async function agreeDrafts(orderId: string, itemIds: string[], via: DecisionVia, note?: string): Promise<string[]> {
-  await syncDiscount(orderId);
+  await syncDiscount(orderId, { why: 'quote' });
   const lines = (await db.items.bulkGet(itemIds)).filter((i): i is OrderItem => !!i && i.orderId === orderId && i.kind !== 'discount' && isToSend(i)).sort(byPosition);
   if (!lines.length) return [];
   const { version } = await buildVersion(orderId, { via: 'in_person' }, lines);
@@ -583,7 +580,7 @@ export async function agreeDrafts(orderId: string, itemIds: string[], via: Decis
       await db.items.update(i.id, { ...decisionPatch(i, 'approve'), lastVersionId: agreed.id, introducedInVersionId: i.introducedInVersionId ?? agreed.id });
       await db.decisions.add({ id: uid(), versionId: agreed.id, itemId: i.id, orderId, decision: 'approve', via, decidedAt: agreed.sentAt, ...(note ? { note } : {}) });
     }
-    await fitDiscount(orderId, { changed: lines.map((i) => i.id), how: { via, decidedAt: agreed.sentAt, note } });
+    await fitDiscount(orderId, { why: 'answer', how: { via, decidedAt: agreed.sentAt, note } });
     await logEvent(orderId, 'decision', { version: agreed.number, via, note, approved: lines.length, declined: 0 });
   });
   return lines.map((i) => i.id);

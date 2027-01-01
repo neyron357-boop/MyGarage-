@@ -35,8 +35,8 @@ import { ShelfOutBlock } from './ShelfUse';
  * The lines `quickInvoice` will put on the invoice (agreed, or agreed on the way) and the sum it comes to (`toInvoice`; v1.154.1: not one
  * still waiting for his answer — it was in the window, and not on the invoice).
  */
-export function invoiceToBe(b: Pick<OrderBundle, 'items'>) {
-  const going = toInvoice(b.items);
+export function invoiceToBe(b: Pick<OrderBundle, 'items' | 'versions' | 'decisions'>) {
+  const going = toInvoice(b);
   const ids = new Set(going.map((i) => i.id));
   const live = liveLines(b.items);
   return { live, lines: live.filter((i) => i.kind !== 'discount' && ids.has(i.id)), sum: sumAmounts(going.map(itemAmounts)) };
@@ -47,7 +47,7 @@ export function invoiceToBe(b: Pick<OrderBundle, 'items'>) {
  * window, for these very lines — another sum of theirs (a line in or out, a price), and it is no more picked. Written only by «Выписать»
  * (`quickInvoice` `total`): the window closed leaves nothing on the job.
  */
-export function useRoundTotal(b: Pick<OrderBundle, 'items' | 'order'> | null | undefined, opened: boolean) {
+export function useRoundTotal(b: Pick<OrderBundle, 'items' | 'order' | 'versions' | 'decisions'> | null | undefined, opened: boolean) {
   const key = b && opened ? `${b.order.id}:${invoiceToBe(b).sum.gross}` : '';
   const [picked, setPicked] = useState<{ key: string; to: number }>();
   useEffect(() => {

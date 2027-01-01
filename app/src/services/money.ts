@@ -158,7 +158,7 @@ async function issueQuick(orderId: string, day: string | undefined, shelf?: bool
   let b = await loadOrderBundle(orderId);
   if (!b) throw new AppError('err.notFound');
   // (Not the unconfirmed lines — v0.88: they stay on the job, out of the invoice.)
-  invoiceCheck(b, day, toInvoice(b.items));
+  invoiceCheck(b, day, toInvoice(b));
   // v1.138: rounded in the window — the discount only now, with nothing left to stop the invoice.
   const round = total === undefined ? undefined : discountTo(billedOnly(b.items), total);
   if (round) {
@@ -179,7 +179,7 @@ async function issueQuick(orderId: string, day: string | undefined, shelf?: bool
     );
   }
   // (v1.154.1: a percentage waiting with a line he has not answered yet is on the invoice for the lines he agreed to)
-  await syncDiscount(orderId, { billed: true });
+  await syncDiscount(orderId, { billed: true, why: 'invoice' });
   const approved = (await db.items.where('orderId').equals(orderId).toArray()).filter((i) => i.approvalState === 'approved');
   // One write for all of them (v1.61.1: line by line, 16 lines took 2 s of the invoice's 4 on the iPhone).
   await setDoneMany(approved.map((i) => i.id), { receive: true });
