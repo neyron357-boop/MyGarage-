@@ -124,10 +124,13 @@ async function screen(browser, S) {
     page.evaluate(async (id) => {
       const { db } = await import('/src/db/db.ts');
       const { coverOf } = await import('/src/services/cover.ts');
-      const o = await db.orders.get(id);
-      const m = await db.media.get((await coverOf(o.vehicleId, o)) ?? '');
-      const all = (await db.media.where('ownerId').equals(o.vehicleId).toArray()).filter((x) => x.slot === 'cover').length;
-      const file = m && (await db.mediaBlobs.get(m.id))?.blob;
+      // (one look at the base: a turn puts the turned copy in and takes the other out — read in between, the photo had no file)
+      const { m, all, file } = await db.transaction('r', db.tables, async () => {
+        const o = await db.orders.get(id);
+        const m = await db.media.get((await coverOf(o.vehicleId, o)) ?? '');
+        const all = (await db.media.where('ownerId').equals(o.vehicleId).toArray()).filter((x) => x.slot === 'cover').length;
+        return { m, all, file: m && (await db.mediaBlobs.get(m.id))?.blob };
+      });
       if (!file) return { all };
       const im = await createImageBitmap(file);
       const c = document.createElement('canvas');
@@ -232,7 +235,9 @@ async function screen(browser, S) {
     check((await page.locator('[data-photo-swapped]').innerText()).replace(/\s+/g, ' ').trim() === `${w.swapped} ${w.back}`, '«Фото заменено · Вернуть»', await page.locator('[data-photo-swapped]').innerText());
     await fits('replaced');
     await shot('2-replaced');
-    await press(page.locator('[data-photo-back]'));
+    // (Ctrl+Z on a PC — the same for its 8 seconds, as any «Отменить»; the line stays for as long as the photo is open)
+    if (S.desk) await page.keyboard.press('Control+z');
+    else await press(page.locator('[data-photo-back]'));
     const back = await until(ids.now, (s) => s.id === first.id, 'brought back');
     check(JSON.stringify(back) === JSON.stringify(first), 'back as it was: the record, its dates, its turn, nothing else left', { back, first });
     await page.locator('[data-photo-swapped]').waitFor({ state: 'detached' });
@@ -258,9 +263,8 @@ async function screen(browser, S) {
     await settled();
     await wait(900);
     check((await shown(ids.now)).id === straight.id, 'let go — not turned once more');
-    if (S.desk) await page.keyboard.press('Control+z');
-    else await press(page.locator('[data-photo-back]'));
-    check(JSON.stringify(await until(ids.now, (s) => s.id === first.id, 'back after turning')) === JSON.stringify(first), S.desk ? 'Ctrl+Z — the one before, as it was' : 'turned since — back all the same');
+    await press(page.locator('[data-photo-back]'));
+    check(JSON.stringify(await until(ids.now, (s) => s.id === first.id, 'back after turning')) === JSON.stringify(first), 'turned since — back all the same');
 
     /* ---------- «Из фото» by its word; closed — the new one stays ---------- */
     await settled();
