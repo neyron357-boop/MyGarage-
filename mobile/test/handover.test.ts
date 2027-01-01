@@ -168,6 +168,16 @@ it('in front again, what iOS puts off is taken back and goes at once', async () 
   expect(asked.map((a) => a.by)).toEqual(['app']);
 });
 
+it('an address that sent the app on to another one gets nothing by iOS', async () => {
+  hidden = true;
+  const sent = (async (to: string, init: RequestInit) => Object.defineProperty(await plain(to, init), 'redirected', { value: true })) as unknown as typeof fetch;
+  const f = carrying(sent, ios);
+  await go(f, file(1000));
+  network = false;
+  await expect(go(f, file(1000))).rejects.toThrow('Network');
+  expect(asked.map((a) => a.by)).toEqual(['app']);
+});
+
 it('iOS does not take it: the parts of the syncing, by the app itself', async () => {
   const f = carrying(plain, { ...ios, upload: () => ({ done: Promise.reject(new Error('its service is down')), cancel: () => undefined }) });
   const b = file(7 * MB);

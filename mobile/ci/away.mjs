@@ -52,7 +52,6 @@ const record = (f) => async () => (await ask('get', { t: 'media', k: f.id })).ro
 const km = (n) => async () => (await ask('get', { t: 'orders', k: order })).row.mileageKm === n;
 
 try {
-  await ask('start').catch(() => undefined);
   // 40 MB at 0.8 MB/s: longer than any time iOS gives an app put away.
   await ask('road', { every: 0, pace: 800_000 });
   let m = await made('video');
@@ -61,8 +60,9 @@ try {
   const since = () => Math.round((Date.now() - t) / 1000);
   const v = (out.video = {});
   await until(km(m.km), 60).then((s) => must('the record', s !== null) && (v.recordS = since()));
-  await until(file1(m.photo), 60).then((s) => must('the photo', s !== null) && (v.photoS = since()));
+  // (the syncing takes files in turn: the photo taken while the video goes is after it)
   await until(file1(m.video), 180).then((s) => must('the video', s !== null) && (v.videoS = since()));
+  await until(file1(m.photo), 60).then((s) => must('the photo', s !== null) && (v.photoS = since()));
   await until(record(m.video), 60).then((s) => must('the video’s record', s !== null) && (v.videoRecordS = since()));
   v.up = (await ask('road')).up;
   v.size = m.video.size + m.photo.size;
@@ -97,9 +97,8 @@ try {
   m = await made('offline', false);
   away();
   await wait(45_000);
-  const awake = read('awake.json');
   await ask('start');
-  const o = (out.offline = { stoppedByIos: awake.s < 44, photoS: await until(file1(m.photo), 120) });
+  const o = (out.offline = { photoS: await until(file1(m.photo), 120) });
   o.givenToIos = read('awake.json').given;
   sim('launch', udid, id);
   await until(record(m.photo), 60).then((s) => must('the photo, the app opened', s !== null) && (o.afterOpenedS = s));

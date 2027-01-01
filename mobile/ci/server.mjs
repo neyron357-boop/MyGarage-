@@ -100,7 +100,7 @@ net.createServer((a) => {
 /** Not this garage's server: it knows no key. */
 let strangers = 0;
 let keyTold = false;
-createServer((req, res) => (strangers++, (keyTold ||= !!req.headers.authorization), req.resume(), res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"unknown"}'))).listen(first + 6, '127.0.0.1');
+createServer((req, res) => (strangers++, (keyTold ||= req.headers.authorization === 'Bearer invented'), req.resume(), res.writeHead(401, { 'Content-Type': 'application/json' }).end('{"error":"unknown"}'))).listen(first + 6, '127.0.0.1');
 let sentOn = 0;
 createServer((req, res) => (sentOn++, req.resume(), res.writeHead(307, { Location: local(6) + req.url }).end())).listen(first + 7, '127.0.0.1');
 

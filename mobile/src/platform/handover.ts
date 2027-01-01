@@ -73,7 +73,14 @@ function readPut(to: unknown, init: RequestInit): Put | undefined {
   return { id: m[1], whole, at, size: body.size, headers, to: (n) => (via ? { url: to, headers: { ...rest, 'X-Path': part(n) } } : { url: u.origin + part(n), headers: rest }) };
 }
 
-export function carrying(plain: typeof fetch, ios: Ios): typeof fetch {
+export function carrying(own: typeof fetch, ios: Ios): typeof fetch {
+  /** Addresses that sent the app on to another one. iOS follows such an answer behind the app without asking, the device's key with it: nothing is given to iOS there. */
+  const astray = new Set<string>();
+  const plain: typeof fetch = async (to, init) => {
+    const res = await own(to, init);
+    if (typeof to === 'string') astray[res.redirected ? 'add' : 'delete'](new URL(to).origin);
+    return res;
+  };
   const late = () => ios.hidden() && ios.left() < LATE;
 
   /** iOS's own sending does not work now (its service is down): until then big files go as every other, by their parts. */
@@ -81,7 +88,7 @@ export function carrying(plain: typeof fetch, ios: Ios): typeof fetch {
 
   /** By iOS. `null` — taken back: begun behind the screen it would go at iOS's leisure, and the app is in front again. */
   async function byIos(url: string, headers: Record<string, string>, bytes: AppBlob): Promise<Said | null> {
-    if (!gate.ok(url)) throw offline();
+    if (!gate.ok(url) || astray.has(new URL(url).origin)) throw offline();
     let at = Date.now();
     let tick = at;
     let back = false;
@@ -190,12 +197,12 @@ export function carrying(plain: typeof fetch, ios: Ios): typeof fetch {
         }
         if (r.status === 409 || r.status === 200) begun.add(p.id);
       } else {
-        const own = () => part(p, at, p.at === undefined ? BIG : p.size, 'short');
+        const byParts = () => part(p, at, p.at === undefined ? BIG : p.size, 'short');
         if (!at) r = await part(p, 0, FIRST, 'short');
-        else if (Date.now() < without) r = await own();
+        else if (Date.now() < without) r = await byParts();
         else
           r = await part(p, at, MOST, 'ios').catch((e) => {
-            if (Date.now() < without) return own();
+            if (Date.now() < without) return byParts();
             throw e;
           });
         r ??= await ask(p);
