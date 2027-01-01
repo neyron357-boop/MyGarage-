@@ -132,7 +132,7 @@ async function screen(browser, S) {
   const next = sheet.locator('[data-buy-next]');
   const open = async (id) => {
     await page.goto(BASE + `#/orders/${id}`);
-    const door = top(`:is(button.add-extra[aria-label="${S.lang === 'ru' ? 'Заказать' : 'Order'}"], [data-part-act="buy"])`).first();
+    const door = top(`:is([data-line-act="buy"], [data-part-act="buy"])`).first();
     await door.waitFor();
     await wait(500);
     await press(door);
