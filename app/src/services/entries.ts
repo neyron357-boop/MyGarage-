@@ -11,7 +11,7 @@ import { opKey, writtenAtOf } from '../domain/finance';
 import type { LedgerSource } from '../domain/ledger';
 import { cleanPaperLines, expenseNoteLine } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CreditPayment, Expense, ExpenseMethod, Income, Media, PaperLine, PayMethod, Payment } from '../domain/types';
-import { closingFor, closingOfPayment, entriesOf, entryOf, paymentDay, recountClosings, type ClosingCause } from './cashDays';
+import { cashStood, closingFor, closingOfPayment, recountClosings, settleEarly, type ClosingCause } from './cashDays';
 import { AppError } from './errors';
 import { owedFields } from './lenders';
 import { copyMedia } from './media';
@@ -139,6 +139,11 @@ class Touch {
   async add(t: Kept, rec: Rec) {
     this.added.push([t, rec.id]);
     await db.table(t).add(rec);
+  }
+
+  /** Once the operation is changed: the forgotten cash of a day counted early follows its counts (`settleEarly`); `day` — the operation's. */
+  async settle(day?: string) {
+    await settleEarly(this.closings, day, (m, closingId) => this.change('cashMovements', m, { closingId }));
   }
 
   /** A closing whose figures follow (the one that holds a movement, or counted a job's card payment). */
@@ -372,6 +377,7 @@ async function causeOf(ref: EntryRef): Promise<ClosingCause | undefined> {
 export async function takeJobPayments(orderId: string): Promise<EntryBack> {
   const t = await Touch.start();
   for (const p of await db.payments.where('orderId').equals(orderId).toArray()) await takePayment(t, p);
+  await t.settle();
   const o = await db.orders.get(orderId);
   const cause = { key: `order:${orderId}`, what: o ? `№${o.number}` : undefined };
   await recountClosings(t.closings, cause);
@@ -405,6 +411,8 @@ export async function removeEntry(ref: EntryRef): Promise<EntryBack> {
     const t = await Touch.start();
     const cause = await causeOf(ref);
     await takeRef(t, ref);
+    // (a count deleted: its cash went to the next one whole, and comes back whole)
+    if (ref.source !== 'closing') await t.settle();
     const shifts = await followUp(t.closings, t.orders, cause);
     return { ...(await t.removed()), ...(cause ? { cause } : {}), ...(shifts.length ? { shifts } : {}) };
   });
@@ -534,7 +542,8 @@ export async function restoreEntry(r: EntryBack): Promise<void> {
       const list = [...back.get(k)!.values()];
       if (list.length) await db.table(k).bulkPut(list);
     }
-    for (const c of r.changed) {
+    // (the last change first: cash put into one count and then into another goes back to where it was before both)
+    for (const c of [...r.changed].reverse()) {
       if (skip.has(c) || !left.has(c)) continue;
       const before = { ...c.before };
       if (c.table === 'cashMovements') {
@@ -578,32 +587,22 @@ export async function restoreEntry(r: EntryBack): Promise<void> {
   for (const id of orders) await settleIfPaid(id);
 }
 
-/** Cash movements by the day of their operation and when it was typed — what decides which closing counted them (`closingFor`). */
-async function cashStood(which: (m: CashMovement) => boolean) {
-  const list = await db.cashMovements.filter(which).toArray();
-  const entries = await entriesOf(list);
-  const payments = new Map((await db.payments.bulkGet(list.map((m) => m.paymentId).filter((id): id is string => !!id))).filter((p): p is Payment => !!p).map((p) => [p.id, p]));
-  return list.map((m) => {
-    const e = entryOf(m, entries);
-    const p = m.paymentId ? payments.get(m.paymentId) : undefined;
-    const { day, typedAt } = p ? paymentDay(p) : { day: e?.date ?? dubaiDate(m.at), typedAt: e?.createdAt ?? m.writtenAt ?? m.at };
-    return { m, day, typedAt, key: `${day} ${typedAt}` };
-  });
-}
-
 /**
  * These closings are back: the cash (`which`) written down, or moved to another day, while they were gone goes where it would have gone with
  * them there. What stands as it stood when they went (`stood`) is left as it was — open cash stays open: «moved to today — not counted yet» is
  * known of it only on that day, and asked again the next day it would be put into the count it came after.
  */
 async function holdSince(counts: ReadonlySet<string>, which: (m: CashMovement) => boolean, stood: Record<string, string>, closings: Set<string>) {
+  const days = new Set<string>();
   for (const { m, day, typedAt, key } of await cashStood(which)) {
     if (stood[m.id] === key) continue;
+    days.add(day);
     const closingId = await closingFor(day, typedAt);
     if (closingId === m.closingId || (!m.closingId && !counts.has(closingId!))) continue;
     await db.cashMovements.update(m.id, { closingId });
     for (const id of [m.closingId, closingId]) if (id) closings.add(id);
   }
+  for (const day of days) await settleEarly(closings, day, (m, closingId) => db.cashMovements.update(m.id, { closingId }));
 }
 
 export interface EntryPatch {
@@ -841,6 +840,7 @@ export async function updateEntry(ref: EntryRef, patch: EntryPatch): Promise<Ent
       default:
         throw gone();
     }
+    if (patch.date !== undefined || patch.amountFils !== undefined || patch.method !== undefined) await t.settle(patch.date ?? was.date);
     const shifts = await followUp(t.closings, t.orders, cause);
     const asked = Object.fromEntries(Object.entries(was).filter(([k]) => k in patch || k === 'wayAsk')) as EntryPatch;
     return { ...(await t.removed()), cause, shifts, edit: { ref, was: asked } };
@@ -911,6 +911,7 @@ export async function splitExpense(id: string, parts: ExpensePart[], owedTo?: Ow
       await syncCash(t, 'expenseId', x.id, expenseCash(x), { becameCash: i !== own || e.method !== 'cash', day: x.date, typedAt: x.createdAt, dayMoved: false });
     }
     const cause = await causeOf({ source: 'expense', id });
+    await t.settle(e.date);
     const shifts = await followUp(t.closings, t.orders, cause);
     return { id, shifts, sumFils: e.amountFils, was: { ...(await t.removed()), cause }, now, added };
   });

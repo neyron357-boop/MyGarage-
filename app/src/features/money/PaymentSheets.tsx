@@ -12,7 +12,7 @@ import { formatAed } from '../../domain/money';
 import { canCloseUnpaid, leavesPaid } from '../../domain/stages';
 import type { PayMethod, Payment } from '../../domain/types';
 import { removeEntry, undoPaid } from '../../services/entries';
-import { closingFor } from '../../services/cashDays';
+import { closingOfNew } from '../../services/cashDays';
 import { canLeaveOnDebt, closeUnpaid, handOver, leaveOnDebt, undoLeave, type LeaveUndo } from '../../services/flow';
 import { addPayment, lastPayMethod } from '../../services/money';
 import { bundleAmountDue, type OrderBundle } from '../../services/orders';
@@ -112,11 +112,11 @@ export function PaymentModal({ b, opened, onClose, onGone, kind: initialKind, wa
   useEffect(() => {
     let gone = false;
     if (date === dubaiDate()) setClosedDay(false);
-    else void closingFor(date, nowIso()).then((c) => !gone && setClosedDay(!!c));
+    else void closingOfNew(date, kind === 'refund' ? -(amount ?? 0) : (amount ?? 0)).then((c) => !gone && setClosedDay(!!c));
     return () => {
       gone = true;
     };
-  }, [date]);
+  }, [date, amount, kind]);
   // v1.136 (the audit 30/12, №12): a customer on account pays by its month's term — that is the day on the paper; another, or a term
   // already past (an old invoice, the car collected late) — in a week.
   const [dueDate, setDueDate] = useState(() => {

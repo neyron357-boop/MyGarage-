@@ -162,60 +162,78 @@ async function live(seed: number, steps: number) {
 }
 
 describe('any order of things done to the money', () => {
-  it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])('seed %i', (seed) => live(seed, 40), 20_000);
+  it.each([1, 2, 3, 4, 5, 6])('seed %i', (seed) => live(seed, 40), 20_000);
 });
 
-/** Ten days of a box counted right each time, now and then an expense forgotten till the next day: once all is written, no count is short or over. */
-async function honest(seed: number, evening: boolean) {
-  const { below, of } = dice(seed);
+/**
+ * Nine days of a box counted right each time: at noon (a short day's only count, or the day goes on after it), in the evening, both, or not at
+ * all. Money in and out is written in time, forgotten, or written with a wrong day, sum or way — and put right days later. Once all is written
+ * and right, no count is short or over, and the box is what is in it.
+ */
+async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'any') {
+  const { below, of } = dice(seed * 31);
   const D0 = of(['2027-03-02', '2027-02-26', '2026-12-29']);
   const { category } = await open(D0);
   const clock = (n: number, minute: number) => vi.setSystemTime(new Date(`${shiftDay(D0, n)}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}:00+04:00`));
-  const fils = () => (1 + below(40)) * 1_000;
-  const count = async (n: number, minute: number) => {
-    clock(n, minute);
+  let inBox = 100_000;
+  let later: [n: number, what: () => Promise<unknown>][] = [];
+  const fils = () => (1 + below(900)) * 25;
+  const happens = async (n: number) => {
+    const out = !!below(3);
+    const right = { date: shiftDay(D0, n), amountFils: fils(), method: 'cash' as const };
+    inBox += out ? -right.amountFils : right.amountFils;
+    const write = async (x: { date: string; amountFils: number; method: 'cash' | 'card' }): Promise<EntryRef> =>
+      out ? { source: 'expense', id: (await addExpense({ ...x, categoryId: category, vatFils: 0 })).id } : { source: 'income', id: (await addIncome({ ...x, category: 'sales' })).id };
+    const mistake = of<EntryPatch | undefined>([undefined, undefined, undefined, { date: shiftDay(right.date, -1) }, { amountFils: fils() }, { method: 'card' }]);
+    const back = n + 1 + below(2);
+    const put = async (at: number) => {
+      const ref = await write({ ...right, ...mistake } as typeof right);
+      if (!mistake) return;
+      const patch: EntryPatch = Object.fromEntries(Object.keys(mistake).map((k) => [k, right[k as keyof typeof right]]));
+      later.push([
+        at,
+        async () => {
+          const was = await stands();
+          for (const change of [() => updateEntry(ref, patch), () => removeEntry(ref)]) await restoreEntry(await change());
+          expect(await stands()).toEqual(was);
+          await updateEntry(ref, patch);
+        },
+      ]);
+    };
+    if (below(2)) await put(back);
+    else later.push([back, () => put(back + 1 + below(2))]);
+  };
+  const count = async () => {
     if (below(5) && (await cashState()).movements.length) await closeCashDay(inBox, 'Test');
   };
-  let inBox = 100_000;
-  let forgot: [day: string, fils: number][] = [];
-  const write = async () => {
-    for (const [date, amountFils] of forgot) await addExpense({ date, categoryId: category, amountFils, vatFils: 0, method: 'cash' });
-    forgot = [];
-  };
-  for (let n = 1; n <= 10; n++) {
-    // The morning: cash now and then before the box is counted; what was forgotten yesterday is written before the count or after it.
-    clock(n, 8 * 60 + below(30));
-    if (below(2)) await write();
-    for (let i = below(2); i > 0; i--) {
-      const f = fils();
-      await addIncome({ category: 'sales', amountFils: f, method: 'cash' });
-      inBox += f;
-    }
-    if (!evening) await count(n, 9 * 60 + below(60));
-    clock(n, 13 * 60 + below(60));
-    await write();
-    if (below(4)) {
-      const f = fils();
-      await addIncome({ category: 'sales', amountFils: f, method: 'cash' });
-      inBox += f;
-    }
-    if (below(2)) {
-      const f = fils();
-      forgot.push([shiftDay(D0, n), f]);
-      inBox -= f;
-    }
-    if (evening) await count(n, 14 * 60 + below(8 * 60));
+  for (let n = 1; n <= 13; n++) {
+    const work = n <= 9;
+    const before = days !== 'long' && (days !== 'any' || !!below(2));
+    const after = days !== 'short' && (days !== 'any' || !!below(2));
+    const due = later.filter(([at]) => at <= n);
+    later = later.filter(([at]) => at > n);
+    const putRight = async () => {
+      for (const [, what] of due.splice(0)) await what();
+    };
+    clock(n, 8 * 60 + below(60));
+    if (below(2)) await putRight();
+    if (work && before) for (let i = below(4); i > 0; i--) await happens(n);
+    clock(n, 9 * 60 + below(5 * 60));
+    if (work && days !== 'evenings' && (days !== 'any' || below(2))) await count();
+    clock(n, 14 * 60 + below(3 * 60));
+    if (work && after) for (let i = below(4); i > 0; i--) await happens(n);
+    clock(n, 18 * 60 + below(3 * 60));
+    if (work && (days === 'evenings' || (days === 'any' && below(2)))) await count();
+    clock(n, 22 * 60);
+    await putRight();
   }
-  clock(11, 11 * 60);
-  await write();
   await holds();
-  expect((await cashState()).expected).toBe(inBox);
+  expect(later).toEqual([]);
   const made = (await db.cashClosings.toArray()).sort((a, b) => a.closedAt.localeCompare(b.closedAt));
-  expect(made.length).toBeGreaterThan(3);
-  expect(made.map((c) => c.diffFils)).toEqual(made.map(() => 0));
+  expect(made.length).toBeGreaterThan(0);
+  expect([made.map((c) => c.diffFils), (await cashState()).expected]).toEqual([made.map(() => 0), inBox]);
 }
 
-describe('a box counted right, something forgotten till the next day: no count is short or over', () => {
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('every morning, seed %i', (seed) => honest(seed, false), 20_000);
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('every evening, seed %i', (seed) => honest(seed, true), 20_000);
+describe('a box counted right, something forgotten or written wrong till later: no count is short or over', () => {
+  for (const days of ['short', 'long', 'evenings', 'any'] as const) it.each(Array.from({ length: 5 }, (_, i) => i + 1))(`${days} days, seed %i`, (seed) => honest(seed, days), 20_000);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { boxDay, cashLeft, countDay, countedBy } from './cash';
+import { betterSplit, boxDay, cashLeft, countDay, countedBy, earlyCount } from './cash';
 import { shiftDay } from './dates';
 
 it('v1.147: what an entry leaves in the cash box — or how much is not there', () => {
@@ -115,6 +115,43 @@ describe('countedBy', () => {
       expect(countedBy(day, dubai(before, '10:00'), evening, dubai(day, '20:00'))).toBeUndefined();
     });
   });
+  it('earlyCount: the day’s last count before 14:00, and the one that has the day’s forgotten cash by the hour', () => {
+    const day = '2027-03-03';
+    const of = (...list: ReturnType<typeof count>[]) => {
+      const two = earlyCount(day, list);
+      return two && [two.early.id, two.next?.id];
+    };
+    expect(of(count('a', day, day, '14:00'))).toBeUndefined();
+    expect(of(count('a', '2027-03-02'), count('b', '2027-03-04'))).toBeUndefined();
+    expect(of(count('a', day, day, '13:59'))).toEqual(['a', undefined]);
+    expect(of(count('a', '2027-03-02', day, '09:00'), count('b', day, '2027-03-05'))).toEqual(['a', 'b']);
+    expect(of(count('a', day, day, '09:00'), count('b', day, day, '13:30'), count('c', day, day, '15:00'), count('d', day, day, '20:00'), count('e', '2027-03-04'))).toEqual(['b', 'd']);
+  });
+
+  it.each<[string, number, number | undefined, number[], boolean[], number[] | undefined]>([
+    // what · the early count, the next one (out by, without any of it) · the forgotten cash · is it in the early one · what changes places
+    ['a short day: the early one was out by it', -100, 0, [-100], [false], [0]],
+    ['…nobody counted since', -100, undefined, [-100], [false], [0]],
+    ['the day was ahead: the next one was out by it', 0, -100, [-100], [false], undefined],
+    ['…nobody counted since', 0, undefined, [-100], [false], undefined],
+    ['put into the early one, and it was not short', 0, -100, [-100], [true], [0]],
+    ['one before the count, one after it', -60, -50, [-50, -60], [false, false], [1]],
+    ['money in and out, neither alone', -70, undefined, [30, -100], [false, false], [0, 1]],
+    ['short by less, nobody counted since: not by it', -20, undefined, [-30], [false], undefined],
+    ['short by less, the next one — by it all', -20, -30, [-30], [false], undefined],
+    ['over, and it is money out', 100, undefined, [-100], [false], undefined],
+    ['the early one short of something else, the next one by it', -100, -80, [-80], [false], undefined],
+    ['both short, one thing is written: the early one first', -100, -100, [-100], [false], [0]],
+    ['nothing forgotten', -100, -100, [], [], undefined],
+  ])('betterSplit: %s', (_what, early, next, sums, inEarly, moves) => {
+    expect(betterSplit(early, next, sums, inEarly)).toEqual(moves);
+  });
+  it('betterSplit: a whole sheet of one day, written one by one', () => {
+    const sums = Array.from({ length: 60 }, (_, i) => -(i * i + 7));
+    const held = sums.slice(1).reduce((s, f) => s + f, 0);
+    expect(betterSplit(held + sums[0], 0, sums, sums.map((_, i) => i > 0))).toEqual([0]);
+  });
+
   it('nothing counted yet', () => {
     expect(countedBy('2027-03-02', late, [], now)).toBeUndefined();
   });

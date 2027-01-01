@@ -208,6 +208,50 @@ describe.each([['2027-03-02'], ['2027-02-27'], ['2026-12-30']])('cash and its co
     await agree(box);
   });
 
+  // A short day: everything was before its one count, at 13:30 — 100.00 spent and not written (and 30.00 come in, in one of the cases).
+  it.each([
+    ['the next morning', 0, 2, 0],
+    ['after the next count', 0, 2, 1],
+    ['money in forgotten too, written first', 3_000, 2, 0],
+    ['…written last, after the next count', 3_000, 2, 2],
+    ['counted again the same evening, written after', 0, 1, 1],
+  ] as const)('counted at 13:30 and the day was over: the forgotten expense written %s is in that count', async (_what, came, second, first) => {
+    at(0, '19:00');
+    await closeCashDay(150_000);
+    at(1, '11:00');
+    await sell(1, 50_000);
+    at(1, '13:30');
+    const c1 = await closeCashDay(190_000 + came, 'not written');
+    expect([c1.date, c1.diffFils]).toEqual([d(1), came - 10_000]);
+    const more = async () => {
+      at(second, '19:00');
+      await sell(second, 1_000);
+      return closeCashDay(191_000 + came);
+    };
+    const early = second === 1 ? await more() : undefined;
+    at(2, '09:00');
+    let c2 = early;
+    if (!c2 && first) c2 = await more();
+    if (came && first < 2) await sell(1, came);
+    // (said before it is written: the day is counted, the box of now does not move — 30.00 alone tells nothing yet)
+    if (!came) expect(await cashBoxFor(d(1), 10_000)).toBeUndefined();
+    const e: EntryRef = { source: 'expense', id: (await spend(1, 10_000)).id };
+    if (came && first === 2) await sell(1, came);
+    const box = c2 ? 191_000 + came : 190_000 + came;
+    await agree(box);
+    c2 ??= await more();
+    const two = async () => [(await closing(c1.id)).diffFils, (await closing(c2!.id)).diffFils];
+    expect(await two()).toEqual([0, 0]);
+    for (const patch of [{ method: 'card' }, { date: d(0) }, { amountFils: 90_000 }, { amountFils: 2_000 }, undefined] as (EntryPatch | undefined)[]) await andBack(e, patch);
+    // Put right by hand, not by «Отменить» — the same.
+    for (const [wrong, right] of [[{ amountFils: 90_000 }, { amountFils: 10_000 }], [{ date: d(0) }, { date: d(1) }], [{ method: 'card' }, { method: 'cash' }]] as [EntryPatch, EntryPatch][]) {
+      await updateEntry(e, wrong);
+      await updateEntry(e, right);
+      expect(await two()).toEqual([0, 0]);
+    }
+    await agree(191_000 + came);
+  });
+
   it('a count taken back and back again: cash open before it went stays open, what is moved while it is gone goes by its new day', async () => {
     const id = (await db.incomes.filter((i) => i.date === d(0)).first())!.id;
     const held = async () => (await db.cashMovements.filter((m) => m.incomeId === id).first())!.closingId;

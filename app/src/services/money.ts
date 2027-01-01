@@ -12,7 +12,7 @@ import { activeInvoice, amendingInvoice, chooseInvoiceType, formatDocNumber, inv
 import { formatAed } from '../domain/money';
 import { cleanPaperLines } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CashReason, Debt, Expense, ExpenseMethod, Invoice, InvoiceType, PaperLine, PartySnapshot, PayMethod, Payment, SalaryPayment } from '../domain/types';
-import { closingFor, countTables, entriesOf, entryOf, placeInDay, recountClosings } from './cashDays';
+import { closingOfNew, countTables, entriesOf, entryOf, placeInDay, recountClosings } from './cashDays';
 import { billedOnly, setDiscount } from './discount';
 import { AppError } from './errors';
 import { addSignature } from './payroll';
@@ -413,10 +413,10 @@ export async function cashState() {
 /**
  * The cash in the box an entry of this day is taken from (v1.147, «в кассе останется …» in the expense's sheet). Nothing when it is not
  * known: a day counted already (the money was gone by that count — the box now does not move), or a box nobody ever gave a start to that
- * went below zero (the app does not know what was in it).
+ * went below zero (the app does not know what was in it). `takesFils` — the entry's cash, as typed so far.
  */
-export async function cashBoxFor(day: string): Promise<number | undefined> {
-  if (await closingFor(day, nowIso())) return undefined;
+export async function cashBoxFor(day: string, takesFils = 0): Promise<number | undefined> {
+  if (await closingOfNew(day, -takesFils)) return undefined;
   const [st, settings] = await Promise.all([cashState(), db.settings.get('main')]);
   const known = !!st.lastClosing || settings?.cashStartFils !== undefined;
   return known || st.expected > 0 ? st.expected : undefined;

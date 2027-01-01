@@ -920,8 +920,8 @@ export function EntrySheet({ opened, onClose, preset }: { opened: boolean; onClo
   const split = kind === 'out' && parts && !covered ? partsOf(toPay, parts, typed) : undefined;
   // Something of it taken on credit: whom it is owed to is said before it is saved (v0.61).
   // What this entry takes out of the cash box, and what stays there (v1.147) — said before the button, not «Касса в минусе» after it.
-  const box = useLiveQuery(() => (opened && kind === 'out' ? cashBoxFor(date) : undefined), [opened, kind, date]);
   const cash = parts && !debtOut ? (typed.cash ?? 0) : ((debtOut ? amount : toPay) ?? 0);
+  const box = useLiveQuery(() => (opened && kind === 'out' ? cashBoxFor(date, cash) : undefined), [opened, kind, date, cash]);
   const left = box === undefined ? undefined : cashLeft(box, cash);
   const boxSays = left && { short: left.shortFils > 0, text: t(left.shortFils ? 'ledger.boxShort' : cash ? 'ledger.boxLeft' : 'ledger.boxNow', { sum: formatAed(left.shortFils || left.leftFils, lang, false) }) };
   const onCredit = kind === 'out' && !debtOut && !covered && (parts ? parts.includes('credit') : method === 'credit');
