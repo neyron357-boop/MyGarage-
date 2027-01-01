@@ -1,3 +1,5 @@
+import type { ShopWas } from '../../domain/partShop';
+
 /*
  * v1.160 (№40, the finding «уход в чат терял набранную цену»): a part's card left for a supplier's message in WhatsApp — what was typed
  * in it waits here, in memory, and the card opens with it again as the job is back in front (features/job/JobPage.tsx) or its line is
@@ -11,7 +13,7 @@ export interface LineStash {
   typed: Record<string, unknown>;
   start: Record<string, unknown>;
   /** The card's own state beside the line's fields. */
-  more: { byHand: boolean; put: { cost?: number; price?: number }; was: { cost?: number; price?: number }; took?: unknown; picked: string[]; shopTook?: string; qtyTop: boolean; outDays?: number; files: { id: string; file: File }[] };
+  more: { byHand: boolean; put: { cost?: number; price?: number }; was: ShopWas; took?: unknown; picked: string[]; shopTook?: string; qtyTop: boolean; outDays?: number; files: { id: string; file: File }[] };
   /** Only looked at (not being changed) — it opens so again. */
   read: boolean;
 }

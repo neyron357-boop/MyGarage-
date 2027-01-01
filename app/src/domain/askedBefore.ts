@@ -18,6 +18,8 @@ export interface AskedBefore {
   phones: string[];
   /** Every part asked about on this job (the lines' ids). */
   items: string[];
+  /** Those of them whose request went (not one still waiting, or to go at its time). */
+  went: string[];
   /** The last request's time (a request «later» — when it goes). */
   at: string;
   /** An answer read since. */
@@ -42,9 +44,10 @@ export function askedOnJob(asks: PartAsk[], waiting: PartAsk[] = [], states: Rec
     const was = by.get(a.supplierId);
     const phone = digits(a.phone);
     const later = !wait && (st === 'queued' || st === 'held' || (st !== 'sent' && Date.parse(a.at) > now));
-    const e: AskedBefore = was ?? { supplierId: a.supplierId, phones: [], items: [], at: a.at, answered: false };
+    const e: AskedBefore = was ?? { supplierId: a.supplierId, phones: [], items: [], went: [], at: a.at, answered: false };
     if (phone && !e.phones.includes(phone)) e.phones.push(phone);
     for (const id of a.items) if (!e.items.includes(id)) e.items.push(id);
+    if (!wait && !later) e.went = [...new Set([...e.went, ...a.items])];
     if (a.at > e.at) e.at = a.at;
     e.answered ||= (a.replies ?? []).length > 0;
     if (wait) e.waiting = true;
@@ -66,6 +69,7 @@ export function askedFor(list: AskedBefore[], supplierId: string, phone?: string
     ...a,
     phones: [...new Set([...a.phones, ...b.phones])],
     items: [...new Set([...a.items, ...b.items])],
+    went: [...new Set([...a.went, ...b.went])],
     at: a.at > b.at ? a.at : b.at,
     answered: a.answered || b.answered,
     waiting: a.waiting || b.waiting || undefined,

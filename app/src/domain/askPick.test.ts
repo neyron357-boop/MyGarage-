@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AskedBefore } from './askedBefore';
+import { askedOnJob, type AskedBefore } from './askedBefore';
 import { answersOf, askWord, firstAnswerAt, nextToAsk, partsToAsk, shopPrice, usualReply } from './askPick';
 import type { Ranked } from './supplierRank';
 import type { OrderItem, PartAsk } from './types';
@@ -9,7 +9,7 @@ import type { OrderItem, PartAsk } from './types';
 const part = (id: string, x: Partial<OrderItem> = {}) => ({ id, kind: 'part', ...x }) as OrderItem;
 const offer = (supplierId: string, x: { costFils?: number; na?: true }) => ({ id: `${supplierId}-o`, kind: 'oem', supplierId, ...x }) as NonNullable<OrderItem['offers']>[number];
 const shop = (id: string, x: Partial<Ranked> & { mark?: string } = {}) => ({ supplier: { id, name: id, mark: x.mark }, score: 1, use: {}, why: [], ...x }) as unknown as Ranked;
-const was = (supplierId: string, items: string[], x: Partial<AskedBefore> = {}): AskedBefore => ({ supplierId, phones: [`97150${supplierId}`], items, at: '2026-11-29T06:00:00.000Z', answered: false, ...x });
+const was = (supplierId: string, items: string[], x: Partial<AskedBefore> = {}): AskedBefore => ({ supplierId, phones: [`97150${supplierId}`], items, went: x.waiting || x.later ? [] : items, at: '2026-11-29T06:00:00.000Z', answered: false, ...x });
 
 describe('the parts asked about by themselves', () => {
   it('those with no price of a shop’s', () => {
@@ -107,5 +107,18 @@ describe('what each one asked has said', () => {
     expect(answersOf(list, ['a'], items, [ask({ items: ['a'] })])).toEqual({ of: 2, answered: 1 });
     expect(answersOf(list.slice(2, 4), ['a'], items, [])).toBeUndefined();
     expect(answersOf([], ['a'], items, [])).toBeUndefined();
+  });
+  it('v1.164.1: those who answered stay counted while their request about the next part waits — in turn, or in «Проверить и отправить»', () => {
+    const items = [part('a', { offers: [offer('1', { costFils: 100 }), offer('2', { costFils: 120 })] }), part('b')];
+    const reply = { replies: [{ id: 'm', at: '', text: '100', lines: 1 }] };
+    const first = [ask(reply), ask({ ...reply, id: 'q2', supplierId: '2', phone: '971502' })].map((a) => ({ ...a, items: ['a'] }));
+    const next = [ask({ id: 'n1', items: ['b'], key: 'k1' }), ask({ id: 'n2', supplierId: '2', phone: '971502', items: ['b'], key: 'k2' })];
+    const count = (list: AskedBefore[], parts = ['a', 'b']) => answersOf(list, parts, items, [...first, ...next]);
+    expect(count(askedOnJob(first))).toEqual({ of: 2, answered: 2 });
+    expect(count(askedOnJob([...first, ...next], [], { k1: 'sent', k2: 'queued' }))).toEqual({ of: 2, answered: 2 });
+    expect(count(askedOnJob(first, next))).toEqual({ of: 2, answered: 2 });
+    // of the new part alone: only he whose request about it went
+    expect(count(askedOnJob([...first, ...next], [], { k1: 'sent', k2: 'queued' }), ['b'])).toEqual({ of: 1, answered: 1 });
+    expect(count(askedOnJob([], next))).toBeUndefined();
   });
 });

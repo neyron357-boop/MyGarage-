@@ -3,7 +3,7 @@ import { IconCheck, IconChevronDown, IconChevronRight, IconSearch } from '@table
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { LineFigures } from '../../domain/lineFigures';
-import { detailShort, shopTiles, type ShopCard, type ShopTile } from '../../domain/partShop';
+import { detailShort, shopTiles, type ShopCard, type ShopTile, type ShopWas } from '../../domain/partShop';
 import { formatAed } from '../../domain/money';
 import { notForMake } from '../../domain/supplierMakes';
 import { shortSupplier } from '../../domain/suppliers';
@@ -122,7 +122,8 @@ export function ShopStrip({
   const suppliers = useSuppliers(make);
   const byId = new Map(suppliers.map((s) => [s.id, s]));
   // (one whose card says it is not for this make is no usual one — v1.98, note #86; it is behind the lupa)
-  const tiles = shopTiles(offers, { card: on, picked, first, usual: suppliers.filter((s) => !s.service && !notForMake(s, make)).slice(0, 8).map((s) => s.id) });
+  // (one on the line «Со склада» is no shop's: none is lit, a tap takes any)
+  const tiles = shopTiles(offers, { card: on, picked, first, usual: suppliers.filter((s) => !s.service && !notForMake(s, make)).slice(0, 8).map((s) => s.id) }).map((x) => (stock?.on ? { ...x, on: false } : x));
   // The one on the line is whole in the row — as it opens and as another is picked.
   const row = useRef<HTMLDivElement>(null);
   const fresh = useRef(true);
@@ -152,7 +153,7 @@ export function ShopStrip({
   };
   const tile = (x: ShopTile) => {
     const s = x.supplierId ? byId.get(x.supplierId) : undefined;
-    return <Tile key={x.key} tile={stock?.on ? { ...x, on: false } : x} name={s ? shortSupplier(s.name) : t('partCard.noShop')} full={s?.name} sub={sub(x)} onTap={() => onShop(x)} onHold={s ? () => setCard(s) : undefined} />;
+    return <Tile key={x.key} tile={x} name={s ? shortSupplier(s.name) : t('partCard.noShop')} full={s?.name} sub={sub(x)} onTap={() => onShop(x)} onHold={s ? () => setCard(s) : undefined} />;
   };
   return (
     <div className="shop-strip" ref={row} role="group" aria-label={t('job.supplier')} data-plain={!some || undefined} data-shop-strip>
@@ -205,7 +206,7 @@ export interface PartCardProps {
   price?: number;
   onPrice: (p: number | undefined) => void;
   /** Typed by hand and replaced by a shop's: said under the field, a tap puts it back. */
-  was: { cost?: number; price?: number };
+  was: ShopWas;
   onBack: (what: 'cost' | 'price') => void;
   /** The cost the AI put from a supplier's answer, until it is changed by hand. */
   costAi: boolean;

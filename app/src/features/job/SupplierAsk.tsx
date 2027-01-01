@@ -1,7 +1,7 @@
 import { waTarget } from '../../domain/supplierWa';
 import { askedFor, notAskedYet, type AskedBefore } from '../../domain/askedBefore';
 import { askWord, firstAnswerAt, nextToAsk, partsToAsk, shopPrice, usualReply, type AskWord } from '../../domain/askPick';
-import { narrowRequest } from '../../domain/requestEdit';
+import { countLines, narrowRequest, requestParts } from '../../domain/requestEdit';
 import { garageSigner } from '../../domain/signature';
 import { resolveMany, resolveSupplierWa } from '../../services/supplierWa';
 import { formatPhone, normalizePhone } from '../../domain/phone';
@@ -28,7 +28,7 @@ import { JOB_SUPPLIER_TABLES, suppliersForJob } from '../../services/supplierRan
 import { wholeTable } from '../../services/tableCache';
 import { stockForJob } from '../../services/stock';
 import { useCalmQuery } from '../../ui/calmQuery';
-import { askSuppliers, recordLinkAsk } from '../../services/waAsk';
+import { askNamed, askSuppliers, recordLinkAsk } from '../../services/waAsk';
 import { waReady } from '../../services/whatsapp';
 import { dayShort, dubaiDate, dubaiTime, dueShort, hoursBetween, shortDuration } from '../../domain/dates';
 import { LazySheet } from '../../ui/lazy';
@@ -267,8 +267,13 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
   const withPhotos = photos.length > 0 && !noPhotos && canSend;
   const ownText = b.vehicle && asked.length ? partsRequestText(b.vehicle, asked, { photos: withPhotos, from: garageSigner(settings) }) : '';
   // His words hold for the parts they were written for, those taken off since out of the list; others, or the photos on or off — the app's again.
-  const words = edit && edit.photos === withPhotos && asked.every((i) => edit.ids.includes(i.id)) ? narrowRequest(edit.text, edit.ids, new Set(asked.map((i) => i.id))) : undefined;
+  const mine = edit && edit.photos === withPhotos && asked.every((i) => edit.ids.includes(i.id)) ? edit : undefined;
+  const lined = mine && requestParts(mine.text, askNamed(mine.ids.flatMap((id) => lines.find((i) => i.id === id) ?? [])));
+  const words = mine && narrowRequest(mine.text, lined?.unclear ? mine.ids : lined!.parts.map((p) => p.id), new Set(asked.map((i) => i.id)));
   const text = words ?? ownText;
+  // v1.164.1: a line of his that is no one part — it is named, nothing goes until it is put right.
+  const read = words ? requestParts(words, askNamed(asked)) : undefined;
+  const unclear = read?.unclear;
   const onWords = (v: string) => setEdit({ text: v, ids: asked.map((i) => i.id), photos: withPhotos });
   const toggle = (set: Set<string>, id: string) => {
     const n = new Set(set);
@@ -311,7 +316,7 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
     });
   // v0.91.7 (#76): held — «Отправить позже», the time picked; a right click on a PC.
   const [later, setLater] = useState(false);
-  const ready = canSend && who.size > 0 && asked.length > 0 && !!text.trim();
+  const ready = canSend && who.size > 0 && asked.length > 0 && !!text.trim() && !unclear;
   const fullIds = new Set(askedRows.filter(isFull).map((r) => r.supplier.id));
   const hold = useLongPress(() => ready && setLater(true));
   const allOn = lines.length > 0 && asked.length === lines.length;
@@ -332,7 +337,7 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
   const row = (r: Ranked) => {
     const was = beforeOf(r);
     const place = turnOrder && who.has(r.supplier.id) ? queueOrder.indexOf(r.supplier.id) + 1 : undefined;
-    return <SupplierPick key={r.supplier.id} r={r} on={who.has(r.supplier.id)} place={place} checking={checking.has(r.supplier.id)} onTap={() => pick(r)} link={!canSend && text.trim() ? { text, orderId: b.order.id, items: asked } : undefined} before={was} said={was && askWord(was, (id, phone) => id === r.supplier.id || (!!phone && was.phones.includes(phone)), b.items, b.order.asks ?? [])} fresh={was ? notAskedYet(was, asked).length : undefined} of={asked.length} />;
+    return <SupplierPick key={r.supplier.id} r={r} on={who.has(r.supplier.id)} place={place} checking={checking.has(r.supplier.id)} onTap={() => pick(r)} link={!canSend && text.trim() && !unclear ? { text: words ? countLines(words) : text, orderId: b.order.id, items: read ? read.parts.map((p) => asked.find((i) => i.id === p.id)!) : asked } : undefined} before={was} said={was && askWord(was, (id, phone) => id === r.supplier.id || (!!phone && was.phones.includes(phone)), b.items, b.order.asks ?? [])} fresh={was ? notAskedYet(was, asked).length : undefined} of={asked.length} />;
   };
   // The low sheet: while there is something to choose in it (or it is being chosen).
   const open = b.items.filter((i) => i.approvalState !== 'declined');
@@ -371,6 +376,11 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
     // (the same window grows: its list from the top)
     requestAnimationFrame(() => document.querySelector('.ask-sheet .mantine-Modal-body')?.scrollTo({ top: 0 }));
   };
+  const said = unclear && (
+    <span className="ask-unclear" role="status" data-ask-unclear>
+      {t('ask.unclear', { line: unclear })}
+    </span>
+  );
   if (quick)
     return (
       <Modal opened={opened} onClose={onClose} title={t('ask.quickTitle')} classNames={{ content: 'sheet-grouped ask-sheet' }}>
@@ -384,6 +394,7 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
           ai={aiBusy}
           text={text}
           onWords={onWords}
+          unclear={said}
           onMore={openAll}
         />
         <div className="ask-quick-wait" aria-live="polite">
@@ -482,6 +493,7 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
               <AskWords text={text} onWords={onWords} />
             </details>
           )}
+          {said}
           {canSend && photos.length > 0 && (
             <div className="ask-mode-chips ask-photos">
               <button type="button" className="chip" aria-pressed={withPhotos} data-active={withPhotos} onClick={() => (setNoPhotos((x) => !x), haptic('selection'))} data-ask-photos>

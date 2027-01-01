@@ -117,7 +117,13 @@ export interface ShopCard {
 export interface ShopTake {
   next: ShopCard;
   /** What was typed by hand and gave way — said, with «Вернуть»; and the cost of the shop before, when this one has no price. */
-  was: { cost?: number; price?: number };
+  was: ShopWas;
+}
+/** `noBuyVat` — that cost's own «без VAT» (v1.164.1: «Вернуть» brought the sum alone, and it cost 5 % more). */
+export interface ShopWas {
+  cost?: number;
+  noBuyVat?: true;
+  price?: number;
 }
 
 /**
@@ -126,6 +132,7 @@ export interface ShopTake {
  *  - without one: the cost of the shop before does not stay as its own — empty, said in `was`; with no shop before, the cost typed stays;
  *    the customer's price is not touched.
  *  - none (the shop taken off): its offer's price goes with it, a cost typed by hand stays.
+ *  - over «Со склада» (`stock` — the line's cost there): the shelf's cost is no shop's.
  */
 export function takeShop(
   now: ShopCard,
@@ -138,26 +145,50 @@ export function takeShop(
     /** The customer's price by the garage's markup, as prices are typed on the line. */
     sale: (cost: number) => number | undefined;
     make?: string;
+    stock?: { cost?: number };
   },
 ): ShopTake {
   const had = !!now.supplierId;
   const detail = detailWith(now.detail, { prev: x.prev, to: to.offer, had, make: x.make });
   const c = to.offer?.costFils;
+  const gone = { cost: now.cost, ...(now.noBuyVat ? { noBuyVat: true as const } : {}) };
   if (c !== undefined) {
     const price = x.sale(c);
+    const typed = now.cost !== undefined && now.cost !== x.prev?.costFils && !(x.stock && now.cost === x.stock.cost);
     return {
-      next: { supplierId: to.supplierId, cost: c, noBuyVat: false, price, detail },
+      // (the very sum he had typed — its «без VAT» is his too)
+      next: { supplierId: to.supplierId, cost: c, noBuyVat: typed && now.cost === c && now.noBuyVat, price, detail },
       was: {
-        ...(now.cost !== undefined && now.cost !== c && now.cost !== x.prev?.costFils ? { cost: now.cost } : {}),
+        ...(typed && now.cost !== c ? gone : {}),
         ...(x.handPrice && now.price !== undefined && now.price !== price ? { price: now.price } : {}),
       },
     };
   }
-  const drop = to.supplierId ? had && to.supplierId !== now.supplierId : x.prev?.costFils !== undefined && x.prev.costFils === now.cost;
+  const drop = to.supplierId ? (had && to.supplierId !== now.supplierId) || !!x.stock : x.prev?.costFils !== undefined && x.prev.costFils === now.cost;
   return {
     next: { ...now, supplierId: to.supplierId, detail, ...(drop ? { cost: undefined, noBuyVat: false } : {}) },
-    was: drop && to.supplierId && now.cost !== undefined ? { cost: now.cost } : {},
+    was: drop && to.supplierId && now.cost !== undefined ? gone : {},
   };
+}
+
+/**
+ * «Со склада» put on the line whose card stood on a shop (v1.164.1): the card is as the line has it now — no shop of the card's, the shelf's cost;
+ * the shop's words go, those typed besides and a price typed by hand (`price`) stay. `shop` — the offer a tap had put on the card.
+ */
+export function stockCard(card: Pick<ShopCard, 'detail'>, line: ShopCard, x: { shop?: PartOffer; price?: number; make?: string }): ShopCard {
+  const detail = x.shop ? detailWith(card.detail, { prev: x.shop, had: true, make: x.make }) || line.detail : card.detail;
+  return { ...line, price: x.price ?? line.price, detail };
+}
+
+/**
+ * The offers of a card left open (v1.164.1, the finding: back from a shop's chat, «Сохранить» wrote the old list over an answer come
+ * meanwhile): the line's list as it is `now`, without those taken away here, with those added here. `start` — the list the card had opened with.
+ */
+export function mergeOffers(start: PartOffer[], typed: PartOffer[], now: PartOffer[]): PartOffer[] {
+  const has = (l: PartOffer[], o: PartOffer) => l.some((x) => x.id === o.id);
+  const gone = start.filter((o) => !has(typed, o));
+  const own = typed.filter((o) => !has(start, o) && !has(now, o));
+  return gone.length || own.length ? [...now.filter((o) => !has(gone, o)), ...own] : now;
 }
 
 /** The offer the card stands on: its shop and its cost; two of them the same — the one of the kind the description says. */

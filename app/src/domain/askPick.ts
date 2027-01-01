@@ -110,8 +110,8 @@ export function askWord(was: AskedBefore, mine: (supplierId: string, phone?: str
 
 /** «3/4» on the truck: how many shops were asked about these parts, how many of them have answered. Nobody asked — none. */
 export function answersOf(list: AskedBefore[], parts: string[], items: Pick<OrderItem, 'id' | 'offers'>[], asks: Parameters<typeof askWord>[3]): { of: number; answered: number } | undefined {
-  // (one prepared and not sent yet, or whose turn has not come, was not asked)
-  const went = list.filter((e) => !e.waiting && !e.later && e.items.some((id) => parts.includes(id)));
+  // (a request prepared and not sent yet, or whose turn has not come, does not count — the shop's others, gone before it, do: v1.164.1)
+  const went = list.filter((e) => e.went.some((id) => parts.includes(id))).map((e) => ({ ...e, items: e.went }));
   if (!went.length) return undefined;
   return { of: went.length, answered: went.filter((e) => askWord(e, (id, phone) => id === e.supplierId || (!!phone && e.phones.includes(phone)), items, asks).kind !== 'silent').length };
 }

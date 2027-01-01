@@ -1,7 +1,7 @@
 import { resolveSupplierWa } from './supplierWa';
 import { waCandidates } from '../domain/supplierWa';
 import { garageSigner } from '../domain/signature';
-import { narrowRequest, requestParts } from '../domain/requestEdit';
+import { countLines, narrowRequest, requestParts } from '../domain/requestEdit';
 import { askedFor, askedOnJob, notAskedYet, type AskOutState } from '../domain/askedBefore';
 import { turnAt, type AskTurns } from '../domain/askTurns';
 import { settleTurns } from './askTurns';
@@ -133,6 +133,13 @@ export async function askSuppliers(
   if (!picks.length) return { asked: 0, noNumber: [], noWa: [], queued: false, already: [], onlyNew: 0 };
   if (picks.length > s.ask.max) throw new AppError('wa.err.tooManySuppliers', { n: s.ask.max });
   if (!x.items.length) throw new AppError('wa.err.noParts');
+  // The parts his own words ask about, in the order of its lines (v1.157): a line taken out of the list is not asked about.
+  // v1.164.1: a line that is no one part of them — nothing goes (the sheet says it before the tap): a price for it would fall on another part.
+  const said = x.words?.trim();
+  const words = said && countLines(said);
+  const read = said ? requestParts(said, askNamed(x.items)) : undefined;
+  if (read?.unclear) throw new AppError('ask.unclear', { line: read.unclear });
+  const listed = read ? read.parts.map((p) => x.items.find((i) => i.id === p.id)!) : x.items;
   // Suppliers only in WhatsApp (v0.91): of the base now — the request is kept on the job under them.
   if (picks.some((p) => p.supplierId.startsWith('wa:'))) {
     const ids = await Promise.all(picks.map(async (p) => (p.supplierId.startsWith('wa:') ? ((await supplierOfChat(p.supplierId.slice(3))) ?? p.supplierId) : p.supplierId)));
@@ -145,9 +152,6 @@ export async function askSuppliers(
   const sheets = await Promise.all(x.sheets.map(async (f) => ({ data: await blobBase64(f), name: f.name || 'diagrams.jpg', mime: f.type || 'image/jpeg' })));
   const used = await Promise.all(x.usedFiles.map(async (f) => ({ data: await blobBase64(f), name: f.name || 'photo.jpg', mime: f.type || 'image/jpeg' })));
   const batch = uid().slice(0, 8);
-  // The parts his own words ask about, as he numbered them (v1.157): a line taken out of the list is not asked about.
-  const words = x.words?.trim();
-  const listed = words ? requestParts(words, x.items.map((i) => ({ id: i.id, name: itemTitle(i, 'en') }))).map((p) => x.items.find((i) => i.id === p.id)!) : x.items;
   const noNumber: string[] = [];
   // v1.08 (the owner: «при отправке из карточки заказа — всегда на актуальный и рабочий WhatsApp»): the number on WhatsApp,
   // made sure of now when not known (its other numbers, its invoices'); none of them on it — not sent, said.
@@ -257,6 +261,8 @@ export async function recordLinkAsk(orderId: string, supplierId: string, items: 
   await keepAsks(orderId, [{ id: `${uid().slice(0, 8)}:${supplierId}`, supplierId, phone, at: nowIso(), items: items.map((i) => i.id), names: askNames(items), text, via: 'link' }]);
 }
 
+/** The parts by the names a request's lines are read by (domain/requestEdit.ts). */
+export const askNamed = (items: OrderItem[]) => items.map((i) => ({ id: i.id, name: itemTitle(i, 'en') }));
 /** The parts' names as asked (v1.137). */
 const askNames = (items: OrderItem[]): Record<string, string> => Object.fromEntries(items.map((i) => [i.id, itemTitle(i, 'en')]));
 

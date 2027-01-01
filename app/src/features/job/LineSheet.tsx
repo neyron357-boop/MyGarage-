@@ -24,7 +24,7 @@ import { setUnconfirmed, syncStage } from '../../services/flow';
 import { withUndo } from '../../services/jobUndo';
 import { optionsText } from '../../services/messages';
 import { BoughtList, OfferList } from './Offers';
-import { customerOptions, kindInDetail, offerDetail, shopTiles, takenOffer, takeShop, type ShopCard, type ShopTake, type ShopTile } from '../../domain/partShop';
+import { customerOptions, kindInDetail, mergeOffers, offerDetail, shopTiles, stockCard, takenOffer, takeShop, type ShopCard, type ShopTake, type ShopTile, type ShopWas } from '../../domain/partShop';
 import { PartMoney, PartMore, PartPhoto, PartWords, PartWordsFold, ShopStrip, type PartCardProps } from './PartCard';
 import { dropStash, stashLine, stashOf, type LineStash } from './lineStash';
 import { holdKeyboard } from '../../ui/keyboard';
@@ -156,6 +156,12 @@ async function loadSuggestions(ctx: PriceContext): Promise<SuggestionSet> {
 
 const NO_PHOTOS: string[] = [];
 
+/** What a shop, or the garage's own shelf, puts on a part's card. */
+const SHOP_KEYS: ('supplierId' | 'cost' | 'noBuyVat' | 'price' | 'detail')[] = ['supplierId', 'cost', 'noBuyVat', 'price', 'detail'];
+
+/** A purchase of the history (v1.98, #87) as an offer. */
+const boughtOffer = (p: PricePoint): PartOffer => ({ id: `bought:${p.id}`, kind: p.kind, costFils: p.costFils, supplierId: p.supplierId, unsure: p.unsure, brand: p.brand });
+
 /** Add or edit one line: what was done (or which part), quantity and price; for a part — where it stands. */
 export function LineSheet({
   b,
@@ -223,11 +229,15 @@ export function LineSheet({
   const [qtyTop, setQtyTop] = useState(false);
   // v1.160 (№39, №40): a part's shops. What was typed by hand and gave way to a shop's (said under its field, «Вернуть»); the shops found
   // behind the lupa here; the offer a tap put on the card; what the card had with each shop — back with it when it is touched again.
-  const [was, setWas] = useState<{ cost?: number; price?: number }>({});
+  const [was, setWas] = useState<ShopWas>({});
   const [shops, setShops] = useState<string[]>([]);
   const [shopTook, setShopTook] = useState<string>();
   const shopMem = useRef(new Map<string, { card: ShopCard; hand: boolean; qty: number; mode: VatMode }>());
   const hideUndo = useRef<(() => void) | undefined>(undefined);
+  // v1.164.1: the stock's mark goes this way by the card's own doing — the shop in the card stays as it is there, not as the line has it
+  const [stays, setStays] = useState<boolean>();
+  const shown = useRef<string | undefined>(undefined);
+  shown.current = opened ? item?.id : undefined;
   // …and its description's chips, a tap on the line under the name away
   const [wordsOpen, setWordsOpen] = useState(false);
   const [shelfRole, setShelfRole] = useState<LineMaterial['role'] | null>(null);
@@ -295,12 +305,29 @@ export function LineSheet({
    * The same line changed while its card is open — a supplier's reply put its cost and offers, the AI its name, another device its
    * words (v1.95): a field typed here stays as typed, one not touched follows the line (and is saved as the line has it); a photo
    * not saved yet, an offer being written, the offers' screen — as they were. Until v1.95 the card filled itself anew: what was
-   * typed was gone, and «Сохранить» wrote nothing of it.
+   * typed was gone, and «Сохранить» wrote nothing of it. v1.164.1: an offer come meanwhile is in the list beside those changed here; the
+   * line put «Со склада» — the card's shop goes, the line's cost comes («Сохранить» put the shop back over the mark).
    */
-  const follow = (was: OrderItem) => {
-    const before = startOf(was);
+  const follow = (prev: OrderItem) => {
+    const before = startOf(prev);
     const now = startOf();
-    putTyped(now, (Object.keys(now) as (keyof Typed)[]).filter((k) => JSON.stringify(typedNow[k]) === JSON.stringify(before[k])));
+    const marked = !!item?.fromStock;
+    const moved = marked !== !!prev.fromStock;
+    const same = (Object.keys(now) as (keyof Typed)[]).filter((k) => JSON.stringify(typedNow[k]) === JSON.stringify(before[k]));
+    putTyped(now, moved && (marked || stays === false) ? same.filter((k) => !(SHOP_KEYS as string[]).includes(k)) : same);
+    setOffers(mergeOffers(before.offers, offers, now.offers));
+    if (!moved) return;
+    setStays(undefined);
+    if (!marked || stays) return;
+    const shop = took && shopTook === boughtOffer(took).id ? boughtOffer(took) : offers.find((o) => o.id === shopTook);
+    const line = { ...now, price: item && mode !== before.mode ? enteredPrice(item, taxRate, mode) : now.price, noBuyVat: !shop && cost === now.cost && noBuyVat !== before.noBuyVat ? noBuyVat : now.noBuyVat };
+    // (a price typed by hand, the one that had given way to the shop's too)
+    putTyped({ ...now, ...stockCard({ detail }, line, { shop, price: was.price ?? (byHand ? price : undefined), make: b.vehicle.make }) }, SHOP_KEYS);
+    if (was.price !== undefined) setByHand(true);
+    setPut({});
+    setWas({});
+    setShopTook(undefined);
+    setTook(undefined);
   };
   /** The sheet as it opens: the line's own values, or empty for a new one. */
   const fill = () => {
@@ -332,6 +359,7 @@ export function LineSheet({
     setWas({});
     setShops(item?.supplierId ? [item.supplierId] : []);
     setShopTook(undefined);
+    setStays(undefined);
     shopMem.current.clear();
     setWordsOpen(false);
     setShelfRole(null);
@@ -346,6 +374,8 @@ export function LineSheet({
   const unstash = (x: LineStash) => {
     const typed = x.typed as Typed;
     putTyped(typed, (Object.keys(typed) as (keyof Typed)[]).filter((k) => JSON.stringify(typed[k]) !== JSON.stringify(x.start[k])));
+    // (an answer may have come while the chat was read — v1.164.1)
+    setOffers(mergeOffers((x.start as Typed).offers, typed.offers, item?.offers ?? []));
     setByHand(x.more.byHand);
     setPut(x.more.put);
     setWas(x.more.was);
@@ -428,9 +458,12 @@ export function LineSheet({
         patch.supplierId = own ? undefined : supplierId;
         patch.partNumber = partNumber.trim() || undefined;
         patch.qtyNoted = noted;
-        patch.offers = !own && offers.length ? offers : undefined;
+        // v1.164.1: an answer written to the line a moment ago is not put out by the card's list
+        const now = item ? await db.items.get(item.id) : undefined;
+        const list = now ? mergeOffers(item!.offers ?? [], offers, now.offers ?? []) : offers;
+        patch.offers = !own && list.length ? list : undefined;
         // v1.160: the description is a taken offer's own words — the app's (v1.106): it follows the line's offer
-        const o = shopTook && !own ? takenOffer(offers, { supplierId, cost, detail }) : undefined;
+        const o = shopTook && !own ? takenOffer(list, { supplierId, cost, detail }) : undefined;
         if (o && patch.detail && patch.detail !== item?.detail && patch.detail === offerDetail(o, b.vehicle.make)) {
           const at = nowIso();
           patch.autoDetail = { text: patch.detail, from: 'offer', offer: o.id, at };
@@ -583,16 +616,20 @@ export function LineSheet({
   };
   const shelfUse = shelfRole ? materials.find((m) => m.role === shelfRole)?.use : undefined;
   const nameLabel = service ? t('qi.serviceName') : kind === 'labor' ? t('qi.workName') : t('qi.partName');
+  // v1.160: a part being filled — its card as a service's (features/job/PartCard.tsx); only read — as it was (v1.126).
+  const partOpen = kind === 'part' && !locked;
   // v1.160 (№39, №40): the card with a shop — its cost, the customer's price, the description, all together (domain/partShop.ts).
   const shopNow: ShopCard = { supplierId, cost, noBuyVat, price, detail };
   const make = b.vehicle.make;
-  const taken = kind === 'part' ? takenOffer(offers, shopNow) : undefined;
+  // «Со склада» — no shop's (off at once as one is touched: the line follows a moment later)
+  const onStock = !!item?.fromStock && stays !== false;
+  const taken = kind === 'part' && !onStock ? takenOffer(offers, shopNow) : undefined;
   const handPrice = price !== undefined && (price > 0 ? !ruled : byHand || !!item?.zeroByHand);
   const putShop = (x: ShopCard) => (setSupplierId(x.supplierId), setCost(x.cost), setNoBuyVat(x.noBuyVat), setPrice(x.price), setDetail(x.detail));
   /** A shop on the card: with its offer, without one, or none (`{}`). */
   const toShop = (to: { supplierId?: string; offer?: PartOffer }, asSaid = false) => {
     const keyOf = (o: PartOffer | undefined, shop?: string) => (o ? `${o.id}:${o.costFils}` : shop);
-    const here = shopTiles(offers, { card: shopNow, picked: [], usual: [] }).find((x) => x.on);
+    const here = onStock ? undefined : shopTiles(offers, { card: shopNow, picked: [], usual: [] }).find((x) => x.on);
     const from = keyOf(here?.offer, here?.supplierId);
     const key = keyOf(to.offer, to.supplierId);
     if (from && from !== key) shopMem.current.set(from, { card: shopNow, hand: handPrice, qty: lineQty, mode });
@@ -603,7 +640,7 @@ export function LineSheet({
       // what the card had with this shop before (the markup's price counted anew, if the quantity or the VAT changed since)
       const again = !kept.hand && kept.card.cost !== undefined && (kept.qty !== lineQty || kept.mode !== mode) ? fromCost(kept.card.cost) : kept.card.price;
       x = { next: { ...kept.card, price: again }, was: handPrice && price !== again ? { price } : {} };
-    } else x = takeShop(shopNow, to, { prev: taken, handPrice, sale: fromCost, make });
+    } else x = takeShop(shopNow, to, { prev: taken, handPrice, sale: fromCost, make, ...(onStock ? { stock: { cost: item?.costPriceFils } } : {}) });
     const hand = kept ? kept.hand : to.offer ? false : handPrice;
     putShop(x.next);
     setByHand(kept ? hand : hand && byHand);
@@ -615,13 +652,12 @@ export function LineSheet({
   /** One not in the row (from the lupa, out of the history): he stays in it, whoever is picked after. */
   const addShop = (id: string | undefined) => id && setShops((l) => (l.includes(id) ? l : [...l, id]));
   /** A tile of the row: the one lit — off, unless a cost was typed over its price (then its price again). */
-  const onShop = (x: ShopTile) => toShop(x.on && (!x.offer || x.offer === taken) ? {} : { supplierId: x.supplierId, offer: x.offer });
-  /** Taken in «Предложения» (№40): back in the card at once, with «Отменить». */
-  const takeThere = (say: string, go: () => void) => {
-    const before = { card: shopNow, byHand, put, was, shopTook, took, partNumber };
-    go();
-    setOffersOpen(false);
-    hideUndo.current = undoToast(say, t('common.undo'), () => {
+  const onShop = (x: ShopTile) => offStock(() => toShop(x.on && (!x.offer || x.offer === taken) ? {} : { supplierId: x.supplierId, offer: x.offer }));
+  /** The card's shop as it is now — put back (while the card is still this line's). */
+  const shopBack = () => {
+    const before = { card: shopNow, byHand, put, was, shopTook, took, partNumber, line: item?.id };
+    return () => {
+      if (shown.current !== before.line) return false;
       putShop(before.card);
       setByHand(before.byHand);
       setPut(before.put);
@@ -629,7 +665,31 @@ export function LineSheet({
       setShopTook(before.shopTook);
       setTook(before.took);
       setPartNumber(before.partNumber);
-    });
+      return true;
+    };
+  };
+  const shelf = useOwnStock(partOpen && !own ? item : undefined);
+  /** «Со склада» tapped: on — the card's shop goes as the line follows (`follow`); off. What a shop's tap had put is no cost of the shelf's. */
+  const onShelf = () => {
+    const back = shopBack();
+    setStays(undefined);
+    shelf?.move({ cost: shopTook ? was.cost : cost, back: () => back() && setStays(onStock) });
+  };
+  /** A shop touched on a line «Со склада» (v1.164.1): the piece goes back on the shelf first — at once, with «Отменить». */
+  const offStock = (go: () => void) => {
+    if (!onStock || !shelf) return go();
+    const back = shopBack();
+    go();
+    setStays(false);
+    shelf.move({ back: () => back() && setStays(true), failed: () => back() && setStays(undefined) });
+  };
+  /** Taken in «Предложения» (№40): back in the card at once, with «Отменить». */
+  const takeThere = (say: string, go: () => void) => {
+    setOffersOpen(false);
+    if (onStock) return offStock(go);
+    const back = shopBack();
+    go();
+    hideUndo.current = undoToast(say, t('common.undo'), back);
   };
   const sName = (id?: string) => suppliers.find((s) => s.id === id)?.name;
   const sayTaken = (name: string | undefined, fils: number | undefined) => `${shortSupplier(name ?? '') || t('partCard.noShop')} · ${formatAed(fils ?? 0, uiLang, false)}`;
@@ -638,7 +698,7 @@ export function LineSheet({
   const takePurchase = (p: Purchase) => {
     const pt = p.hint.point;
     takeThere(sayTaken(bought?.suppliers.get(pt.supplierId ?? '')?.name, pt.costFils), () => {
-      toShop({ supplierId: pt.supplierId, offer: { id: `bought:${pt.id}`, kind: pt.kind, costFils: pt.costFils, supplierId: pt.supplierId, unsure: pt.unsure, brand: pt.brand } }, true);
+      toShop({ supplierId: pt.supplierId, offer: boughtOffer(pt) }, true);
       addShop(pt.supplierId);
       if (!partNumber.trim() && pt.partNumber) setPartNumber(pt.partNumber);
       setTook(pt);
@@ -649,7 +709,7 @@ export function LineSheet({
     setOffers((l) => l.filter((x) => x.id !== o.id));
     hideUndo.current = undoToast(t('offer.dropped', { what: sayTaken(sName(o.supplierId), o.costFils) }), t('common.undo'), () => setOffers((l) => (l.some((x) => x.id === o.id) ? l : [...l.slice(0, at), o, ...l.slice(at)])));
   };
-  const purchaseTaken = (p: Purchase) => p.hint.point.costFils === cost && (p.hint.point.supplierId ?? undefined) === (supplierId ?? undefined);
+  const purchaseTaken = (p: Purchase) => !onStock && p.hint.point.costFils === cost && (p.hint.point.supplierId ?? undefined) === (supplierId ?? undefined);
   // read when the offers' screen opens
   const boughtFor = offersOpen && kind === 'part' ? item?.id : undefined;
   useEffect(() => {
@@ -682,9 +742,6 @@ export function LineSheet({
     setCats(false);
   }, [opened, item]);
   const draftLine = item?.approvalState === 'draft';
-  // v1.160: a part being filled — its card as a service's (features/job/PartCard.tsx); only read — as it was (v1.126).
-  const partOpen = kind === 'part' && !locked;
-  const stock = useOwnStock(partOpen && !own ? item : undefined, cost);
   const request = usePartRequest({ vehicle: b.vehicle, item: { titleEn: picked?.titleEn || item?.titleEn || lineName(title.trim()), titleRu: undefined, partNumber: partNumber.trim() || undefined, qty: qty || 1 }, supplierId, photoIds: kind === 'part' ? kept : NO_PHOTOS });
   const partCard: PartCardProps = {
     cost,
@@ -698,13 +755,13 @@ export function LineSheet({
       setWas((x) => ({ price: x.price }));
     },
     price,
-    onPrice: (p) => (setByHand(true), setPrice(p), setWas((x) => ({ cost: x.cost }))),
+    onPrice: (p) => (setByHand(true), setPrice(p), setWas((x) => ({ cost: x.cost, noBuyVat: x.noBuyVat }))),
     was,
     onBack: (what) => {
       if (what === 'price') {
         setByHand(true);
         setPrice(was.price);
-        setWas({ cost: was.cost });
+        setWas({ cost: was.cost, noBuyVat: was.noBuyVat });
         return;
       }
       if (ruled) {
@@ -712,6 +769,7 @@ export function LineSheet({
         setPut({ price: fromCost(was.cost) });
       }
       setCost(was.cost);
+      setNoBuyVat(!!was.noBuyVat);
       setWas({ price: was.price });
     },
     costAi: !!item?.costAi && cost === item.costPriceFils,
@@ -1047,9 +1105,9 @@ export function LineSheet({
                 picked={shops}
                 first={item?.supplierId}
                 make={make}
-                stock={stock}
+                stock={shelf && { on: onStock, busy: shelf.busy, tap: onShelf }}
                 onShop={onShop}
-                onFind={(id, tile) => (tile ? !tile.on && onShop(tile) : id !== supplierId && (addShop(id), toShop({ supplierId: id })))}
+                onFind={(id, tile) => (tile ? !tile.on && onShop(tile) : id !== supplierId && offStock(() => (addShop(id), toShop({ supplierId: id }))))}
                 onAll={() => setOffersOpen(true)}
               />
             )}
@@ -1274,7 +1332,7 @@ export function LineSheet({
         {/* Pinned to the bottom of the sheet: "Save" is in reach however long the form is. */}
         {!locked && <div className="sheet-footer">
           {item ? (
-            <Button size="lg" fullWidth loading={busy} disabled={!title.trim()} onClick={() => void save()}>
+            <Button size="lg" fullWidth loading={busy} disabled={!title.trim() || !!shelf?.busy} onClick={() => void save()}>
               {t('common.save')}
             </Button>
           ) : (

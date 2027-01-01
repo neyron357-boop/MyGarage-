@@ -993,6 +993,20 @@ html.desk .dstep-time::before {
   text-align: center;
   text-wrap: balance;
 }
+/* v1.164.1: a line of the request that is no one part — what to put right: under his words, in the whole window over the button. */
+.ask-unclear {
+  display: block;
+  color: var(--mantine-color-orange-7);
+  font-size: 15px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+.ask-quick > .ask-unclear {
+  margin-top: 10px;
+}
+.sheet-footer > .ask-unclear {
+  margin-bottom: 10px;
+}
 .ask-quick-foot {
   display: flex;
   gap: 8px;
@@ -1060,7 +1074,8 @@ html.desk .dstep-time::before {
     display: none;
   }
   /* (the text itself typed into — it stays) */
-  html.kb .ask-sheet .sheet-footer > .ask-text:focus-within {
+  html.kb .ask-sheet .sheet-footer > .ask-text:focus-within,
+  html.kb .ask-sheet .sheet-footer > .ask-text:focus-within ~ .ask-unclear {
     display: block;
   }
 }
