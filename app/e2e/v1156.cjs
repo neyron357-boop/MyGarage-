@@ -5,7 +5,7 @@ const { openMore, fromMore } = require('./boardlists.cjs');
 /*
  * v1.156 — «Меню вместо экрана» (№31, option 5): «≡» on top of a phone's tabs opens the sections over the screen. «Недавно» — the two opened last, neither jumps from its
  * place; under it every section in its own place, with how many wait in it (as the base says). «Назад», Escape and a tap beside it close it. What is set up once — the
- * garage, the notifications, this device — on top of «Настройки». The old address #/more: the board with the menu open; on a PC — «Настройки → Это устройство».
+ * garage, the notifications, this device — on top of «Настройки»; a section of them leads back to their list (v1.164.1), opened from elsewhere — there. The old address #/more: the board with the menu open; on a PC — «Настройки → Это устройство».
  *   node e2e/v1156.cjs [base]        ONLY=390|390en|320|desk — one of them
  * Shots — test-results/v1156/. The demo and invented cars only; WhatsApp is played in the page.
  */
@@ -116,6 +116,14 @@ async function screen(browser, S) {
   try {
     await page.goto(BASE + '#/');
     await wait(1200);
+    if (!S.desk) {
+      // v1.164.1: a section of «Настройки» opened from the board (an empty one offers it) — «‹» is the board
+      await top('[data-route="/settings?tab=data"]').first().tap();
+      await until(async () => (await hash()) === '#/settings?tab=data');
+      await back();
+      check((await hash()) === '#/' && (await page.locator('.stack > .screen').count()) === 1, 'a section opened from the board — «‹» is the board', await hash());
+      await page.evaluate(() => localStorage.removeItem('mygarage.more.recent'));
+    }
     await seed(page);
     await page.reload();
 
@@ -311,6 +319,101 @@ async function screen(browser, S) {
     check(await until(async () => (await hash()) === '#/notify'), 'the notifications');
     await back();
     check((await hash()) === '#/settings', '…«‹» — «Настройки»');
+
+    // 7. v1.164.1: a section of «Настройки» — «‹», the swipe and «Назад» lead to their list (they jumped over it, to the board)
+    const cdp = await ctx.newCDPSession(page);
+    const swipe = async () => {
+      // (the installed app: in a Safari tab the edge is Safari's own)
+      await page.evaluate(() => document.documentElement.classList.add('standalone'));
+      await wait(700);
+      const y = Math.round(S.h / 2);
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 6, y }] });
+      for (let x = 20; x <= S.w - 50; x += 25) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+        await wait(16);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await wait(900);
+    };
+    const name = () => top('.nav-back').first().getAttribute('aria-label');
+    // (the checklist of a new garage stands among them too)
+    await page.evaluate(() => localStorage.removeItem('mygarage.setupDismissed'));
+    await page.goto(BASE + '?again#/');
+    await top('.job-row').first().waitFor();
+    await openMore(page);
+    await pick('[data-more-row="settings"]');
+    await top('.tip-text').waitFor();
+    await wait(700);
+    const setup = async (k) => {
+      if ((await top('.tip-text').getAttribute('aria-expanded')) !== 'true') await top('.tip-text').tap();
+      await wait(500);
+      await top('.setup-row').nth(k).tap();
+    };
+    const row = (tab) => () => top(`.list-row[data-route="/settings?tab=${tab}"]`).tap();
+    const SECTIONS = [
+      ['the garage’s card', () => top('.garage-card').tap(), 'business'],
+      ['«Данные»', row('data'), 'data'],
+      ['the checklist: the garage', () => setup(0), 'business'],
+      ['the checklist: the people', () => setup(1), 'staff'],
+      ['the checklist: the app installed', () => setup(2), 'data'],
+    ];
+    for (const [what, open, tab] of SECTIONS) {
+      for (const [how, leave] of [['«‹»', back], ['the swipe', swipe], ['«Назад»', () => page.evaluate(() => history.back()).then(() => wait(700))]]) {
+        await open();
+        const in_ = await until(async () => (await hash()) === `#/settings?tab=${tab}`);
+        const said = await name();
+        await leave();
+        const at = await hash();
+        check(in_ && at === '#/settings' && (await top('.garage-card').count()) === 1, `${what}: ${how} — the list of «Настройки»`, at);
+        if (how === '«‹»') check(said === (S.lang === 'ru' ? 'Настройки' : 'Settings'), `${what}: «‹» says where it leads`, said);
+        if (at === '#/settings') continue;
+        await page.goto(BASE + `?${Date.now()}#/`);
+        await top('.job-row').first().waitFor();
+        await openMore(page);
+        await pick('[data-more-row="settings"]');
+        await wait(900);
+      }
+    }
+    // opened from far down the list: the section from its top, the list again where it was left
+    const scrolled = () => page.locator('.screen[data-role="top"] .screen-scroll').evaluate((e) => Math.round(e.scrollTop));
+    await page.locator('.screen[data-role="top"] .screen-scroll').evaluate((e) => e.scrollTo(0, 9999));
+    await wait(300);
+    await top('.list-row[data-route="/settings?tab=data"]').scrollIntoViewIfNeeded();
+    await wait(300);
+    const was = await scrolled();
+    await row('data')();
+    await until(async () => (await hash()) === '#/settings?tab=data');
+    await wait(500);
+    const opened = await scrolled();
+    await back();
+    check(was > 200 && opened === 0 && Math.abs((await scrolled()) - was) < 3, 'a section opens at its top, the list comes back where it was left', [was, opened, await scrolled()]);
+    // one section led on to another: the same list behind it
+    await row('lists')();
+    await until(async () => (await hash()) === '#/settings?tab=lists');
+    await wait(600);
+    await top('.settings-open-prices, .tab-panel button').filter({ hasText: S.lang === 'ru' ? 'Открыть' : 'Open' }).first().tap();
+    check(await until(async () => (await hash()) === '#/settings?tab=prices'), '«Списки» → «Цены»');
+    await back();
+    check((await hash()) === '#/settings', '…«‹» — the list', await hash());
+    // from the notifications and WhatsApp (they stand over «Настройки»), no server yet — a section is a screen over them
+    for (const [what, path] of [['the notifications', '/notify'], ['WhatsApp', '/whatsapp']]) {
+      await top(`[data-route="${path}"]`).first().tap();
+      await until(async () => (await hash()) === `#${path}`);
+      await wait(700);
+      await top('[data-route="/settings?tab=data"]').first().tap();
+      await until(async () => (await hash()) === '#/settings?tab=data');
+      await back();
+      check((await hash()) === `#${path}`, `a section opened from ${what} — «‹» is there`, await hash());
+      await top('[data-route="/settings?tab=data"]').first().tap();
+      await until(async () => (await hash()) === '#/settings?tab=data');
+      await swipe();
+      check((await hash()) === `#${path}`, `…and the swipe`, await hash());
+      await back();
+      check((await hash()) === '#/settings', '…then «Настройки»', await hash());
+    }
+    await shot('8-list-again');
+    await back();
+    check((await hash()) === '#/' && (await page.locator('.stack > .screen').count()) === 1, 'the list’s own «‹» — the board', await hash());
     check(errors.length === 0, 'no errors in the console', errors);
   } catch (e) {
     failed.push(`[${S.name}] ${e.message.split('\n')[0]}`);

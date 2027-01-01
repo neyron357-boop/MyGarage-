@@ -306,6 +306,31 @@ async function screen(browser, S) {
     await press(page.locator('.undo-toast .undo-btn').last());
     check((await until(ids.now, (s) => s.id === kept.id, 'back from the message')).all === 2, 'replaced from the job: the message brings it back');
 
+    /* ---------- …and the new one deleted: the one before, shown again, stays (v1.164.1 — a minute later it went for good) ---------- */
+    await wait(900);
+    // (a minute of the app — eight seconds here)
+    await page.evaluate(() => {
+      const own = window.setTimeout;
+      window.ownTimeout = own;
+      window.setTimeout = (f, ms, ...a) => own(f, ms === 60_000 ? 8000 : ms, ...a);
+    });
+    await choose(() => (S.desk ? tile.click({ button: 'right' }) : hold(tile)), 'now');
+    await until(ids.now, (s) => s.id !== kept.id, 'replaced from the job');
+    await open();
+    if (S.desk) await view.getByRole('button', { name: w.del }).click();
+    else {
+      await more();
+      await press(page.locator('[data-viewer-delete]'));
+    }
+    await view.waitFor({ state: 'detached' });
+    await until(ids.now, (s) => s.id === kept.id, 'the one before shown again');
+    await wait(17_500);
+    const stays = await shown(ids.now);
+    check(stays.id === kept.id && stays.all === 2, 'the new one deleted: the one before stays on the job', stays);
+    check((await page.evaluate(() => localStorage.getItem('mygarage.photosUnder'))) === null, '…and nothing waits to wipe it');
+    await shot('5a-one-before-stays');
+    await page.evaluate(() => void (window.setTimeout = window.ownTimeout));
+
     /* ---------- the model's example; VIN; Mulkiya ---------- */
     await go(`#/orders/${ids.bare}`);
     await wait(450);

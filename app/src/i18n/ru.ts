@@ -1483,7 +1483,6 @@ export const ru = {
       claim: 'По заказу есть рекламация',
       return: 'По заказу есть возврат запчасти поставщику',
     },
-    open: 'Открыть заказ',
   },
   step: {
     obd: 'OBD-сканер',
@@ -5364,9 +5363,6 @@ export const ru = {
     statAnswered: 'ответил',
     statPriced: 'с ценой',
     statNa: 'нет в наличии',
-    why: {
-      onJob: 'На этом заказе',
-    },
   },
   mechanic: {
     title: 'Задание механику',

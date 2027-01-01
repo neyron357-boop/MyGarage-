@@ -84,7 +84,7 @@ export function WaGate({ s }: { s: WaStore }) {
       IconServer,
       t('wa.gate.server'),
       t('wa.gate.serverHint'),
-      <Button data-route={'/settings?tab=data'} onClick={() => navigate('/settings?tab=data')} data-wa-gate="server">
+      <Button data-route={'/settings?tab=data'} onClick={() => navigate('/settings?tab=data', { state: { over: true } })} data-wa-gate="server">
         {t('wa.gate.connect')}
       </Button>,
     );

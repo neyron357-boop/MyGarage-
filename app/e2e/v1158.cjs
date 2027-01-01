@@ -196,7 +196,7 @@ async function screen(browser, S) {
     const many = await db(async (o) => {
       const { addLineGroup, renameLineGroup, moveToGroup } = await import('/src/services/lineGroups.ts');
       const { addItem } = await import('/src/services/estimate.ts');
-      for (const name of ['Front suspension and steering', 'Air conditioning']) {
+      for (const name of ['Front suspension', 'Air conditioning']) {
         const g = await addLineGroup(o.id);
         await renameLineGroup(o.id, g.id, name);
         const i = await addItem(o.id, { kind: 'part', block: 'A', titleEn: name.toUpperCase() + ' KIT', unitPriceFils: 12000 });
@@ -209,8 +209,26 @@ async function screen(browser, S) {
     check(many === 3 && tabs.length === 3 && tabs.every((x) => x.w >= 80), 'three groups: their names are not squeezed', tabs);
     await shot('7-groups');
     await fits('three groups');
+    // v1.164.1: the open group's «⌄» (one more tap — its sheet) not under the fade at the row's end, whichever group it is
+    const openTab = () => page.evaluate(() => {
+      const row = [...document.querySelectorAll('.screen[data-role="top"] .lg-tabs .scroll-tabs')].find((e) => e.getBoundingClientRect().width > 0);
+      const [r, tab, more] = [row, row.querySelector('[data-active="true"]'), row.querySelector('[data-active="true"] .lg-tab-more')].map((e) => e.getBoundingClientRect());
+      return { row: [r.left, r.right], tab: [tab.left, tab.right], more: [more.left, more.right], at: row.scrollLeft };
+    });
+    const whole = async (which) => {
+      if (S.desk) return;
+      const o = await openTab();
+      // (320 px: the name is longer than the row — it is read from its start)
+      const fits = o.tab[1] - o.tab[0] + 14 <= o.row[1] - o.row[0];
+      check(fits ? o.more[1] <= o.row[1] - 24 && o.tab[0] >= o.row[0] : Math.abs(o.tab[0] - o.row[0]) < 1, `${which} group open — seen with its «⌄»`, o);
+    };
+    await press(at('.lg-tabs [role="tab"]').nth(1));
+    await wait(900);
+    await whole('the middle');
+    await shot('8-middle-group');
     await press(at('.lg-tabs [role="tab"]').last());
     await wait(900);
+    await whole('the last');
     check((await acts()).includes('suppliers') && (await act('suppliers').isVisible()), 'the last group open — the signs stand');
     await shot('8-last-group');
     await fits('the last group');

@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { db } from '../../db/db';
 import { notifyOf } from '../../domain/notify';
+import type { Settings } from '../../domain/types';
 import { enablePush, usePush } from '../../services/push';
 import { PLACEHOLDER_STAFF } from '../../services/seed';
 import { Tip } from '../../ui/components';
@@ -26,19 +27,22 @@ function readDismissed() {
   }
 }
 
+/** As it was when a section was opened from the list it stands on: the list comes back with it, unfolded or not, and at the same place. */
+const last: { staffDefault?: boolean; open?: boolean } = {};
+
 /**
  * First-run checklist: what to fill in before the first real customer. Open on an empty garage,
- * folded into one line once there is work on the board.
+ * folded into one line once there is work on the board. It stands on the list of «Настройки»: a section opened from it is a step
+ * inside them (ui/stack.tsx, `inner`) — «‹» comes back to the list.
  */
-export function SetupChecklist({ compact }: { compact?: boolean }) {
+export function SetupChecklist({ s, compact }: { s: Settings; compact?: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const s = useSettings();
   const install = useInstall();
-  const staffDefault = useLiveQuery(async () => (await db.employees.toArray()).some((e) => PLACEHOLDER_STAFF.test(e.name)), []);
+  const staffDefault = useLiveQuery(async () => (last.staffDefault = (await db.employees.toArray()).some((e) => PLACEHOLDER_STAFF.test(e.name))), [], last.staffDefault);
   const [dismissed, setDismissed] = useState(readDismissed);
-  const [open, setOpen] = useState(!compact);
-  if (!s || staffDefault === undefined || dismissed) return null;
+  const [open, setOpen] = useState(last.open ?? !compact);
+  if (staffDefault === undefined || dismissed) return null;
   const items: { key: string; icon: Icon; done: boolean; to?: string; action?: () => void }[] = [
     { key: 'garage', icon: IconBuildingStore, done: s.name.trim() !== 'MyGarage' && !!s.phone.trim() && !!s.address.trim(), to: '/settings?tab=business' },
     { key: 'staff', icon: IconUsers, done: !staffDefault, to: '/settings?tab=staff' },
@@ -46,6 +50,7 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
   ];
   const done = items.filter((i) => i.done).length;
   if (done === items.length) return null;
+  const go = (to: string) => navigate(to, { state: { inner: true } });
   return (
     // Laid out like a tip (iOS TipKit): symbol, title, message with the progress; the header folds it.
     <Box className="tip surface rise-enter" pb="md">
@@ -53,7 +58,7 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
         <span className="tip-icon" style={{ color: 'var(--mantine-color-cobalt-6)' }} aria-hidden>
           <IconListCheck size={30} stroke={1.6} />
         </span>
-        <UnstyledButton className="tip-text" style={{ textAlign: 'left' }} onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <UnstyledButton className="tip-text" style={{ textAlign: 'left' }} onClick={() => setOpen((last.open = !open))} aria-expanded={open}>
           <div className="tip-title">{t('setup.title')}</div>
           <Group gap={4} wrap="nowrap" className="tip-body" align="center">
             <span style={{ minWidth: 0 }}>{t('setup.hint', { done, total: items.length })}</span>
@@ -91,8 +96,8 @@ export function SetupChecklist({ compact }: { compact?: boolean }) {
             data-done={i.done}
             role="button"
             tabIndex={0}
-            onClick={() => (i.action ? i.action() : i.to && navigate(i.to))}
-            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && i.to && navigate(i.to)}
+            onClick={() => (i.action ? i.action() : i.to && go(i.to))}
+            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && i.to && go(i.to)}
           >
             <ThemeIcon size={32} radius="xl" variant={i.done ? 'filled' : 'light'} color={i.done ? 'green' : 'cobalt'}>
               {i.done ? <IconCheck size={17} stroke={3} /> : <i.icon size={17} />}

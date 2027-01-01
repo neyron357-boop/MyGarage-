@@ -28,12 +28,12 @@ const sign = (I: Icon, color: string) => (
   </span>
 );
 
-/** The garage itself on top, like the account card of the iPhone's Settings: its logo and name, a tap to its details. */
+/** The garage itself on top, like the account card of the iPhone's Settings: its logo and name, a tap to its details («‹» — back to this list). */
 export function GarageCard({ s }: { s: Settings }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   return (
-    <button type="button" className="garage-card tap" data-route="/settings?tab=business" onClick={() => navigate('/settings?tab=business')}>
+    <button type="button" className="garage-card tap" data-route="/settings?tab=business" onClick={() => navigate('/settings?tab=business', { state: { inner: true } })}>
       <span className="garage-logo">{s.logoDataUrl ? <Image src={s.logoDataUrl} alt="" fit="contain" w={52} h={52} /> : <IconTool size={28} stroke={1.8} aria-hidden />}</span>
       <span className="garage-name">
         <span>{s.name || 'MyGarage'}</span>

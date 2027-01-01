@@ -2041,7 +2041,7 @@ button.entry-act:active {
 }
 /* Ф6/Ф7 — tiles side by side say their sums in one size: the longest figure of the row sets it (`--row-chars`, set where the
    row is made), not each tile its own. */
-.kpi-row :is(.kpi, .amount-cell) .money {
+.kpi-row .kpi .money {
   font-size: min(1em, calc(100cqi / (var(--row-chars, var(--chars, 6)) * 0.6 + 1.7))) !important;
 }
 /* v1.123 — the customer's three tiles read as one row: one size, two lines each. */

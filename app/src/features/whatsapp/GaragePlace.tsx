@@ -59,7 +59,7 @@ export function GaragePlaceSheet({ chatId, to, opened, onClose }: { chatId: stri
               leftSection={<IconSettings size={18} />}
               onClick={() => {
                 onClose();
-                navigate('/settings');
+                navigate('/settings', { state: { over: true } });
               }}
             >
               {t('wa.place.toSettings')}

@@ -190,9 +190,8 @@ const TAPPABLE = [
   // v1.19.8: the parts' tiles and a job's head
   'button.parts-sum-tile',
   'button.parts-job-head',
-  // v1.44: the part card's tools and its offers' add tile
+  // v1.44: the part card's tools
   'button.line-tool',
-  'button.line-offer-add',
   // v1.24: the stock's job under a part, a part to find the shelf has
   'button.stock-job-main',
   'button.parts-in-stock',

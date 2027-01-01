@@ -81,10 +81,17 @@ interface Entry {
 }
 
 /**
- * A step inside the screen in front (`navigate(…, { state: { inner: true } })` — a day open on the Money Tracker, v1.162): Back and the swipe
- * leave that step, not the screen. (Opened on it — a reload, a link — there is no step under it.)
+ * A step inside the screen in front (`navigate(…, { state: { inner: true } })` — a day open on the Money Tracker, v1.162; a section of
+ * «Настройки» opened from their list, v1.164.1): Back and the swipe leave that step, not the screen. (Opened on it — a reload, a link — there
+ * is no step under it.)
  */
 const isInner = (e: Entry | undefined) => !!(e?.location.state as { inner?: boolean } | null)?.inner && historyIdx() > 0;
+
+/**
+ * A screen of its own even if that page stands under the one in front (`{ state: { over: true } }`, v1.164.1 — a section of «Настройки» opened
+ * from the notifications, opened from «Настройки»): Back leads to where it was opened from.
+ */
+const isOver = (loc: Location) => !!(loc.state as { over?: boolean } | null)?.over;
 
 type Kind = 'push' | 'pop' | 'present' | 'dismiss' | 'fade' | 'slide-next' | 'slide-prev';
 
@@ -143,7 +150,7 @@ function next(model: Model, loc: Location, action: string, idx: number, h: Hint 
     const under = entries.length - 2;
     if (k < 0 && under >= 0 && idx <= top.idx && entries[under].location.pathname === loc.pathname) k = under;
   }
-  if (k < 0 && action !== 'POP') {
+  if (k < 0 && action !== 'POP' && !isOver(loc)) {
     for (let i = entries.length - 2; i >= 0; i--) {
       if (entries[i].location.pathname === loc.pathname) {
         k = i;
@@ -201,7 +208,7 @@ export function useScreen(): ScreenInfo | null {
 }
 
 interface StackInfo {
-  /** The screen "Back" leads to, if there is one in the stack. */
+  /** The screen "Back" leads to, if there is one in the stack (a step inside the screen in front — the screen itself). */
   previous?: Location;
   back: (fallback?: string) => void;
 }
@@ -640,8 +647,8 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
       const m = modelRef.current;
       const t = e.touches[0];
       // A job shown to its customer (v0.67, the lock): no screen beneath to be uncovered.
-      if (t.clientX > EDGE || m.anim || m.entries.length < 2 || document.documentElement.hasAttribute('data-client-lock')) return;
       const topEntry = m.entries[m.entries.length - 1];
+      if (t.clientX > EDGE || m.anim || (m.entries.length < 2 && !isInner(topEntry)) || document.documentElement.hasAttribute('data-client-lock')) return;
       if (isModal(topEntry.location.pathname) || layers.open > 0 || document.querySelector('.mantine-Modal-content, .mantine-Drawer-content')) return;
       // A signature, a slider or a drawing owns its strokes.
       if ((t.target as Element | null)?.closest?.('canvas, .sig-pad, input[type="range"], [data-no-swipe]')) return;
@@ -777,7 +784,8 @@ export function PhoneStack({ render, onTop }: { render: Render; onTop?: (locatio
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const stack = useMemo<StackInfo>(() => ({ previous: below?.location, back }), [below?.location, back]);
+  const previous = isInner(top) ? top.location : below?.location;
+  const stack = useMemo<StackInfo>(() => ({ previous, back }), [previous, back]);
 
   // Stable DOM order (bottom to top) keeps every screen's scroll position; z-index decides what is in front.
   const shown: { entry: Entry; role: 'top' | 'below' | 'out' }[] = [];

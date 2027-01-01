@@ -1457,7 +1457,6 @@ export const en: typeof ru = {
       claim: 'There is a warranty claim',
       return: 'A part was returned to a supplier',
     },
-    open: 'Open job',
   },
   step: {
     obd: 'OBD scanner',
@@ -5244,9 +5243,6 @@ export const en: typeof ru = {
     statAnswered: 'answered',
     statPriced: 'with a price',
     statNa: 'not available',
-    why: {
-      onJob: 'On this job',
-    },
   },
   mechanic: {
     title: 'Task for the mechanic',

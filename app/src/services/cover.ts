@@ -227,7 +227,31 @@ function writeLeft(change: (left: Record<string, number>) => void) {
 /** Photos left under others by an app closed before they went. */
 export async function dropLeftUnder(now = Date.now()): Promise<void> {
   const old = Object.entries(readLeft()).filter(([id, at]) => !under.has(id) && now - at > LEFT_MS);
-  if (old.length) await settleCarPhoto(old.map(([id]) => id));
+  if (!old.length) return;
+  const shown = await shownAgain(old.map(([id]) => id));
+  letGo(shown);
+  await settleCarPhoto(old.map(([id]) => id).filter((id) => !shown.includes(id)));
+}
+
+/**
+ * Those of them with nothing over them any more (v1.164.1): the new photo was deleted, the one before is the photo of its place again — what
+ * goes by time (`settleCarPhotoLater`, `dropLeftUnder`) leaves it: it went a minute later, shown, with no word and no way back.
+ */
+async function shownAgain(ids: readonly string[]): Promise<string[]> {
+  const out = [];
+  for (const id of ids) {
+    const m = await db.media.get(id);
+    if (!m || m.ownerType !== 'vehicle') continue;
+    const visit = m.slot === 'cover' ? (await photosNow(m.ownerId)).find((p) => p.id === id)?.visit : undefined;
+    if ((await standing({ vehicleId: m.ownerId, slot: m.slot as CarSlot, visit })).at(-1)?.id === id) out.push(id);
+  }
+  return out;
+}
+
+/** Photos under nothing any more: no mark of it left. */
+function letGo(ids: readonly string[]): void {
+  for (const id of ids) under.delete(id);
+  writeLeft((left) => ids.forEach((id) => void delete left[id]));
 }
 
 /**
@@ -269,17 +293,26 @@ export async function swapBack(at: CarPlace, kept: string[]): Promise<string[]> 
 
 /** The photo taken stays: those under it go for good. */
 export async function settleCarPhoto(kept: readonly string[]): Promise<void> {
-  for (const id of kept) {
-    await deleteMedia(id).catch(() => undefined);
-    under.delete(id);
-  }
-  writeLeft((left) => kept.forEach((id) => void delete left[id]));
+  for (const id of kept) await deleteMedia(id).catch(() => undefined);
+  letGo(kept);
 }
 
-/** The same once a toast's «Вернуть» is long gone (`undoToast`) — unless they were brought back, or left under once more, meanwhile. */
-export function settleCarPhotoLater(kept: readonly string[], ms = 60_000): void {
+/**
+ * The same once a toast's «Вернуть» is long gone (`undoToast`) — unless they were brought back, or left under once more, meanwhile. One shown
+ * again (`shownAgain`) stays; its «Фото удалено · Отменить» may still cover it — looked at once more, then it is simply the photo.
+ */
+export function settleCarPhotoLater(kept: readonly string[], ms = 60_000, again = true): void {
   const was = kept.map((id) => [id, under.get(id)] as const);
-  setTimeout(() => void settleCarPhoto(was.filter(([id, mark]) => mark && under.get(id) === mark).map(([id]) => id)), ms);
+  setTimeout(() => {
+    void (async () => {
+      const ids = was.filter(([id, mark]) => mark && under.get(id) === mark).map(([id]) => id);
+      const shown = await shownAgain(ids);
+      await settleCarPhoto(ids.filter((id) => !shown.includes(id)));
+      if (!shown.length) return;
+      if (again) settleCarPhotoLater(shown, ms, false);
+      else letGo(shown);
+    })();
+  }, ms);
 }
 
 /** The photo of the car's VIN (the plate on the body or the windscreen), kept with the car for every visit. */

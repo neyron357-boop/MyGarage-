@@ -38,6 +38,7 @@ import { cachedCardUrl, cachedMediaUrl, cardUrl, forgetMediaUrl, mediaSrc, media
 import { LazySheet } from './lazy';
 import { useLongPress } from './longPress';
 import { useTabMove } from './tabMove';
+import { tabShow } from './tabShow';
 import { actionStart, tapSettled } from './tapGuard';
 import { telegramChatUrl, whatsappUrl } from '../services/messages';
 import { useLang, usePhone } from './hooks';
@@ -1188,11 +1189,14 @@ export function ScrollTabs({
     ro.observe(root);
     root.querySelectorAll(':scope > button').forEach((b) => ro.observe(b));
     if (!el) return () => ro.disconnect();
-    // (On a PC the strip is the tabs' own offset parent: their place is in it already — with its own taken off, the tab just chosen at the
-    // end of a long strip went out of sight.)
-    const left = desktop ? el.offsetLeft : el.offsetLeft - root.offsetLeft;
-    if (left < root.scrollLeft + 8 || left + el.offsetWidth > root.scrollLeft + root.clientWidth - 8) {
-      root.scrollTo({ left: Math.max(0, left - 24), behavior: 'smooth' });
+    // (The strip is the tabs' own offset parent: their place is in it already — with its own taken off, the tab just chosen at the end of a
+    // long strip went out of sight. A phone's — clear of the fades at its ends, v1.164.1.)
+    const left = el.offsetLeft;
+    if (desktop) {
+      if (left < root.scrollLeft + 8 || left + el.offsetWidth > root.scrollLeft + root.clientWidth - 8) root.scrollTo({ left: Math.max(0, left - 24), behavior: 'smooth' });
+    } else {
+      const to = tabShow({ left, width: el.offsetWidth }, { scroll: root.scrollLeft, view: root.clientWidth, length: root.scrollWidth });
+      if (to !== undefined) root.scrollTo({ left: to, behavior: 'smooth' });
     }
     return () => ro.disconnect();
   }, [value, order]);

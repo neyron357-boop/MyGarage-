@@ -21,7 +21,9 @@ export async function loadGallery(b: OrderBundle, lang: Lang): Promise<GalleryIt
   // (a photo out of an older visit's check-in act stands for the car too — it is the picture the job shows)
   const act = shown && !car.some((m) => m.id === shown) && !b.media.some((m) => m.id === shown) ? await db.media.get(shown) : undefined;
   // (one just taken again is under the new one, until it can no longer be brought back — not a second photo)
-  const own = car.filter((m) => !isUnder(m.id) && (m.slot !== 'cover' || m.id === shown || m.visit === b.order.id));
+  // — unless the new one was deleted: then it is the photo again (v1.164.1)
+  const stands = (m: Media) => (m.slot === 'cover' ? m.id === shown : !car.some((x) => x.slot === m.slot && x.createdAt > m.createdAt));
+  const own = car.filter((m) => (!isUnder(m.id) || stands(m)) && (m.slot !== 'cover' || m.id === shown || m.visit === b.order.id));
   const media = [...b.media, ...own, ...(act ? [act] : []), ...noted.filter((m): m is Media => !!m)];
   const titles = new Map(b.notes.filter((n) => n.round).flatMap((n) => {
     const title = circleTitle(n, b.items, lang);

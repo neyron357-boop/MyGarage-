@@ -53,7 +53,7 @@ import {
 import { useLiveQuery } from 'dexie-react-hooks';
 import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { db, uid } from '../../db/db';
 import { dubaiDate, formatDateTime } from '../../domain/dates';
 import { MARKUP_STEPS } from '../../domain/markup';
@@ -82,6 +82,7 @@ import { useInstall } from '../../ui/pwa';
 import { hasUnsaved, useMarkUnsaved } from '../../ui/unsaved';
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { SimpleGrid } from '../../ui/SimpleGrid';
+import { useTabScroll } from '../../ui/tabScroll';
 import { ListsTab } from './ListsTab';
 import { ServicesTab } from './ServicesTab';
 import { LabourTab } from './LabourTab';
@@ -784,6 +785,7 @@ export function SettingsPage() {
   const phone = usePhone();
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
+  const location = useLocation();
   // A phone with no section asked: the list of sections (series 5). A PC — the first one, its list beside it, as before.
   const listOnly = mobile && (!params.get('tab') || (phone && params.get('tab') === 'device'));
   // An old or mistyped link opens the first tab, not an empty screen.
@@ -791,13 +793,16 @@ export function SettingsPage() {
   // v1.70 (PC audit Р6): «Диагностика iPhone» is the iPhone's own section — not on a PC.
   const tabs = TABS.filter((x) => x.key !== (phone ? 'device' : 'diag'));
   const tab = tabs.some((x) => x.key === asked) ? asked : 'business';
+  // (a section opens at its top, the list comes back where it was left — one screen, v1.164.1)
+  useTabScroll(listOnly ? '' : tab, phone);
   const backup = useBackupAge();
   const [pendingTab, setPendingTab] = useState<string | null>(null);
   const openTab = (v: string) => {
     if (v === tab) return;
     if (hasUnsaved()) setPendingTab(v);
     // Tabs inside a screen are not history steps: "Back" leaves the screen, as on iPhone.
-    else setParams({ tab: v }, { replace: true });
+    // (the same step: «‹» still leads to the list, when it was opened from there)
+    else setParams({ tab: v }, { replace: true, state: location.state });
   };
   if (!s) return <PageSkeleton />;
   if (listOnly)
@@ -808,7 +813,7 @@ export function SettingsPage() {
         {phone && (
           <>
             <GarageCard s={s} />
-            <SetupChecklist compact />
+            <SetupChecklist s={s} compact />
             <OwnScreenRows />
             <PhoneDeviceRows />
             <div className="group-title settings-group">{t('settings.tab.business')}</div>
@@ -827,8 +832,8 @@ export function SettingsPage() {
               subtitle={x.key === 'data' ? (backup.at ? t('settings.lastBackup', { date: formatDateTime(backup.at) }) : t('backupReminder.never')) : undefined}
               chevron
               data-route={`/settings?tab=${x.key}`}
-              // A step of its own (the iPhone's way): «Назад» comes back to this list.
-              onClick={() => navigate(`/settings?tab=${x.key}`)}
+              // A step of its own (the iPhone's way): «Назад» comes back to this list (ui/stack.tsx, `inner`).
+              onClick={() => navigate(`/settings?tab=${x.key}`, { state: { inner: true } })}
             />
           ))}
         </List>
@@ -860,7 +865,7 @@ export function SettingsPage() {
         confirmLabel={t('settings.leave')}
         color="red"
         onConfirm={async () => {
-          if (pendingTab) setParams({ tab: pendingTab }, { replace: true });
+          if (pendingTab) setParams({ tab: pendingTab }, { replace: true, state: location.state });
           return true;
         }}
       >
