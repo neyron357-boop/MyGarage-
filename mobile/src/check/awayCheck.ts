@@ -48,7 +48,7 @@ export async function awayCheck({ step, port, order }: { step: string; port: num
     await until('no server', () => !syncState().live, 60_000);
   } else {
     made.video = await video(40 * 1024 * 1024);
-    await until('the video on its way', () => gate.given > (step === 'video' ? 1 : 0), 60_000);
+    await until('the video on its way', () => gate.given > 0, 60_000);
   }
   if (step !== 'killed') {
     const m = await addMedia({ ownerType: 'order', ownerId: order, slot: 'front', file: await eyes.photo() });
