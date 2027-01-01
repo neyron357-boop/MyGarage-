@@ -90,6 +90,11 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
       rev INTEGER NOT NULL, device TEXT, at TEXT NOT NULL, PRIMARY KEY (tbl, id)
     );
     CREATE INDEX IF NOT EXISTS records_rev ON records (rev);
+    -- Match the exact expressions and live-row filters in orderByNumber, topNumber and invoicesOf.
+    CREATE INDEX IF NOT EXISTS live_orders_number
+      ON records(json_extract(data, '$.number')) WHERE tbl = 'orders' AND deleted = 0;
+    CREATE INDEX IF NOT EXISTS live_invoices_order
+      ON records(json_extract(data, '$.orderId')) WHERE tbl = 'invoices' AND deleted = 0;
     CREATE TABLE IF NOT EXISTS devices (
       id TEXT PRIMARY KEY, name TEXT, token_hash TEXT UNIQUE NOT NULL, created_at TEXT NOT NULL,
       last_seen TEXT, revoked INTEGER NOT NULL DEFAULT 0
