@@ -6,6 +6,7 @@ import {
   isSoldBattery,
   missingCards,
   plateOfCard,
+  warrantiesWaiting,
   type AiWarrantyCard,
   type SoldBattery,
   type WarrantyRead,
@@ -136,6 +137,9 @@ export async function loadWarranties(today = dubaiDate()): Promise<{ cards: Warr
     }),
   };
 }
+
+/** v1.156: how many of them wait for the garage — the number in the menu (only the cards are read). */
+export const warrantiesToSee = async (today = dubaiDate()): Promise<number> => warrantiesWaiting((await db.warranties.toArray()).filter(live), today);
 
 /* ---------- Writing ---------- */
 

@@ -380,7 +380,7 @@ const check = (name, ok, detail) => {
     const { setWaTransport } = await import('/src/services/whatsapp.ts');
     const status = { ok: true, available: true, installed: true, browser: true, on: true, phase: 'ready', linked: true, qr: '', qrAt: 0, code: '', loading: 100, me: { id: '971500000001@c.us', phone: '971500000001', name: 'Garage' }, platform: 'smbi', web: '', error: '', chats: 0, unread: 0 };
     setWaTransport(async (p) => (p === 'status' ? status : p === 'chats' ? { chats: [], total: 0, unread: 0 } : p === 'messages' ? { messages: [], more: false } : p === 'outbox' ? { items: [] } : { ok: true }), () => '');
-    location.hash = '#/more';
+    location.hash = '#/customers';
   });
   await page.waitForTimeout(700);
   await page.evaluate(() => (location.hash = '#/'));

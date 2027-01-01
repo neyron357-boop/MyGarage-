@@ -13,7 +13,7 @@ import { ownsSideways } from './swipe';
 
 /**
  * The tab bar's places, in its order (WhatsApp's — v0.80, while the garage has its server: as `ui/tabBar.tsx` shows it). «Ещё» is
- * not one of them (v1.108, note №109): a button on top of each of these screens (ui/MoreButton.tsx) that opens it over them.
+ * not one of them (v1.108, note №109): a button on top of each of these screens (features/more/MoreButton.tsx) whose menu opens over them.
  */
 export const MAIN_TABS = ['/', '/money'] as const;
 const MAIN_TABS_WA = ['/', '/money', '/whatsapp'] as const;

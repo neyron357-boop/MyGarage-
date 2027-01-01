@@ -246,13 +246,12 @@ const SELF = '971500000001@c.us';
         await settle(800);
         await shot('5-chat');
 
-        // where «Дела» is: «Ещё» on the phone (with its count), the PC's menu
+        // where «Дела» is: the menu of «≡» on the phone (with its count), the PC's menu
         if (phone) {
           await page.goto(BASE + '#/more');
-          const row = page.locator('[data-route="/todo/all"], a[href="#/todo/all"]').first();
-          const rowAny = (await row.count()) ? row : page.locator('.list-row', { hasText: 'Дела' }).first();
-          await rowAny.waitFor({ timeout: 10000 });
-          check(/\d/.test(await rowAny.innerText()), `${tag}: «Ещё» — «Дела» with how many today`);
+          const row = page.locator('.more-menu [data-more-row="todo"]');
+          await row.locator('.more-row-n').waitFor({ timeout: 10000 });
+          check(/\d/.test(await row.innerText()), `${tag}: the menu of «≡» — «Все дела» with how many today`);
           await shot('6-more');
         } else {
           check((await page.locator('.desk-side [data-route="/todo"]').count()) >= 1, `${tag}: the PC's menu — «Зам»`);

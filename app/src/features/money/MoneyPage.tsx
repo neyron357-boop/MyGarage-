@@ -14,7 +14,7 @@ import {
 import { memo, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ZamCorner } from '../zam/ZamCorner';
-import { MoreButton } from '../../ui/MoreButton';
+import { MoreButton } from '../more/MoreButton';
 import type { TFunction } from 'i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { db } from '../../db/db';

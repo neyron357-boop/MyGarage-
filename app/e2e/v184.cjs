@@ -174,7 +174,7 @@ async function launch() {
 
       // the switch is in «Оформление»
       if (phone) {
-        await page.goto(BASE + '#/more');
+        await page.goto(BASE + '#/settings');
         await settle(1200);
         // (v1.108: «Оформление» — folded)
         await page.locator('.screen[data-role="top"] [data-more-look]').click();

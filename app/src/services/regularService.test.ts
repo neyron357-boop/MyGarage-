@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import type { Customer } from '../domain/types';
-import { askServiceNotice, loadServicePlan, markServiceTold, serviceNoticeText } from './regularService';
+import { askServiceNotice, carsToTell, loadServicePlan, markServiceTold, serviceNoticeText } from './regularService';
 import { ensureSeed } from './seed';
 import { loadPast, tasksFor } from './today';
 import { markCustomerDone } from './todayBatch';
@@ -92,6 +92,17 @@ describe('v1.16: the regular services of a company’s cars', () => {
       ['brakes', 'usual', 'due'],
       ['oil', 'company', 'soon'],
     ]);
+  });
+
+  it('v1.156: the number in the menu — the cars to tell; told, or here now — not counted', async () => {
+    expect(await carsToTell()).toBe(0);
+    const g = await garage();
+    // the vans B and C, and her car; the van A is not due yet
+    expect(await carsToTell()).toBe(3);
+    await markServiceTold(g.fleet.id, [g.b]);
+    expect(await carsToTell()).toBe(2);
+    await visit(g.one.id, g.d, 0, ['WHEEL ALIGNMENT'], { stage: 'in_progress', closedAt: undefined, outcome: undefined });
+    expect(await carsToTell()).toBe(1);
   });
 
   it('«Сегодня»: the company’s cars as one line, another customer’s car on its own; «не нужно» — told', async () => {

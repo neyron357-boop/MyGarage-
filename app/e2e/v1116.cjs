@@ -548,6 +548,7 @@ async function seed(page) {
       check(old.net === m.net && old.result === m.result, `${name}: the old address — the same card, the same days`, [old, m]);
       await shot('9-old-address');
       await page.goto(BASE + (phone ? '#/more' : '#/'));
+      if (phone) await page.locator('.more-menu').waitFor();
       await page.waitForTimeout(900);
       check((await page.locator('[data-route="/reports"]').count()) === 0, `${name}: no «Отчёты» in the menu`);
       await shot('9-menu');

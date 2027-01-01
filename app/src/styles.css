@@ -1562,7 +1562,10 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
 [data-mantine-color-scheme='dark'] .danger-text {
   color: var(--mantine-color-red-4);
 }
-/* "More": the garage on top — its logo on a white squircle (or a tool on the accent) and its name, like the
+.settings-group {
+  margin-top: 22px;
+}
+/* «Настройки»: the garage on top — its logo on a white squircle (or a tool on the accent) and its name, like the
    account card of the iPhone's Settings. */
 .garage-card {
   display: flex;
@@ -9641,6 +9644,42 @@ html:not(.desk) .ios-group > .wa-steps {
 }
 .board-list-end > svg {
   color: var(--mantine-color-text);
+}
+/* v1.156 (№31, «Меню вместо экрана»): the sections behind «≡», over the screen — groups with a gap between them, how many wait on the right */
+.more-menu {
+  right: 12px !important;
+  left: auto !important;
+  width: min(284px, calc(100vw - 24px)) !important;
+  max-height: calc(100dvh - env(safe-area-inset-top, 0px) - var(--app-nav-h) - max(env(safe-area-inset-bottom, 0px), 12px) - 8px);
+  padding: 4px 0 !important;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--app-card);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.more-group {
+  padding: 2px 4px;
+}
+.more-group + .more-group {
+  border-top: 7px solid var(--app-canvas);
+}
+.more-menu .mantine-Menu-label {
+  padding: 8px 14px 1px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-label-2);
+}
+.more-row {
+  min-height: 47px;
+  padding-block: 6px;
+}
+.more-row .mantine-Menu-itemSection[data-position='left'] {
+  margin-right: 13px;
+}
+.more-row-n {
+  font-size: 16px;
+  color: var(--app-label-2);
 }
 /* a customer's list: whose the cars are stands in the title, not in each row again */
 .tab-panel[data-one-customer] :is(.job-mini-who, .job-card-who) {

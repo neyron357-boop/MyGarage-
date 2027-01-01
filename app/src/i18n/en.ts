@@ -3589,6 +3589,8 @@ export const en: typeof ru = {
     files: 'Files',
     backupHint: 'Download a copy weekly and keep it on a PC or in Google Drive',
     reset: 'Reset',
+    device: 'This device',
+    garageSub: 'Name, phone, TRN',
     tab: { business: 'Workshop', rules: 'Rules', texts: 'Texts', staff: 'Staff', prices: 'Templates', labour: 'Labour', lists: 'Lists', services: 'Services', categories: 'Categories', data: 'Data' },
     name: 'Name',
     maps: 'Google Maps link (for reviews)',
@@ -3653,7 +3655,10 @@ export const en: typeof ru = {
     queue: 'Car queue',
     archive: 'Job archive',
     waSetup: 'WhatsApp setup',
-    localTitle: 'Backup',
+    // v1.156
+    recent: 'Recent',
+    service: 'Service',
+    docs: 'Documents',
   },
   // v1.121: the iPhone's Lock Screen button; the steps in the words of Apple's Shortcuts.
   camButton: {

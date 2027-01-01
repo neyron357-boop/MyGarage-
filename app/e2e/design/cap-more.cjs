@@ -61,20 +61,24 @@ const tag = (p, m) => p.page.evaluate((m) => { for (const [w, k] of Object.entri
 const go = async (p, hash, ms = 1400) => { await p.close().catch(() => 0); await p.go('#/', 500); await p.go(hash, ms); };
 
 const parts = {
-  /** «Ещё»: the list, the look, moving to another phone, the Camera Button. */
+  /** The menu of «≡» (v1.156), and what of it is in «Настройки»: the look, moving to another phone, the Camera Button. */
   async more(b) {
     const { p, h } = await start(b);
     const G = 'Ещё';
-    const code = F + 'more/MorePage.tsx';
+    const code = F + 'more/MoreButton.tsx';
     const links = [['.garage-card', 'phone-settings'], ['[data-route="/customers"]', 'phone-customers'], ['[data-route="/service"]', 'phone-service'], ['[data-route="/warranties"]', 'phone-warranties'], ['[data-route="/docs"]', 'phone-docs'], ['[data-route="/diagnostics"]', 'phone-diagnostics'], ['[data-route="/parts"]', 'phone-parts'], ['[data-route="/parts?tab=suppliers"]', 'phone-suppliers'], ['[data-route="/notify"]', 'phone-notify'], ['[data-route="/todo/all"]', 'phone-todo'], ['[data-route="/settings"]', 'phone-settings'], ['[data-route="/settings?tab=data"]', 'phone-settings-data'], ['[data-more-board]', 'phone-board-view'], ['[data-more-look]', 'phone-more-look'], ['[data-more-cam]', 'phone-more-cam'], ['[data-mg="transfer"]', 'phone-more-transfer'], ['[data-wa-setup-btn]', 'phone-wa-setup']];
-    await go(p, '#/more', 1500);
+    await go(p, '#/settings', 1500);
     await tag(p, { 'На другое устройство': 'transfer' });
     await h.take('phone-more-setup', 'Первый запуск: подготовка', G, async () => { await p.sel('button').filter({ hasText: 'Подготовка мастерской' }).first().click(); await p.wait(700); return { fit: true, links, code: F + 'board/BoardNotices.tsx' }; });
     await p.sel('.tip-close').click();
     await p.wait(700);
-    await go(p, '#/more');
+    await go(p, '#/settings');
     await tag(p, { 'На другое устройство': 'transfer' });
-    await h.take('phone-more', 'Ещё', G, async () => ({ fit: true, links, code }));
+    await go(p, '#/');
+    await h.take('phone-more', 'Меню «≡»', G, async () => { await p.sel('[data-more]').click(); await p.wait(700); return { links, code }; });
+    await p.page.keyboard.press('Escape');
+    await go(p, '#/settings');
+    await tag(p, { 'На другое устройство': 'transfer' });
     await h.take('phone-more-look', 'Вид: язык, тема, звуки', G, async () => { await p.sel('[data-more-look]').click(); await p.wait(700); await p.scrollBy('end'); await p.wait(500); return { fit: true, links, code: 'src/ui/Appearance.tsx' }; });
     await p.sel('[data-more-look]').click().catch(() => 0);
     await h.take('phone-more-transfer', 'Перенести на другой телефон', G, async () => { await p.sel('[data-mg="transfer"]').first().click(); await h.shown(1200); return { code: F + 'more/Transfer.tsx' }; });
@@ -86,7 +90,7 @@ const parts = {
     const p = await open(own, 'phone');
     await rich(p);
     const h = hands(p);
-    await go(p, '#/more', 1500);
+    await go(p, '#/settings', 1500);
     await h.take('phone-more-cam', 'Кнопка камеры iPhone', 'Ещё', async () => { await p.sel('[data-more-cam]').click(); await h.shown(900); return { sheet: true, code: F + 'more/CamButtonSheet.tsx' }; });
     await p.close();
   },

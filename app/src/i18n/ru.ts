@@ -3661,6 +3661,8 @@ export const ru = {
     files: 'Файлы',
     backupHint: 'Скачайте копию раз в неделю и храните на ПК или в Google Drive',
     reset: 'Сброс',
+    device: 'Это устройство',
+    garageSub: 'Название, телефон, TRN',
     tab: { business: 'Мастерская', rules: 'Правила', texts: 'Тексты', staff: 'Сотрудники', prices: 'Шаблоны', labour: 'Оплата труда', lists: 'Списки', services: 'Услуги', categories: 'Категории', data: 'Данные' },
     name: 'Название',
     maps: 'Ссылка Google Maps (для отзывов)',
@@ -3727,7 +3729,10 @@ export const ru = {
     queue: 'Очередь машин',
     archive: 'Архив заказов',
     waSetup: 'Настройка WhatsApp',
-    localTitle: 'Резервная копия',
+    // v1.156 (№31 «Меню вместо экрана»)
+    recent: 'Недавно',
+    service: 'Сервис',
+    docs: 'Документы',
   },
   // v1.121: кнопка экрана блокировки iPhone. Шаги — словами приложения Apple «Команды».
   camButton: {

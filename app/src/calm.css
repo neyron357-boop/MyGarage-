@@ -6559,7 +6559,7 @@ html.desk .dpart-list {
   background: var(--app-press);
 }
 
-/* ---- «Ещё»: the look of the app under its own row ---- */
+/* ---- «Настройки»: the look of the app under its own row ---- */
 .more-look-now {
   display: inline-flex;
   align-items: center;

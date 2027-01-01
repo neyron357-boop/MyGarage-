@@ -1798,7 +1798,7 @@ async function launchBrowser() {
     // The search finds suppliers by make and what they sell.
     await page.goto(BASE + '#/search?q=' + encodeURIComponent('nissan фары'));
     await front('.list-row').filter({ hasText: 'Gulf Lights' }).waitFor();
-    await page.goto(BASE + '#/more');
+    await page.goto(BASE + '#/settings');
     await page.getByText('На другое устройство').click();
     await page.getByRole('dialog').getByRole('button', { name: /^Отправить \d/ }).waitFor();
     await page.getByRole('dialog').getByRole('button', { name: 'Принять файл' }).waitFor();
@@ -2070,8 +2070,9 @@ async function launchBrowser() {
   });
   await step('v0.22: the workshop’s own notes — the same chat, no job; v1.108: no row of them (nor of «Снимки») in «Ещё», kept as they were', async () => {
     await page.goto(BASE + '#/more');
-    await front('.list-row').filter({ hasText: 'Клиенты' }).first().waitFor();
-    if (await front('.list-row').filter({ hasText: /^(Заметки|Снимки)/ }).count()) throw new Error('«Заметки» or «Снимки» still in «Ещё»');
+    await page.locator('.more-menu [data-more-row="customers"]').waitFor();
+    if (await page.locator('.more-menu [role="menuitem"]').filter({ hasText: /^(Заметки|Снимки)/ }).count()) throw new Error('«Заметки» or «Снимки» still in the menu of «≡»');
+    await page.keyboard.press('Escape');
     await page.goto(BASE + '#/notes');
     await page.getByLabel('Заметка').fill('Купить бумагу для принтера');
     await front('[aria-label="Добавить"]').click();
@@ -4059,9 +4060,9 @@ async function launchBrowser() {
   });
   await step('dark theme', async () => {
     await page.setViewportSize({ width: 390, height: 844 });
-    // (v1.108: «Оформление» — folded in one row of «Ещё»)
+    // (v1.108: «Оформление» — folded in one row of «Настройки»)
     const look = async () => {
-      await page.goto(BASE + '#/more');
+      await page.goto(BASE + '#/settings');
       await front('[data-more-look]').click();
       await page.waitForTimeout(500);
     };
@@ -4092,7 +4093,7 @@ async function launchBrowser() {
       return { files: await db.mediaBlobs.count(), data: btoa(s) };
     });
     if (!saved.files) throw new Error('no photos to back up');
-    await page.goto(BASE + '#/more');
+    await page.goto(BASE + '#/settings');
     await page.getByText('На другое устройство').click();
     const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('dialog').getByRole('button', { name: 'Принять файл' }).click()]);
     await chooser.setFiles({ name: 'mygarage.mygarage', mimeType: 'application/octet-stream', buffer: Buffer.from(saved.data, 'base64') });

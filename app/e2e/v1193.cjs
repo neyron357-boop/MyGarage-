@@ -63,7 +63,9 @@ async function launch() {
     await page.keyboard.press('Escape');
     await page.goto(BASE + '#/more');
     await page.waitForTimeout(900);
-    check(!/Снимки|Заметки/.test(await page.locator('.screen[data-role="top"]').innerText()), 'v1.108: «Ещё» — no «Снимки», no «Заметки»');
+    await page.locator('.more-menu').waitFor();
+    check(!/Снимки|Заметки/.test(await page.locator('.more-menu').innerText()), 'v1.108: the menu of «≡» — no «Снимки», no «Заметки»');
+    await page.keyboard.press('Escape');
 
     // п. 13: a job's notes — two written, a photo taken from the phone; held — picked; «Переслать» → «В заметки заказа»
     await page.evaluate(

@@ -231,7 +231,6 @@ export function useScreenTitle() {
         [/^\/search$/, t('nav.search')],
         [/^\/money$/, t('nav.money')],
         [/^\/money\/payments$/, t('debtPays.title')],
-        [/^\/more$/, t('nav.more')],
         [/^\/notes$/, t('notes.title')],
         [/^\/todo$/, t('zam.title')],
         [/^\/todo\/all$/, t('todo.all')],

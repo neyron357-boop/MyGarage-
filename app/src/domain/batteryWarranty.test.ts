@@ -10,6 +10,7 @@ import {
   isBatteryLine,
   missingCards,
   plateOfCard,
+  warrantiesWaiting,
   warrantyMatches,
   warrantyState,
   warrantyUntil,
@@ -71,6 +72,11 @@ describe('v1.75: the warranty term', () => {
       card({ id: 'seller', from: '2026-05-01', months: 12, claims: [{ id: 'c', at: '2026-12-10T08:00:00Z', result: 'sent' }] }),
     ];
     expect(byUrgency(list, '2026-12-25').map((w) => w.id)).toEqual(['seller', 'soon1', 'soon2', 'active', 'over']);
+    // v1.156: the number in the menu — those to do something about
+    expect(warrantiesWaiting(list, '2026-12-25')).toBe(3);
+  });
+  it('v1.156: nothing waits — active, ended, its length not known, «Карточки нет»', () => {
+    expect(warrantiesWaiting([card({ months: 24 }), card({ from: '2025-01-01', months: 12 }), card({}), card({ none: true, months: 12, from: '2026-01-10' })], '2026-12-25')).toBe(0);
   });
 });
 

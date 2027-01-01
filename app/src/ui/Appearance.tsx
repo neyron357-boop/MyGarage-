@@ -71,8 +71,8 @@ export function AppearanceControls() {
   );
 }
 
-/** The same as rows of an iOS settings group ("More" on a phone), with the haptics switch where the phone has them. */
-/** `bare` (v1.108) — under a row that names them already («Ещё» → «Оформление», unfolded). */
+/** The same as rows of an iOS settings group («Настройки» on a phone), with the haptics switch where the phone has them. */
+/** `bare` (v1.108) — under a row that names them already («Настройки» → «Оформление», unfolded). */
 export function AppearanceRows({ bare }: { bare?: boolean } = {}) {
   const { t } = useTranslation();
   const a = useAppearance();

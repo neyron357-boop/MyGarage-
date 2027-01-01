@@ -169,7 +169,7 @@ async function run(dir, tables) {
   const top = (sel) => page.locator(`${DESK ? '.page-shell' : '.screen[data-role="top"]'} ${sel}`);
   const at = targets(tables);
   step(`${dir}: filling`);
-  await page.goto(base + (DESK ? '#/settings' : '#/more'));
+  await page.goto(base + '#/settings');
   await page.locator(DESK ? '.desk-side' : '.tab-bar').first().waitFor({ timeout: 60000 });
   await page.waitForTimeout(1500);
   await fill(page, tables);

@@ -73,8 +73,8 @@ const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebK
   await settle(3200);
   say(relay.asked.length === 0, 'not set up: the relay is not asked');
 
-  // «Ещё»: the two addresses
-  await page.goto(BASE + '#/more');
+  // «Настройки»: the two addresses
+  await page.goto(BASE + '#/settings');
   await page.locator('[data-more-cam]').click();
   await page.locator('[data-cam-step="signal"]').waitFor();
   await settle();
@@ -159,7 +159,7 @@ const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebK
   say((await cams()) === 0, '…nor the next time in front');
 
   // off
-  await page.goto(BASE + '#/more');
+  await page.goto(BASE + '#/settings');
   await page.locator('[data-more-cam]').click();
   await page.locator('[data-cam-off]').click();
   await settle();
@@ -171,7 +171,7 @@ const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebK
   await settle(3000);
   say(relay.asked.length === 0 && (await cams()) === 0, 'off: the relay is not asked, nothing opens');
   // on again: the shortcut made before is good
-  await page.goto(BASE + '#/more');
+  await page.goto(BASE + '#/settings');
   await page.locator('[data-more-cam]').click();
   await page.locator('[data-cam-step="signal"]').click();
   await settle(300);
@@ -180,7 +180,7 @@ const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebK
 
   // English, dark: the sheet
   const en = await make(true, 'en', 'dark');
-  await en.page.goto(BASE + '#/more');
+  await en.page.goto(BASE + '#/settings');
   await en.page.locator('[data-more-cam]').click();
   await en.page.locator('[data-cam-step="open"]').waitFor();
   await en.page.waitForTimeout(600);
@@ -192,7 +192,7 @@ const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebK
   await pc.page.goto(BASE);
   await pc.page.evaluate(() => localStorage.setItem('mygarage.camButton', 'mgcam-test'));
   await pc.page.goto('about:blank');
-  await pc.page.goto(BASE + '#/more');
+  await pc.page.goto(BASE + '#/settings');
   await pc.page.waitForTimeout(3000);
   say(pc.relay.asked.length === 0 && (await pc.page.locator('[data-more-cam]').count()) === 0, 'a PC: no row, the relay not asked');
   await pc.ctx.close();

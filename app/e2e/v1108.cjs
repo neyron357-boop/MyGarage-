@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const { launch, setup } = require('./walook.cjs');
-const { listNames } = require('./boardlists.cjs');
+const { listNames, openMore } = require('./boardlists.cjs');
 
 /*
  * v1.108 — the owner's eighteen notes of 22/12 (№108–№125), a phone as fingers hold it: the camera button, «Ещё» on top, no filters, the
@@ -95,13 +95,15 @@ fs.mkdirSync(OUT, { recursive: true });
     });
 
     await part('№113–№115', async () => {
-      await top('[data-more]').tap();
-      await page.waitForFunction(() => location.hash === '#/more');
-      await wait(900);
-      const rows = await top('.list-row .title').evaluateAll((els) => els.map((e) => e.innerText.trim()));
-      check(!rows.some((x) => /^(Заметки|Снимки|Деньги|WhatsApp)$/.test(x)), `№113, №114: no «Заметки», no «Снимки» in «Ещё» (${rows.length} rows)`);
-      check((await top('[data-more-look]').getAttribute('aria-expanded')) === 'false', '№115: «Оформление» — folded');
+      // (v1.156: «≡» opens a menu; the look of the app — in «Настройки»)
+      await openMore(page);
+      const rows = await page.locator('.more-menu [role="menuitem"]').evaluateAll((els) => els.map((e) => e.innerText.trim()));
+      check(rows.length >= 10 && !rows.some((x) => /^(Заметки|Снимки|Деньги|WhatsApp)$/.test(x)), `№113, №114: no «Заметки», no «Снимки» in the menu of «≡» (${rows.length} rows)`);
       await shot('03-more');
+      await page.locator('.more-menu [data-more-row="settings"]').tap();
+      await top('[data-more-look]').waitFor();
+      await wait(900);
+      check((await top('[data-more-look]').getAttribute('aria-expanded')) === 'false', '№115: «Оформление» — folded');
       await top('[data-more-look]').tap();
       await wait(500);
       check((await top('[data-more-look]').getAttribute('aria-expanded')) === 'true' && (await top('.more-look .mantine-SegmentedControl-root, .more-look .ios-row').count()) > 1, '№115: a tap — it opens');

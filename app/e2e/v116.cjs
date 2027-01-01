@@ -81,9 +81,9 @@ async function seed(page) {
 
     // 1. «Сервис по графику»
     await page.goto(BASE + '#/more');
-    await top().locator('[data-route="/service"]').first().waitFor({ timeout: 15000 });
-    check(true, '«Ещё»: «Сервис по графику»');
-    await top().locator('[data-route="/service"]').first().click();
+    await page.locator('.more-menu [data-more-row="service"]').first().waitFor({ timeout: 15000 });
+    check(true, 'the menu of «≡»: «Сервис»');
+    await page.locator('.more-menu [data-more-row="service"]').first().click();
     const company = top().locator(`[data-service-customer="${g.fleet}"]`);
     await company.waitFor({ timeout: 15000 });
     const text = (await company.innerText()).replace(/\s+/g, ' ');
@@ -150,7 +150,8 @@ async function seed(page) {
     await page.waitForTimeout(500);
     check(/Sand Dune Transport/.test(await calls.locator('.subtitle').first().innerText()), `«Все дела»: who is to be written to, before it is unfolded («${(await calls.innerText()).replace(/\s+/g, ' ')}»)`);
     await calls.locator('.title').first().click();
-    const note = page.locator('[data-day-thing]', { hasText: 'Sand Dune Transport' });
+    // (its service: near a month's end the company has its statement among them too)
+    const note = page.locator('[data-day-thing="service"]', { hasText: 'Sand Dune Transport' });
     await note.waitFor({ timeout: 15000 });
     check(/2\sмашин/.test(await note.innerText()), `«Сегодня»: one line for the company's vans («${(await note.innerText()).replace(/\s+/g, ' ')}»)`);
     await note.scrollIntoViewIfNeeded();

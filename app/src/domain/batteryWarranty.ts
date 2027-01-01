@@ -272,5 +272,9 @@ export function byUrgency<T extends Pick<BatteryWarranty, 'from' | 'months' | 'n
   });
 }
 
+/** v1.156: how many cards wait for the garage — a battery with the seller, a warranty ending within `SOON_DAYS` (the number in the menu). */
+export const warrantiesWaiting = (list: Pick<BatteryWarranty, 'from' | 'months' | 'none' | 'claims'>[], today: string): number =>
+  list.filter((w) => ['seller', 'soon'].includes(warrantyState(w, today))).length;
+
 /** The card's battery in a few words: «VARTA · DIN75»; none — nothing read or typed. */
 export const batteryWords = (w: Pick<BatteryWarranty, 'brand' | 'size'>): string => [w.brand, w.size].filter(Boolean).join(' · ');

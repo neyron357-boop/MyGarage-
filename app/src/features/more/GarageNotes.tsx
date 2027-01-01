@@ -16,7 +16,7 @@ export function GarageNotesPage() {
   if (!notes) return <PageSkeleton />;
   return (
     <>
-      <PageHeader back={phone ? '/more' : undefined} title={t('notes.title')} />
+      <PageHeader back={phone ? '/' : undefined} title={t('notes.title')} />
       <div className="notes-page">
         <NotesChat orderId={GARAGE_NOTES} notes={notes} editable />
       </div>
