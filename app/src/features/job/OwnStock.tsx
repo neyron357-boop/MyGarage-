@@ -1,4 +1,3 @@
-import { IconBox, IconCheck } from '@tabler/icons-react';
 import { useTranslation } from 'react-i18next';
 import { itemTitle } from '../../domain/items';
 import { canMarkOwnStock } from '../../domain/stock';
@@ -10,15 +9,17 @@ import { useAction } from '../../ui/hooks';
 
 /**
  * v1.98 (the owner's note #91: «добавить возможность отметить из нашего стока, то есть в гараже в наличии было его и использовали»):
- * «Со склада» at the head of the part's suppliers — the part came off the garage's own shelf (a part of the shelf's list that fits it,
- * else one made of the line: services/stock.ts `takeOwnStock`); on — tapped again, it is not (`dropOwnStock`). At once, with
- * «Отменить», as «Взять» under the line. `cost` — the cost typed in the sheet (a part made of the line costs it).
+ * «Со склада» — the part came off the garage's own shelf (a part of the shelf's list that fits it, else one made of the line:
+ * services/stock.ts `takeOwnStock`); on — tapped again, it is not (`dropOwnStock`). At once, with «Отменить», as «Взять» under the
+ * line. `cost` — the cost typed in the sheet (a part made of the line costs it).
+ * v1.160 (№39): the first of the list behind the lupa (it was a chip before the shops); taken — a tile of their row.
+ * None — not this line's (a new one, one of the customer's).
  */
-export function OwnStockChip({ item, cost }: { item: OrderItem; cost?: number }) {
+export function useOwnStock(item: OrderItem | undefined, cost: number | undefined): { on: boolean; busy: boolean; tap: () => void } | undefined {
   const { t } = useTranslation();
   const { run, busy } = useAction();
-  const on = !!item.fromStock;
-  if (!on && !canMarkOwnStock(item)) return null;
+  const on = !!item?.fromStock;
+  if (!item || (!on && !canMarkOwnStock(item))) return undefined;
   const name = itemTitle(item, 'en');
   const tap = () =>
     void run(async () => {
@@ -32,10 +33,5 @@ export function OwnStockChip({ item, cost }: { item: OrderItem; cost?: number })
         undoToast(t('stock.took', { name, n: d.took }), t('common.undo'), () => void run(() => undoOwnStock(d)));
       }
     });
-  return (
-    <button type="button" className="chip" data-active={on} aria-pressed={on} disabled={busy} onClick={tap} data-own-stock={on ? 'on' : 'off'}>
-      {on ? <IconCheck size={15} stroke={2.6} aria-hidden /> : <IconBox size={16} stroke={2} aria-hidden />}
-      {t('stock.fromStock')}
-    </button>
-  );
+  return { on, busy, tap };
 }

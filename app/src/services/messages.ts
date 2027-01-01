@@ -5,7 +5,9 @@ import { normalizePhone, phoneDigits } from '../domain/phone';
 import { formatPlate, hasPlate } from '../domain/plates';
 import { itemAmounts, itemTitle, lineName, unitGross } from '../domain/items';
 import { invoiceGreets } from '../domain/invoice';
-import type { Channel, Customer, EstimateVersion, Invoice, Lang, Order, OrderItem, PartOffer, Vehicle } from '../domain/types';
+import type { Channel, Customer, EstimateVersion, Invoice, Lang, Order, OrderItem, Vehicle } from '../domain/types';
+import { countryWord } from '../domain/autoDetail';
+import type { CustomerOption } from '../domain/partShop';
 import { sumAmounts } from '../domain/vat';
 import { builtIn } from '../domain/vin';
 import { signed, type SignFrom } from '../domain/signature';
@@ -279,12 +281,14 @@ export function offerWhen(days: number | undefined, lang: Lang): string {
 }
 
 /** A part's offers for the customer to choose from (original, aftermarket, used): the price to them and how soon. */
-export function optionsText(ctx: MsgContext, lang: Lang, title: string, options: { kind: PartOffer['kind']; gross: number; days?: number }[]): string {
+export function optionsText(ctx: MsgContext, lang: Lang, title: string, options: CustomerOption[]): string {
   const t = tFor(lang);
+  // v1.160 (№40): what tells two of a kind apart — the make, the country, the warranty; never whose shop
+  const what = (o: CustomerOption) => [t(`offer.${o.kind}`), o.brand, o.country && countryWord(o.country), o.months && t('offer.warranty', { n: o.months })].filter(Boolean).join(', ');
   const out = [tidy(t('msg.optionsHeader', { ...base(ctx, lang), part: title })), ''];
   options.forEach((o, n) => {
     const when = offerWhen(o.days, lang);
-    out.push(`${n + 1}) ${t(`offer.${o.kind}`)} — ${formatAed(o.gross, lang)}${when ? `, ${when}` : ''}`);
+    out.push(`${n + 1}) ${what(o)} — ${formatAed(o.gross, lang)}${when ? `, ${when}` : ''}`);
   });
   out.push('', t('msg.optionsAsk'));
   return out.join('\n');

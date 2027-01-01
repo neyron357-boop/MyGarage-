@@ -245,6 +245,9 @@ const TAPPABLE = [
   'button.part-thumb',
   // v0.52: a line's pictures on top of its sheet (its own and the AI's).
   'button.line-media-tile',
+  // v1.160: a part's card — its shops, the line under its name
+  'button.shop-tile',
+  'button.part-words',
   'button.job-card-doc',
   'button.debt-side',
   'button.month-chip',

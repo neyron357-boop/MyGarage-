@@ -149,17 +149,16 @@ export function DetailChips({ group, detail, onDetail, onPicked, className = 'de
 }
 
 /**
- * Under the description, in the same group: the name's words to move, then one row — what the part is (three) and its warranty
+ * Under the description, in the same group: one row — what the part is (three) and its warranty
  * (v1.44, the part's card on one screen: the five warranties folded behind their chip, which says the one picked — «6 мес»; a
  * warranty is set once, what the part is — every time).
  */
-export function DetailRow({ part, detail, onDetail, name, onName }: { part: boolean; detail: string; onDetail: (d: string) => void; name: string; onName: (n: string) => void }) {
+export function DetailRow({ part, detail, onDetail }: { part: boolean; detail: string; onDetail: (d: string) => void }) {
   const { t } = useTranslation();
   const [warranty, setWarranty] = useState(false);
   const w = detailChips(detail).warranty;
   return (
     <>
-      <DetailMove detail={detail} onDetail={onDetail} name={name} onName={onName} />
       <div className="ios-row detail-pick detail-line" data-line-detail>
         {part && <DetailChips group="kind" detail={detail} onDetail={onDetail} />}
         {/* the warranty: its chip says the one picked; a tap — the five */}

@@ -258,6 +258,7 @@ export function PriceResults({
   onNoBuyVat,
   words,
   costNote,
+  brief,
 }: {
   f: LineFigures;
   costs: boolean;
@@ -270,11 +271,13 @@ export function PriceResults({
   words?: { cost: string; client: string; left: string };
   /** Under the cost, in place of its VAT. */
   costNote?: string;
+  /** v1.160: the three sums alone (a part's card: its VAT and what stays in % are not said twice); nothing stays — in its own colour. */
+  brief?: boolean;
 }) {
   const { t } = useTranslation();
   const lang = useLang();
   /** A figure's note — there always (a space when it has nothing to say): the row keeps its height. */
-  const note = (s?: string) => <span className="line-sum-note">{s || '\u00a0'}</span>;
+  const note = (s?: string) => (brief ? null : <span className="line-sum-note">{s || '\u00a0'}</span>);
   // The seller's VAT pill says it with its sum — as long as that is, its type follows (calm.css: «VAT 2,469.00» was clipped).
   const buyVatText = f.cost ? (noBuyVat ? t('qi.buyVatAdd', { rate }) : t('qi.sumVatShort', { vat: formatAed(f.cost.vat, lang, false) })) : '';
   return (
@@ -317,7 +320,7 @@ export function PriceResults({
         {note(f.client ? (vatOn ? t('qi.sumVatShort', { vat: formatAed(f.client.vat, lang, false) }) : t('qi.sumNoVat')) : undefined)}
       </div>
       {costs && (
-        <div className="line-sum-cell line-sum-res" data-sum="margin" data-tone={f.profit ? (f.profit.fils >= 0 ? 'good' : 'bad') : undefined}>
+        <div className="line-sum-cell line-sum-res" data-sum="margin" data-tone={f.profit ? (f.profit.fils < 0 ? 'bad' : brief && !f.profit.fils ? 'none' : 'good') : undefined}>
           {/* With VAT, as the job's profit (v0.22) — said, not left to guess: without VAT it is the price over the cost. */}
           <span className="pb-res-label">{words?.left ?? t(pays ? 'qi.resLeft' : 'qi.resMargin')}</span>
           <span className="pb-res-value tnum">{f.profit ? <Money fils={f.profit.fils} signed roll bare /> : '—'}</span>

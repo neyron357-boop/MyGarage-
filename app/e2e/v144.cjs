@@ -130,42 +130,42 @@ async function makeJob(page) {
       check(!!head.del && head.x.left - head.del.right <= 16 && head.edge - head.x.right <= 24 && Math.abs(head.del.top - head.x.top) <= 2, `${scheme}: «⋯» (with «В корзину») by the × at the header's end (${JSON.stringify(head)})`);
       check(/sheet-title-focus/.test(openedOn), `${scheme}: the card opens on its title, not on a button (${openedOn})`);
       const level = await page.evaluate(() => {
-        const ys = [...document.querySelectorAll('.line-sheet .line-sum-field .mantine-Input-input')].map((i) => Math.round(i.getBoundingClientRect().top));
-        return ys;
+        // (v1.160, №39: a part's — rows one under another, their fields of one width)
+        return [...document.querySelectorAll('.line-sheet .svc-field[data-wide] .mantine-Input-input')].map((i) => Math.round(i.getBoundingClientRect().left));
       });
       check(level.length === 2 && level[0] === level[1], `${scheme}: the cost and the price fields level (${level.join(', ')})`);
       // «за шт.» one unit — a non-breaking space (v1.95: never «за» on one line, «шт.» on the next)
-      check(/за\sшт/.test(await sheet().locator('.line-sum-cell[data-sum="cost"] .line-sum-label').innerText()), `${scheme}: two of it — «за шт.» under the column's name`);
-      // VAT: its pill, the three ways under it
-      const vat = sheet().locator('[data-line-vat]');
-      check((await vat.innerText()).trim() === 'VAT +5 %', `${scheme}: the VAT pill says how («${(await vat.innerText()).trim()}»)`);
-      await vat.tap();
-      await settle(350);
-      await sheet().getByText('Без VAT', { exact: true }).tap();
+      check(/за\sшт/.test(await sheet().locator('.svc-row[data-sum="cost"] .svc-row-name').innerText()), `${scheme}: two of it — «за шт.» under the column's name`);
+      // VAT, the discount — in «Ещё» (v1.160)
+      const more = sheet().locator('.svc-more-row');
+      const hint = async () => (await sheet().locator('.svc-more-hint').innerText()).trim();
+      await more.tap();
+      await settle(500);
+      await sheet().locator('[data-line-vat-ways]').getByText('Без VAT', { exact: true }).tap();
       await settle(300);
-      check((await vat.innerText()).trim() === 'Без VAT', `${scheme}: «Без» — the pill says it`);
+      check(/Без VAT/.test(await hint()), `${scheme}: «Без» — «Ещё» says it (${await hint()})`);
       // (the total rolls to its new figure)
       await sheet().locator('.line-sum-cell[data-sum="total"]').filter({ hasText: '600.00' }).waitFor({ timeout: 3000 }).catch(() => undefined);
       const noVat = await sheet().locator('.line-sum-cell[data-sum="total"]').innerText();
-      check(/600\.00/.test(noVat) && /без VAT/.test(noVat), `${scheme}: the totals without VAT (2 × 300.00: ${noVat.replace(/\s+/g, ' ')})`);
-      await vat.tap();
-      await settle(300);
-      // the discount
-      const off = sheet().locator('[data-line-off-open]');
-      await off.tap();
-      await settle(350);
+      check(/600\.00/.test(noVat) && !/VAT/.test(noVat), `${scheme}: the totals without VAT (2 × 300.00: ${noVat.replace(/\s+/g, ' ')})`);
       await sheet().locator('.line-off-chips .chip').filter({ hasText: /^10 %$/ }).tap();
       await settle(300);
-      check((await off.innerText()).trim() === '−10 %' && (await off.getAttribute('data-active')) === 'true', `${scheme}: 10 % off — the pill says «${(await off.innerText()).trim()}»`);
-      await off.tap();
-      await settle(300);
+      check(/−10 %/.test(await hint()), `${scheme}: 10 % off — «Ещё» says it (${await hint()})`);
+      // its number and the catalogues by it
+      check((await sheet().locator('.part-more [data-vin-catalogs] a[data-catalog]').count()) === 2, `${scheme}: «Каталоги» — by the number`);
+      await shot('03-part-more');
+      await more.tap();
+      await settle(400);
+      // the description: a tap on the line under the name
+      await sheet().locator('[data-part-words]').tap();
+      await settle(400);
       // the warranty
       const w = sheet().locator('[data-detail-warranty]');
       check(/6 мес/.test(await w.innerText()), `${scheme}: the warranty chip says the one picked («${(await w.innerText()).trim()}»)`);
       await w.tap();
       await settle(350);
       await shot('02-part-warranty');
-      await sheet().locator('[data-detail-chip="w3"]').tap();
+      await sheet().locator('.part-words-fold [data-detail-chip="w3"]').tap();
       await settle(350);
       check(/3 мес/.test(await w.innerText()) && (await w.getAttribute('aria-expanded')) === 'false', `${scheme}: another warranty — the chip says it, its row folded`);
       const words = await sheet().locator('[data-detail-input]').inputValue();
@@ -173,41 +173,27 @@ async function makeJob(page) {
       // the description's whole words in sight (it was cut at the field's end)
       const cut = await sheet().locator('[data-detail-input]').evaluate((el) => el.scrollHeight - el.clientHeight);
       check(cut <= 1, `${scheme}: the description not cut (${cut})`);
-      // the catalogues: a tile, their row under the tiles
-      await sheet().locator('[data-line-tool="catalogs"]').tap();
-      await settle(400);
-      check((await sheet().locator('[data-vin-catalogs] a[data-catalog]').count()) === 2 && (await sheet().locator('[data-line-tool="catalogs"]').getAttribute('data-on')) === 'true', `${scheme}: «Каталоги» — their row`);
-      await shot('03-part-catalogues');
-      await sheet().locator('[data-line-tool="catalogs"]').tap();
-      await settle(300);
-      // into the archive: a tile (v1.72 — was «Не подтв.»)
-      await sheet().locator('[data-line-tool="archive"]').tap();
-      await settle(300);
-      check((await sheet().locator('[data-line-tool="archive"]').getAttribute('data-on')) === 'true', `${scheme}: «В архив» — on`);
-      await shot('04-part-changed');
       await sheet().getByRole('button', { name: 'Сохранить' }).last().tap();
       await sheet().waitFor({ state: 'detached', timeout: 10000 }).catch(() => undefined);
       await settle(800);
       const saved = await page.evaluate(async (id) => (await (await import('/src/db/db.ts')).db.items.get(id)), job.pads);
-      check(saved.detail === words && saved.vatRateBp === 0 && saved.lineOff?.pctBp === 1000 && saved.unconfirmed === true && saved.qty === 2, `${scheme}: saved — ${JSON.stringify({ detail: saved.detail, vat: saved.vatRateBp, off: saved.lineOff, unconfirmed: saved.unconfirmed, qty: saved.qty })}`);
+      check(saved.detail === words && saved.vatRateBp === 0 && saved.lineOff?.pctBp === 1000 && saved.qty === 2, `${scheme}: saved — ${JSON.stringify({ detail: saved.detail, vat: saved.vatRateBp, off: saved.lineOff, qty: saved.qty })}`);
 
       // ---- the part with two offers
       await open('HEADLIGHT LH');
       await fits('the part with its offers open');
       await shot('05-offers');
-      // v1.93: the offers — a screen of their own, opened by their tile
-      await sheet().locator('[data-line-tool="offers"]').tap();
+      // v1.93: the offers — a screen of their own (v1.160: from the row of shops)
+      await sheet().locator('[data-shop-all]').tap();
       const offersScreen = page.locator('.mantine-Modal-content.offers-screen');
       await offersScreen.waitFor({ timeout: 8000 });
       await settle(400);
-      check((await offersScreen.locator('[data-offer-row]').count()) === 2, `${scheme}: the two offers in their table`);
+      check((await offersScreen.locator('[data-offer-row]').count()) === 2, `${scheme}: the two offers in their list`);
       const send = offersScreen.locator('[data-offers-send]');
-      check((await send.getAttribute('aria-label')) === 'Варианты клиенту' && (await send.isVisible()), `${scheme}: «Клиенту» in the strip, first in sight`);
-      await offersScreen.locator('.line-offer-add').first().tap();
+      check((await send.getAttribute('aria-label')) === 'Варианты клиенту' && (await send.isVisible()), `${scheme}: «Клиенту» under them`);
+      await offersScreen.locator('[data-offer-own]').tap();
       await settle(400);
-      check(await offersScreen.getByLabel('Закупка варианта').isVisible(), `${scheme}: «＋ Вариант» — its form`);
-      await offersScreen.locator('.line-offer-add').first().tap();
-      await settle(300);
+      check(await offersScreen.getByLabel('Закупка варианта').isVisible(), `${scheme}: «＋ Своя цена» — its form`);
       await send.tap();
       await page.getByRole('dialog').filter({ hasText: /HEADLIGHT/ }).last().waitFor({ timeout: 8000 }).catch(() => undefined);
       await settle(600);

@@ -1,13 +1,13 @@
-import { ActionIcon, Autocomplete, Button, Group, Menu, Modal, SegmentedControl, Stack, Switch, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Autocomplete, Button, Group, Menu, Modal, Stack, Text } from '@mantine/core';
 import { IconArchive, IconBook, IconBox, IconBuildingFactory2, IconCameraPlus, IconCheck, IconChevronLeft, IconChevronRight, IconDots, IconListDetails, IconPencil, IconTrash, IconWand, IconPlus, IconSend, IconTag } from '@tabler/icons-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db, uid } from '../../db/db';
 import { getSettings } from '../../services/settings';
-import { daysBetween, dubaiDate, shiftDay } from '../../domain/dates';
-import { itemAmounts, itemTitle, keptBuyVat, lineName } from '../../domain/items';
+import { daysBetween, dubaiDate, nowIso, shiftDay } from '../../domain/dates';
+import { itemTitle, keptBuyVat, lineName } from '../../domain/items';
 import { pricedByApp, saleInMode } from '../../domain/markup';
-import { withMarkup } from '../../domain/money';
+import { formatAed, withMarkup } from '../../domain/money';
 import { lineFigures } from '../../domain/lineFigures';
 import { lineFilled } from '../../domain/lineFilled';
 import { enteredPrice, priceFromEntered, rateFor, vatModeOf, type VatMode } from '../../domain/vat';
@@ -16,7 +16,6 @@ import { isLabourCharge, buildSuggestions, withBought, type HistJob, type PriceC
 import type { JobTemplate, OrderItem, Outsource, PartOffer, PricePoint, RelatedRule, Supplier } from '../../domain/types';
 import { buildTogether } from '../../domain/together';
 import { aiAfterLine } from '../../services/ai';
-import { YandexButton } from '../ai/Ai';
 import { LineMedia } from './LineMedia';
 import { LineFacts, LineRead } from './LineRead';
 import { VinCatalogsRow } from './VinCatalogs';
@@ -24,7 +23,11 @@ import { addItem, ensureFollowUps, ensureLabourLine, setLinePhotos, updateItem }
 import { setUnconfirmed, syncStage } from '../../services/flow';
 import { withUndo } from '../../services/jobUndo';
 import { optionsText } from '../../services/messages';
-import { OfferTable, PurchaseTable } from './Offers';
+import { BoughtList, OfferList } from './Offers';
+import { customerOptions, kindInDetail, offerDetail, shopTiles, takenOffer, takeShop, type ShopCard, type ShopTake, type ShopTile } from '../../domain/partShop';
+import { PartMoney, PartMore, PartPhoto, PartWords, PartWordsFold, ShopStrip, type PartCardProps } from './PartCard';
+import { dropStash, stashLine, stashOf, type LineStash } from './lineStash';
+import { holdKeyboard } from '../../ui/keyboard';
 import { purchasesFor, type Purchase } from '../../services/priceBook';
 import { historyPick } from '../../domain/priceBook';
 import { shortSupplier } from '../../domain/suppliers';
@@ -44,8 +47,8 @@ import { useCalmQuery } from '../../ui/calmQuery';
 import { haptic } from '../../ui/haptics';
 import { typedOnly, useAction, useLang, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SendDialog, type SendRequest } from '../../ui/SendDialog';
-import { DaysChips, KindSegment, RequestButton, SupplierChips, ToolTile, WhoChips } from './PartTools';
-import { OwnStockChip } from './OwnStock';
+import { DaysChips, KindSegment, RequestButton, SupplierChips, ToolTile, usePartRequest, WhoChips } from './PartTools';
+import { useOwnStock } from './OwnStock';
 import { QtyAsk } from './QtyCheck';
 import { cleanOff, type LineOff } from './LineOff';
 import { PriceBlock } from './PriceBlock';
@@ -151,6 +154,8 @@ async function loadSuggestions(ctx: PriceContext): Promise<SuggestionSet> {
   return { ...set, part: withBought(set.part, bought, ctx, settings, new Map(sups.map((s) => [s.id, s.name]))), together: buildTogether(items, ctx.lang, rules, templates), svc: servicePrices(items, jobs, ctx) };
 }
 
+const NO_PHOTOS: string[] = [];
+
 /** Add or edit one line: what was done (or which part), quantity and price; for a part — where it stands. */
 export function LineSheet({
   b,
@@ -201,8 +206,6 @@ export function LineSheet({
   // Offers found for the part (original, aftermarket, used), and the one being typed.
   const [offers, setOffers] = useState<PartOffer[]>([]);
   const [offersOpen, setOffersOpen] = useState(false);
-  // v1.98 (the owner's note #87): the offers' screen has two — from the chats (this job's requests) and the history of purchases
-  const [offersTab, setOffersTab] = useState<'chats' | 'bought'>('chats');
   const [bought, setBought] = useState<{ list: Purchase[]; suppliers: Map<string, Supplier> }>();
   // A purchase of the history taken: its seller and cost — saved, the line says where the cost came from (as «+ Цена»'s history)
   const [took, setTook] = useState<PricePoint>();
@@ -218,6 +221,15 @@ export function LineSheet({
   const [ownCost, setOwnCost] = useState<OrderItem['ownCost']>();
   const [put, setPut] = useState<{ cost?: number; price?: number }>({});
   const [qtyTop, setQtyTop] = useState(false);
+  // v1.160 (№39, №40): a part's shops. What was typed by hand and gave way to a shop's (said under its field, «Вернуть»); the shops found
+  // behind the lupa here; the offer a tap put on the card; what the card had with each shop — back with it when it is touched again.
+  const [was, setWas] = useState<{ cost?: number; price?: number }>({});
+  const [shops, setShops] = useState<string[]>([]);
+  const [shopTook, setShopTook] = useState<string>();
+  const shopMem = useRef(new Map<string, { card: ShopCard; hand: boolean; qty: number; mode: VatMode }>());
+  const hideUndo = useRef<(() => void) | undefined>(undefined);
+  // …and its description's chips, a tap on the line under the name away
+  const [wordsOpen, setWordsOpen] = useState(false);
   const [shelfRole, setShelfRole] = useState<LineMaterial['role'] | null>(null);
   const [picked, setPicked] = useState<Suggestion>();
   const [qty, setQty] = useState<number>(1);
@@ -242,6 +254,7 @@ export function LineSheet({
   // Pictures to show on top (its own, the AI's diagram and samples): none — the camera square beside the name (v1.22.2).
   const pictured = kept.length + fresh.length + (kind === 'part' ? (live?.diagramIds?.length ?? 0) + (live?.sampleIds?.length ?? 0) : 0) > 0;
   const pickPhoto = useRef<(() => void) | null>(null);
+  const viewPhoto = useRef<(() => void) | null>(null);
   const incl = b.settings.pricesIncludeVat;
   const taxRate = item?.vatRateBp ? item.vatRateBp : b.settings.vatRateBp;
   // Lines added one after another in this sheet (v0.68, the user: «механик диктует 10 деталей — я быстро заполняю
@@ -272,6 +285,12 @@ export function LineSheet({
   };
   /** What the sheet holds now, field by field as `startOf` says them. */
   const typedNow = { title, qty, noted, mode, price, cost, noBuyVat, off, part, supplierId, partNumber, detail, offers, who, outsource, ownCost, kept };
+  type Typed = ReturnType<typeof startOf>;
+  /** These fields as `x` has them. */
+  const putTyped = (x: Typed, keys: (keyof Typed)[]) => {
+    const set: { [K in keyof Typed]: (v: Typed[K]) => void } = { title: setTitle, qty: setQty, noted: setNoted, mode: setMode, price: setPrice, cost: setCost, noBuyVat: setNoBuyVat, off: setOff, part: setPart, supplierId: setSupplierId, partNumber: setPartNumber, detail: setDetail, offers: setOffers, who: setWho, outsource: setOutsource, ownCost: setOwnCost, kept: setKept };
+    for (const k of keys) (set[k] as (v: unknown) => void)(x[k]);
+  };
   /**
    * The same line changed while its card is open — a supplier's reply put its cost and offers, the AI its name, another device its
    * words (v1.95): a field typed here stays as typed, one not touched follows the line (and is saved as the line has it); a photo
@@ -281,24 +300,7 @@ export function LineSheet({
   const follow = (was: OrderItem) => {
     const before = startOf(was);
     const now = startOf();
-    const same = (k: keyof typeof before) => JSON.stringify(typedNow[k]) === JSON.stringify(before[k]);
-    if (same('title')) setTitle(now.title);
-    if (same('qty')) setQty(now.qty);
-    if (same('noted')) setNoted(now.noted);
-    if (same('mode')) setMode(now.mode);
-    if (same('price')) setPrice(now.price);
-    if (same('cost')) setCost(now.cost);
-    if (same('noBuyVat')) setNoBuyVat(now.noBuyVat);
-    if (same('off')) setOff(now.off);
-    if (same('part')) setPart(now.part);
-    if (same('supplierId')) setSupplierId(now.supplierId);
-    if (same('partNumber')) setPartNumber(now.partNumber);
-    if (same('detail')) setDetail(now.detail);
-    if (same('offers')) setOffers(now.offers);
-    if (same('who')) setWho(now.who);
-    if (same('outsource')) setOutsource(now.outsource);
-    if (same('ownCost')) setOwnCost(now.ownCost);
-    if (same('kept')) setKept(now.kept);
+    putTyped(now, (Object.keys(now) as (keyof Typed)[]).filter((k) => JSON.stringify(typedNow[k]) === JSON.stringify(before[k])));
   };
   /** The sheet as it opens: the line's own values, or empty for a new one. */
   const fill = () => {
@@ -327,6 +329,11 @@ export function LineSheet({
     setOwnCost(item?.ownCost);
     setPut({});
     setQtyTop((item?.qty ?? 1) !== 1);
+    setWas({});
+    setShops(item?.supplierId ? [item.supplierId] : []);
+    setShopTook(undefined);
+    shopMem.current.clear();
+    setWordsOpen(false);
     setShelfRole(null);
     setOutDays(undefined);
     setKept(item?.mediaIds ?? []);
@@ -335,6 +342,26 @@ export function LineSheet({
       return [];
     });
   };
+  /** v1.160 (№40): back from a supplier's message — what was typed is over the line as it is now, the offers open as they were left. */
+  const unstash = (x: LineStash) => {
+    const typed = x.typed as Typed;
+    putTyped(typed, (Object.keys(typed) as (keyof Typed)[]).filter((k) => JSON.stringify(typed[k]) !== JSON.stringify(x.start[k])));
+    setByHand(x.more.byHand);
+    setPut(x.more.put);
+    setWas(x.more.was);
+    setTook(x.more.took as PricePoint | undefined);
+    setShops(x.more.picked);
+    setShopTook(x.more.shopTook);
+    setQtyTop(x.more.qtyTop);
+    setOutDays(x.more.outDays);
+    setFresh(x.more.files.map((f) => ({ ...f, src: URL.createObjectURL(f.file) })));
+    setOffersOpen(true);
+  };
+  // (taken once it is on the screen; the toast «Отменить» of a shop taken goes with its card)
+  useEffect(() => {
+    if (opened && stashOf(item?.id)) dropStash();
+    return () => hideUndo.current?.();
+  }, [opened, item?.id]);
   // The card's own values from its very first frame — filled while rendering (v1.95): in an effect after the paint, a card
   // stepped ‹ › to another line showed the line before's fields for a frame; before the paint, a second commit as it came up
   // (e2e/addline.cjs «line card up»). The same moments as the effect had: opened, another line or a new state of it, the language —
@@ -349,7 +376,9 @@ export function LineSheet({
     if (opened && was?.opened && was.item && item && was.item.id === item.id && was.lang === lang && was.incl === incl && was.service === service) follow(was.item);
     else if (opened) {
       fill();
-      setLocked(!!item && !edit && lineFilled(item, kind === 'service'));
+      const back = kind === 'part' ? stashOf(item?.id) : undefined;
+      if (back) unstash(back);
+      setLocked(back ? back.read : !!item && !edit && lineFilled(item, kind === 'service'));
       setAdded([]);
       setTyping(false);
     }
@@ -369,7 +398,7 @@ export function LineSheet({
   const fromCost = (c: number | undefined, n = qty) =>
     c === undefined ? undefined : kind === 'part' ? saleInMode(c, taxRate, mode, b.settings, n) : enteredPrice({ unitPriceFils: withMarkup(c, b.settings.defaultMarkupBp) }, taxRate, mode);
   /** The price is the markup's (or none yet): it follows the cost; one typed here by hand does not (v1.137). */
-  const ruled = !price || (!byHand && (price === fromCost(cost) || (!!item && price === startOf().price && pricedByApp(item, b.settings))));
+  const ruled = !price || (!byHand && (price === fromCost(cost) || (kind === 'part' && price === put.price) || (!!item && price === startOf().price && pricedByApp(item, b.settings))));
   const own = kind === 'part' && part === 'customer';
   // Work is one (an edited line keeps the quantity it has); a part and a service — as many as typed (v0.68: a service's
   // quantity, the user: «по услугам добавить количество»).
@@ -400,6 +429,13 @@ export function LineSheet({
         patch.partNumber = partNumber.trim() || undefined;
         patch.qtyNoted = noted;
         patch.offers = !own && offers.length ? offers : undefined;
+        // v1.160: the description is a taken offer's own words — the app's (v1.106): it follows the line's offer
+        const o = shopTook && !own ? takenOffer(offers, { supplierId, cost, detail }) : undefined;
+        if (o && patch.detail && patch.detail !== item?.detail && patch.detail === offerDetail(o, b.vehicle.make)) {
+          const at = nowIso();
+          patch.autoDetail = { text: patch.detail, from: 'offer', offer: o.id, at };
+          patch.aiDetail = { from: patch.detail, to: patch.detail, at };
+        }
         // v1.98 (#87): a purchase of the history taken and kept — its seller, where the cost came from
         if (!own && took && cost === took.costFils && (supplierId ?? undefined) === (took.supplierId ?? undefined)) Object.assign(patch, historyPick({ partNumber: patch.partNumber, supplierId }, took));
       } else {
@@ -436,6 +472,7 @@ export function LineSheet({
       if (!next) return;
       if (!itemId) return onClose();
       // The next one: the sheet empty again, the keyboard still up in the name.
+      hideUndo.current?.();
       setAdded((a) => [...a, { id: itemId!, title: typed }]);
       fill();
       nameRef.current?.focus();
@@ -546,32 +583,74 @@ export function LineSheet({
   };
   const shelfUse = shelfRole ? materials.find((m) => m.role === shelfRole)?.use : undefined;
   const nameLabel = service ? t('qi.serviceName') : kind === 'labor' ? t('qi.workName') : t('qi.partName');
-  /** An offer taken: its seller and cost on the line, the price from the cost with the garage's markup. */
-  const takeOffer = (o: PartOffer) => {
-    setSupplierId(o.supplierId);
-    if (o.costFils !== undefined) {
-      // The customer's price follows only while it is the markup's (or none) — a price typed by hand stays (v1.18.4, stress
-      // audit Б7), as the cost field does.
-      if (ruled) setPrice(fromCost(o.costFils));
-      setCost(o.costFils);
-    }
+  // v1.160 (№39, №40): the card with a shop — its cost, the customer's price, the description, all together (domain/partShop.ts).
+  const shopNow: ShopCard = { supplierId, cost, noBuyVat, price, detail };
+  const make = b.vehicle.make;
+  const taken = kind === 'part' ? takenOffer(offers, shopNow) : undefined;
+  const handPrice = price !== undefined && (price > 0 ? !ruled : byHand || !!item?.zeroByHand);
+  const putShop = (x: ShopCard) => (setSupplierId(x.supplierId), setCost(x.cost), setNoBuyVat(x.noBuyVat), setPrice(x.price), setDetail(x.detail));
+  /** A shop on the card: with its offer, without one, or none (`{}`). */
+  const toShop = (to: { supplierId?: string; offer?: PartOffer }, asSaid = false) => {
+    const keyOf = (o: PartOffer | undefined, shop?: string) => (o ? `${o.id}:${o.costFils}` : shop);
+    const here = shopTiles(offers, { card: shopNow, picked: [], usual: [] }).find((x) => x.on);
+    const from = keyOf(here?.offer, here?.supplierId);
+    const key = keyOf(to.offer, to.supplierId);
+    if (from && from !== key) shopMem.current.set(from, { card: shopNow, hand: handPrice, qty: lineQty, mode });
+    // (out of the list — what its row says, not what the card once had)
+    const kept = !asSaid && key && key !== from ? shopMem.current.get(key) : undefined;
+    let x: ShopTake;
+    if (kept) {
+      // what the card had with this shop before (the markup's price counted anew, if the quantity or the VAT changed since)
+      const again = !kept.hand && kept.card.cost !== undefined && (kept.qty !== lineQty || kept.mode !== mode) ? fromCost(kept.card.cost) : kept.card.price;
+      x = { next: { ...kept.card, price: again }, was: handPrice && price !== again ? { price } : {} };
+    } else x = takeShop(shopNow, to, { prev: taken, handPrice, sale: fromCost, make });
+    const hand = kept ? kept.hand : to.offer ? false : handPrice;
+    putShop(x.next);
+    setByHand(kept ? hand : hand && byHand);
+    setPut({ price: hand ? undefined : x.next.price });
+    setWas(x.was);
+    setShopTook(to.offer?.id);
     haptic('selection');
   };
-  const offerTaken = (o: PartOffer) => o.costFils === cost && (o.supplierId ?? undefined) === (supplierId ?? undefined);
-  /** A purchase of the history taken (v1.98, #87): as an offer — its seller, its cost, the price from the cost; its number on a line without one. */
+  /** One not in the row (from the lupa, out of the history): he stays in it, whoever is picked after. */
+  const addShop = (id: string | undefined) => id && setShops((l) => (l.includes(id) ? l : [...l, id]));
+  /** A tile of the row: the one lit — off, unless a cost was typed over its price (then its price again). */
+  const onShop = (x: ShopTile) => toShop(x.on && (!x.offer || x.offer === taken) ? {} : { supplierId: x.supplierId, offer: x.offer });
+  /** Taken in «Предложения» (№40): back in the card at once, with «Отменить». */
+  const takeThere = (say: string, go: () => void) => {
+    const before = { card: shopNow, byHand, put, was, shopTook, took, partNumber };
+    go();
+    setOffersOpen(false);
+    hideUndo.current = undoToast(say, t('common.undo'), () => {
+      putShop(before.card);
+      setByHand(before.byHand);
+      setPut(before.put);
+      setWas(before.was);
+      setShopTook(before.shopTook);
+      setTook(before.took);
+      setPartNumber(before.partNumber);
+    });
+  };
+  const sName = (id?: string) => suppliers.find((s) => s.id === id)?.name;
+  const sayTaken = (name: string | undefined, fils: number | undefined) => `${shortSupplier(name ?? '') || t('partCard.noShop')} · ${formatAed(fils ?? 0, uiLang, false)}`;
+  const takeOffer = (o: PartOffer) => (o === taken ? setOffersOpen(false) : takeThere(sayTaken(sName(o.supplierId), o.costFils), () => toShop({ supplierId: o.supplierId, offer: o }, true)));
+  /** A purchase of the history taken (v1.98, #87): as an offer; its number on a line without one. */
   const takePurchase = (p: Purchase) => {
     const pt = p.hint.point;
-    setSupplierId(pt.supplierId);
-    if (pt.costFils !== undefined) {
-      if (ruled) setPrice(fromCost(pt.costFils));
-      setCost(pt.costFils);
-    }
-    if (!partNumber.trim() && pt.partNumber) setPartNumber(pt.partNumber);
-    setTook(pt);
-    haptic('selection');
+    takeThere(sayTaken(bought?.suppliers.get(pt.supplierId ?? '')?.name, pt.costFils), () => {
+      toShop({ supplierId: pt.supplierId, offer: { id: `bought:${pt.id}`, kind: pt.kind, costFils: pt.costFils, supplierId: pt.supplierId, unsure: pt.unsure, brand: pt.brand } }, true);
+      addShop(pt.supplierId);
+      if (!partNumber.trim() && pt.partNumber) setPartNumber(pt.partNumber);
+      setTook(pt);
+    });
+  };
+  const dropOffer = (o: PartOffer) => {
+    const at = offers.indexOf(o);
+    setOffers((l) => l.filter((x) => x.id !== o.id));
+    hideUndo.current = undoToast(t('offer.dropped', { what: sayTaken(sName(o.supplierId), o.costFils) }), t('common.undo'), () => setOffers((l) => (l.some((x) => x.id === o.id) ? l : [...l.slice(0, at), o, ...l.slice(at)])));
   };
   const purchaseTaken = (p: Purchase) => p.hint.point.costFils === cost && (p.hint.point.supplierId ?? undefined) === (supplierId ?? undefined);
-  // read when the offers' screen opens (its tab says how many); the chats' first when there are offers, else the history
+  // read when the offers' screen opens
   const boughtFor = offersOpen && kind === 'part' ? item?.id : undefined;
   useEffect(() => {
     if (!boughtFor) return;
@@ -583,17 +662,14 @@ export function LineSheet({
       live = false;
     };
   }, [boughtFor]);
-  const sName = (id?: string) => suppliers.find((s) => s.id === id)?.name;
-  /** What an offer costs the customer (the line's quantity, with VAT as the line counts it). */
-  const offerGross = (o: PartOffer) => {
-    const entered = fromCost(o.costFils) ?? 0;
-    return itemAmounts({ kind: 'part', qty: qty || 1, ...priceFromEntered(entered, taxRate, mode), vatRateBp: rateFor(mode, taxRate) } as OrderItem).gross;
-  };
+  /** What the customer pays for the line at this cost — the garage's markup, its quantity and discount as they are in the card. */
+  const grossAt = (c: number) => lineFigures({ kind: 'part', qty: lineQty, priced: { ...priceFromEntered(fromCost(c) ?? 0, taxRate, mode), vatRateBp: rateFor(mode, taxRate) }, lineOff: cleanOff(off), costs: false }).client?.gross ?? 0;
+  const optionList = kind === 'part' && offersOpen ? customerOptions(offers, { taken, card: { detail, gross: figures.client?.gross }, grossOf: (o) => grossAt(o.costFils ?? 0), make }) : [];
   /** A line of the manager's draft (v1.108): nothing of it goes to the customer (the shops are asked its price — v1.118, №137). */
   const inHand = isDraftGroup(b.order, live?.group ?? item?.group ?? group);
   const showOptions = () =>
     setOptionsSend({
-      text: optionsText({ customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name }, lang, lineName(title.trim()), offers.filter((o) => o.costFils !== undefined).map((o) => ({ kind: o.kind, gross: offerGross(o), days: o.days }))),
+      text: optionsText({ customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name }, lang, lineName(title.trim()), optionList),
       template: 'options',
       lang,
       orderId: b.order.id,
@@ -606,7 +682,64 @@ export function LineSheet({
     setCats(false);
   }, [opened, item]);
   const draftLine = item?.approvalState === 'draft';
-  const pricedOffers = offers.filter((o) => o.costFils !== undefined).length;
+  // v1.160: a part being filled — its card as a service's (features/job/PartCard.tsx); only read — as it was (v1.126).
+  const partOpen = kind === 'part' && !locked;
+  const stock = useOwnStock(partOpen && !own ? item : undefined, cost);
+  const request = usePartRequest({ vehicle: b.vehicle, item: { titleEn: picked?.titleEn || item?.titleEn || lineName(title.trim()), titleRu: undefined, partNumber: partNumber.trim() || undefined, qty: qty || 1 }, supplierId, photoIds: kind === 'part' ? kept : NO_PHOTOS });
+  const partCard: PartCardProps = {
+    cost,
+    onCost: (c) => {
+      // The price follows the cost while it is still the markup's (or none) — a price typed by hand stays.
+      if (ruled) {
+        setPrice(fromCost(c));
+        setPut({ price: fromCost(c) });
+      }
+      setCost(c);
+      setWas((x) => ({ price: x.price }));
+    },
+    price,
+    onPrice: (p) => (setByHand(true), setPrice(p), setWas((x) => ({ cost: x.cost }))),
+    was,
+    onBack: (what) => {
+      if (what === 'price') {
+        setByHand(true);
+        setPrice(was.price);
+        setWas({ cost: was.cost });
+        return;
+      }
+      if (ruled) {
+        setPrice(fromCost(was.cost));
+        setPut({ price: fromCost(was.cost) });
+      }
+      setCost(was.cost);
+      setWas({ price: was.price });
+    },
+    costAi: !!item?.costAi && cost === item.costPriceFils,
+    mode,
+    usualMode: incl ? 'incl' : 'add',
+    onMode: setMode,
+    rate,
+    qty,
+    onQty: (n) => {
+      if (cost && price && !byHand && price === fromCost(cost)) setPrice(fromCost(cost, n));
+      setQty(n);
+    },
+    qtyTop,
+    off,
+    onOff: setOff,
+    figures,
+    noBuyVat,
+    onNoBuyVat: setNoBuyVat,
+    detail,
+    onDetail: setDetail,
+    partNumber,
+    onPartNumber: setPartNumber,
+    own,
+    onOwn: (v) => setPart(v ? 'customer' : item && partStateOf(item) !== 'customer' ? partStateOf(item) : 'needed'),
+    car: b.vehicle,
+  };
+  // Its one photo stands beside the name; several, or the AI's diagram and samples — their own row over it (v0.52).
+  const solo = partOpen && kept.length + fresh.length === 1 && !live?.diagramIds?.length && !live?.sampleIds?.length;
   // The line-items rework (18/12): typed and not saved — a tap beside the card does not shut it, the × and Escape ask first.
   const dirty = opened && (fresh.length > 0 || outDays !== undefined || JSON.stringify(typedNow) !== JSON.stringify(startOf()));
   const keepTyped = useKeepTyped(dirty, onClose);
@@ -691,7 +824,7 @@ export function LineSheet({
           a slip of the finger from it): back on the shelf (v1.24), «В корзину» apart, red, with «Отменить». */}
       <SheetHeadTools>
         {stepper}
-        {item && ((item.fromStock && !item.done) || onDelete || locked || service) && (
+        {((partOpen && !own) || (item && ((item.fromStock && !item.done) || onDelete || locked || service || partOpen))) && (
           <Menu position="bottom-end" width={240} shadow="md" radius="lg">
             <Menu.Target>
               <ActionIcon size={36} radius="xl" variant="subtle" color="gray" className="sheet-head-tool" aria-label={t('nav.more')} loading={busy} data-line-more>
@@ -709,8 +842,19 @@ export function LineSheet({
                   {t('job.changePrice')}
                 </Menu.Item>
               )}
-              {locked && ((item.fromStock && !item.done) || onDelete) && <Menu.Divider />}
-              {item.fromStock && !item.done && (
+              {locked && ((item?.fromStock && !item.done) || onDelete) && <Menu.Divider />}
+              {/* v1.160: a part's card has no tools' row — its offers, the request, one more photo are here. */}
+              {partOpen && !own && (
+                <>
+                  <Menu.Item leftSection={<IconListDetails size={20} stroke={1.9} />} onClick={() => (haptic('selection'), setOffersOpen(true))} data-line-offers-open>
+                    {offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')}
+                  </Menu.Item>
+                  <Menu.Item leftSection={<IconSend size={20} stroke={1.9} />} disabled={!request.ready} onClick={request.send} data-line-request>
+                    {request.words}
+                  </Menu.Item>
+                </>
+              )}
+              {item?.fromStock && !item.done && (
                 <Menu.Item
                   leftSection={<IconBox size={20} stroke={1.9} />}
                   onClick={() =>
@@ -727,17 +871,17 @@ export function LineSheet({
                 </Menu.Item>
               )}
               {/* v1.150: a service's card has no tools' row — its photo (the oil's stands in its place) and the archive are here. */}
-              {service && !locked && !!groupPhoto && !pictured && (
+              {((service && !locked && !!groupPhoto && !pictured) || solo) && (
                 <Menu.Item leftSection={<IconCameraPlus size={20} stroke={1.9} />} onClick={() => pickPhoto.current?.()} data-line-photo-more>
                   {t('photos.addAria')}
                 </Menu.Item>
               )}
-              {service && draftLine && live?.unconfirmed !== 'group' && (
+              {(service || partOpen) && draftLine && live?.unconfirmed !== 'group' && (
                 <Menu.Item leftSection={<IconArchive size={20} stroke={1.9} />} onClick={toArchive} data-line-archive>
                   {live?.unconfirmed ? t('job.archive.backFull') : t('job.archive.put')}
                 </Menu.Item>
               )}
-              {onDelete && ((item.fromStock && !item.done) || (service && !locked)) && <Menu.Divider />}
+              {onDelete && ((item?.fromStock && !item.done) || ((service || partOpen) && !locked)) && <Menu.Divider />}
               {onDelete && (
                 <Menu.Item color="red" leftSection={<IconTrash size={20} stroke={1.9} />} onClick={onDelete} data-line-delete>
                   {t('job.toBin')}
@@ -775,8 +919,9 @@ export function LineSheet({
             (v1.22.2): no row — the camera square beside the name adds the first (the picker is here all the same). */}
         <LineMedia
           pickRef={pickPhoto}
+          viewRef={viewPhoto}
           stripless
-          hideStrip={typing}
+          hideStrip={typing || solo}
           read={locked}
           own={[...kept.map((id) => ({ id, removable: true })), ...fresh.map((p) => ({ id: p.id, src: p.src, removable: true }))]}
           onAdd={(files) => setFresh((f) => [...f, ...files.map((file) => ({ id: uid(), file, src: URL.createObjectURL(file) }))])}
@@ -794,7 +939,8 @@ export function LineSheet({
         {locked && <LineRead title={title} partNumber={kind === 'part' ? partNumber : ''} detail={detail} follow={followFor.length ? t('follow.for', { what: followFor.join(', ') }) : undefined} />}
         {/* What it is: its photo, its name and — a part's — its number under it, as a contact's card; then its description. */}
         {!locked && <div className="ios-group">
-          <div className="ios-row left line-name" data-with-photo={!pictured || undefined} data-with-no={kind === 'part' || undefined}>
+          <div className="ios-row left line-name" data-with-photo={!pictured || solo || undefined}>
+            {solo && <PartPhoto id={kept[0]} src={fresh[0]?.src} onOpen={() => viewPhoto.current?.()} />}
             {!pictured && withGroupPhoto(
               // v1.22.2: its first photo — a square beside its name, as the job's line shows it (the «Фото» pill stood alone above).
               <button type="button" className="line-name-photo" aria-label={t('photos.addAria')} onMouseDown={(e) => e.preventDefault()} onClick={() => pickPhoto.current?.()} data-line-photo-add>
@@ -856,37 +1002,15 @@ export function LineSheet({
                   }}
                 />
               </div>
-              {kind === 'part' && (
-                // The catalogue number, for the request and for finding the part again (optional) — under the name (v1.44: its
-                // own row of the group before), looked up on Yandex by the globe once there is one (v0.48.1).
-                <label className="line-no">
-                  <span className="line-no-sign" aria-hidden>
-                    №
-                  </span>
-                  <TextInput
-                    aria-label={t('qi.partNo')}
-                    placeholder={t('qi.partNoHint')}
-                    value={partNumber}
-                    onChange={(e) => setPartNumber(e.currentTarget.value)}
-                    autoComplete="off"
-                    autoCapitalize="characters"
-                    spellCheck={false}
-                    enterKeyHint="done"
-                    rightSection={partNumber.trim() ? <YandexButton number={partNumber} size={28} /> : undefined}
-                    rightSectionPointerEvents="all"
-                    rightSectionWidth={partNumber.trim() ? 36 : undefined}
-                  />
-                </label>
-              )}
+              {/* v1.160: a part — what it is and its warranty, one line (its number is in «Ещё», the catalogues by it) */}
+              {partOpen && <PartWords detail={detail} open={wordsOpen} onToggle={() => setWordsOpen((o) => !o)} />}
             </div>
           </div>
           {/* v1.19.4: its description — what it is, its warranty — printed small under its name on the quote and the invoice */}
-          <DetailField detail={detail} onDetail={setDetail} />
-          {service ? (
-            <DetailMove detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
-          ) : (
-            <DetailRow part={kind === 'part'} detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
-          )}
+          {!partOpen && <DetailField detail={detail} onDetail={setDetail} />}
+          <DetailMove detail={detail} onDetail={setDetail} name={title} onName={setTitle} />
+          {partOpen && <PartWordsFold open={wordsOpen} detail={detail} onDetail={setDetail} />}
+          {kind === 'labor' && <DetailRow part={false} detail={detail} onDetail={setDetail} />}
           {followFor.length > 0 && (
             <div className="ios-row left line-follow-why" data-follow-why>
               <IconWand size={18} stroke={1.9} aria-hidden />
@@ -901,7 +1025,7 @@ export function LineSheet({
         {/* A part whose name asks for more than its quantity (v0.70): asked here, as it is typed. */}
         {!locked && kind === 'part' && !own && !item?.customerSupplied && (() => {
           const n = qtyShort({ kind: 'part', qty: qty || 1, titleEn: title, qtyNoted: noted });
-          return n ? <QtyAsk n={n} onFix={() => (setQty(n), haptic('selection'))} onNote={() => (setNoted(n), haptic('selection'))} /> : null;
+          return n ? <QtyAsk n={n} onFix={() => (partCard.onQty(n), setQtyTop(true), haptic('selection'))} onNote={() => (setNoted(n), haptic('selection'))} /> : null;
         })()}
 
         {/* The money, side by side (v1.44): what it costs us and what the customer pays — each typed per one, its total with VAT
@@ -914,7 +1038,26 @@ export function LineSheet({
             <ServiceMore key={item?.id ?? 'new'} {...card} />
           </>
         )}
-        {!own && !(service && !locked) && (
+        {partOpen && (
+          <>
+            {!own && (
+              <ShopStrip
+                offers={offers}
+                card={shopNow}
+                picked={shops}
+                first={item?.supplierId}
+                make={make}
+                stock={stock}
+                onShop={onShop}
+                onFind={(id, tile) => (tile ? !tile.on && onShop(tile) : id !== supplierId && (addShop(id), toShop({ supplierId: id })))}
+                onAll={() => setOffersOpen(true)}
+              />
+            )}
+            {!own && <PartMoney {...partCard} />}
+            <PartMore key={item?.id ?? `new${added.length}`} {...partCard} />
+          </>
+        )}
+        {!own && !(service && !locked) && !partOpen && (
           <PriceBlock
             key={item?.id ?? 'new'}
             look="full"
@@ -934,10 +1077,7 @@ export function LineSheet({
             rate={rate}
             counts={counts}
             qty={qty}
-            onQty={(n) => {
-              if (kind === 'part' && cost && price && !byHand && price === fromCost(cost)) setPrice(fromCost(cost, n));
-              setQty(n);
-            }}
+            onQty={setQty}
             off={off}
             onOff={setOff}
             figures={figures}
@@ -957,43 +1097,19 @@ export function LineSheet({
         )}
         {!locked && kind === 'labor' && <WhoChips value={who} onChange={setWho} />}
 
-        {/* Who sells it and where it is (v1.44: one group — the state changes as the supplier answers, brings, and it comes). */}
-        {!locked && kind === 'part' && (
-          <div>
-            <div className="ios-group">
-              {!own && (
-                // v1.22.2: in a group of its own (grey chips on the grey sheet were barely seen).
-                <div className="ios-row supplier-row">
-                  {/* v1.98 (note #91): «Со склада» — the part came off the garage's own shelf (at once, with «Отменить») */}
-                  <SupplierChips value={supplierId} onChange={setSupplierId} make={b.vehicle.make} findLabel={t('job.supplier')} first={offers.map((o) => o.supplierId).filter((x): x is string => !!x)} lead={item ? <OwnStockChip item={item} cost={cost} /> : undefined} />
-                </div>
-              )}
-              {/* v1.52.1 (the status audit, С4 — «привозим в тот же день»): no «Ищем · Заказано · Есть»; only whether it is the
-                  customer's own part (a fact: no price of ours, no supplier). */}
-              <div className="ios-row part-own-row" data-customer-part>
-                <span className="label">{t('job.customerPart')}</span>
-                <Switch
-                  checked={own}
-                  onChange={(e) => (haptic('selection'), setPart(e.currentTarget.checked ? 'customer' : item && partStateOf(item) !== 'customer' ? partStateOf(item) : 'needed'))}
-                  aria-label={t('job.customerPart')}
-                />
-              </div>
-            </div>
-          </div>
-        )}
         {/* The line's tools (v1.44): four abreast, in the thumb's reach — what they open comes under them. */}
         {(() => {
           const tools: React.ReactNode[] = [];
-          if (kind === 'part' && !own) {
+          if (kind === 'part' && locked && !own) {
             // Ask the sellers (car, VIN, part, photos), and keep what each offered. (From the draft too — v1.118, №137.)
             tools.push(<RequestButton key="ask" tile vehicle={b.vehicle} item={{ titleEn: picked?.titleEn || item?.titleEn || lineName(title.trim()), titleRu: undefined, partNumber: partNumber.trim() || undefined, qty: qty || 1 }} supplierId={supplierId} photoIds={kept} />);
-            tools.push(<ToolTile key="offers" icon={IconListDetails} label={t('offer.title')} aria={offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')} badge={offers.length || undefined} on={offersOpen} onClick={() => (haptic('selection'), setOffersTab('chats'), setOffersOpen((o) => !o))} data-line-tool="offers" />);
+            tools.push(<ToolTile key="offers" icon={IconListDetails} label={t('offer.title')} aria={offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')} badge={offers.length || undefined} on={offersOpen} onClick={() => (haptic('selection'), setOffersOpen((o) => !o))} data-line-tool="offers" />);
           }
           // The catalogues by this car's VIN (v0.66): links — the likeliest two, the rest a tap away.
-          if (kind === 'part') tools.push(<ToolTile key="cats" icon={IconBook} label={t('vinCats.short')} aria={t('vinCats.title')} on={cats} onClick={() => (haptic('selection'), setCats((o) => !o))} data-line-tool="catalogs" />);
+          if (kind === 'part' && locked) tools.push(<ToolTile key="cats" icon={IconBook} label={t('vinCats.short')} aria={t('vinCats.title')} on={cats} onClick={() => (haptic('selection'), setCats((o) => !o))} data-line-tool="catalogs" />);
           // Work handed outside (paint, machining, alignment, a mobile electrician): who, what they charge, back when.
           if (kind === 'labor' && !locked) tools.push(<ToolTile key="out" icon={IconBuildingFactory2} label={t('outsource.title')} on={out} onClick={() => (haptic('selection'), setOutsource(out ? undefined : { state: 'todo' }))} data-line-tool="outside" />);
-          if (!service && draftLine && !locked && live?.unconfirmed !== 'group')
+          if (kind === 'labor' && draftLine && !locked && live?.unconfirmed !== 'group')
             // Set aside (v0.88 «не подтверждена»; v1.72, the owner's note #53: «заменить кнопку на не подтвержденные на архивировать»):
             // a tap, at once — into its group's archive, out of the quote and the invoice; again — back among the lines. (Not a line
             // of a group aside: its group keeps it out.)
@@ -1015,124 +1131,120 @@ export function LineSheet({
           ) : null;
         })()}
 
-        {kind === 'part' && cats && (
+        {kind === 'part' && locked && cats && (
           <div className="ios-group rise-enter">
             <VinCatalogsRow car={{ vin: b.vehicle.vin, make: b.vehicle.make, model: b.vehicle.model, year: b.vehicle.year }} fold />
           </div>
         )}
 
         {kind === 'part' && !own && (
-          // The sellers' offers (v1.93, the owner: «вместо раскрытия карточки снизу — полноценный отдельный экран с таблицей»): a screen
-          // of their own — «＋ Вариант» and «Клиенту» on top, the table under them (features/job/Offers.tsx).
-          <Modal opened={offersOpen} onClose={() => setOffersOpen(false)} fullScreen={phone} size="xl" title={offers.length ? t('offer.titleN', { n: offers.length }) : t('offer.title')} classNames={{ content: 'offers-screen' }}>
-          <div className="line-offers" data-line-offers>
-            {/* v1.98 (the owner's note #87): from the chats — this job's requests; the history — what the garage bought of it before */}
-            {item && (
-              <SegmentedControl
-                fullWidth
-                value={offersTab}
-                onChange={(v) => (haptic('selection'), setOffersTab(v as 'chats' | 'bought'))}
-                data={[
-                  { value: 'chats', label: `${t('offer.tabChats')} · ${offers.length}` },
-                  { value: 'bought', label: bought ? `${t('offer.tabBought')} · ${bought.list.length}` : t('offer.tabBought') },
-                ]}
-                aria-label={t('offer.title')}
-                data-offers-tabs
-              />
-            )}
-            {offersTab === 'bought' && item ? (
-              bought?.list.length ? (
-                <PurchaseTable
+          // «Предложения» (v1.160, №40 «Касание берёт»; v1.93 its own screen): two lines a shop, a tap takes it all and comes back to the
+          // card; under them — what was paid for it before (v1.98, #87); then one's own price, and the options for the customer.
+          <Modal opened={offersOpen} onClose={() => (setOffersOpen(false), setDraft(null))} fullScreen={phone} size="lg" title={t('offer.title')} classNames={{ content: 'sheet-grouped offers-screen' }}>
+            <div className="offers-body" data-line-offers>
+              {offers.length > 0 ? (
+                <OfferList
+                  offers={offers}
+                  asks={b.order.asks}
+                  lang={uiLang}
+                  make={make}
+                  taken={taken}
+                  clientOf={(o) => {
+                    const gross = o === taken ? figures.client?.gross : grossAt(o.costFils ?? 0);
+                    return gross === undefined ? undefined : Math.round(gross / lineQty);
+                  }}
+                  each={lineQty !== 1}
+                  onTake={locked ? undefined : takeOffer}
+                  onDrop={locked ? undefined : dropOffer}
+                  supplierName={sName}
+                  onSource={(src) => {
+                    // Its message, lit, in its chat in the app (ui/waJump.ts — older messages read until it is there). What is typed here
+                    // waits (features/job/lineStash.ts): the card is back with it as the job is.
+                    if (item) stashLine({ order: b.order.id, item: item.id, typed: typedNow, start: startOf(), more: { byHand, put, was, took, picked: shops, shopTook, qtyTop, outDays, files: fresh.map((f) => ({ id: f.id, file: f.file })) }, read: locked });
+                    setOffersOpen(false);
+                    onClose();
+                    jumpWhenOpen({ chat: src.chat, id: src.msg, t: src.at ? Date.parse(src.at) : Date.now() });
+                    navigate(chatPath(src.chat));
+                  }}
+                />
+              ) : (
+                !draft && (
+                  <p className="line-offers-none" data-offers-none>
+                    {t('offer.none')}
+                  </p>
+                )
+              )}
+              {!!bought?.list.length && (
+                <BoughtList
                   list={bought.list}
                   lang={uiLang}
-                  make={b.vehicle.make}
+                  make={make}
                   taken={purchaseTaken}
                   onTake={locked ? undefined : takePurchase}
                   onPaper={(p) => p.paper && void paperPhoto.open({ source: 'paper', id: p.paper.id, mediaId: p.paper.mediaId, seller: shortSupplier(bought.suppliers.get(p.hint.point.supplierId ?? '')?.name ?? ''), date: p.paper.date })}
                   supplierName={(id) => (id ? bought.suppliers.get(id)?.name : undefined)}
                 />
-              ) : bought ? (
-                <p className="line-offers-none" data-bought-none>
-                  {t('offer.bought.none')}
-                </p>
-              ) : null
-            ) : (
-            <>
-            <div className="line-offer-strip">
-              {!locked && (
-                <button type="button" className="line-offer-add" data-open={!!draft || undefined} aria-expanded={!!draft} onClick={() => (haptic('selection'), setDraft((d) => (d ? null : { kind: offers.length ? 'aftermarket' : 'oem' })))}>
-                  <IconPlus size={18} stroke={2.2} aria-hidden />
-                  <span>{t('offer.new')}</span>
-                </button>
               )}
-              {/* Two priced and more: the customer picks. (Not of the draft — v1.108.) */}
-              {pricedOffers >= 2 && !inHand && (
-                <button type="button" className="line-offer-add line-offer-send" disabled={!title.trim()} aria-label={t('offer.toClient')} onClick={() => (haptic('selection'), setOffersOpen(false), showOptions())} data-offers-send>
-                  <IconSend size={18} stroke={2} aria-hidden />
-                  <span>{t('offer.toClientShort')}</span>
-                </button>
+              {draft && (
+                <div className="ios-group rise-enter" data-own-price>
+                  <div className="ios-row">
+                    <KindSegment value={draft.kind} onChange={(k) => setDraft({ ...draft, kind: k })} />
+                  </div>
+                  <FormRow label={t('qi.costShort')}>
+                    <MoneyInput label={undefined} ariaLabel={t('offer.cost')} value={draft.cost} onChange={(c) => setDraft({ ...draft, cost: c })} autoFocus />
+                  </FormRow>
+                  <div className="ios-row">
+                    <SupplierChips value={draft.supplierId} onChange={(x) => setDraft({ ...draft, supplierId: x })} make={make} />
+                  </div>
+                  <div className="ios-row">
+                    <DaysChips value={draft.days} onChange={(d) => setDraft({ ...draft, days: d })} label={t('offer.when')} />
+                  </div>
+                  <div className="ios-row own-price-acts">
+                    <Button variant="default" onClick={() => setDraft(null)}>
+                      {t('common.cancel')}
+                    </Button>
+                    <Button
+                      variant="light"
+                      disabled={draft.cost === undefined}
+                      onClick={() => {
+                        const o: PartOffer = { id: uid(), kind: draft.kind, costFils: draft.cost, supplierId: draft.supplierId, days: draft.days };
+                        setOffers((list) => [...list, o]);
+                        // The first offer is the line's until another is picked.
+                        if (!offers.length) toShop({ supplierId: o.supplierId, offer: o }, true);
+                        setDraft(null);
+                      }}
+                    >
+                      {t('offer.add')}
+                    </Button>
+                  </div>
+                </div>
               )}
-            </div>
-            {draft && (
-              <div className="ios-group rise-enter">
-                <div className="ios-row">
-                  <KindSegment value={draft.kind} onChange={(k) => setDraft({ ...draft, kind: k })} />
-                </div>
-                <FormRow label={t('qi.costShort')}>
-                  <MoneyInput label={undefined} ariaLabel={t('offer.cost')} value={draft.cost} onChange={(c) => setDraft({ ...draft, cost: c })} autoFocus />
-                </FormRow>
-                <div className="ios-row">
-                  <SupplierChips value={draft.supplierId} onChange={(s) => setDraft({ ...draft, supplierId: s })} make={b.vehicle.make} />
-                </div>
-                <div className="ios-row">
-                  <DaysChips value={draft.days} onChange={(d) => setDraft({ ...draft, days: d })} label={t('offer.when')} />
-                </div>
-                <div className="ios-row">
+              <div className="offers-acts">
+                {!locked && !draft && (
                   <Button
-                    fullWidth
-                    variant="light"
-                    disabled={draft.cost === undefined}
+                    size="md"
+                    radius="xl"
+                    variant="default"
+                    leftSection={<IconPlus size={18} stroke={2.2} />}
                     onClick={() => {
-                      const o: PartOffer = { id: uid(), kind: draft.kind, costFils: draft.cost, supplierId: draft.supplierId, days: draft.days };
-                      setOffers((list) => [...list, o]);
-                      // The first offer is the line's until another is picked.
-                      if (!offers.length) takeOffer(o);
-                      setDraft(null);
+                      haptic('selection');
+                      holdKeyboard();
+                      setDraft({ kind: kindInDetail(detail) ?? (offers.length ? 'aftermarket' : 'oem') });
                     }}
+                    data-offer-own
                   >
-                    {t('offer.add')}
+                    {t('offer.own')}
                   </Button>
-                </div>
+                )}
+                {/* Two the customer can tell apart and more: he picks. (Not of the draft — v1.108.) */}
+                {optionList.length >= 2 && !inHand && (
+                  <Button size="md" radius="xl" variant="default" leftSection={<IconSend size={18} stroke={2} />} disabled={!title.trim()} aria-label={t('offer.toClient')} onClick={() => (haptic('selection'), setOffersOpen(false), showOptions())} data-offers-send>
+                    {t('offer.toClientShort')}
+                  </Button>
+                )}
               </div>
-            )}
-
-            {!offers.length && !draft && (
-              <p className="line-offers-none" data-offers-none>
-                {t('offer.none')}
-              </p>
-            )}
-            {offers.length > 0 && (
-              <OfferTable
-                offers={offers}
-                asks={b.order.asks}
-                lang={uiLang}
-                taken={offerTaken}
-                onTake={locked ? undefined : takeOffer}
-                onDrop={locked ? undefined : (o) => setOffers((list) => list.filter((x) => x.id !== o.id))}
-                supplierName={sName}
-                onSource={(src) => {
-                  // Its message, lit, in its chat in the app (ui/waJump.ts — older messages read until it is there).
-                  setOffersOpen(false);
-                  onClose();
-                  jumpWhenOpen({ chat: src.chat, id: src.msg, t: src.at ? Date.parse(src.at) : Date.now() });
-                  navigate(chatPath(src.chat));
-                }}
-              />
-            )}
-            </>
-            )}
-          </div>
-          {paperPhoto.node}
+            </div>
+            {paperPhoto.node}
           </Modal>
         )}
 

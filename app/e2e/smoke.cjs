@@ -866,6 +866,8 @@ async function launchBrowser() {
     if (await page.getByRole('button', { name: /Спросить запчасти/ }).count()) throw new Error('no ask-for-parts button on the job');
     // Its name opens its card: two of them, the cost, the price (v1.52.1: no «Ищем · Заказано · Есть» — «Деталь клиента» only).
     await page.locator('.list-row').filter({ hasText: 'CABIN FILTER' }).first().click();
+    // (v1.160: how many, the customer's part — in «Ещё»)
+    await dlg.locator('.svc-more-row').click();
     await dlg.getByLabel('Кол-во').fill('2');
     await dlg.getByLabel('Закупка за шт.').fill('20');
     await dlg.getByLabel('Цена клиенту за шт.').fill('30');
@@ -873,9 +875,10 @@ async function launchBrowser() {
     if (await dlg.getByText('Заказано', { exact: true }).count()) throw new Error('v1.52.1: the buying states are still in the line’s card');
     // A photo on the line (the part): picked in the sheet, saved with it; any photo can be shared or saved.
     await dlg.locator('input[data-photo-input="line"]').setInputFiles({ name: 'part.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64') });
-    await dlg.locator('[data-line-media] .line-media-tile[data-kind="own"] img').first().waitFor();
+    // (v1.160: the one photo — beside the name)
+    await dlg.locator('[data-line-photo] img').waitFor();
     await shot('31-line-photo');
-    await dlg.locator('[data-line-media] .line-media-tile[data-kind="own"]').first().click();
+    await dlg.locator('[data-line-photo]').click();
     await page.locator('.viewer').getByRole('button', { name: /Поделиться|Сохранить/ }).waitFor();
     await page.locator('.viewer button').first().click();
     await page.locator('.viewer').waitFor({ state: 'detached' });
@@ -1449,6 +1452,7 @@ async function launchBrowser() {
     await addLine('labor', 'Front brake pads replacement', { price: '120' });
     await addLine('part', 'Spark plug');
     await front('.list-row').filter({ hasText: 'Spark plug' }).first().click();
+    await dlg.locator('.svc-more-row').click(); // (v1.160: how many — in «Ещё»)
     await dlg.getByLabel('Кол-во').fill('4');
     await dlg.getByLabel('Цена клиенту за шт.').fill('30');
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
@@ -1666,24 +1670,30 @@ async function launchBrowser() {
     await page.locator('[data-line-delete]').click();
     await labour.waitFor({ state: 'detached' });
     await front('.list-row').filter({ hasText: 'Headlight LH' }).first().click();
+    await dlg.locator('.svc-more-row').click();
     await dlg.getByLabel('Номер').fill('81150-06B20');
-    await dlg.getByRole('button', { name: /^Предложения/ }).click();
-    await dlg.getByText('Вариант', { exact: true }).click();
+    await dlg.locator('[data-line-more]').click();
+    await page.locator('[data-line-offers-open]').click();
+    await dlg.locator('[data-offer-own]').click();
     await dlg.getByLabel('Закупка варианта').fill('300');
     await dlg.getByRole('button', { name: 'Добавить', exact: true }).click();
-    await dlg.getByText('Вариант', { exact: true }).click();
+    await dlg.locator('[data-offer-own]').click();
     // (the offer's kind — not the line's own «Б/у» chip of v1.19.4)
     await dlg.locator('.mantine-SegmentedControl-innerLabel').filter({ hasText: 'Б/у' }).click();
     await dlg.getByLabel('Закупка варианта').fill('120');
     await dlg.getByRole('button', { name: 'Добавить', exact: true }).click();
-    // v1.93: the offers — a screen of their own over the line's sheet, a table; closed, the sheet is as it was.
-    const offersTable = page.locator('[data-offers-table]');
+    // v1.93: the offers — a screen of their own over the line's sheet; closed, the sheet is as it was.
+    const offersTable = page.locator('[data-offers-list]');
     if ((await offersTable.locator('[data-offer-row]').count()) !== 2) throw new Error('two offers expected');
     await dlg.getByRole('button', { name: 'Варианты клиенту' }).waitFor();
     await shot('34b-part-offers');
     await page.keyboard.press('Escape');
     await offersTable.waitFor({ state: 'detached' });
-    await dlg.getByRole('button', { name: /^Запрос/ }).waitFor();
+    // (the request — in the card's «⋯»)
+    await dlg.locator('[data-line-more]').click();
+    await page.locator('[data-line-request]').filter({ hasText: /Запрос/ }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-line-request]').waitFor({ state: 'detached' });
     await dlg.getByRole('button', { name: 'Сохранить' }).click();
     await page.getByText('346.50').first().waitFor(); // 300 + 10 % (the steps of v1.137: dearer than 200) + 5 % VAT
     // Work outside: the paint shop, what we pay them.
@@ -2291,10 +2301,8 @@ async function launchBrowser() {
     await page.goto(BASE + '#/orders/' + job.id);
     await front('.list-row').filter({ hasText: job.title.toUpperCase() }).first().click();
     const line = page.getByRole('dialog').first();
-    // v1.44: the row named by its search chip (a sign alone once one is picked)
-    await line.locator('[aria-label="Поставщик"] button.chip-find').waitFor();
-    // v0.32: the search is the first chip.
-    await line.locator('[aria-label="Поставщик"] button.chip-find').click();
+    // v1.160: the shops' row — the lupa is the first in it
+    await line.locator('[data-shop-strip] [data-shop-find]').click();
     // On top of the list, not under it.
     const add = top().locator('.list-row').first();
     await add.filter({ hasText: 'Новый поставщик' }).waitFor();
@@ -2329,7 +2337,7 @@ async function launchBrowser() {
     await phone.fill('056 909 1357');
     await top().locator('button.suggest[data-twin]').waitFor({ state: 'detached' });
     await top().getByRole('button', { name: 'Сохранить' }).click();
-    const chip = line.locator('[aria-label="Поставщик"] button.chip[data-active="true"][title="DEIRA AUTO SPARES"]');
+    const chip = line.locator('[data-shop-strip] .shop-tile[data-active="true"][title="DEIRA AUTO SPARES"]');
     await chip.waitFor();
     const kept = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.suppliers.filter((s) => s.name === 'DEIRA AUTO SPARES').toArray()).map((s) => [s.phone, s.makes?.join(), s.cardMediaIds?.length]));
     if (JSON.stringify(kept) !== JSON.stringify([['+971569091357', job.make, 1]])) throw new Error('kept as ' + JSON.stringify(kept));
@@ -2409,6 +2417,8 @@ async function launchBrowser() {
       if (quiet.no || quiet.find || !['vin', 'vin,labour'].includes(quiet.asked)) throw new Error('the AI looked the part up: ' + JSON.stringify(quiet));
       // Its sheet: no AI search, no fitment — the number typed by hand, the globe by it looks it up on Yandex.
       await front('.list-row').filter({ hasText: 'FRONT BRAKE PADS' }).first().click();
+      // (v1.160: the number — in «Ещё» of a part's card)
+      await dlg.locator('.svc-more-row').click();
       const no = dlg.getByLabel('Номер', { exact: true });
       await no.waitFor();
       if (await dlg.locator('[data-ai-numbers], .ai-find, .fit-badge, [data-vin-found-open], [data-fit-current]').count()) throw new Error('the part search is still in the sheet');
@@ -3793,8 +3803,8 @@ async function launchBrowser() {
     try {
       await page.goto(BASE + '#/orders/' + made.job);
       await front('.list-row').filter({ hasText: 'ENGINE BELT' }).click();
-      // v1.44: the catalogues — a tile of the line's tools, their row under it
-      await dlg.locator('[data-line-tool="catalogs"]').click();
+      // v1.160: the catalogues — by the number, in «Ещё» of the card
+      await dlg.locator('.svc-more-row').click();
       const cats = dlg.locator('[data-vin-catalogs] a[data-catalog]');
       await cats.first().waitFor();
       // v1.06.1: the first two in sight, the rest a tap away

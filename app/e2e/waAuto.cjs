@@ -402,19 +402,17 @@ async function playServer(page) {
       await page.waitForTimeout(450);
       await edit.click();
     }
-    // v1.93: the offers — a screen of their own, a table; a row read from WhatsApp opens its message.
-    await page.locator('[data-line-tool="offers"]').click();
-    await page.locator('[data-offers-table]').waitFor({ timeout: 10000 });
+    // v1.93: the offers — a screen of their own (v1.160, №40: a list; the green sign opens the message read).
+    await page.locator('.line-sheet [data-shop-all]').click();
+    await page.locator('[data-offers-list]').waitFor({ timeout: 10000 });
     await settle(400);
     await shot('phone-07-line-offers');
-    check((await page.locator('[data-offers-table] [data-offer-source]').count()) === 2, 'v1.93: the offers’ table — the two offers read from WhatsApp');
-    const heads = await page.locator('.offers-head [role="columnheader"]').allInnerTexts();
-    check(['Поставщик', 'Тип детали', 'Цена', 'Дата'].every((w) => heads.some((h) => h.trim() === w)), `v1.93: the columns — Поставщик · Тип детали · Цена · Дата (${heads.filter(Boolean).join(' · ')})`);
-    await page.locator('[data-offers-table] [data-offer-source]').first().click();
+    check((await page.locator('[data-offer-row] [data-offer-chat]').count()) === 2, 'the offers’ list — the two offers read from WhatsApp');
+    await page.locator('[data-offer-row] [data-offer-chat]').first().click();
     await page.waitForFunction(() => /#\/whatsapp\/chat\//.test(location.hash), null, { timeout: 10000 });
     await page.locator('[data-wa-id$="_R1"][data-flash]').first().waitFor({ state: 'attached', timeout: 10000 });
     await shot('phone-07b-offer-source');
-    check(true, 'v1.93: a tap on an offer — its supplier’s message, lit, in the chat');
+    check(true, 'v1.93: the green sign of an offer — its supplier’s message, lit, in the chat');
     await go(`#/orders/${job.id}`, 1200);
     // v1.12: the work group's talk read by the AI (played here) into the job's notes — marked «Рабочая группа»
     {

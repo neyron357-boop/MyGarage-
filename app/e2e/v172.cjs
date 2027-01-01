@@ -157,16 +157,18 @@ async function state(page, id) {
     await top('[data-line-archive-toggle]').click();
     await settle(600);
     await archiveNamed('WATER PUMP').getByText('WATER PUMP', { exact: true }).click();
-    const tile = page.locator('[role="dialog"] [data-line-tool="archive"]');
-    await tile.waitFor({ timeout: 10000 });
+    // (v1.160: a part's — in the «⋯» of its card, as a service's)
+    await page.locator('.line-sheet [data-line-more]').waitFor({ timeout: 10000 });
     await settle(600);
-    check((await tile.getAttribute('data-on')) === 'true' && /В архиве/.test(await tile.innerText()), 'its card: the tile «В архиве», on');
+    await page.locator('.line-sheet [data-line-more]').click();
+    await settle(400);
+    const tile = page.locator('[data-menu-item][data-line-archive]');
     await shot('04-card-archived');
-    await tile.scrollIntoViewIfNeeded();
+    check(/Вернуть/.test(await tile.innerText()), `its card: «⋯» — out of the archive (${(await tile.innerText()).trim()})`);
     await tile.click();
-    await page.waitForFunction(() => document.querySelector('[role="dialog"] [data-line-tool="archive"]')?.getAttribute('data-on') === 'false');
-    check(/В архив/.test(await tile.innerText()), 'tapped — «В архив» again');
+    await settle(700);
     await page.keyboard.press('Escape');
+    await page.locator('.line-sheet').waitFor({ state: 'detached', timeout: 10000 });
     await settle(900);
     s = await state(page, job.id);
     check(s.archived.join() === 'HEADLIGHT BULB' && (await lineNamed('WATER PUMP').count()) === 1 && (await top('[data-line-archive]').count()) === 0, `the pump back among the lines (${s.archived.join()})`);

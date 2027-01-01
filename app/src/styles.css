@@ -7464,19 +7464,6 @@ html.desk .wa-pending {
   flex: 1;
   min-width: 0;
 }
-/* Offers for a part: kind, seller and when, the cost, the picked one ticked. */
-.offer-row {
-  gap: 10px;
-}
-.offer-kind {
-  flex-shrink: 0;
-  font-size: 15px;
-  font-weight: 600;
-}
-.offer-meta {
-  flex: 1;
-  min-width: 0;
-}
 /* Phone and computer, in the transfer sheet. */
 .transfer-art {
   display: flex;
@@ -9307,11 +9294,6 @@ html:not(.desk) .ios-group > .wa-steps {
   overflow-wrap: anywhere;
   -webkit-user-select: text;
   user-select: text;
-}
-/* An offer read from WhatsApp «not available»: quieter. */
-.offer-row[data-offer-na] {
-  opacity: 0.6;
-  cursor: default;
 }
 /* A company's WhatsApp group on its card. */
 .wa-group-row {
@@ -12894,11 +12876,6 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 .part-state .mantine-SegmentedControl-label[data-active] {
   font-weight: 600;
 }
-/* The suppliers' chips in a group of their own. */
-.line-sheet .ios-row.supplier-row {
-  padding-top: 8px;
-  padding-bottom: 8px;
-}
 /* In the dark the sheet is the card's colour: the line's sums one step lighter, as its groups (they were not seen). */
 [data-mantine-color-scheme='dark'] .line-sheet .line-sum-cell {
   background: var(--app-soft);
@@ -13288,16 +13265,6 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 .line-sheet .ios-row.line-opt-row > .line-off-chips {
   flex: 1;
 }
-.line-sheet .ios-row.supplier-row {
-  min-height: 0;
-}
-/* a supplier picked: the search a round sign before its name */
-.chip.chip-find[data-bare] {
-  display: inline-grid;
-  place-items: center;
-  min-width: 44px;
-  padding-inline: 0;
-}
 .line-sheet .ios-row.part-state-row {
   min-height: 0;
 }
@@ -13391,115 +13358,6 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
 [data-mantine-color-scheme='dark'] .line-tool[data-tone='warn'][data-on='true'] .line-tool-icon {
   color: var(--mantine-color-yellow-4);
 }
-/* What the sellers offered: side by side, «＋ Вариант» first. */
-.line-offers {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.line-offer-strip {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  scroll-snap-type: x proximity;
-}
-.line-offer-strip::-webkit-scrollbar {
-  display: none;
-}
-.line-offer-add {
-  display: grid;
-  flex: 0 0 64px;
-  place-content: center;
-  justify-items: center;
-  gap: 2px;
-  min-height: 64px;
-  padding: 0;
-  border: 0;
-  border-radius: 14px;
-  font: inherit;
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--mantine-color-text);
-  background: var(--app-card);
-  cursor: pointer;
-  scroll-snap-align: start;
-  transition: transform var(--dur-1) var(--spring);
-}
-.line-offer-add:active:not(:disabled) {
-  transform: scale(0.95);
-}
-.line-offer-add:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
-.line-offer-add[data-open] {
-  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 10%, var(--app-card));
-}
-.line-offers .offer-row {
-  position: relative;
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  justify-content: center;
-  gap: 1px;
-  min-width: 132px;
-  max-width: 200px;
-  min-height: 64px;
-  padding: 8px 30px 8px 12px;
-  border-radius: 14px;
-  background: var(--app-card);
-  cursor: pointer;
-  scroll-snap-align: start;
-  transition: transform var(--dur-1) var(--spring);
-}
-.line-offers .offer-row:active:not([data-offer-na]) {
-  transform: scale(0.97);
-}
-.line-offers .offer-row[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--mantine-color-cobalt-6) 10%, var(--app-card));
-}
-.line-offers .offer-kind {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--app-label-2);
-  white-space: nowrap;
-}
-.line-offers .offer-row[aria-pressed='true'] .offer-kind {
-  color: var(--mantine-color-text);
-}
-.offer-top {
-  display: flex;
-  flex-direction: column;
-}
-.line-offers .offer-cost {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-.line-offers .offer-meta {
-  flex: 0 0 auto;
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--app-label-2);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.line-offers .offer-x {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-}
-[data-mantine-color-scheme='dark'] :is(.line-offer-add, .line-offers .offer-row) {
-  background: var(--app-soft);
-}
-[data-mantine-color-scheme='dark'] .line-offers .offer-row[aria-pressed='true'] {
-  background: color-mix(in srgb, var(--mantine-color-cobalt-5) 22%, var(--app-soft));
-}
-
 /* ---------- v1.24 — the garage's own stock (`features/parts/Stock.tsx`, `StockPanel` on a job's line) ---------- */
 /* Under a part to find that the shelf has: one quiet green panel — the box, «На складе · 2 шт. · 400,00», for which car and where
    under it, «Взять» on the right. Before the history's prices: not to order what is here. */

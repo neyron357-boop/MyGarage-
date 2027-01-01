@@ -447,7 +447,9 @@ async function screen(browser, S) {
     };
     await inSheet(async () => {
       const fold = card.locator('.qty-step[aria-label="+"]:visible');
-      if (!(await fold.count())) await press(card.locator('[data-sum="qty"]:visible').first());
+      // (v1.160: one of it — in «Ещё» of a part's card)
+      if (!(await fold.count())) await press(card.locator('.svc-more-row'));
+      await wait(500);
       await press(fold.first());
     });
     await wait(900);

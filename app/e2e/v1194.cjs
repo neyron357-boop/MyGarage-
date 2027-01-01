@@ -63,6 +63,9 @@ async function launch() {
     await shot('01-sheet');
     await move.tap();
     await page.waitForTimeout(300);
+    // (v1.160: one line under the name, its chips — a tap away)
+    await sheet().locator('[data-part-words]').tap();
+    await page.waitForTimeout(400);
     const detail = await sheet().locator('[data-detail-input]').inputValue();
     check(detail === 'USED · WARRANTY 3 MONTHS', `п.7: the description (${detail})`);
     check((await sheet().locator('[data-detail-chip="used"][data-active="true"]').count()) === 1 && (await sheet().locator('[data-detail-chip="w3"][data-active="true"]').count()) === 1, 'п.7: the chips show it');

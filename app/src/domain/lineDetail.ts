@@ -108,6 +108,16 @@ function warrantyWords(n: number, unit: string): string {
   return `Warranty ${n} ${n === 1 ? 'month' : 'months'}`;
 }
 
+/** A warranty said in words (v1.160): the very words, and its length in months — none when there is none or it is in days. */
+export function warrantyIn(text: string | undefined): { said: string; months?: number } | undefined {
+  const w = WARRANTY.exec(text ?? '');
+  if (!w) return undefined;
+  const n = Number(w[1] ?? w[3]);
+  const u = (w[2] ?? w[4] ?? 'M').toUpperCase();
+  if (!n || /^(D|ДН|ДЕН)/.test(u)) return { said: w[0] };
+  return { said: w[0], months: /^(Y|ГОД|ЛЕТ)/.test(u) ? n * 12 : n };
+}
+
 /**
  * What the name says that belongs in the description: «BRAKE PADS USED 3 MONTHS WARRANTY» → `{ name: 'BRAKE PADS', detail: 'Used ·
  * Warranty 3 months' }`. Only what is sure (a whole word, a warranty with its length); nothing found — none. A name of nothing but

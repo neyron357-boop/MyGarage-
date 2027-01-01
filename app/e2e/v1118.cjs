@@ -253,9 +253,12 @@ async function launch() {
     await page.goto(BASE + `#/orders/${j.id}?group=${j.d}`);
     await wait(1500);
     await press(top('.job-lines').getByText(/RADIATOR HOSE/i).first());
-    await page.locator('.line-tools').waitFor({ timeout: 8000 });
+    // (v1.160: the request — in the card's «⋯»)
+    await page.locator('.line-sheet [data-line-more]').waitFor({ timeout: 8000 });
     await wait(700);
-    check((await page.locator('.line-tools').getByRole('button', { name: T.request }).count()) >= 1, 'the card of a draft’s part asks the suppliers');
+    await press(page.locator('.line-sheet [data-line-more]'));
+    await wait(400);
+    check((await page.locator('[data-line-request]:visible').filter({ hasText: T.request }).count()) === 1, 'the card of a draft’s part asks the suppliers');
     await shot('9-card');
   } catch (e) {
     errors.push(String(e.message).slice(0, 400));

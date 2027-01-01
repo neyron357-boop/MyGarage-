@@ -308,6 +308,8 @@ const PARTS = {
       await job(j.price, '', 1400);
       await line(j.ids.pads).click();
       await p.wait(1000);
+      // (v1.160: «Со склада» — the first behind the lupa of the shops' row)
+      await page.locator('.line-sheet [data-shop-find]').click();
       const chip = page.locator('[data-own-stock]').last();
       await chip.waitFor();
       await chip.click();

@@ -223,6 +223,7 @@ import { MechanicSheet } from './MechanicSheet';
 import { JobHistory } from './History';
 import { JobMoneyTab } from './JobMoney';
 import { OutsourceActions, ReturnTerms } from './LineExtras';
+import { stashedLine } from './lineStash';
 import { GiveSheet, RequestButton, SupplierChips, WhoChips } from './PartTools';
 import { ObdLine, useObdImport } from './ObdScan';
 import { JobSums, type SumsTotal } from './JobSums';
@@ -1563,6 +1564,21 @@ export function JobPage() {
   // AI's name, another device; the card follows what was not typed in it (`follow` in LineSheet). Until v1.95 it held the line as it
   // was tapped, and its «Сохранить» wrote that over anything newer.
   const sheetItem = shownSheet?.item ? (b?.items.find((x) => x.id === shownSheet.item!.id) ?? shownSheet.item) : undefined;
+  // v1.160 (№40): back from a supplier's message in WhatsApp — the part's card he was in opens again with what was typed (lineStash.ts).
+  const comeBack = useRef<() => void>(() => undefined);
+  const jobRead = !!b;
+  useEffect(() => {
+    if (!jobRead) return;
+    let wait: number | undefined;
+    // (once the screen has slid back)
+    const soon = () => {
+      window.clearTimeout(wait);
+      wait = window.setTimeout(() => screen?.front() !== false && comeBack.current(), 360);
+    };
+    soon();
+    const off = screen?.watch(soon);
+    return () => (window.clearTimeout(wait), off?.());
+  }, [jobRead, screen]);
   // v1.45 (#40): a group's sheet (its tab tapped again), picked lines to another group, the question before choosing a group.
   const [groupSheet, setGroupSheet] = useState<string | null>(null);
   // v1.63: «＋» over the lines — an addition or the recommendations.
@@ -1858,6 +1874,11 @@ export function JobPage() {
   // unlocked on purpose; it is seen, copied, its documents sent, its money taken as ever.
   const jobLocked = orderLocked(b.order);
   const editable = open && !inv && !jobLocked;
+  comeBack.current = () => {
+    const left = stashedLine(b.order.id);
+    const line = left && editable && !sheet ? b.items.find((x) => x.id === left.item && x.approvalState === 'draft') : undefined;
+    if (line) setSheet({ kind: sheetKind(line), item: line, edit: !left!.read });
+  };
   // v1.129 (№150): no labour charge on the open group — its place under the lines; taken off (×) — not on this job.
   const labourPin =
     addable && editable && picked === null && !onAdvice && !onDraft && !b.order.labourOff && !b.order.imported && !optionsToChoose(b.items, b.order.quoteOptions).length && ![...listed, ...refusedLines].some((i) => i.kind === 'labor' && isLabourCharge(i.titleEn || i.titleRu || ''));

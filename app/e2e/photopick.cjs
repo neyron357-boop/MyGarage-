@@ -312,9 +312,9 @@ async function launch() {
     await page.waitForTimeout(300);
     await tap(row);
     const sheet = page.getByRole('dialog').first();
-    const chips = sheet.locator('[aria-label="Поставщик"] button.chip');
+    const chips = sheet.locator('[data-shop-strip] .shop-tile');
     // (v1.06.1: a chip shows the supplier's short name — `shortSupplier`: «Finger», not «Finger Spares».)
-    const chip = chips.filter({ hasText: 'Finger' });
+    const chip = chips.filter({ hasText: 'Finger' }); // (v1.160: a shop's tile)
     const on = () => chips.and(page.locator('[data-active="true"]')).filter({ hasText: 'Finger' }).count();
     await chip.waitFor();
     await page.waitForTimeout(600);

@@ -125,7 +125,6 @@ async function check(browser, width) {
       const sheet = page.getByRole('dialog').last();
       await sheet.locator('.line-title-read').waitFor();
       await wait();
-      assert.equal(await sheet.locator('[data-group=kind]').count(), i);
       // v1.150: a service's warranty is in «Ещё» of its card
       if (type === 'service') {
         await sheet.locator('.svc-more-row').click();
@@ -135,6 +134,10 @@ async function check(browser, width) {
         await sheet.locator('.svc-more-row').click();
         await wait();
       } else {
+        // v1.160: a part's kind and warranty — a tap on the line under its name
+        await sheet.locator('[data-part-words]').click();
+        await wait();
+        assert.equal(await sheet.locator('[data-group=kind]').count(), 1);
         assert.ok(await sheet.locator('.detail-warranty').isVisible());
         await shot(type);
       }
