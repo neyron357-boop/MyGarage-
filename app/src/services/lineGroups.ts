@@ -248,6 +248,8 @@ export async function chooseLineGroup(orderId: string, to: string): Promise<{ fr
   const from = chosenGroup(order);
   // The job's parts (v1.56): nothing to choose — every group counts; the recommendations (v1.63) are never the job's.
   if (from === to || !groupsChoice(order) || isApart(order, to)) return { from, told: false };
+  // (v1.154.1: a discount told by an older version — by the rule while its tabs are as he sees them: this group is at the sum on its tab)
+  await syncDiscount(orderId, { changed: groupLines(order, items, to).map((i) => i.id) });
   const { back, revise } = switchOf(order, items);
   if (back.length) await takeBack(back);
   for (const id of revise) await reviseLine(id);

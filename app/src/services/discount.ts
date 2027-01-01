@@ -1,9 +1,10 @@
 import { db, uid } from '../db/db';
 import { nowIso } from '../domain/dates';
-import { discountBase, discountGross, discountLines, discountPrice, discountTitles, grossOf, isOldDiscount, oldDiscount, placeDiscount, settledDiscount, splitDiscount, type DiscountPart, type DiscountSpec } from '../domain/discount';
+import { discountBase, discountGross, discountLines, discountPrice, discountTitles, grossOf, isOldDiscount, placeDiscount, settledDiscount, splitDiscount, type DiscountPart, type DiscountSpec } from '../domain/discount';
 import { activeInvoice } from '../domain/invoice';
 import { isAwaitingClient, itemAmounts } from '../domain/items';
 import { besideLines } from '../domain/lineGroups';
+import { oldDiscount } from '../domain/oldDiscount';
 import type { ItemDecision, OrderItem } from '../domain/types';
 import { AppError } from './errors';
 import { settleVersion, withdrawItems } from './estimate';
@@ -105,12 +106,11 @@ export async function fitDiscount(orderId: string, { changed, why, how, billed, 
   let kept: string[] | undefined;
   if (isOldDiscount(off)) {
     const [versions, decisions, order] = await Promise.all([db.versions.where('orderId').equals(orderId).toArray(), db.decisions.where('orderId').equals(orderId).toArray(), db.orders.get(orderId)]);
-    const old = oldDiscount(items, { versions, decisions }, why, changed);
+    const old = oldDiscount(items, { order, versions, decisions }, why, changed);
     if (!old) return false;
     const now = old.items.filter((i, k) => i !== items[k]);
     if (look && now.length) return true;
-    const beside = order ? besideLines(order, items) : [];
-    for (const i of now) await db.items.update(i.id, { approvalState: i.approvalState, ...(i.discountOf ? { discountOf: [...new Set([...i.discountOf, ...beside])] } : {}) });
+    for (const i of now) await db.items.update(i.id, { approvalState: i.approvalState, ...(i.discountOf ? { discountOf: i.discountOf } : {}) });
     items = old.items;
     off = discountLines(items);
     kept = old.kept;

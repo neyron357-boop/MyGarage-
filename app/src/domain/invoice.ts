@@ -40,9 +40,9 @@ export function invoiceGreets(buyer: PartySnapshot, now: Pick<Customer, 'type' |
   return billed && (now.type === 'company' || !!buyer.trn?.trim() || companyLike(billed)) ? billed : now.name;
 }
 
-/** Lines for an invoice: every approved item (including zero-priced customer-supplied parts), in the job's order. */
 /**
- * The lines an invoice bills. `sections` (v1.56, the job's parts — domain/lineGroups.ts `sectionsOf`): section by section, each line
+ * Lines for an invoice: every approved item (including zero-priced customer-supplied parts), in the job's order — but a discount of nothing
+ * (v1.154.1: kept at nothing for a line taken off, `fitDiscount`). `sections` (v1.56, the job's parts — domain/lineGroups.ts `sectionsOf`): section by section, each line
  * with its section's name.
  */
 export function invoiceLines(items: OrderItem[], lang: Lang, sections: ReturnType<typeof sectionsOf> = null): InvoiceLine[] {
@@ -50,7 +50,7 @@ export function invoiceLines(items: OrderItem[], lang: Lang, sections: ReturnTyp
   const ranked = [...items].sort(byPosition);
   if (sections) ranked.sort((a, b) => sections.rank(a) - sections.rank(b));
   return ranked
-    .filter((i) => i.approvalState === 'approved')
+    .filter((i) => i.approvalState === 'approved' && (i.kind !== 'discount' || itemAmounts(i).gross !== 0))
     .map((i) => {
       const a = itemAmounts(i);
       return {

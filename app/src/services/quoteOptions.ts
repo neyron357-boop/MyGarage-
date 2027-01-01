@@ -3,7 +3,7 @@ import { nowIso } from '../domain/dates';
 import { activeInvoice } from '../domain/invoice';
 import { chosenLines, freshOptionLines, liveOptions } from '../domain/quoteOptions';
 import type { QuoteOption } from '../domain/types';
-import { DISCOUNT_TABLES, tellDiscount } from './discount';
+import { DISCOUNT_TABLES, syncDiscount, tellDiscount } from './discount';
 import { AppError } from './errors';
 import { setUnconfirmed, syncStage } from './flow';
 import { logEvent } from './orders';
@@ -66,6 +66,8 @@ export async function chooseQuoteOption(orderId: string, optionId: string): Prom
   const [order, items] = await Promise.all([db.orders.get(orderId), db.items.where('orderId').equals(orderId).toArray()]);
   const option = liveOptions(items, order?.quoteOptions).find((o) => o.id === optionId);
   if (!order || !option) throw new AppError('err.notFound');
+  // (v1.154.1: a discount told by an older version — by the rule while the options are as he sees them)
+  await syncDiscount(orderId, { changed: option.itemIds });
   const { confirm, unconfirm } = chosenLines(items, option);
   if (confirm.length) await setUnconfirmed(confirm, false);
   if (unconfirm.length) await setUnconfirmed(unconfirm, true);

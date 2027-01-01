@@ -2,7 +2,7 @@ import { liveLines } from './flow';
 import { byPosition, itemAmounts } from './items';
 import { apportion, discountPrice, ownLines } from './discount';
 import { optionable, optionItems } from './quoteOptions';
-import type { Lang, LineGroup, Order, OrderItem } from './types';
+import type { Lang, LineGroup, Order, OrderItem, QuoteOption } from './types';
 
 /*
  * A job's groups of lines (v1.45, the owner's note #40 of 04/12/2026: «мне не хватает группировки позиций… наверху вкладочки
@@ -175,11 +175,16 @@ export function groupQuote(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groups
 /**
  * The lines beside the job's own that the customer may take instead (v1.154.1): those aside of its other groups and of its options. A discount
  * told is of them too — their tabs and quotes show it (`OrderItem.discountOf`): he takes another group after all — at the sum he was told.
+ * `told` — the lines its quote showed, and when: a group or an option taken since is one of those beside them, though it is the job's now (a
+ * line of it just refused or taken off too).
  */
-export function besideLines(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre' | 'quoteOptions'>, items: OrderItem[]): string[] {
-  const groups = groupsChoice(order) ? groupsOf(order).filter(isWork).flatMap((g) => groupLines(order, items, g.id)).filter((i) => i.unconfirmed === 'group') : [];
-  const options = new Set((order.quoteOptions ?? []).flatMap((o) => o.itemIds));
-  return [...groups, ...items.filter((i) => options.has(i.id) && i.unconfirmed)].filter(optionable).map((i) => i.id);
+export function besideLines(order: Pick<Order, 'lineGroups' | 'groupOn' | 'groupsAre' | 'quoteOptions'>, items: OrderItem[], told?: { ids: readonly string[]; at: string }): string[] {
+  const groups = groupsChoice(order) ? groupsOf(order).filter(isWork).map((g) => groupLines(order, items, g.id)) : [];
+  const mine = groups.flatMap((l) => l.filter((i) => i.unconfirmed === 'group' || (!!told && !i.unconfirmed && !l.some((x) => told.ids.includes(x.id)))));
+  const options = order.quoteOptions ?? [];
+  const has = (l: QuoteOption[], id: string) => l.some((o) => o.itemIds.includes(id));
+  const since = options.filter((o) => told && o.chosenAt && o.chosenAt > told.at);
+  return [...mine, ...items.filter((i) => has(i.unconfirmed ? options : since, i.id))].filter((i) => !!told || optionable(i)).map((i) => i.id);
 }
 
 /** What the customer would pay for the group (with VAT). */

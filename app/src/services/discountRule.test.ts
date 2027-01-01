@@ -2,10 +2,11 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { STAMP } from '../db/syncHooks';
 import { db, GarageDB, setDb, uid } from '../db/db';
-import { discountLines, grossOf, toInvoice, type DiscountSpec } from '../domain/discount';
+import { discountLines, grossOf, type DiscountSpec } from '../domain/discount';
 import { liveLines } from '../domain/flow';
 import { groupGross, groupsOf } from '../domain/lineGroups';
 import { optionGross } from '../domain/quoteOptions';
+import { toInvoice } from '../domain/oldDiscount';
 import type { OrderItem } from '../domain/types';
 import { setDiscount, syncDiscount } from './discount';
 import { addItem, recordDecisions, sendVersion, updateItem } from './estimate';
@@ -43,6 +44,10 @@ async function asked(prices: number[], spec: DiscountSpec | null = { pctBp: 1000
   const told = await send(id);
   return { id, a: ids[0], b: ids[1], told };
 }
+/** The job as v1.144 kept it: its discount without the lines it is of. */
+const asBefore = async (id: string) => {
+  for (const d of discountLines(await items(id))) await db.items.update(d.id, { discountOf: undefined });
+};
 /** The same agreed to: 1,890.00, and C after it at its full price — 2,415.00. */
 async function withLater() {
   const q = await asked([100000, 100000]);
@@ -176,7 +181,7 @@ describe('a percentage is of its own lines — the cases found', () => {
 
   it('a line without VAT and one with it: each rate its own discount line, kept at nothing while its line is off', async () => {
     const { id } = await job();
-    const a = await fee(id, 'Check A', 100000);
+    await fee(id, 'Check A', 100000);
     const b = await fee(id, 'RTA fee', 50000, { vatRateBp: 0 });
     await setDiscount(id, { pctBp: 1000 });
     expect(await send(id)).toBe(94500 + 45000);
@@ -187,8 +192,17 @@ describe('a percentage is of its own lines — the cases found', () => {
     expect(liveLines(await items(id))).toHaveLength(2);
     await undo();
     expect(await off(id)).toEqual(was);
-    await dropLine(a);
-    expect((await quickInvoice(id)).totalFils).toBe(45000);
+    await dropLine(b);
+    // (a discount of nothing is no line of the invoice)
+    const inv = await quickInvoice(id);
+    expect([inv.totalFils, inv.lines.map((l) => l.gross)]).toEqual([94500, [105000, -10500]]);
+    const z = await job();
+    const [c] = [await fee(z.id, 'Check A', 100000), await fee(z.id, 'RTA fee', 50000, { vatRateBp: 0 })];
+    await setDiscount(z.id, { pctBp: 1000 });
+    await send(z.id);
+    await approveAll(z.id);
+    await dropLine(c);
+    expect((await quickInvoice(z.id)).lines.map((l) => l.gross)).toEqual([50000, -5000]);
   });
 
   it('a job of before (no lines kept with its discount): opened — not a fils of it changes; one of its lines changed — the rule', async () => {
@@ -214,7 +228,7 @@ describe('a job begun in v1.144 (the discount told keeps its sum, a new one is p
   /** The lines as that version left them: A back in the draft, changed; the discount waiting as it was told — 210.00. */
   async function begun(change: Partial<OrderItem>) {
     const q = await asked([100000, 100000]);
-    for (const d of discountLines(await items(q.id))) await db.items.update(d.id, { discountOf: undefined });
+    await asBefore(q.id);
     await db.items.update(q.a, { approvalState: 'draft', lastVersionId: undefined, ...change });
     return q;
   }
@@ -284,6 +298,72 @@ describe('groups and options he chooses between', () => {
     }
   });
 
+  /** A (and A2) in the first group, B in the second, 10 %, both sent; the first taken — by v1.144. */
+  async function begun(first: 'agreed' | 'sent' = 'agreed') {
+    const { id } = await job();
+    const a = await fee(id, 'Check A', 100000);
+    const a2 = await fee(id, 'Check A2', 20000);
+    await setDiscount(id, { pctBp: 1000 });
+    const two = (await addLineGroup(id, 'choice')).id;
+    const b = await fee(id, 'Check B', 60000, { group: two });
+    const [one] = groupsOf((await db.orders.get(id))!).map((g) => g.id);
+    await db.orders.update(id, { groupsSent: { at: new Date().toISOString(), ids: [one, two] } });
+    if (first === 'sent') await send(id);
+    else await takeGroupAnswer(id, one);
+    await asBefore(id);
+    const sum = async () => [await total(id), await tab(id, two)];
+    expect(await sum()).toEqual([113400, 56700]);
+    return { id, a, a2, b, one, two, sum };
+  }
+  const billed = async (id: string) => {
+    await approveAll(id);
+    return [await total(id), await due(id), grossOf(toInvoice((await loadOrderBundle(id))!)), (await quickInvoice(id)).totalFils];
+  };
+
+  it.each(['agreed', 'sent'] as const)('begun in v1.144 (the first %s): whatever is done in the first group, the second is at the sum on its tab — chosen and on the invoice too', async (first) => {
+    type Job = Awaited<ReturnType<typeof begun>>;
+    for (const [change, one] of [
+      [undefined, 113400],
+      [(j: Job) => repriceLine(j.a, 52500), 47250 + 18900],
+      [(j: Job) => setLineQty(j.a2, 2), 94500 + 37800],
+      [(j: Job) => (first === 'sent' ? answerLines([j.a], 'decline') : dropLine(j.a)), 18900],
+    ] as const) {
+      const j = await begun(first);
+      await change?.(j);
+      expect(await j.sum()).toEqual([one, 56700]);
+      await chooseLineGroup(j.id, j.two);
+      expect([...(await j.sum()), await tab(j.id, j.one)]).toEqual([56700, 56700, one]);
+      expect(await billed(j.id)).toEqual([56700, 56700, 56700, 56700]);
+    }
+  });
+
+  it('begun in v1.144: a line of the first group added after his «yes» — at the sum on its tab when he comes back to it', async () => {
+    const j = await begun();
+    await fee(j.id, 'Check C', 10000);
+    await asBefore(j.id);
+    await chooseLineGroup(j.id, j.two);
+    const back = await tab(j.id, j.one);
+    await takeGroupAnswer(j.id, j.one);
+    expect([await total(j.id), await tab(j.id, j.two)]).toEqual([back, 56700]);
+  });
+
+  it('the second group taken in v1.144 itself (its discount still the first one’s sum): the next quote and a line taken off — by the rule', async () => {
+    for (const then of ['quote', 'drop'] as const) {
+      const j = await begun();
+      const c = await fee(j.id, 'Check C', 40000, { group: j.two });
+      for (const i of [j.a, j.a2]) await db.items.update(i, { approvalState: 'draft', unconfirmed: 'group' });
+      await db.orders.update(j.id, { groupOn: j.two });
+      const on = then === 'quote' ? {} : { approvalState: 'approved' as const };
+      for (const i of [j.b, c]) await db.items.update(i, { unconfirmed: undefined, ...on });
+      expect(await total(j.id)).toBe(63000 + 42000 - 12600);
+      if (then === 'quote') expect(await send(j.id)).toBe(94500);
+      else await dropLine(c);
+      const sum = then === 'quote' ? 94500 : 56700;
+      expect([await total(j.id), await tab(j.id, j.one)]).toEqual([sum, 113400]);
+      expect(await billed(j.id)).toEqual([sum, sum, sum, sum]);
+    }
+  });
+
   it('a group made after the quote was never told with the discount: its tab, his «yes» and the invoice — in full', async () => {
     const q = await asked([100000]);
     const two = (await addLineGroup(q.id, 'choice')).id;
@@ -308,9 +388,19 @@ describe('groups and options he chooses between', () => {
     await chooseQuoteOption(id, x.id);
     await approveAll(id);
     expect([await total(id), ...(await gross())]).toEqual([113400, 113400, 75600]);
-    for (const i of [a, b]) await reviseLine(i);
-    await chooseQuoteOption(id, y.id);
-    expect(await total(id)).toBe(75600);
+    // (of v1.144 too, and A, which the second has not, taken off or changed — the second is at its sum)
+    for (const was of [undefined, asBefore]) {
+      const { undo } = await withUndo(id, async () => {
+        await was?.(id);
+        await (was ? dropLine(a) : reviseLine(a));
+        expect((await gross())[1]).toBe(75600);
+        await reviseLine(b);
+        await chooseQuoteOption(id, y.id);
+        expect([await total(id), (await gross())[1]]).toEqual([75600, 75600]);
+      });
+      await undo();
+      expect(await total(id)).toBe(113400);
+    }
   });
 });
 
@@ -562,6 +652,8 @@ describe('random jobs against the rule', () => {
         }
         expect(await total(id), say('the total')).toBe(told.get(on));
         for (const g of ids) expect(await tab(g), say('a tab')).toBe(told.get(g));
+        // (every other job — as v1.144 left it)
+        if (seed % 2 && r.int(2)) await asBefore(id);
       }
       await approveAll(id);
       expect([await due(id), (await quickInvoice(id)).totalFils], say('the invoice')).toEqual([told.get(on), told.get(on)]);

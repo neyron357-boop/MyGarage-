@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { agreedGross, discountLines, discountOn, grossOf, settledDiscount, toInvoice } from './discount';
+import { agreedGross, discountLines, discountOn, grossOf, settledDiscount } from './discount';
+import { toInvoice } from './oldDiscount';
 import { liveLines } from './flow';
 import type { ApprovalState, OrderItem } from './types';
 
