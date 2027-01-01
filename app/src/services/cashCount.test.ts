@@ -315,6 +315,83 @@ describe.each([['2027-03-02'], ['2027-02-27'], ['2026-12-30']])('cash and its co
   });
 
   it.each([
+    ['more', 12_000],
+    ['less', 3_000],
+    ['as much', 10_000],
+  ])('two short days one after another, %s forgotten on the second: each keeps its own — what its card said, what the sheet said stays', async (_what, second) => {
+    at(0, '19:00');
+    await closeCashDay(150_000);
+    at(1, '12:00');
+    await sell(1, 20_000);
+    at(1, '13:30');
+    // (100.00 spent and not written, 5.00 too many)
+    const c1 = await closeCashDay(160_500, 'not written');
+    at(2, '08:30');
+    await spend(1, 10_000);
+    await agree(160_500);
+    at(2, '12:00');
+    await sell(2, 20_000);
+    at(2, '13:30');
+    const box = 180_000 - second;
+    const shown = box - (await cashState()).expected;
+    expect(shown).toBe(-second - 500);
+    const c2 = await closeCashDay(box, 'not written');
+    const two = async () => [(await closing(c1.id)).diffFils, (await closing(c2.id)).diffFils];
+    expect(await two()).toEqual([500, shown]);
+    at(3, '08:30');
+    expect(await cashBoxFor(d(2), second)).toBeUndefined();
+    const e: EntryRef = { source: 'expense', id: (await spend(2, second)).id };
+    expect(await two()).toEqual([500, -500]);
+    await agree(box);
+    for (const patch of [{ method: 'card' }, { date: d(1) }, { amountFils: 2_000 }, undefined] as (EntryPatch | undefined)[]) await andBack(e, patch);
+  });
+
+  it.each([
+    ['09:00', '13:00'],
+    ['09:00', '19:00'],
+    ['15:00', '19:00'],
+  ])('a day counted twice, at %s and at %s, an expense forgotten before the first: it is in the first, the box does not move', async (first, second) => {
+    at(0, '19:00');
+    await closeCashDay(150_000);
+    at(1, '08:30');
+    await sell(1, 20_000);
+    at(1, first);
+    const c1 = await closeCashDay(165_000, 'not written');
+    at(1, second);
+    await sell(1, 10_000);
+    const c2 = await closeCashDay(175_000);
+    at(2, '08:30');
+    expect(await cashBoxFor(d(1), 5_000)).toBeUndefined();
+    const e: EntryRef = { source: 'expense', id: (await spend(1, 5_000)).id };
+    const two = async () => [(await closing(c1.id)).diffFils, (await closing(c2.id)).diffFils];
+    expect(await two()).toEqual([0, 0]);
+    await agree(175_000);
+    for (const patch of [{ method: 'card' }, { date: d(0) }, { amountFils: 2_000 }, undefined] as (EntryPatch | undefined)[]) await andBack(e, patch);
+    at(2, '10:00');
+    await sell(2, 1_000);
+    expect((await closeCashDay(176_000)).diffFils).toBe(0);
+    expect(await two()).toEqual([0, 0]);
+  });
+
+  it('a sheet says what stays in the box with another’s forgotten cash it moves there or out of it', async () => {
+    at(0, '19:00');
+    await closeCashDay(150_000);
+    at(1, '12:00');
+    await sell(1, 1_000);
+    at(1, '13:00');
+    const c = await closeCashDay(144_000, 'not written');
+    at(2, '08:30');
+    // 120.00 of 70.00 short: nearer with it; then 70.00 — that one alone is right, and the 120.00 is not counted yet
+    await spend(1, 12_000);
+    expect((await closing(c.id)).diffFils).toBe(5_000);
+    await agree(144_000);
+    const stays = (await cashBoxFor(d(1), 7_000))! - 7_000;
+    await spend(1, 7_000);
+    expect([stays, (await closing(c.id)).diffFils]).toEqual([132_000, 0]);
+    await agree(132_000);
+  });
+
+  it.each([
     ['an income', 1, async (): Promise<EntryRef> => ({ source: 'income', id: (await sell(1, 2_000)).id })],
     ['an expense', -1, async (): Promise<EntryRef> => ({ source: 'expense', id: (await spend(1, 2_000)).id })],
     ['money on a job', 1, async (o: string): Promise<EntryRef> => ({ source: 'payment', id: (await addPayment(o, { kind: 'payment', method: 'cash', amountFils: 2_000, date: d(1) })).id })],

@@ -61,53 +61,70 @@ export function boxDay(days: readonly string[], last: { date: string } | undefin
 const DAY_BEHIND = '14:00';
 
 type Count = Pick<CashClosing, 'id' | 'date' | 'closedAt'>;
-const madeOn = <T extends Count>(day: string, counts: readonly T[], early: boolean) => counts.filter((c) => dubaiDate(c.closedAt) === day && (dubaiTime(c.closedAt) < DAY_BEHIND) === early).at(-1);
-/** Whose the forgotten cash of a day is by the hour: the last count made on it from `DAY_BEHIND` on, else the first one made after it. */
-const byHour = <T extends Count>(day: string, counts: readonly T[]) => madeOn(day, counts, false) ?? counts.find((c) => dubaiDate(c.closedAt) > day);
 
 /**
- * A day counted before `DAY_BEHIND`: that count, and the one that has the day's forgotten cash by the hour (none yet — `next` undefined). The
- * hour alone does not tell which of the two had it — the day was still ahead, or a short one was over: `betterSplit` asks the counts.
+ * Where the cash of `day` written on a later day may stand (v1.154.1): in any count made on that very day, and — none of them from `DAY_BEHIND`
+ * on — in the first one made after it (none yet: `undefined`, the open cash box). By the hour it is the last of these. The hour alone does not
+ * tell which of them had it — the day was still ahead, or a short one was over: `betterSplit` asks the counts.
  */
-export function earlyCount<T extends Count>(day: string, counts: readonly T[]): { early: T; next?: T } | undefined {
-  const early = madeOn(day, counts, true);
-  return early && { early, next: byHour(day, counts) };
+export function mayHold<T extends Count>(day: string, counts: readonly T[]): (T | undefined)[] {
+  const made = counts.filter((c) => dubaiDate(c.closedAt) === day);
+  return made.length && dubaiTime(made.at(-1)!.closedAt) >= DAY_BEHIND ? made : [...made, counts.find((c) => dubaiDate(c.closedAt) > day)];
 }
 
-/** How many sums are tried at most (every split of twelve operations). */
+/** How many sums are tried at most (every split of twelve operations between two counts). */
 const SPLITS = 4096;
 
+/** Forgotten cash: its sum (in +, out −), the count it stands in now, the first and the last of those it may stand in (`mayHold`). */
+export interface LateCash {
+  fils: number;
+  at: number;
+  from: number;
+  to: number;
+}
+
 /**
- * The forgotten cash of a day counted early (v1.154.1): which of it changes places between that count and the next one, for all of them to come
- * out nearer to what was in the box. `outs` — the counts one after another, what each is over (+) or short (−) by now; `late` — the forgotten
- * cash, the newest first: between which two it stands (`at` and the one after), and what the first would hold more by with it there (or,
- * standing there, out of it). Nothing — it stands best as it is.
- * All of it together, not one by one: 100.00 out and 30.00 in forgotten, short 70.00 — neither alone says it. No next count yet — the early one
- * alone says it: short 95.00 (100.00 spent, 5.00 too many in the drawer), it had the forgotten 100.00 gone; the next one made, both are asked.
+ * The forgotten cash of days counted early (v1.154.1): which of it changes places between the counts, for them to come out right. `outs` — the
+ * counts one after another, what each is over (+) or short (−) by now; a place after the last of them — the open cash box, which says nothing.
+ * `late` — the forgotten cash, the newest first. Returns where each that changes goes: [which, the count].
+ * One count as near to right as can be, and another out, is sooner so than all of them out by less: short 125.00 yesterday and 5.00 over the
+ * day before is two days, each with its own; moved over, 25.00 and 95.00 short, neither is explained. As near all the same — the earlier one
+ * right: the next one waits for what is not written yet. All of it together, not one by one: 100.00 out and 30.00 in forgotten, short 70.00 —
+ * neither alone says it.
  */
-export function betterSplit(outs: readonly number[], late: readonly { at: number; more: number }[]): number[] {
-  // As near all the same — one count right and the other out by it all sooner than both out by some; then the earlier one right: the next one
-  // waits for what is not written yet.
-  const off = (more: readonly number[]) => {
-    const left = outs.map((out, i) => Math.abs(out - (more[i] ?? 0) + (more[i - 1] ?? 0)));
-    const sum = (of: (x: number, i: number) => number) => left.reduce((s, x, i) => s + of(x, i), 0);
-    return [sum((x) => x), -sum((x) => x * x), -sum((x, i) => x * i)];
+export function betterSplit(outs: readonly number[], late: readonly LateCash[]): [number, number][] {
+  const off = (left: readonly number[]) => {
+    const each = left.map((x) => Math.log1p(Math.abs(x)));
+    return [each.reduce((s, x) => s + x, 0), -each.reduce((s, x, i) => s + x * i, 0)];
   };
-  const nearer = (a: number[], b: number[]) => a.reduce((d, x, i) => d || x - b[i], 0) < 0;
-  // What each count may hold more by → which operations change places for it.
-  const splits = new Map<string, { more: number[]; moved: number[] }>([['', { more: [], moved: [] }]]);
-  for (const [i, { at, more }] of late.entries()) {
+  // (a hair's breadth is the arithmetic's own)
+  const nearer = (a: number[], b: number[]) => a.reduce((d, x, i) => d || (Math.abs(x - b[i]) > 1e-9 ? x - b[i] : 0), 0) < 0;
+  // What the counts are out by → which operations change places for it.
+  const splits = new Map<string, { left: readonly number[]; moved: [number, number][] }>([[`${outs}`, { left: outs, moved: [] }]]);
+  for (const [i, { fils, at, from, to }] of late.entries()) {
     for (const x of [...splits.values()]) {
-      const to = outs.map((_, k) => (x.more[k] ?? 0) + (k === at ? more : 0));
-      if (splits.size < SPLITS && !splits.has(`${to}`)) splits.set(`${to}`, { more: to, moved: [...x.moved, i] });
+      for (let k = from; k <= to; k++) {
+        const left = x.left.map((o, n) => o + (n === at ? fils : 0) - (n === k ? fils : 0));
+        if (splits.size < SPLITS && !splits.has(`${left}`)) splits.set(`${left}`, { left, moved: [...x.moved, [i, k]] });
+      }
     }
   }
-  let best = { off: off([]), moved: [] as number[] };
+  let best = { off: off(outs), moved: [] as [number, number][] };
   for (const x of splits.values()) {
-    const by = off(x.more);
+    const by = off(x.left);
     if (nearer(by, best.off)) best = { off: by, moved: x.moved };
   }
   return best.moved;
+}
+
+/**
+ * A count just made: does the forgotten cash `betterSplit` has for it change places? Its card said how much it is short or over — that is what
+ * is written down, unless it comes out right to the fils; and a count right already, or nearly (out by less than a tenth of what it would
+ * change by), is not spoiled for it. `made`, `others` — what each is out by, and what it would change by. What is left is asked again once
+ * more is written.
+ */
+export function splitByNew(made: { out: number; by: number }, others: readonly { out: number; by: number }[]): boolean {
+  return made.out + made.by === 0 && others.every((c) => Math.abs(c.out) * 10 >= Math.abs(c.by));
 }
 
 /**
@@ -115,8 +132,8 @@ export function betterSplit(outs: readonly number[], late: readonly { at: number
  * they were made.
  * - typed on its own day: the first count made after it was typed (two counts of one day keep their order);
  * - typed on a later day, or moved to an earlier one: the last count made on that very day from `DAY_BEHIND` on, else the first one made
- *   after that day — or the early one of the day itself, when that one was out by it (`betterSplit`, services/cashDays.ts). Its time of day
- *   is not known, and is not guessed from the clock it was typed at;
+ *   after that day — or another one of the day itself, when that one was out by it (`mayHold`, `betterSplit`, services/cashDays.ts). Its time
+ *   of day is not known, and is not guessed from the clock it was typed at;
  * - dated today but typed on another day (moved to today): not counted yet — as one typed now.
  *
  * v1.154.1: whether the cash box had the cash is told by the moment of the count (`closedAt`) alone, never by the day it is written on.
@@ -132,7 +149,7 @@ export function countedBy(day: string, typedAt: string, counts: readonly Count[]
   const came = dubaiDate(typedAt) === day ? typedAt : day >= dubaiDate(now) ? now : undefined;
   if (money === 'card') return counts.find((c) => c.date >= day && (!came || c.closedAt > came))?.id;
   if (came) return counts.find((c) => c.closedAt > came)?.id;
-  return byHour(day, counts)?.id;
+  return mayHold(day, counts).at(-1)?.id;
 }
 
 /**

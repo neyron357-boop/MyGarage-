@@ -12,7 +12,7 @@ import { formatAed } from '../../domain/money';
 import { canCloseUnpaid, leavesPaid } from '../../domain/stages';
 import type { PayMethod, Payment } from '../../domain/types';
 import { removeEntry, undoPaid } from '../../services/entries';
-import { closingOfNew } from '../../services/cashDays';
+import { placeOfNew } from '../../services/cashDays';
 import { canLeaveOnDebt, closeUnpaid, handOver, leaveOnDebt, undoLeave, type LeaveUndo } from '../../services/flow';
 import { addPayment, lastPayMethod } from '../../services/money';
 import { bundleAmountDue, type OrderBundle } from '../../services/orders';
@@ -112,7 +112,7 @@ export function PaymentModal({ b, opened, onClose, onGone, kind: initialKind, wa
   useEffect(() => {
     let gone = false;
     if (date === dubaiDate()) setClosedDay(false);
-    else void closingOfNew(date, kind === 'refund' ? -(amount ?? 0) : (amount ?? 0)).then((c) => !gone && setClosedDay(!!c));
+    else void placeOfNew(date, kind === 'refund' ? -(amount ?? 0) : (amount ?? 0)).then((c) => !gone && setClosedDay(!!c.closingId));
     return () => {
       gone = true;
     };

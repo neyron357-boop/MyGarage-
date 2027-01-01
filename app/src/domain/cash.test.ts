@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { betterSplit, boxDay, cashLeft, countDay, countedBy, earlyCount } from './cash';
+import { betterSplit, boxDay, cashLeft, countDay, countedBy, mayHold, splitByNew } from './cash';
 import { shiftDay } from './dates';
 
 it('v1.147: what an entry leaves in the cash box — or how much is not there', () => {
@@ -115,17 +115,16 @@ describe('countedBy', () => {
       expect(countedBy(day, dubai(before, '10:00'), evening, dubai(day, '20:00'))).toBeUndefined();
     });
   });
-  it('earlyCount: the day’s last count before 14:00, and the one that has the day’s forgotten cash by the hour', () => {
+  it('mayHold: every count made on the day, and the first after it — unless the day’s last one was made from 14:00 on', () => {
     const day = '2027-03-03';
-    const of = (...list: ReturnType<typeof count>[]) => {
-      const two = earlyCount(day, list);
-      return two && [two.early.id, two.next?.id];
-    };
-    expect(of(count('a', day, day, '14:00'))).toBeUndefined();
-    expect(of(count('a', '2027-03-02'), count('b', '2027-03-04'))).toBeUndefined();
+    const of = (...list: ReturnType<typeof count>[]) => mayHold(day, list).map((c) => c?.id);
+    expect(of()).toEqual([undefined]);
+    expect(of(count('a', day, day, '14:00'))).toEqual(['a']);
     expect(of(count('a', day, day, '13:59'))).toEqual(['a', undefined]);
+    expect(of(count('a', '2027-03-02'), count('b', '2027-03-04'))).toEqual(['b']);
     expect(of(count('a', '2027-03-02', day, '09:00'), count('b', day, '2027-03-05'))).toEqual(['a', 'b']);
-    expect(of(count('a', day, day, '09:00'), count('b', day, day, '13:30'), count('c', day, day, '15:00'), count('d', day, day, '20:00'), count('e', '2027-03-04'))).toEqual(['b', 'd']);
+    expect(of(count('a', day, day, '09:00'), count('b', day, day, '13:30'), count('c', day, '2027-03-04', '08:30'), count('d', '2027-03-05'))).toEqual(['a', 'b', 'c']);
+    expect(of(count('a', day, day, '09:00'), count('b', day, day, '15:00'), count('c', '2027-03-04'))).toEqual(['a', 'b']);
   });
 
   it.each<[string, number, number | undefined, number[], number[]]>([
@@ -150,19 +149,37 @@ describe('countedBy', () => {
     ['both short, one thing is written: the early one first', -100, 0, [-100], [0]],
     ['nothing forgotten', -100, -100, [], []],
   ])('betterSplit: %s', (_what, early, next, sums, moved) => {
-    expect(betterSplit(next === undefined ? [early] : [early, next], sums.map((more) => ({ at: 0, more })))).toEqual(moved);
+    expect(split(next === undefined ? [early] : [early, next], sums)).toEqual(moved);
   });
+  /** Which of them changes places between two counts: `more` — what the first would hold more by with it there (or, standing there, out of it). */
+  const split = (outs: number[], sums: number[]) => betterSplit(outs, sums.map((fils) => ({ fils, at: 1, from: 0, to: 1 }))).map(([i]) => i);
   it('betterSplit: a whole sheet of one day, written one by one', () => {
     const sums = Array.from({ length: 60 }, (_, i) => (i ? 1 : -1) * (i * i + 7));
-    expect(betterSplit([sums[0], -sums[0]], sums.map((more) => ({ at: 0, more })))).toEqual([0]);
+    expect(split([sums[0], -sums[0]], sums)).toEqual([0]);
   });
-  it('betterSplit: two days counted early, one after another — neither alone says it', () => {
+  it('betterSplit: two short days one after another — each keeps its own; one of them right is sooner than both out by less', () => {
+    // 100.00 of the first day stands in its count, 5.00 over; the second is short: of another 120.00, 100.00 or 30.00 it did not have.
+    const first = [{ fils: -10_000, at: 0, from: 0, to: 1 }];
+    expect(betterSplit([500, -12_500], first)).toEqual([]);
+    expect(betterSplit([500, -11_000], first)).toEqual([]);
+    expect(betterSplit([500, -10_000], first)).toEqual([[0, 1]]);
+    expect(betterSplit([1_000, -3_000], [{ fils: -3_000, at: 0, from: 0, to: 1 }])).toEqual([[0, 1]]);
+  });
+  it('betterSplit: days counted early one after another are split together; a day counted twice — any of its counts', () => {
     // 740.00 of the first day stands in its count, 860.00 of the second — in its own; both were spent after them, each count 1.00 and 5.00 out.
-    expect(betterSplit([73_900, 12_500], [{ at: 0, more: 74_000 }])).toEqual([]);
-    expect(betterSplit([73_900, 12_500], [{ at: 1, more: 86_000 }])).toEqual([]);
-    expect(betterSplit([73_900, 12_500], [{ at: 0, more: 74_000 }, { at: 1, more: 86_000 }])).toEqual([0, 1]);
+    expect(betterSplit([73_900, 12_500], [{ fils: -74_000, at: 0, from: 0, to: 1 }, { fils: -86_000, at: 1, from: 1, to: 2 }])).toEqual([[0, 1], [1, 2]]);
+    for (const at of [1, 2]) expect(betterSplit([-5_000, at === 1 ? 5_000 : 0], [{ fils: -5_000, at, from: 0, to: 2 }])).toEqual([[0, 0]]);
+    expect(betterSplit([0, 0], [{ fils: -5_000, at: 2, from: 0, to: 2 }])).toEqual([]);
   });
 
+  it('splitByNew: what its card said is written down — unless it comes out right, and no count right already is spoiled for it', () => {
+    // 30.00 short, and with the forgotten 30.00 right: the early one was only the nearer with it
+    expect(splitByNew({ out: -3_000, by: 3_000 }, [{ out: 1_000, by: -3_000 }])).toBe(true);
+    // short less, still short
+    expect(splitByNew({ out: -12_500, by: 10_000 }, [{ out: 500, by: -10_000 }])).toBe(false);
+    // as much as that forgotten the day before, which that count had: 5.00 over, or none
+    for (const out of [500, 0]) expect(splitByNew({ out: -10_000, by: 10_000 }, [{ out, by: -10_000 }])).toBe(false);
+  });
   it('nothing counted yet', () => {
     expect(countedBy('2027-03-02', late, [], now)).toBeUndefined();
   });

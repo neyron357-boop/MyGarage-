@@ -94,7 +94,7 @@ export interface EntryBack {
   closingsLeft: string[];
   /** The closing each deleted closing came after (none — the first): it comes back only after that one. */
   after: Record<string, string | undefined>;
-  /** A closing deleted: the cash left open by it and the cash of the closing after it (its own went there), each as it stood by its day (`cashStood`) — only what changed since is placed anew. */
+  /** A closing deleted: the cash left open by it, the cash of the closing after it (its own went there) and what it moved besides, each as it stood by its day (`cashStood`) — only what changed since is placed anew. */
   stood?: Record<string, string>;
   /** The closings whose figures it changed and the jobs whose payments went: worked out again after "Undo". */
   closings: string[];
@@ -170,7 +170,9 @@ class Touch {
     const closedAt = Object.fromEntries(left.map((c) => [c.id, c.closedAt]));
     for (const c of (gone.cashClosings ?? []) as CashClosing[]) closedAt[c.id] = c.closedAt;
     const next = new Set(this.changed.filter((c) => c.of).map((c) => c.id));
-    const stood = gone.cashClosings ? Object.fromEntries((await cashStood((m) => !m.closingId || next.has(m.closingId))).map((s) => [s.m.id, s.key])) : undefined;
+    // (and what the counts left put elsewhere since — an earlier one of its day had it: it comes back as it was, not by its hour)
+    const moved = new Set(this.changed.filter((c) => c.table === 'cashMovements').map((c) => c.id));
+    const stood = gone.cashClosings ? Object.fromEntries((await cashStood(await db.cashMovements.filter((m) => !m.closingId || next.has(m.closingId) || moved.has(m.id)).toArray())).map((s) => [s.m.id, s.key])) : undefined;
     return { ...(stood ? { stood } : {}), gone, changed: this.changed, added: this.added, at: nowIso(), closedAt, closingsLeft: left.map((c) => c.id), after: this.after, closings: [...this.closings], orders: [...this.orders] };
   }
 }
@@ -610,7 +612,7 @@ export async function restoreEntry(r: EntryBack): Promise<void> {
  */
 async function holdSince(counts: ReadonlySet<string>, which: (m: CashMovement) => boolean, stood: Record<string, string>, closings: Set<string>) {
   const days = new Set<string>();
-  for (const { m, day, typedAt, key } of await cashStood(which)) {
+  for (const { m, day, typedAt, key } of await cashStood(await db.cashMovements.filter(which).toArray())) {
     if (stood[m.id] === key) continue;
     days.add(day);
     const closingId = await closingFor(day, typedAt);

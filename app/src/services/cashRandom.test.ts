@@ -4,13 +4,13 @@ import { db, GarageDB, setDb, uid } from '../db/db';
 import { countedBy } from '../domain/cash';
 import { forgetLastNow, nowIso, shiftDay } from '../domain/dates';
 import type { CashClosing } from '../domain/types';
-import { paymentDay } from './cashDays';
+import { paymentDay, placeOfNew } from './cashDays';
 import { removeEntry, restoreEntry, splitExpense, undoSplitExpense, updateEntry, type EntryPatch, type EntryRef } from './entries';
 import { payCredit } from './debts';
 import { addItem } from './estimate';
 import { approveAll } from './flow';
 import { addIncome, loadLedger, setOpeningBalances } from './ledger';
-import { addCashMovement, addExpense, addPayment, cashState, closeCashDay, quickInvoice } from './money';
+import { addCashMovement, addExpense, addPayment, cashBoxFor, cashState, closeCashDay, quickInvoice } from './money';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
 
@@ -88,6 +88,18 @@ async function open(day: string) {
   return { job: job.id, category, owed: owed.id };
 }
 
+/** An expense written, a job paid: what its sheet says before the button — what stays in the box, «день закрыт» — is what comes of it. */
+async function told(money: { date: string; amountFils: number; method: 'cash' | 'card' }, source: 'expense' | 'payment', write: () => Promise<{ id: string }>): Promise<EntryRef> {
+  const cash = money.method === 'cash' ? money.amountFils : 0;
+  const [was, box, place] = [(await cashState()).expected, await cashBoxFor(money.date, cash), await placeOfNew(money.date, source === 'expense' ? -cash : cash)];
+  const { id } = await write();
+  const now = (await cashState()).expected;
+  expect(now).toBe(was + place.boxFils);
+  if (cash && source === 'expense') expect(now).toBe(box === undefined ? was : box - cash);
+  if (cash) expect((await db.cashMovements.filter((m) => (m.expenseId ?? m.paymentId) === id).first())!.closingId).toBe(place.closingId);
+  return { source, id };
+}
+
 /**
  * `steps` things done at the garage, one after another, each checked; every one — a new operation, a count, a change — is taken back at once and
  * all stands as it stood, half of them done again; some changes taken back later, with money written and the box counted since.
@@ -139,9 +151,9 @@ async function live(seed: number, steps: number) {
     for (const o of done) if (await db.table(`${{ movement: 'cashMovement', credit: 'creditPayment' }[o.source as string] ?? o.source}s`).get(o.id)) ops.push(o);
     const act = below(ops.length ? 14 : 4);
     const money = { date: day(), amountFils: fils(), method: way() };
-    if (act === 0) await added(async () => ({ source: 'expense', id: (await addExpense({ ...money, categoryId: category, vatFils: 0 })).id }));
+    if (act === 0) await added(() => told(money, 'expense', () => addExpense({ ...money, categoryId: category, vatFils: 0 })));
     else if (act === 1) await added(async () => ({ source: 'income', id: (await addIncome({ ...money, category: 'sales' })).id }));
-    else if (act === 2) await added(async () => ({ source: 'payment', id: (await addPayment(job, { ...money, kind: 'payment' })).id }));
+    else if (act === 2) await added(() => told(money, 'payment', () => addPayment(job, { ...money, kind: 'payment' })));
     else if (act === 3) await added(async () => ({ source: 'movement', id: await addCashMovement({ direction: money.amountFils % 2_000 ? 'in' : 'out', amountFils: money.amountFils, reason: 'other', note: 'Test' }) }));
     else if (act === 13) await added(async () => ({ source: 'credit', id: (await payCredit(owed, money)).id }));
     else if (act <= 6) {
@@ -179,17 +191,21 @@ async function live(seed: number, steps: number) {
   }
 }
 
+// (3068 — a count taken back later, its cash put into an earlier one by that, and back again)
 describe('any order of things done to the money', () => {
-  it.each([1, 2, 3, 4, 5, 6, 7, 8])('seed %i', (seed) => live(seed, 40), 20_000);
+  it.each([1, 2, 3, 4, 5, 6, 7, 8, 3068])('seed %i', (seed) => live(seed, 40), 20_000);
 });
 
 /**
- * Nine days of a box counted right each time: at noon (a short day's only count, or the day goes on after it), in the evening, both, or not at
- * all. Money in and out is written in time, forgotten, or written with a wrong day, sum or way — and put right days later. Once all is written
- * and right, no count is short or over, and the box is what is in it. `slips` — a coin or a note too many or too few in the count now and then
- * (up to 4.00, the sums are of 20.00 and more): each count is out by its own slip and the one it started from, by nothing else.
+ * Nine days of a box counted right each time: at noon (a short day's only count, or the day goes on after it), in the evening, both, in the
+ * morning and again at noon (`twice`), or not at all. Money in and out is written in time, forgotten, or written with a wrong day, sum or way —
+ * and put right days later. Once all is written and right, no count is short or over, and the box is what is in it. `slips` — a coin or a note
+ * too many or too few in the count now and then (up to 4.00, the sums are of 20.00 and more): each count is out by its own slip and the one it
+ * started from, by nothing else.
+ * On the way: what the card says before its button is what is written down — or the count comes out right; what an expense's sheet says stays
+ * in the box is what stays.
  */
-async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'any', slips = false) {
+async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'twice' | 'any', slips = false) {
   const { below, of } = dice(seed * 31);
   const D0 = of(['2027-03-02', '2027-02-26', '2026-12-29']);
   const { category } = await open(D0);
@@ -204,7 +220,7 @@ async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'any',
     const right = { date: shiftDay(D0, n), amountFils: fils(), method: 'cash' as const };
     inBox += out ? -right.amountFils : right.amountFils;
     const write = async (x: { date: string; amountFils: number; method: 'cash' | 'card' }): Promise<EntryRef> =>
-      out ? { source: 'expense', id: (await addExpense({ ...x, categoryId: category, vatFils: 0 })).id } : { source: 'income', id: (await addIncome({ ...x, category: 'sales' })).id };
+      out ? told(x, 'expense', () => addExpense({ ...x, categoryId: category, vatFils: 0 })) : { source: 'income', id: (await addIncome({ ...x, category: 'sales' })).id };
     const mistake = of<EntryPatch | undefined>([undefined, undefined, undefined, { date: shiftDay(right.date, -1) }, { amountFils: fils() }, { method: 'card' }]);
     const back = n + 1 + below(2);
     const put = async (at: number) => {
@@ -231,7 +247,10 @@ async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'any',
     if (!below(5) || !(await cashState()).movements.length) return;
     slipped.push(slips ? of([0, 0, 25, -100, 250, -400, 400]) : 0);
     const before = await stands();
-    await removeEntry({ source: 'closing', id: (await closeCashDay(inBox + slipped.at(-1)!, 'Test')).id });
+    const shown = inBox + slipped.at(-1)! - (await cashState()).expected;
+    const made = await closeCashDay(inBox + slipped.at(-1)!, 'Test');
+    expect([shown, 0]).toContain(made.diffFils);
+    await removeEntry({ source: 'closing', id: made.id });
     expect(await stands()).toEqual(before);
     await closeCashDay(inBox + slipped.at(-1)!, 'Test');
   };
@@ -239,6 +258,7 @@ async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'any',
     const work = n <= 9;
     const before = days !== 'long' && (days !== 'any' || !!below(2));
     const after = days !== 'short' && (days !== 'any' || !!below(2));
+    const twice = days === 'twice' || (days === 'any' && !below(3));
     const due = later.filter(([at]) => at <= n);
     later = later.filter(([at]) => at > n);
     const putRight = async () => {
@@ -247,7 +267,12 @@ async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'any',
     clock(n, 8 * 60 + below(60));
     if (below(2)) await putRight();
     if (work && before) for (let i = below(4); i > 0; i--) await happens(n);
-    clock(n, 9 * 60 + below(5 * 60));
+    if (work && twice) {
+      clock(n, 9 * 60 + below(60));
+      await count();
+      for (let i = below(3); i > 0; i--) await happens(n);
+    }
+    clock(n, (twice ? 10 : 9) * 60 + below((twice ? 4 : 5) * 60));
     if (work && days !== 'evenings' && (days !== 'any' || below(2))) await count();
     clock(n, 14 * 60 + below(3 * 60));
     if (work && after) for (let i = below(4); i > 0; i--) await happens(n);
@@ -265,6 +290,6 @@ async function honest(seed: number, days: 'short' | 'long' | 'evenings' | 'any',
 
 // (35, 49, 55, 1072 — days counted early one after another that only together say what each had)
 describe('a box counted right, something forgotten or written wrong till later: no count is short or over', () => {
-  for (const days of ['short', 'long', 'evenings', 'any'] as const)
+  for (const days of ['short', 'long', 'evenings', 'twice', 'any'] as const)
     for (const slips of [false, true]) it.each(slips ? [1, 2, 3, 35, 49, 55, 1072] : [1, 2, 3, 4, 5])(`${days} days${slips ? ', a small slip in a count' : ''}, seed %i`, (seed) => honest(seed, days, slips), 20_000);
 });

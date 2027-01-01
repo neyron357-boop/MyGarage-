@@ -14,7 +14,7 @@ import { activeInvoice, amendingInvoice, chooseInvoiceType, formatDocNumber, inv
 import { formatAed } from '../domain/money';
 import { cleanPaperLines } from '../domain/paperLines';
 import type { CashClosing, CashMovement, CashReason, Debt, Expense, ExpenseMethod, Invoice, InvoiceType, PaperLine, PartySnapshot, PayMethod, Payment, SalaryPayment } from '../domain/types';
-import { closingOfNew, countTables, entriesOf, entryOf, keepBeside, placeInDay, putInto, recountClosings, settleByCount } from './cashDays';
+import { countTables, entriesOf, entryOf, keepBeside, placeInDay, placeOfNew, putInto, recountClosings, settleByCount } from './cashDays';
 import { billedOnly, setDiscount, syncDiscount } from './discount';
 import { AppError } from './errors';
 import { addSignature } from './payroll';
@@ -416,13 +416,15 @@ export async function cashState() {
 /**
  * The cash in the box an entry of this day is taken from (v1.147, «в кассе останется …» in the expense's sheet). Nothing when it is not
  * known: a day counted already (the money was gone by that count — the box now does not move), or a box nobody ever gave a start to that
- * went below zero (the app does not know what was in it). `takesFils` — the entry's cash, as typed so far.
+ * went below zero (the app does not know what was in it). `takesFils` — the entry's cash, as typed so far. (v1.154.1: others' forgotten cash
+ * it moves is in the sum — what the sheet says stays is what stays.)
  */
 export async function cashBoxFor(day: string, takesFils = 0): Promise<number | undefined> {
-  if (await closingOfNew(day, -takesFils)) return undefined;
+  const place = await placeOfNew(day, -takesFils);
+  if (place.closingId && !place.boxFils) return undefined;
   const [st, settings] = await Promise.all([cashState(), db.settings.get('main')]);
   const known = !!st.lastClosing || settings?.cashStartFils !== undefined;
-  return known || st.expected > 0 ? st.expected : undefined;
+  return known || st.expected > 0 ? st.expected + place.boxFils + takesFils : undefined;
 }
 
 export async function closeCashDay(actualFils: number, comment?: string): Promise<CashClosing> {
@@ -454,7 +456,7 @@ export async function closeCashDay(actualFils: number, comment?: string): Promis
       for (const m of st.movements) await putInto(m, closing.id);
       const closings = new Set([closing.id]);
       // (v1.154.1: not what was expected — was it this count, not the early one of the day before, that missed its forgotten cash?)
-      if (diff) await settleByCount(closings, undefined, putInto, closing.id);
+      if (diff) await settleByCount(closings, undefined, putInto, closing.id, diff);
       // Card and transfer: the job payments this count counted (services/cashDays.ts) — not one typed for a day
       // counted before, nor one moved past this moment.
       await recountClosings(closings);

@@ -9,6 +9,7 @@ const { chromium } = require('playwright');
  * v1.154.1 — an expense forgotten, written after the count: the count had it gone — the box, the report, the owner's summary (the finding «проверка сведения»).
  * …and one of the very day an earlier day's box was counted on in the evening; a count taken back and back again leaves the cash as it was; so does
  * a way changed in the operation's sheet and its «Отменить». A short day counted 5.00 too many, its expense forgotten: 5.00 over is all that is left.
+ * The next day short too: what its card said is written down, the day before keeps its own; the expense's sheet promises what comes of it.
  * WhatsApp is played in the page — nothing goes out; no server needed.
  *   node e2e/v1153.cjs [base]        ONLY=390|390en|320|desk — one of them
  * Shots — test-results/v1153/. Invented data only.
@@ -248,7 +249,7 @@ async function screen(browser, S) {
     const day = (n) => db(async ([n, from]) => (await import('/src/domain/dates.ts')).shiftDay(from, n), [n, y.day]);
     const clock = (d, hhmm) => db(([d, hhmm]) => void (window.__shift += new Date(`${d}T${hhmm}:00+04:00`).getTime() - Date.now()), [d, hhmm]);
     const ddmm = (d) => `${d.slice(8)}/${d.slice(5, 7)}`;
-    const [d3, d4, d5, d6, d7, d8, d9, d10, d11, d12] = await Promise.all([3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(day));
+    const [d3, d4, d5, d6, d7, d8, d9, d10, d11, d12, d13] = await Promise.all([3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].map(day));
     const spend = (d, fils, method = 'cash') => db(async ([d, fils, method]) => {
       const { db: x } = await import('/src/db/db.ts');
       const cat = (await x.expenseCategories.where('code').equals('parts').first()).id;
@@ -409,6 +410,54 @@ async function screen(browser, S) {
     }, d11);
     await wait(700);
     check((await card.innerText()) === slip, 'an income of that day written and taken back at once: the box and the count as they were', await card.innerText());
+
+    // The next day is short too, by a little more: «Не хватает 125.00» said before the button is what is written down, the day before keeps its 5.00.
+    // Its 120.00 written the next morning by the sheet: no «в кассе останется» — the count had it gone — and the box stays as it was counted.
+    await clock(d12, '12:00');
+    await db(async () => (await import('/src/services/ledger.ts')).addIncome({ category: 'sales', amountFils: 20000, method: 'cash' }));
+    await clock(d12, '13:30');
+    await refresh();
+    await press(card.locator('[data-cash-other]'));
+    await card.locator('input').first().fill('1824');
+    await wait(300);
+    check(/125\.00/.test(await card.locator('[data-cash-diff="short"]').innerText()), 'the second short day: 125.00 short, said before the button', await card.innerText());
+    await press(card.locator('[data-cash-close]'));
+    await card.locator('[data-diff-reasons]').waitFor();
+    await press(card.locator('[data-diff-reasons] .chip').nth(1));
+    await wait(900);
+    await press(card.locator('[data-cash-close]'));
+    await page.locator('[data-cash-ask="closed"]:visible').waitFor();
+    await wait(500);
+    const outs = () => db(async () => (await (await import('/src/db/db.ts')).db.cashClosings.toArray()).sort((a, b) => a.closedAt.localeCompare(b.closedAt)).slice(-2).map((c) => c.diffFils));
+    check(/125\.00/.test(await card.locator('[data-cash-diff="short"]').innerText()) && (await outs()).join() === '500,-12500', '…and written down so; the day before as it was', [await card.innerText(), await outs()]);
+    await shot('8h-two-short-days');
+    await clock(d13, '08:30');
+    await go('#/money?tab=cash');
+    await go('#/money?tab=ledger');
+    await press(page.getByRole('button', { name: /^(Расход|Expense)$/ }).locator('visible=true').first());
+    const entry = page.locator('.mantine-Modal-content:has([data-entry-save])');
+    await entry.waitFor();
+    await wait(600);
+    await entry.locator('.money-big input').fill('120');
+    await wait(400);
+    check((await entry.locator('[data-way-row]').innerText()).includes('1,704.00'), 'an expense of today: 1,704.00 left', await entry.innerText());
+    await press(entry.locator('[data-cat-row]'));
+    await wait(450);
+    await press(entry.locator('[data-cat="tools"]'));
+    await wait(450);
+    await press(entry.locator('button.entry-day-input'));
+    await wait(600);
+    if (Number(d12.slice(8)) > Number(d13.slice(8))) await press(page.locator('.mantine-DatePickerInput-calendarHeaderControl[data-direction="previous"]').locator('visible=true').first()), await wait(300);
+    await press(page.locator('.mantine-DatePickerInput-day:not([data-outside])').filter({ hasText: new RegExp(`^${Number(d12.slice(8))}$`) }).locator('visible=true').first());
+    await wait(600);
+    check(!/\d/.test(await entry.locator('[data-way-row="cash"]').innerText()), '…of yesterday: the count had it gone — nothing said of the box', await entry.innerText());
+    await shot('8i-yesterday-sheet');
+    await press(entry.locator('[data-entry-save]'));
+    await entry.waitFor({ state: 'detached' });
+    await go('#/money?tab=cash');
+    await wait(500);
+    check(/1,824\.00/.test(await card.innerText()) && (await outs()).join() === '500,-500', 'written: the box as it was counted, each day out by its own 5.00', [await card.innerText(), await outs()]);
+    await shot('8j-both-right');
 
     /* ---------- №20 ---------- */
     const openCheck = async () => {
