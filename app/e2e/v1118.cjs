@@ -137,6 +137,8 @@ async function launch() {
     await shot('1-draft');
     await press(top(`button.add-extra[aria-label="${T.suppliers}"]`));
     const ask = page.locator('.mantine-Modal-content').filter({ has: page.locator('[data-ask-part]') });
+    // (v1.157: it opens low — the whole window is behind «Другие»)
+    await press(page.locator('[data-ask-more]'));
     await ask.waitFor({ timeout: 8000 });
     await wait(900);
     const askIds = await ask.locator('[data-ask-part]').evaluateAll((els) => els.map((e) => e.getAttribute('data-ask-part')));

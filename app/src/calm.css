@@ -836,7 +836,7 @@ html.desk .dstep-time::before {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  margin: 0;
+  margin: 0 0 12px;
   padding: 0;
   list-style: none;
 }
@@ -879,6 +879,160 @@ html.desk .dstep-time::before {
   font-size: 13px;
 }
 
+/* «Спросить цену» (v1.157, №32): the parts, the three faces, when to wait for the first word — one card and one button. */
+.ask-quick {
+  padding: 14px 16px 16px;
+  border-radius: var(--radius-group);
+  background: var(--app-card);
+}
+[data-mantine-color-scheme='dark'] .ask-quick {
+  background: var(--app-soft);
+}
+.ask-quick-parts {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding-bottom: 14px;
+  border-bottom: 0.5px solid var(--app-hairline);
+}
+.ask-quick-parts > .mantine-ActionIcon-root {
+  margin: -6px -8px -6px 0;
+}
+.ask-quick-names {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.ask-quick-name {
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+.ask-quick-names[data-one] > .ask-quick-name {
+  font-size: 19px;
+  font-weight: 700;
+}
+.ask-quick-qty {
+  color: var(--app-label-2);
+  font-weight: 500;
+}
+.ask-quick-rest {
+  align-self: flex-start;
+  min-height: 44px;
+  margin: -8px 0 -10px;
+  padding: 0 12px 0 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-label-2);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ask-quick-note {
+  color: var(--app-label-2);
+  font-size: 15px;
+  line-height: 1.3;
+}
+.ask-quick-words {
+  padding-top: 14px;
+}
+.ask-quick-faces {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  padding-top: 16px;
+}
+.ask-quick-faces > .ask-ai-busy {
+  flex-basis: 100%;
+  justify-content: center;
+  margin: 2px 0 0;
+}
+.ask-quick-face {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  max-width: 132px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mantine-color-text);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: opacity 160ms ease;
+}
+/* (without him: the face stays in its place, a tap puts him back) */
+.ask-quick-face[aria-pressed='false'] {
+  opacity: 0.3;
+}
+.ask-quick-face:active {
+  opacity: 0.6;
+}
+.ask-quick-who {
+  display: -webkit-box;
+  max-width: 100%;
+  margin-top: 8px;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ask-quick-when {
+  margin-top: 2px;
+  color: var(--app-label-2);
+  font-size: 13px;
+  line-height: 1.3;
+}
+.ask-quick-face[data-no-wa] .ask-quick-when {
+  color: var(--mantine-color-orange-7);
+}
+.ask-quick-wait {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  /* (two lines' room from the start: the button does not move when they come) */
+  min-height: 40px;
+  margin-top: 14px;
+  color: var(--app-label-2);
+  font-size: 15px;
+  line-height: 20px;
+  text-align: center;
+  text-wrap: balance;
+}
+.ask-quick-foot {
+  display: flex;
+  gap: 8px;
+  padding-top: 16px;
+}
+.ask-quick-foot > .mantine-Button-root:last-child {
+  flex: none;
+}
+@media (max-width: 359px) {
+  .ask-quick-foot > .mantine-Button-root {
+    padding-inline: 14px;
+  }
+}
+/* What a shop asked said: its price green, «нет» orange, silence quiet — and when it was asked beside it. */
+.ask-row-asked > b {
+  font-weight: 600;
+}
+.ask-row-asked[data-asked-tone='price'] > b {
+  color: var(--mantine-color-green-7);
+}
+.ask-row-asked[data-asked-tone='no'] > b {
+  color: var(--mantine-color-orange-7);
+}
+
 /* ================= 17. WhatsApp: two folders, the own chats on top (UX package 4, series 5–6) ================= */
 /* In a folder its role is the folder's name: «Клиент» on every row of «Клиенты» said nothing (a search keeps the tags). */
 .wa-chats.wa-in-folder .wa-who {
@@ -918,8 +1072,12 @@ html.desk .dstep-time::before {
   }
   /* «Поставщики»: its foot (the request's text, the photos, the queue) took all the place there was — while the search is typed, its
      buttons alone. */
-  html.kb .ask-sheet .sheet-footer > :not(:last-child) {
+  html.kb .ask-sheet .sheet-footer:not(.ask-quick-foot) > :not(:last-child) {
     display: none;
+  }
+  /* (the text itself typed into — it stays) */
+  html.kb .ask-sheet .sheet-footer > .ask-text:focus-within {
+    display: block;
   }
 }
 

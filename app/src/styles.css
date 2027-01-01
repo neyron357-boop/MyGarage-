@@ -6203,16 +6203,6 @@ html:not(.desk) body[data-sheet-up] .mantine-Notifications-root[data-position^='
   font-weight: 600;
   padding: 6px 0;
 }
-.ask-text > pre {
-  margin: 4px 0 0;
-  max-height: 160px;
-  overflow: auto;
-  white-space: pre-wrap;
-  font: inherit;
-  padding: 10px 12px;
-  border-radius: 14px;
-  background: var(--app-press);
-}
 /* «Ждут отправки · N» (v0.99, audit W24): what waits in «Проверить и отправить», on every screen — a tap opens it. Above the
    tab bar (or a job's step bar) on the left, out of the toasts' way; a desk — at the bottom left. */
 .wa-pending {
@@ -12223,9 +12213,6 @@ button.supplier-papers .supplier-stats {
   font-weight: 500;
   color: var(--app-label-2);
 }
-.ask-row-asked[data-asked-state='answered'] {
-  color: var(--mantine-color-green-7);
-}
 .ask-row-asked[data-asked-state='new'] {
   color: var(--mantine-color-cobalt-7);
 }
@@ -12262,10 +12249,6 @@ button.supplier-papers .supplier-stats {
   color: var(--mantine-color-orange-7);
   overflow-wrap: anywhere;
 }
-.ask-row-note[data-asked] {
-  color: var(--app-label-3);
-  white-space: nowrap;
-}
 /* v1.10: in turn — each picked supplier its place in the queue, the choice above «Отправить». */
 .ask-place {
   flex: none;
@@ -12296,11 +12279,6 @@ button.supplier-papers .supplier-stats {
 .ask-mode-chips {
   display: flex;
   gap: 8px;
-}
-.ask-mode-note {
-  font-size: 13px;
-  color: var(--app-label-2);
-  line-height: 1.35;
 }
 .supplier-wa-state {
   display: flex;

@@ -173,7 +173,10 @@ async function playServer(page) {
   await top('button.add-extra[aria-label="Поставщики"]').click();
   const ask = page.locator('.mantine-Modal-content.ask-sheet');
   await ask.waitFor();
-  await ask.locator(`[data-ask-supplier="${ids.supId}"]`).click();
+  // (v1.157: it opens low when there is somebody to offer)
+  await settle(900);
+  if (await ask.locator('[data-ask-more]').count()) await ask.locator('[data-ask-more]').click();
+  if ((await ask.locator(`[data-ask-supplier="${ids.supId}"]`).getAttribute('aria-pressed')) !== 'true') await ask.locator(`[data-ask-supplier="${ids.supId}"]`).click();
   const send = ask.locator('[data-ask-send]');
   const box = await send.boundingBox();
   const cdp = await ctx.newCDPSession(page);

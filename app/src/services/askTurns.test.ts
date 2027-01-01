@@ -207,6 +207,25 @@ describe('v1.10: suppliers asked in turn', () => {
     expect(box.get(k3)!.state).toBe('queued');
     expect((await db.orders.get(o.id))!.askTurns![0].done).toBeUndefined();
   });
+  it('v1.157: his own words go as he wrote them; priced since — the next one gets them without that line', async () => {
+    const { o, pads, disc, sups } = await job();
+    const words = 'Salam\n1. FRONT BRAKE DISC — genuine only\n2. FRONT BRAKE PADS\nUrgent';
+    await askSuppliers(o.id, sups.slice(0, 2).map((s) => ({ supplierId: s.id })), { items: [pads, disc], sheets: [], usedFiles: [], seen: true, turns: 20, words });
+    const [k1, k2] = sups.map((s) => keyOf(o.id, s.id));
+    expect(box.get(k1)!.text).toBe(words);
+    // (numbered as he wrote them: an answer «1 — 350» is the disc's)
+    expect((await db.orders.get(o.id))!.asks![0]).toMatchObject({ items: [disc.id, pads.id], edited: true });
+    vi.setSystemTime(TEN + 3 * MIN);
+    await answer(o.id, sups[0].id, { [disc.id]: 'na', [pads.id]: 18000 });
+    await settleTurns(o.id);
+    expect(box.get(k2)!.text).toBe('Salam\n1. FRONT BRAKE DISC — genuine only\nUrgent');
+    expect((await db.orders.get(o.id))!.asks!.find((a) => a.supplierId === sups[1].id)!.items).toEqual([disc.id]);
+  });
+  it('v1.157: a line he took out of the words is not asked about', async () => {
+    const { o, pads, disc, sups } = await job();
+    await askSuppliers(o.id, [{ supplierId: sups[0].id }], { items: [pads, disc], sheets: [], usedFiles: [], seen: true, words: '1. FRONT BRAKE PADS please' });
+    expect((await db.orders.get(o.id))!.asks![0].items).toEqual([pads.id]);
+  });
   it('one supplier picked — just sent, no queue', async () => {
     const { o, pads, sups } = await job();
     const r = await askSuppliers(o.id, [{ supplierId: sups[0].id }], { items: [pads], sheets: [], usedFiles: [], seen: true, turns: 20 });

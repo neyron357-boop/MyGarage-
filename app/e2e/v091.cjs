@@ -284,10 +284,12 @@ async function playServer(page) {
   await settle(600);
   await top('button.add-extra[aria-label="Поставщики"]').click();
   const ask = page.locator('.mantine-Modal-content.ask-sheet');
+  // (v1.157: it opens low — the whole window is behind «Другие»)
+  await ask.locator('[data-ask-more]').click();
   await ask.locator('[data-ask-supplier]').first().waitFor();
   await settle(500);
   const first = await ask.locator('[data-ask-supplier]').first().innerText();
-  check(first.includes('Fast Toyota Parts') && /Toyota · ответил 9/.test(first), 'the fast one first, «Toyota · ответил 9» (four read here, three from the phone, two from its export): ' + first.replace(/\n/g, ' '));
+  check(first.includes('Fast Toyota Parts') && /отвечает за ~/.test(first), 'the fast one first, how fast it answers: ' + first.replace(/\n/g, ' '));
   const rows = await ask.locator('[data-ask-supplier]').count();
   check(rows > 12, `every supplier, not twelve (#74): ${rows} rows`);
   check((await ask.locator('.ask-row .wa-avatar').count()) >= 10, 'the WhatsApp picture by each supplier with a number');

@@ -166,6 +166,10 @@ async function launch() {
     await top(`:is(button.add-extra[aria-label="${T.order}"], [data-part-act="buy"])`).waitFor({ timeout: 15000 });
     await wait(500);
     await press(top(`button.add-extra[aria-label="${T.suppliers}"]`));
+    // (v1.157: it opens low, the photos said in it; taken off — in the whole window, behind «Другие»)
+    await page.locator('[data-ask-more]').waitFor({ timeout: 8000 });
+    await wait(600);
+    await press(page.locator('[data-ask-more]'));
     const chip = page.locator('[data-ask-photos]');
     await chip.waitFor({ timeout: 8000 });
     await wait(700);

@@ -1786,6 +1786,8 @@ export interface PartAsk {
   items: string[];
   /** The words sent (its car line and VIN tell which request an answer quotes). */
   text: string;
+  /** v1.157: the manager put these words right before they went — a queue goes on with them, not with the app's own. */
+  edited?: true;
   /** v1.137: the parts' names as they were asked about, by line — a line renamed since is another part (domain/askedName.ts). */
   names?: Record<string, string>;
   /** `chat` (v1.04): asked by hand in the supplier's chat (the car and the lines named), found when its answer came. */

@@ -1,6 +1,7 @@
 import { resolveSupplierWa } from './supplierWa';
 import { waCandidates } from '../domain/supplierWa';
 import { garageSigner } from '../domain/signature';
+import { narrowRequest, requestParts } from '../domain/requestEdit';
 import { askedFor, askedOnJob, notAskedYet, type AskOutState } from '../domain/askedBefore';
 import { turnAt, type AskTurns } from '../domain/askTurns';
 import { settleTurns } from './askTurns';
@@ -120,6 +121,8 @@ export async function askSuppliers(
      * that tap is the one that sends (v0.84.4: seen and tapped); otherwise it waits in «Проверить и отправить».
      */
     seen?: boolean;
+    /** v1.157 (№32): the request's words as the manager put them right in the sheet — its numbered lines are the parts asked about. */
+    words?: string;
   },
 ): Promise<{ asked: number; noNumber: string[]; noWa: string[]; queued: boolean; already: string[]; onlyNew: number; next?: number; /** v1.151: nothing went to them — this device has no way to the garage's WhatsApp, or the server did not take it. */ notSent?: string[] }> {
   const settings = await getSettings();
@@ -142,6 +145,9 @@ export async function askSuppliers(
   const sheets = await Promise.all(x.sheets.map(async (f) => ({ data: await blobBase64(f), name: f.name || 'diagrams.jpg', mime: f.type || 'image/jpeg' })));
   const used = await Promise.all(x.usedFiles.map(async (f) => ({ data: await blobBase64(f), name: f.name || 'photo.jpg', mime: f.type || 'image/jpeg' })));
   const batch = uid().slice(0, 8);
+  // The parts his own words ask about, as he numbered them (v1.157): a line taken out of the list is not asked about.
+  const words = x.words?.trim();
+  const listed = words ? requestParts(words, x.items.map((i) => ({ id: i.id, name: itemTitle(i, 'en') }))).map((p) => x.items.find((i) => i.id === p.id)!) : x.items;
   const noNumber: string[] = [];
   // v1.08 (the owner: «при отправке из карточки заказа — всегда на актуальный и рабочий WhatsApp»): the number on WhatsApp,
   // made sure of now when not known (its other numbers, its invoices'); none of them on it — not sent, said.
@@ -157,7 +163,7 @@ export async function askSuppliers(
   for (const sup0 of suppliers) {
     const pick = picks.find((p) => p.supplierId === sup0.id);
     const again = !!pick?.again;
-    if (!again && !notAskedYet(askedFor(prior, sup0.id), x.items).length) {
+    if (!again && !notAskedYet(askedFor(prior, sup0.id), listed).length) {
       already.push(sup0.name);
       continue;
     }
@@ -178,21 +184,22 @@ export async function askSuppliers(
       noNumber.push(sup.name);
       continue;
     }
-    const fresh = again ? x.items : notAskedYet(askedFor(prior, sup.id, phone), x.items);
+    const fresh = again ? listed : notAskedYet(askedFor(prior, sup.id, phone), listed);
     if (!fresh.length || toNow.has(phone)) {
       already.push(sup.name);
       continue;
     }
     toNow.add(phone);
-    if (fresh.length < x.items.length) onlyNew++;
+    if (fresh.length < listed.length) onlyNew++;
     const isUsed = !!pick?.used;
     const files = isUsed ? used : sheets;
     // (of the parts this one is asked about)
     const pics = x.photos ? partPhotos(fresh) : [];
-    const text = partsRequestText(vehicle as Vehicle, fresh, { diagrams: !isUsed && sheets.length > 0, used: isUsed, photos: !isUsed && pics.length > 0, from: garageSigner(settings) });
+    const own = words && !isUsed ? narrowRequest(words, listed.map((i) => i.id), new Set(fresh.map((i) => i.id))) : undefined;
+    const text = own ?? partsRequestText(vehicle as Vehicle, fresh, { diagrams: !isUsed && sheets.length > 0, used: isUsed, photos: !isUsed && pics.length > 0, from: garageSigner(settings) });
     const key = `ask:${orderId}:${batch}:${sup.id}`;
     // Asked when it goes: an answer is looked for after it.
-    const ask: PartAsk = { id: `${batch}:${sup.id}`, supplierId: sup.id, phone, at: later ? new Date(later).toISOString() : nowIso(), items: fresh.map((i) => i.id), names: askNames(fresh), text, via: 'server', key, used: isUsed || undefined };
+    const ask: PartAsk = { id: `${batch}:${sup.id}`, supplierId: sup.id, phone, at: later ? new Date(later).toISOString() : nowIso(), items: fresh.map((i) => i.id), names: askNames(fresh), text, ...(own ? { edited: true as const } : {}), via: 'server', key, used: isUsed || undefined };
     asks.push(ask);
     items.push({ key, phone, gap: s.ask.gapSec, title: `#${order.number} · ${sup.name}`, parts: [{ text }, ...files, ...pics.map((media) => ({ media }))], ask: { orderId, ask }, ...(later ? { after: later } : {}) });
   }
@@ -211,8 +218,8 @@ export async function askSuppliers(
       it.gate = { keys: items.slice(0, k).map((p) => p.key), phones: items.slice(0, k).map((p) => p.phone ?? ''), since: start, min: x.turns };
       asks[k].at = new Date(prev).toISOString();
     }
-    const lines = (await db.items.bulkGet(x.items.map((i) => i.id))).filter((i): i is OrderItem => !!i);
-    turn = { id: batch, at: nowIso(), min: x.turns, parts: x.items.map((i) => i.id), steps: items.map((it, k) => ({ supplierId: asks[k].supplierId, ask: asks[k].id, key: it.key, phone: it.phone ?? '' })), seen: lines.flatMap((i) => (i.offers ?? []).map((o) => o.id)) };
+    const lines = (await db.items.bulkGet(listed.map((i) => i.id))).filter((i): i is OrderItem => !!i);
+    turn = { id: batch, at: nowIso(), min: x.turns, parts: listed.map((i) => i.id), steps: items.map((it, k) => ({ supplierId: asks[k].supplierId, ask: asks[k].id, key: it.key, phone: it.phone ?? '' })), seen: lines.flatMap((i) => (i.offers ?? []).map((o) => o.id)) };
   }
   const went = await queueWa(items, { confirmed: !!x.seen });
   // Kept on the job only once it went (audit 27/11): a request dropped in «Проверить и отправить» is not «asked» —

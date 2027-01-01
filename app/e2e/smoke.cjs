@@ -890,12 +890,13 @@ async function launchBrowser() {
     await ask.locator('[data-ask-part]').first().waitFor();
     if (!(await ask.locator('[data-ask-part][aria-pressed="true"]').count())) throw new Error('no part picked at first');
     await shot('31c-suppliers-sheet');
-    // v1.93: the copy is a prompt for an AI agent (the car, its VIN, the parts; EPC, OEM numbers, diagrams, one PDF).
-    await ask.locator('[data-ask-copy]').click();
-    await page.getByText('Промпт для ИИ-агента скопирован').first().waitFor();
-    await shot('31b-copy-lines');
     await closeModal();
     await ask.waitFor({ state: 'detached' });
+    // v1.93: a prompt for an AI agent (the car, its VIN, the parts; EPC, OEM numbers, diagrams, one PDF); v1.157 — in the job's «…».
+    await front('.job-head').getByRole('button', { name: 'Ещё' }).first().click();
+    await page.locator('.mantine-Modal-content').getByText('Промпт для ИИ', { exact: true }).click();
+    await page.getByText('Промпт для ИИ-агента скопирован').first().waitFor();
+    await shot('31b-copy-lines');
     if (await front('.job-head').getByRole('button', { name: 'Поставщики' }).count()) throw new Error('v0.82 (#21): the «Поставщики» chip is still on the job');
     // A line without VAT (a fee paid for the customer): 100 AED stays 100 AED.
     // Added quickly, then its card (its name — a tap): the price and its VAT.
@@ -3264,12 +3265,12 @@ async function launchBrowser() {
     });
     if (!job) throw new Error('no open job with a supplier on a part');
     await page.goto(BASE + '#/orders/' + job.id);
-    // v0.82 (#21, #22): no chip, no screen — «Поставщики» under the lines: the job's own supplier first, «На этом заказе».
+    // v0.82 (#21, #22): no chip, no screen — «Поставщики» under the lines: the job's own supplier first (v1.157: known by its card, not by «На этом заказе»).
     await front('button.add-extra[aria-label="Поставщики"]').click();
     const askSheet = page.locator('.mantine-Modal-content.ask-sheet');
     await askSheet.locator('[data-ask-supplier]').first().waitFor();
-    const firstRow = await askSheet.locator('[data-ask-supplier]').first().innerText();
-    if (!firstRow.includes('На этом заказе')) throw new Error('the job’s own supplier is not first: ' + firstRow);
+    const firstRow = await askSheet.locator('[data-ask-supplier]').first().getAttribute('data-ask-supplier');
+    if (firstRow !== job.supplierId) throw new Error('the job’s own supplier is not first: ' + firstRow);
     // Picked: «Отправить · 1» (no garage WhatsApp here — the button says so, each one's chat is a link).
     await askSheet.locator('[data-ask-supplier]').first().click();
     if ((await askSheet.locator('[data-ask-supplier][aria-pressed="true"]').count()) !== 1) throw new Error('a supplier is not picked by a tap');

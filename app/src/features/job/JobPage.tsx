@@ -1,5 +1,8 @@
 import { ActionIcon, Box, Button, Group, Kbd, Modal, Stack, Text, Textarea, UnstyledButton } from '@mantine/core';
-import { builtIn } from '../../domain/vin';
+import { builtIn, vinBuilt } from '../../domain/vin';
+import { partsAgentPrompt } from '../../domain/partsPrompt';
+import { shortAddress } from '../../domain/signature';
+import { placeLinks } from '../../domain/garagePlace';
 import { AiLineWork, AiMark } from '../ai/Ai';
 import { CarCheckPill } from '../ai/CarCheck';
 import { ActionTiles, JobActionsSheet, type Tile } from './JobActions';
@@ -53,6 +56,7 @@ import { IconArchive,
   IconBuildingStore,
   IconTool,
   IconRestore,
+  IconRobot,
   IconScale,
   IconSend,
   IconSignature,
@@ -841,7 +845,7 @@ interface LineApi {
   /** v1.152, the left swipe: who does the work — the garage itself, or a contractor picked there; a part — its suppliers; the camera. */
   ours: (i: OrderItem) => void;
   give: (i: OrderItem) => void;
-  suppliers: () => void;
+  suppliers: (id: string) => void;
   photo: (i: OrderItem) => void;
   /** A battery's warranty card (v1.75). */
   card: (i: OrderItem) => void;
@@ -977,7 +981,7 @@ const JobLine = memo(function JobLine({
       ? []
       : i.kind === 'part'
         ? [
-            ...(i.customerSupplied || i.done || i.approvalState === 'pending' ? [] : [{ label: t('ask.title'), icon: IconTruck, color: 'gray', ground: SWIPE_GROUND[0], onCommit: () => api.current.suppliers() }]),
+            ...(i.customerSupplied || i.done || i.approvalState === 'pending' ? [] : [{ label: t('ask.title'), icon: IconTruck, color: 'gray', ground: SWIPE_GROUND[0], onCommit: () => api.current.suppliers(i.id) }]),
             { label: t('job.lineDo.photo'), icon: IconCamera, color: 'gray', ground: SWIPE_GROUND[1], onCommit: () => api.current.photo(i) },
           ]
         : [
@@ -1516,6 +1520,12 @@ export function JobPage() {
   // «Поставщики» (v0.82): the parts to the suppliers that fit, picked in one sheet.
   // «Поставщики» and «Заказать»: of the job, or of the manager's draft (v1.118, №137) — a sheet each, what is picked in one is not the other's.
   const [askOpen, setAskOpen] = useState<'job' | 'draft' | null>(null);
+  // (opened on one line — by its swipe, «Спросить» — about it alone, v1.157)
+  const [askPart, setAskPart] = useState<string>();
+  const openAsk = (of: 'job' | 'draft', part?: string) => {
+    setAskPart(part);
+    setAskOpen(of);
+  };
   const [buyOpen, setBuyOpen] = useState<'job' | 'draft' | null>(null);
   // (the draft's parts as the sheet opened on them: with the first yes they are the job's, and the sheet stays on them)
   const [draftBuy, setDraftBuy] = useState<string[]>([]);
@@ -2003,6 +2013,20 @@ export function JobPage() {
       if (!(await copyText(partNamesText(parts, docLang, b.vehicle)))) throw new AppError('err.copy');
       haptic('light');
     }, 'job.copiedLines');
+  // v1.93 (v1.157, №32: from «Поставщики» to the job's «…» — it is for an AI agent, not for the shops): the car, the VIN and the parts still to
+  // buy as a prompt (domain/partsPrompt.ts), with where the garage is (v1.98, note №89: the shops nearest to it).
+  const copyPrompt = () =>
+    run(async () => {
+      const v = b.vehicle;
+      const wanted = parts.filter(toBuy);
+      const prompt = partsAgentPrompt(
+        { make: v.make, model: v.model, year: v.year, engine: v.engine, type: v.type, color: v.color, vin: v.vin, built: builtIn(v.vin, v.make) && v.vin ? vinBuilt(v.vin) : undefined },
+        (wanted.length ? wanted : parts).map((i) => ({ name: itemTitle(i, 'en'), qty: i.qty, detail: tidyDetail(i.detail), partNumber: i.partNumber })),
+        { address: shortAddress(b.settings.address), map: placeLinks(b.settings.place?.point, { maps: b.settings.googleMapsUrl }).google },
+      );
+      if (!(await copyText(prompt))) throw new AppError('err.copy');
+      haptic('light');
+    }, 'job.copiedPrompt');
   // The VIN alone, one tap (v0.70, «быстрый способ копирования VIN — только VIN»): pasted into a catalogue, a chat.
   const vin = b.vehicle.vin?.trim();
   // v1.11: where it was built — only when the VIN is sure of it (domain/vin.ts `builtIn`)
@@ -2085,7 +2109,7 @@ export function JobPage() {
       });
     },
     give: (i) => setGiveTo(i.id),
-    suppliers: () => setAskOpen(onDraft ? 'draft' : 'job'),
+    suppliers: (id) => openAsk(onDraft ? 'draft' : 'job', id),
     photo: (i) => {
       photoOf.current = i.id;
       linePhoto.camera();
@@ -2095,7 +2119,7 @@ export function JobPage() {
     askAgain: (i) =>
       once(`ask:${i.id}`, async () => {
         // (this device sends nothing itself: the sheet, with its other ways out)
-        if (!waCan()) return setAskOpen('job');
+        if (!waCan()) return openAsk('job', i.id);
         // One request a part at a time: prepared before and not sent yet — this one takes its place; among other parts there — that one is shown.
         const waits = waAsks().filter((a) => a.item.ask?.orderId === oid && a.item.ask.ask.supplierId === i.supplierId && a.item.ask.ask.items.includes(i.id));
         if (waits.some((a) => a.item.ask!.ask.items.length > 1)) return openWaAsks();
@@ -2131,7 +2155,7 @@ export function JobPage() {
   const askLine = (i: OrderItem) =>
     once(`ask:${i.id}`, async () => {
       // (this device sends nothing itself: the sheet, with its other ways out)
-      if (!waCan()) return setAskOpen(onDraft ? 'draft' : 'job');
+      if (!waCan()) return openAsk(onDraft ? 'draft' : 'job', i.id);
       const r = await askAbout(oid, i.id);
       haptic('light');
       if (r.notSent) notifications.show({ color: 'orange', message: t(r.asked ? 'ask.notSentTo' : 'ask.notSentAll', { names: r.notSent.map(shortSupplier).join(', ') }) });
@@ -2394,6 +2418,7 @@ export function JobPage() {
   if (lines.some(canPick)) tiles.push({ key: 'select', icon: IconListCheck, onClick: () => setPicked(new Set()) });
   if (amendable && !inv) tiles.push({ key: 'amend', icon: IconPencil, onClick: () => setAmend({}) });
   // A copy of the job (v1.17, the owner: «разделить на два инвойса… кнопка, которая создаёт дубликат»): any job, not into a closed month.
+  if (open && parts.length) tiles.push({ key: 'prompt', icon: IconRobot, color: 'gray', onClick: () => void copyPrompt() });
   if (!lockedMonth) tiles.push({ key: 'copy', icon: IconCopy, color: 'cyan', onClick: () => setCopyOpen(true) });
   if (editable && (phase !== 'booked' || waiting.length > 0) && phase !== 'wait' && !reissue) tiles.push({ key: 'refuse', icon: IconUserX, color: 'gray', onClick: () => setRefuse(true) });
   if (binOf(b.order, b.items).length && !jobLocked) tiles.push({ key: 'bin', icon: IconArrowBackUp, color: 'gray', onClick: () => setBinOpen(true) });
@@ -3027,7 +3052,7 @@ export function JobPage() {
       {/* v1.152 (№19): one thing in one place — a discount given stands over the total (a tap changes it), «Закупка» on the lines' heading. */}
       {onChosen && !onAdvice && lines.length > 0 && !discounts.length && <AddExtra icon={IconDiscount} label={t('discount.all')} word={t('discount.title')} onClick={() => setDiscountOpen(true)} />}
       {/* v0.82 (#22, in «Копия»'s place — the copy is in its sheet): the parts to the suppliers that fit, by WhatsApp. */}
-      {(onChosen || onDraft) && parts.length > 0 && <AddExtra icon={IconTruck} label={t('ask.title')} word={t('ask.title')} onClick={() => setAskOpen(onDraft ? 'draft' : 'job')} />}
+      {(onChosen || onDraft) && parts.length > 0 && <AddExtra icon={IconTruck} label={t('ask.title')} word={t('ask.title')} onClick={() => openAsk(onDraft ? 'draft' : 'job')} />}
       {/* Audit 27/11, v1.108 (№118): the parts still to buy — any of them, from whom is picked there («Заказать»). */}
       {/* v1.118 (№137): from the draft too — its own parts. */}
       {!buyOnHead && ((onChosen && !onAdvice && parts.some(toBuy)) || (onDraft && draftParts.some(toBuy))) && <AddExtra icon={IconShoppingCart} label={t('buy.title')} word={t('buy.title')} onClick={openBuy} />}
@@ -3566,8 +3591,8 @@ export function JobPage() {
         {(o) => <QuickAddSheet b={b} kind={quickKind ?? lastQuick.current} opened={o} onClose={() => setQuick(null)} suggestions={suggestions} open={openG} places={!toChoose.length && !sentOptions.length} onPlaced={(g) => g !== openG && pickGroup(g)} />}
       </LazySheet>
       <LazySheet opened={labourOpen}>{(o) => <LabourSheet b={b} group={multi ? openG : undefined} opened={o} onClose={() => setLabourOpen(false)} />}</LazySheet>
-      <LazySheet opened={askOpen === 'job'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} />}</LazySheet>
-      <LazySheet opened={askOpen === 'draft'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} draft />}</LazySheet>
+      <LazySheet opened={askOpen === 'job'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} part={askPart} />}</LazySheet>
+      <LazySheet opened={askOpen === 'draft'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} part={askPart} draft />}</LazySheet>
       <LazySheet opened={buyOpen === 'job'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} onParts={openParts} />}</LazySheet>
       <LazySheet opened={buyOpen === 'draft'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} onParts={openParts} only={draftBuy} onTab={pickGroup} />}</LazySheet>
       <LazySheet opened={!!priceFor}>
