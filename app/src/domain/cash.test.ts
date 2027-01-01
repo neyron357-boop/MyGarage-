@@ -92,11 +92,15 @@ describe('countedBy', () => {
       // …its card payment is in no count written on the day before
       expect(held([count('a', before, day, hhmm)], 'card')).toBeUndefined();
     });
-    it('the last count made on the day has it, whichever day that one is of; one made the next morning takes nothing over', () => {
+    it('the last count made on the day’s evening has it, whichever day that one is of; one made the next morning takes nothing over', () => {
       expect(held([count('a', before, day, '18:00'), count('b', day, day, '21:00')])).toBe('b');
       expect(held([count('a', before, day, '18:00'), count('b', day, after, '08:30')])).toBe('a');
       expect(held([count('a', day, day, '19:00'), count('b', day, after, '08:30')])).toBe('a');
-      expect(held([count('a', day, day, '10:00'), count('b', day, after, '08:30')])).toBe('a');
+      // (counted in the morning, its own day too: the day was still ahead — the next count missed it, be it of that day, of tonight, or not made yet)
+      expect(held([count('a', day, day, '10:00'), count('b', day, after, '08:30')])).toBe('b');
+      expect(held([count('a', day, day, '13:59'), count('b', after, after, '08:30')])).toBe('b');
+      expect(held([count('a', day, day, '10:00')])).toBeUndefined();
+      expect(held([count('a', day, day, '10:00'), count('b', day, day, '14:00'), count('c', day, after, '08:30')])).toBe('b');
       // …and the card payment of the day stands in the first count written on it: one more takes none from it
       expect(held([count('a', day, day, '19:00'), count('b', day, after, '08:30')], 'card')).toBe('a');
       expect(held([count('a', before, day, '18:00'), count('b', day, after, '08:30')], 'card')).toBe('b');

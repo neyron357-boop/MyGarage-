@@ -174,6 +174,40 @@ describe.each([['2027-03-02'], ['2027-02-27'], ['2026-12-30']])('cash and its co
     await agree(140_000);
   });
 
+  it.each([
+    ['the next morning, as that day’s', '09:05', '09:00', 1, false],
+    ['the next morning, the first made at noon', '12:00', '09:00', 1, false],
+    ['the next evening, as its own', '09:05', '19:00', 2, false],
+    ['the next morning, the expense written before it', '09:05', '09:00', 1, true],
+  ] as const)('counted in the morning as its own day, a forgotten expense of that day; counted again %s: both are right', async (_what, first, second, date, before) => {
+    at(0, '19:00');
+    await closeCashDay(150_000);
+    at(1, '09:00');
+    await sell(1, 1_000);
+    at(1, first);
+    const c1 = await closeCashDay(151_000);
+    expect([c1.date, c1.diffFils]).toEqual([d(1), 0]);
+    at(1, '15:00');
+    await sell(1, 50_000);
+    // (16:00 — 100.00 spent and not written)
+    at(2, '08:30');
+    let e = before ? await spend(1, 10_000) : undefined;
+    if (date === 2) await sell(2, 2_000);
+    const box = date === 2 ? 193_000 : 191_000;
+    at(2, second);
+    const c2 = await closeCashDay(box, before ? undefined : 'not written');
+    expect([c2.date, c2.diffFils]).toEqual([d(date), before ? 0 : -10_000]);
+    at(2, '19:20');
+    e ??= await spend(1, 10_000);
+    const two = async () => [await closing(c1.id), await closing(c2.id)].map((c) => [c.date, c.diffFils]);
+    expect(await two()).toEqual([[d(1), 0], [d(date), 0]]);
+    await agree(box);
+    const ref: EntryRef = { source: 'expense', id: e.id };
+    for (const patch of [{ method: 'card' }, { date: d(0) }, { amountFils: 7_000 }, undefined] as (EntryPatch | undefined)[]) await andBack(ref, patch);
+    expect(await two()).toEqual([[d(1), 0], [d(date), 0]]);
+    await agree(box);
+  });
+
   it('a count taken back and back again: cash open before it went stays open, what is moved while it is gone goes by its new day', async () => {
     const id = (await db.incomes.filter((i) => i.date === d(0)).first())!.id;
     const held = async () => (await db.cashMovements.filter((m) => m.incomeId === id).first())!.closingId;

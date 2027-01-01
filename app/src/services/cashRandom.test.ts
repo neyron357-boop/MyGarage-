@@ -164,3 +164,58 @@ async function live(seed: number, steps: number) {
 describe('any order of things done to the money', () => {
   it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])('seed %i', (seed) => live(seed, 40), 20_000);
 });
+
+/** Ten days of a box counted right each time, now and then an expense forgotten till the next day: once all is written, no count is short or over. */
+async function honest(seed: number, evening: boolean) {
+  const { below, of } = dice(seed);
+  const D0 = of(['2027-03-02', '2027-02-26', '2026-12-29']);
+  const { category } = await open(D0);
+  const clock = (n: number, minute: number) => vi.setSystemTime(new Date(`${shiftDay(D0, n)}T${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}:00+04:00`));
+  const fils = () => (1 + below(40)) * 1_000;
+  const count = async (n: number, minute: number) => {
+    clock(n, minute);
+    if (below(5) && (await cashState()).movements.length) await closeCashDay(inBox, 'Test');
+  };
+  let inBox = 100_000;
+  let forgot: [day: string, fils: number][] = [];
+  const write = async () => {
+    for (const [date, amountFils] of forgot) await addExpense({ date, categoryId: category, amountFils, vatFils: 0, method: 'cash' });
+    forgot = [];
+  };
+  for (let n = 1; n <= 10; n++) {
+    // The morning: cash now and then before the box is counted; what was forgotten yesterday is written before the count or after it.
+    clock(n, 8 * 60 + below(30));
+    if (below(2)) await write();
+    for (let i = below(2); i > 0; i--) {
+      const f = fils();
+      await addIncome({ category: 'sales', amountFils: f, method: 'cash' });
+      inBox += f;
+    }
+    if (!evening) await count(n, 9 * 60 + below(60));
+    clock(n, 13 * 60 + below(60));
+    await write();
+    if (below(4)) {
+      const f = fils();
+      await addIncome({ category: 'sales', amountFils: f, method: 'cash' });
+      inBox += f;
+    }
+    if (below(2)) {
+      const f = fils();
+      forgot.push([shiftDay(D0, n), f]);
+      inBox -= f;
+    }
+    if (evening) await count(n, 14 * 60 + below(8 * 60));
+  }
+  clock(11, 11 * 60);
+  await write();
+  await holds();
+  expect((await cashState()).expected).toBe(inBox);
+  const made = (await db.cashClosings.toArray()).sort((a, b) => a.closedAt.localeCompare(b.closedAt));
+  expect(made.length).toBeGreaterThan(3);
+  expect(made.map((c) => c.diffFils)).toEqual(made.map(() => 0));
+}
+
+describe('a box counted right, something forgotten till the next day: no count is short or over', () => {
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('every morning, seed %i', (seed) => honest(seed, false), 20_000);
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])('every evening, seed %i', (seed) => honest(seed, true), 20_000);
+});

@@ -64,16 +64,14 @@ const DAY_BEHIND = '14:00';
  * Which count (its id) held the money of an operation of `day` typed at `typedAt` (v0.23.1); none — not counted yet. `counts` — in the order
  * they were made.
  * - typed on its own day: the first count made after it was typed (two counts of one day keep their order);
- * - typed on a later day, or moved to an earlier one: the last count made on that very day — written on it, or made on its evening
- *   (`DAY_BEHIND`), whichever day that one is written on; else the first one made after that day. Its time of day is not known, and is not
- *   guessed from the clock it was typed at;
+ * - typed on a later day, or moved to an earlier one: the last count made on that very day from `DAY_BEHIND` on, else the first one made
+ *   after that day. Its time of day is not known, and is not guessed from the clock it was typed at;
  * - dated today but typed on another day (moved to today): not counted yet — as one typed now.
  *
- * v1.154.1: whether the cash box had the cash is told by the moment of the count (`closedAt`), not by the day it is written on: counted on the
- * 4th as the 2nd's (`boxDay`), it saw the cash of the 3rd and of this morning too — until then such cash was taken off the box a second time.
- * Yesterday's box counted tonight saw today's cash as well: what is forgotten of today and written tomorrow is in it. Counted in the morning —
- * the day was still ahead: it is not. Counted in the evening and once more the next morning, both as that day's: what is forgotten of it is in
- * the evening's — the next morning's is a later look at the box, it does not take the evening's money over.
+ * v1.154.1: whether the cash box had the cash is told by the moment of the count (`closedAt`) alone, never by the day it is written on.
+ * Counted on the 4th as the 2nd's (`boxDay`), it saw the cash of the 3rd too — until then such cash was taken off the box a second time. A
+ * count of the evening saw the day it was made on, whichever day it is written on; one of the morning did not, its own day's too: the day was
+ * still ahead, and what it was short of by the next count is that one's. One more count the next morning takes nothing from the evening's.
  * `card` — a payment by card or transfer: no box had it, it stands in the total of the first count written on its day or later (a count of
  * yesterday's box made this morning does not take today's card payment; one more count of a day takes none from the first).
  */
@@ -82,8 +80,8 @@ export function countedBy(day: string, typedAt: string, counts: readonly Pick<Ca
   const came = dubaiDate(typedAt) === day ? typedAt : day >= dubaiDate(now) ? now : undefined;
   if (money === 'card') return counts.find((c) => c.date >= day && (!came || c.closedAt > came))?.id;
   if (came) return counts.find((c) => c.closedAt > came)?.id;
-  const own = counts.filter((c) => dubaiDate(c.closedAt) === day && (c.date === day || dubaiTime(c.closedAt) >= DAY_BEHIND)).at(-1);
-  return (own ?? counts.find((c) => dubaiDate(c.closedAt) > day))?.id;
+  const evening = counts.filter((c) => dubaiDate(c.closedAt) === day && dubaiTime(c.closedAt) >= DAY_BEHIND).at(-1);
+  return (evening ?? counts.find((c) => dubaiDate(c.closedAt) > day))?.id;
 }
 
 /**
