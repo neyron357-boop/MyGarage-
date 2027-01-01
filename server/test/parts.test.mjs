@@ -307,7 +307,8 @@ describe('mechanic parts confirmation: the server (v1.133)', () => {
     for (const no of ['Secret', '9715', 'Fils', '45000', '30000', 'supplier', 'customer', 'ZX999', 'NOT ASKED', 'emp-omar', 'salary', v.me.s]) assert.ok(!text.includes(no), no);
     assert.ok(text.includes('FUEL PUMP'));
     const all = JSON.stringify(store.rowsOf('partChecks'));
-    assert.ok(!all.includes(v.me.k) && !all.includes(v.me.s) && !all.includes('4826'), 'no key and no PIN goes to the devices');
+    // (the PIN as a word of its own: four digits also turn up inside random ids)
+    assert.ok(!all.includes(v.me.k) && !all.includes(v.me.s) && !/(?<![0-9a-f-])4826(?![0-9a-f-])/i.test(all), 'no key and no PIN goes to the devices');
   });
 
   it('a photo: his own, kept as it was; read only through his job; not put in another’s place; not a picture — refused', async () => {
