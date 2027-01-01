@@ -272,6 +272,8 @@ html:not(.desk) .job-lines > .list-row:has([data-line]) .title {
   height: 22px;
   padding: 0 9px 0 7px;
   font-size: 12px;
+  /* (the line stays as high as one without it: with the customer's name too the row stood 3 px over the others) */
+  margin-block: -2px;
 }
 @container (max-width: 340px) {
   .job-mini-pic {
