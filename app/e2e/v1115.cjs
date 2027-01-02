@@ -50,7 +50,8 @@ async function seed(page) {
     const { dubaiDate, shiftDay } = await import('/src/domain/dates.ts');
     await ensureSeed();
     await setOpeningBalances(50_000, 0);
-    await saveOwner({ name: 'Emil', categories: ['emil'] });
+    await (await import('/src/testGarage.ts')).addOwnerCategory();
+    await saveOwner({ name: 'Oscar', categories: ['c_oscar'] });
     const today = dubaiDate();
     const before = shiftDay(today, -3) < `${today.slice(0, 7)}-01` ? today : shiftDay(today, -3);
     const cat = async (code) => (await db.expenseCategories.where('code').equals(code).first()).id;
@@ -71,7 +72,7 @@ async function seed(page) {
     await addItem(paid.id, { kind: 'labor', block: 'A', titleEn: 'LABOUR CHARGE', qty: 1, unitPriceFils: 400_000 });
     await quickInvoice(paid.id);
     await addPayment(paid.id, { kind: 'payment', method: 'cash', amountFils: 420_000 });
-    await addIncome({ category: 'emil', amountFils: 800_000, method: 'cash' });
+    await addIncome({ category: 'c_oscar', amountFils: 800_000, method: 'cash' });
     await addExpense({ date: today, categoryId: await cat('rent'), amountFils: 150_000, vatFils: 0, method: 'cash', vendor: 'Al Quoz Yard', note: 'Rent', overLimitComment: 'test' });
     // №132: on credit, its paper photographed
     const c = document.createElement('canvas');

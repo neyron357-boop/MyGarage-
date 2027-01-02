@@ -1,3 +1,5 @@
+import { PRODUCT } from '../product';
+
 export const ru = {
   app: {
     language: 'Язык',
@@ -180,7 +182,7 @@ export const ru = {
     emptyNote: 'Пустая заметка',
     notSupplierList: 'В файле не нашли поставщиков',
     copy: 'Не удалось скопировать',
-    notBackup: 'Это не файл резервной копии MyGarage',
+    notBackup: `Это не файл резервной копии ${PRODUCT.name}`,
     backupDamaged: 'Файл резервной копии повреждён или скачан не полностью',
     notFound: 'Не найдено',
     phoneInvalid: 'Неверный номер телефона',
@@ -224,6 +226,7 @@ export const ru = {
     invoiceExists: 'Инвойс уже выписан — исправить можно кредит-нотой',
     groupChosen: 'Сначала выберите для заказа другую группу',
     groupsTold: 'Клиенту уже сказано о строках этой группы',
+    garageName: 'Укажите название мастерской в «Настройках»',
     nothingToInvoice: 'Нет согласованных позиций для инвойса',
     alreadyCredited: 'Инвойс уже закрыт кредит-нотой',
     discountTooBig: 'Скидка больше суммы работ и запчастей',
@@ -964,7 +967,7 @@ export const ru = {
     search: 'VIN, номер, марка, модель или код ошибки',
     filter: { all: 'Все', codes: 'С ошибками', clean: 'Без ошибок', unlinked: 'Без заказа', today: 'Сегодня', week: '7 дней' },
     none: 'Диагностик пока нет',
-    noneHint: 'Установите MyGarage Scanner Sync на планшет LAUNCH и подключите его кодом со страницы сервера мастерской.',
+    noneHint: 'Установите Scanner Sync на планшет LAUNCH и подключите его кодом со страницы сервера мастерской.',
     nothingFound: 'Ничего не найдено',
     noVin: 'Без VIN',
     jobNo: 'Заказ №{{no}}',
@@ -2182,6 +2185,8 @@ export const ru = {
     addTrn: 'Добавить TRN',
     issue: 'Выписать инвойс',
     day: 'Дата инвойса',
+    // (the garage has no TRN)
+    plain: 'Инвойс',
     type: { tax_invoice: 'Tax Invoice (полный)', simplified_tax_invoice: 'Simplified Tax Invoice', credit_note: 'Кредит-нота' },
   },
   debt: {
@@ -2801,7 +2806,7 @@ export const ru = {
     cat: { order: 'Оплата заказа', closing: 'Закрытие дня — расхождение' },
   },
   income: {
-    category: { service: 'Работа / ремонт', sales: 'Продажа', other: 'Прочий приход', emil: 'Emil', debt: 'Оплата долга' },
+    category: { service: 'Работа / ремонт', sales: 'Продажа', other: 'Прочий приход', debt: 'Оплата долга' },
     newCategory: 'Новая категория',
     categoryRemoved: 'Категория убрана: {{name}}',
   },
@@ -3848,7 +3853,7 @@ export const ru = {
     needInstallHint: 'Safari → «Поделиться» → «На экран Домой», потом откройте приложение с экрана',
     unsupported: 'Этот браузер не показывает уведомления',
     denied: 'Уведомления запрещены',
-    deniedHint: 'Разрешите в настройках телефона: Уведомления → MyGarage',
+    deniedHint: `Разрешите в настройках телефона: Уведомления → ${PRODUCT.name}`,
     whenTitle: 'Когда',
     all: 'Уведомления',
     from: 'С',
@@ -5620,6 +5625,18 @@ export const ru = {
     reload: 'Обновить страницу',
     home: 'На доску',
     backup: 'Скачать резервную копию',
+  },
+  start: {
+    title: 'Мастерская',
+    name: 'Название',
+    namePlaceholder: 'Как в инвойсах',
+    country: 'Страна',
+    countries: { KZ: 'Казахстан', RU: 'Россия', AE: 'ОАЭ', UZ: 'Узбекистан', TJ: 'Таджикистан', KG: 'Кыргызстан' },
+    phone: 'Телефон',
+    go: 'Начать',
+    connect: 'Подключить к серверу',
+    data: 'Копия или демо',
+    askName: 'Название мастерской',
   },
   setup: {
     title: 'Подготовка мастерской',

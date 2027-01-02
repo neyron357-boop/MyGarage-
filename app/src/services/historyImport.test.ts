@@ -27,7 +27,7 @@ function items(page: number, rows: [number, number, string][]): TextItem[] {
 /** A Tax Invoice page (template B): "Job ID : <no>", the car and its plate, one line. */
 function taxInvoice(page: number, no: string, plate: string, price: string, vat: string, total: string): TextItem[] {
   return items(page, [
-    [38, 733, 'RUKN TEST GARAGE'],
+    [38, 733, 'OWN TEST GARAGE'],
     [245, 650, 'TAX INVOICE'],
     [38, 622, 'SELLER'],
     [504, 622, 'BILL TO'],

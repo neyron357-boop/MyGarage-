@@ -128,7 +128,7 @@ async function playServer(page) {
         msg(C, { t: now - 168 * min, text: 'This scratch was not there before' }),
         msg(C, { t: now - 160 * min, me: true, ...voice(37, true, now - 160 * min, 4) }),
         msg(C, { t: now - 95 * min, type: 'call_log' }),
-        msg(C, { t: now - 60 * min, me: true, type: 'location', text: 'Rukn garage', place: { lat: 25.13, lng: 55.23 }, ack: 3 }),
+        msg(C, { t: now - 60 * min, me: true, type: 'location', text: 'Test garage', place: { lat: 25.13, lng: 55.23 }, ack: 3 }),
         msg(C, { t: now - 58 * min, me: true, text: 'Page of your car: https://example.com/car/7Hk2', ack: 3, link: { title: 'Toyota Camry · Q 12345', desc: 'Photos, videos and the estimate of the repair', url: 'https://example.com/car/7Hk2', thumb: front.thumb } }),
         msg(C, { t: now - 22 * min, text: 'Thank you! What time can I collect it?' }),
         msg(C, { t: now - 21 * min, text: 'I finish work at 6' }),

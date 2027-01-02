@@ -42,6 +42,9 @@ export const aed = (fils: number) => `${fils < 0 ? '-' : ''}AED ${formatAed(Math
 
 export const METHOD_EN: Record<PayMethod, string> = { cash: 'Cash', card: 'Card', transfer: 'Bank transfer', cheque: 'Cheque', outside: 'Paid to the owner' };
 
+/** A tax invoice is a registered seller's: without a TRN the paper is a plain invoice. */
+export const invoiceTitle = (seller: { trn?: string }, credit = false): string => `${seller.trn?.trim() ? 'Tax ' : ''}${credit ? 'Credit Note' : 'Invoice'}`;
+
 /** What stands before a document's number. */
 export const NUMBER_LABEL = { invoice: { en: 'Invoice Number', ar: 'رقم الفاتورة' }, credit: { en: 'Credit Note Number', ar: 'رقم الإشعار' } };
 
@@ -140,7 +143,7 @@ export function invoicePageOf({ invoice: inv, original, invoices, payments, cust
   const discountLabel = pctLabel(inv.lines, inv.lines.filter((l) => l.kind === 'discount').map((l) => l.description));
   const qty = inv.lines.filter((l) => l.kind !== 'discount').reduce((a, l) => a + l.qty, 0);
   const methods = [...new Set(payments.filter((p) => p.kind !== 'refund').map((p) => METHOD_EN[p.method]))].join(', ');
-  const qrText = [seller.name, `TRN ${seller.trn || '-'}`, `${credit ? 'Tax Credit Note' : 'Tax Invoice'} ${inv.number}`, formatDocDate(inv.issuedAt), `Total ${aed(inv.totalFils)}`, `VAT ${aed(inv.vatFils)}`].join('\n');
+  const qrText = [seller.name, ...(seller.trn?.trim() ? [`TRN ${seller.trn}`] : []), `${invoiceTitle(seller, credit)} ${inv.number}`, formatDocDate(inv.issuedAt), `Total ${aed(inv.totalFils)}`, `VAT ${aed(inv.vatFils)}`].join('\n');
   const paid = paidOnInvoice(inv, invoices, payments);
   return {
     head,

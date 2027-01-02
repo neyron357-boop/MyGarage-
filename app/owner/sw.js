@@ -1,6 +1,6 @@
 /*
  * The worker of the owner's money app (v1.109): the app itself kept on the phone (it opens at once, without the internet too), and the
- * notifications. Its version and its files are written in by scripts/site.cjs. Only /owner/ is its own.
+ * notifications. Its version, its files and its name are written in by scripts/site.cjs. Only /owner/ is its own.
  */
 const VER = '__VER__';
 const FILES = __FILES__;
@@ -71,7 +71,7 @@ self.addEventListener('push', (e) => {
   const n = d.notification || {};
   e.waitUntil(
     (async () => {
-      await self.registration.showNotification(n.title || 'Garage Money', {
+      await self.registration.showNotification(n.title || '%OWNER_NAME%', {
         body: n.body || '',
         lang: n.lang || 'en',
         icon: 'icon-192.png',

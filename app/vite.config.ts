@@ -2,10 +2,39 @@
 import { execSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { defineConfig } from 'vite';
+import { createRequire } from 'node:module';
+import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+
+// The product's name, its developer and the pages' addresses: product.json, nowhere else.
+const { product, NOT_THE_APP, fillHtml, fillJson } = createRequire(import.meta.url)('./scripts/product.cjs') as {
+  product: typeof import('./product.json');
+  NOT_THE_APP: RegExp[];
+  fillHtml: (text: string, words?: Record<string, string>) => string;
+  fillJson: (text: string) => string;
+};
+
+/** The name put into the pages' html, the owner app's manifests (the dev server; built — scripts/site.cjs) and the app's worker. */
+function productNames(name: string, shortName: string, app: boolean): Plugin {
+  const worker = `self.PRODUCT_NAME = ${JSON.stringify(name)};\n`;
+  return {
+    name: 'product-names',
+    transformIndexHtml: { order: 'pre', handler: (html) => fillHtml(html, { PRODUCT_NAME: name, PRODUCT_SHORT: shortName }) },
+    configureServer: (server) => {
+      server.middlewares.use((req, res, next) => {
+        const m = /^\/owner\/(app|ios)\.webmanifest(\?|$)/.exec(req.url ?? '');
+        if (!m) return next();
+        res.setHeader('Content-Type', 'application/manifest+json');
+        res.end(fillJson(readFileSync(new URL(`./owner/${m[1]}.webmanifest`, import.meta.url), 'utf-8')));
+      });
+    },
+    generateBundle() {
+      if (app) this.emitFile({ type: 'asset', fileName: 'product-sw.js', source: worker });
+    },
+  };
+}
 
 /**
  * Mantine's transition (7.17.8) loses a closing asked for in the frame its opening begins in (v1.108): the `flushSync` of that frame lets
@@ -40,6 +69,9 @@ export default defineConfig(({ mode }) => {
   // v1.133: the mechanic's page of the parts — /mechanic/ of the same site; no worker, no lazy parts (src/mechanic).
   const mechanic = mode === 'mechanic';
   const diag = mode === 'diag';
+  // The test build tells itself apart on the home screen.
+  const name = diag ? `${product.name} Test` : product.name;
+  const shortName = diag ? `${product.shortName} Test` : product.shortName;
   const commit = () => {
     try {
       const c = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
@@ -62,8 +94,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       { name: 'last-transition-wins', transform: (code: string, id: string) => (TRANSITION.test(id.split('?')[0]) ? { code: lastTransitionWins(code), map: null } : undefined) },
-      // The test build tells itself apart on the home screen.
-      ...(diag ? [{ name: 'diag-title', transformIndexHtml: (html: string) => html.replace('content="MyGarage" />', 'content="MG Test" />').replace('<title>MyGarage</title>', '<title>MyGarage Test</title>') }] : []),
+      productNames(name, shortName, !(single || site || owner || mechanic)),
       // In the single-file preview the PWA plugin stays disabled, but its virtual modules still resolve.
       VitePWA({
         disable: single || site || owner || mechanic,
@@ -74,9 +105,9 @@ export default defineConfig(({ mode }) => {
         includeAssets: ['icon.svg'],
         manifest: {
           id: './',
-          name: diag ? 'MyGarage Test' : 'MyGarage',
-          short_name: diag ? 'MG Test' : 'MyGarage',
-          description: 'Мастерская: приёмка, сметы, согласования, запчасти, инвойсы, касса',
+          name,
+          short_name: shortName,
+          description: product.description.ru,
           lang: 'ru',
           theme_color: '#ffffff',
           background_color: '#ffffff',
@@ -96,7 +127,9 @@ export default defineConfig(({ mode }) => {
         },
         workbox: {
           // The app's notifications (v0.74): what the garage's server pushes is shown, a tap opens its job (public/push-sw.js).
-          importScripts: ['push-sw.js'],
+          importScripts: ['product-sw.js', 'push-sw.js'],
+          // The owner's app and the mechanic's page may stand beside the app (scripts/site.cjs): their addresses are not the app's.
+          navigateFallbackDenylist: NOT_THE_APP,
           // Everything the app needs offline, including the fonts embedded into PDF documents.
           // (.woff duplicates of .woff2 are skipped: every supported browser reads woff2.)
           globPatterns: ['**/*.{js,mjs,css,html,woff2,ttf,png,webp,svg,webmanifest}'],
@@ -152,9 +185,10 @@ export default defineConfig(({ mode }) => {
           : {
           outDir: diag ? 'dist-diag' : 'dist',
           chunkSizeWarningLimit: 4000,
-          // v1.46: the app, and the customer's page of their car (src/client — light, no React).
-          rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), car: fileURLToPath(new URL('./car.html', import.meta.url)) } },
+          // v1.46: the app, and the customer's page of their car (src/client — light, no React); the mechanic's page (src/mechanic) — the
+          // links lead beside the app when product.json names no other address (src/pages.ts).
+          rollupOptions: { input: { main: fileURLToPath(new URL('./index.html', import.meta.url)), car: fileURLToPath(new URL('./car.html', import.meta.url)), mechanic: fileURLToPath(new URL('./mechanic.html', import.meta.url)) } },
         },
-    test: { environment: 'node', include: ['src/**/*.test.ts'] },
+    test: { environment: 'node', include: ['src/**/*.test.ts'], setupFiles: ['src/testSetup.ts'] },
   };
 });

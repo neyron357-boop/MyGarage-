@@ -17,16 +17,16 @@ function eaglecartPage(o: { title?: string; numberLabel?: string; number?: strin
   const page = o.page ?? 1;
   const items: TextItem[] = [];
   const at = (x: number, y: number, str: string, w?: number) => items.push({ page, x, y, str, w: w ?? str.length * 5 });
-  at(38, 733, 'RUKN ZAMZAM GARAGE');
+  at(38, 733, 'TEST AUTO SERVICE');
   at(454, 733, 'م ش ذ.م.م');
-  at(38, 698, 'AL QUSAIS INDUSTRIAL 4, Dubai Uae');
+  at(38, 698, 'AL QUOZ INDUSTRIAL 4, Dubai Uae');
   at(38, 684, '+971 54 000 0000');
   at(245, 650, o.title ?? 'TAX INVOICE');
   at(319, 650, 'ﺔ');
   at(38, 622, 'SELLER');
   at(504, 622, o.title === 'Quotation' ? 'QUOTATION TO' : 'BILL TO');
   at(542, 622, 'ﻰ');
-  at(38, 602, 'RUKN ZAMZAM GARAGE LLC');
+  at(38, 602, 'TEST AUTO SERVICE LLC');
   at(350, 614, 'DESERT FALCON TRADING');
   at(552, 601, 'LLC');
   at(504, 587, '+971 50 123 4567');
@@ -37,7 +37,7 @@ function eaglecartPage(o: { title?: string; numberLabel?: string; number?: strin
   at(478, 576, '(TRN): 100000000000003');
   at(38, 559, 'Tax ID');
   at(110, 559, '(TRN):');
-  at(139, 559, '104547914200003');
+  at(139, 559, '100000000000003');
   at(510, 562, 'M', 10);
   at(520, 562, 'itsubishi Pajero', 60);
   at(584, 562, '(Silver)', 30);

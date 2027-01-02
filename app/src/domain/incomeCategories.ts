@@ -27,7 +27,7 @@ export function incomeCategoryNamed(list: IncomeCategory[], name: string): Incom
 }
 
 /**
- * A new name typed in this language: a category named the same in both (the garage's own, «Emil») is renamed in
+ * A new name typed in this language: a category named the same in both (a person's) is renamed in
  * both; one with a name of its own in each (the app's) — in this language only.
  */
 export function renamedIn(c: IncomeCategory, name: string, lang: Lang): IncomeCategory {

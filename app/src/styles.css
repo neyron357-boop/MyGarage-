@@ -1606,7 +1606,7 @@ html:not(.kb) .screen[data-tabbar='plus'] > .screen-bottom > .sticky-bar:not([da
   line-height: 1.2;
   letter-spacing: -0.02em;
 }
-/* A long name ("RUKN ZAMZAM GARAGE LLC") takes two lines rather than losing its end. */
+/* A long name ("TEST AUTO SERVICE LLC") takes two lines rather than losing its end. */
 .garage-name > span:first-child {
   display: -webkit-box;
   -webkit-line-clamp: 2;

@@ -1,3 +1,4 @@
+import { PRODUCT } from '../product';
 import type { ru } from './ru';
 
 export const en: typeof ru = {
@@ -170,7 +171,7 @@ export const en: typeof ru = {
     emptyNote: 'The note is empty',
     notSupplierList: 'No suppliers found in the file',
     copy: 'Could not copy',
-    notBackup: 'This is not a MyGarage backup file',
+    notBackup: `This is not a ${PRODUCT.name} backup file`,
     backupDamaged: 'The backup file is damaged or was not downloaded completely',
     notFound: 'Not found',
     phoneInvalid: 'Invalid phone number',
@@ -214,6 +215,7 @@ export const en: typeof ru = {
     invoiceExists: 'An invoice is already issued — correct it with a credit note',
     groupChosen: 'Choose another group for the job first',
     groupsTold: 'The customer has already been told about this group’s lines',
+    garageName: 'Enter the garage’s name in Settings',
     nothingToInvoice: 'No approved items to invoice',
     alreadyCredited: 'The invoice is already cancelled by a credit note',
     discountTooBig: 'The discount is more than the labour and parts',
@@ -942,7 +944,7 @@ export const en: typeof ru = {
     search: 'VIN, plate, make, model or fault code',
     filter: { all: 'All', codes: 'With codes', clean: 'No codes', unlinked: 'No job', today: 'Today', week: '7 days' },
     none: 'No diagnostics yet',
-    noneHint: "Install MyGarage Scanner Sync on the LAUNCH tablet and connect it with the code from the garage server's page.",
+    noneHint: "Install Scanner Sync on the LAUNCH tablet and connect it with the code from the garage server's page.",
     nothingFound: 'Nothing found',
     noVin: 'No VIN',
     jobNo: 'Job #{{no}}',
@@ -2128,6 +2130,8 @@ export const en: typeof ru = {
     addTrn: 'Add the TRN',
     issue: 'Issue invoice',
     day: 'Invoice date',
+    // (the garage has no TRN)
+    plain: 'Invoice',
     type: { tax_invoice: 'Tax Invoice (full)', simplified_tax_invoice: 'Simplified Tax Invoice', credit_note: 'Credit note' },
   },
   debt: {
@@ -2730,7 +2734,7 @@ export const en: typeof ru = {
     cat: { order: 'Job payment', closing: 'Day closing — difference' },
   },
   income: {
-    category: { service: 'Work / repair', sales: 'Sale', other: 'Other income', emil: 'Emil', debt: 'Debt payment' },
+    category: { service: 'Work / repair', sales: 'Sale', other: 'Other income', debt: 'Debt payment' },
     newCategory: 'New category',
     categoryRemoved: 'Category removed: {{name}}',
   },
@@ -3770,7 +3774,7 @@ export const en: typeof ru = {
     needInstallHint: 'Safari → Share → Add to Home Screen, then open the app from the screen',
     unsupported: 'This browser shows no notifications',
     denied: 'Notifications are not allowed',
-    deniedHint: 'Allow them in the phone’s settings: Notifications → MyGarage',
+    deniedHint: `Allow them in the phone’s settings: Notifications → ${PRODUCT.name}`,
     whenTitle: 'When',
     all: 'Notifications',
     from: 'From',
@@ -5490,6 +5494,18 @@ export const en: typeof ru = {
     reload: 'Reload page',
     home: 'To the board',
     backup: 'Download backup',
+  },
+  start: {
+    title: 'Garage',
+    name: 'Name',
+    namePlaceholder: 'As on invoices',
+    country: 'Country',
+    countries: { KZ: 'Kazakhstan', RU: 'Russia', AE: 'UAE', UZ: 'Uzbekistan', TJ: 'Tajikistan', KG: 'Kyrgyzstan' },
+    phone: 'Phone',
+    go: 'Start',
+    connect: 'Connect to a server',
+    data: 'Backup or demo',
+    askName: 'Garage name',
   },
   setup: {
     title: 'Set up the garage',

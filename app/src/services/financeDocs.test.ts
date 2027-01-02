@@ -15,6 +15,7 @@ import { addIncome, setOpeningBalances } from './ledger';
 import { addCashMovement, addExpense, addPayment, closeCashDay } from './money';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
+import { addOwnerCategory } from '../testGarage';
 
 /*
  * The owner's report (v1.96) in its three forms — the PDF, the workbook, the WhatsApp text — made from one invented week typed the
@@ -83,12 +84,13 @@ beforeEach(async () => {
   db.close();
   setDb(new GarageDB(`findocs-${uid()}`));
   await ensureSeed();
+  await addOwnerCategory();
   await setOpeningBalances(12_000, 0);
 });
 
 /** An invented week: the owner's money, customers, expenses with and without receipts, credit, a count short. */
 async function aWeek() {
-  await saveOwner({ name: 'Emil', categories: ['emil'] });
+  await saveOwner({ name: 'Oscar', categories: ['c_oscar'] });
   at('2027-03-14', '09:10');
   const adv = opKey('income', (await addOwnerFunds({ amountFils: 200_000, method: 'cash', purpose: 'Parts for the Patrol', to: 'Rami' })).id);
   const job = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '44144' }, make: 'Nissan', model: 'Patrol', name: 'Invented Customer', phone: '+971500000001', docLanguage: 'en', complaint: '', arrivedNow: true });
@@ -106,7 +108,7 @@ async function aWeek() {
   await addExpense({ date: '2027-03-16', categoryId: await cat('salaries'), amountFils: 50_000, vatFils: 0, method: 'outside', note: 'Paid by the owner', overLimitComment: 'test' });
   await addIncome({ category: 'service', method: 'outside', amountFils: 120_000, note: 'Debt paid to the owner' });
   at('2027-03-16', '17:00');
-  const back = await addCashMovement({ direction: 'out', amountFils: 50_000, reason: 'collection', note: 'Handed to Emil' });
+  const back = await addCashMovement({ direction: 'out', amountFils: 50_000, reason: 'collection', note: 'Handed to Oscar' });
   await linkFunds(opKey('movement', back), [{ adv, fils: 50_000 }]);
   at('2027-03-16', '19:00');
   await closeCashDay(98_500, 'Change given wrong');

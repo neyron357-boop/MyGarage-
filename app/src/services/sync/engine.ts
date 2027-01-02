@@ -3,6 +3,7 @@ import { db } from '../../db/db';
 import { LOCAL_TABLES, markRemote, nextStamp, onLocalChange, STAMP } from '../../db/syncHooks';
 import { nowIso } from '../../domain/dates';
 import type { Media, MediaBlob } from '../../domain/types';
+import { garageNamed } from '../../product';
 import { inLanes } from '../lanes';
 import { cardOf } from '../photoSize';
 import { addressAllowed, callJson, getFile, parseAddress, putFile, SyncError } from './api';
@@ -1001,7 +1002,7 @@ export interface MainDevice {
 /** A device paired, its choice not made yet: nothing is kept or synced until `finishPairing`. */
 export interface Pairing {
   config: SyncConfig;
-  /** The server's jobs (none — an empty server). */
+  /** The server's jobs (none — an empty server; a garage set up there without a job yet counts for a device that is nobody's). */
   server: number;
   /** This device's jobs. */
   local: number;
@@ -1022,10 +1023,13 @@ export async function pairDevice(address: string, code: string, name: string): P
     '/api/pair',
     { method: 'POST', body: { code: pin, name, install: installId() } },
   );
+  const local = await db.orders.count();
+  // A new device of a garage with no jobs yet takes its name: its own empty settings, sent, would be written over it.
+  const nobodys = !local && !garageNamed((await db.settings.get('main'))?.name);
   return {
     config: { url: parsed.url, token: res.token, deviceId: res.deviceId, deviceName: name, pairedAt: nowIso(), mediaKey: res.mediaKey, relayUrl: res.relay?.url },
-    server: res.byTable?.orders ?? (res.records ? 1 : 0),
-    local: await db.orders.count(),
+    server: res.byTable ? res.byTable.orders || (nobodys && res.byTable.settings ? 1 : 0) : res.records ? 1 : 0,
+    local,
     main: res.main ?? null,
     rejoined: !!res.rejoined,
   };

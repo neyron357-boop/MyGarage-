@@ -2,6 +2,7 @@ import { readRelay, RELAY } from '../../services/sync/relay';
 import type { InvoicePaper } from '../feed';
 import type { FeedHead, FeedInvoice, FeedOp } from '../types';
 import { copyId, devServer } from './link';
+import { carPhotos } from '../../pages';
 
 /*
  * The garage's server, asked by the owner's app (v1.109): one address, `POST /api/o`, the question in the body — sent as plain text, so
@@ -156,8 +157,8 @@ function kept(k: string, name: string, bring: () => Promise<Blob>): Promise<stri
 export const photo = (key: string, id: string, size: Size): Promise<string> =>
   kept(`${id}/${size}`, `${encodeURIComponent(id)}/${size}`, async () => (await ask(key, { do: 'file', id, size }, { ms: 40_000 })).blob());
 
-/** Where the models' reference photos are (`public/cars` of the manager's app, on the same site). */
-const CARS = import.meta.env.DEV ? '/cars/' : '/MyGarage-/cars/';
+/** Where the models' reference photos are (`public/cars` of the manager's app). */
+const CARS = carPhotos();
 /** A car's model as it looks, for a car never photographed: it is not that very car. */
 export const modelPhoto = (file: string): Promise<string> =>
   kept(`model/${file}`, `model/${encodeURIComponent(file)}`, async () => {

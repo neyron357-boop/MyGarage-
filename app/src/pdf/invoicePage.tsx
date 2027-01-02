@@ -1,7 +1,7 @@
 import { Text, View } from '@react-pdf/renderer';
 import type { ReactNode } from 'react';
 import { formatDate } from '../domain/dates';
-import { carShown, type InvoicePageView } from '../domain/invoicePage';
+import { carShown, invoiceTitle, type InvoicePageView } from '../domain/invoicePage';
 import { formatPhone } from '../domain/phone';
 import type { Vehicle } from '../domain/types';
 import { AR_LABEL, BiLine, BlockLabel, Codes, COLOR, GarageFooter, GarageHeader, ItemsTable, PaidStamp, Sheet, TitleBar, Totals, useAir } from './garage';
@@ -21,7 +21,7 @@ export function SellerBlock({ s, lines }: { s: { name: string; phone?: string; e
       <Text style={{ fontSize: 12, marginBottom: air.name }}>{s.name}</Text>
       {s.phone ? <BiLine en="Telephone" ar={AR_LABEL.telephone} value={formatPhone(s.phone)} /> : null}
       {s.email ? <BiLine en="Email" ar={AR_LABEL.email} value={s.email} /> : null}
-      <BiLine en="Tax ID" ar={AR_LABEL.taxId} value={`(TRN): ${s.trn || '—'}`} colon={false} />
+      {s.trn?.trim() ? <BiLine en="Tax ID" ar={AR_LABEL.taxId} value={`(TRN): ${s.trn}`} colon={false} /> : null}
       {lines}
     </View>
   );
@@ -56,10 +56,14 @@ export function PartyBlocks({ children }: { children: ReactNode }) {
 /** (its one-sheet page, as `render` tells it apart) */
 InvoicePage.sheet = ({ v }: { v: Pick<InvoicePageView, 'number' | 'dateText'> }) => `i:${v.number}:${v.dateText}`;
 export function InvoicePage({ fam, v }: { fam: string; v: InvoicePageView }) {
+  const title = invoiceTitle(v.seller, v.credit);
   return (
     <Sheet id={InvoicePage.sheet({ v })} fam={fam} label={`${v.credit ? 'Credit note' : 'Invoice'} ${v.number}`} lines={v.rows.length}>
       <GarageHeader s={v.head} />
-      <TitleBar en={v.credit ? 'TAX CREDIT NOTE' : 'TAX INVOICE'} ar={v.credit ? AR_LABEL.creditNote : AR_LABEL.taxInvoice} />
+      <TitleBar
+        en={title.toUpperCase()}
+        ar={AR_LABEL[v.seller.trn?.trim() ? (v.credit ? 'creditNote' : 'taxInvoice') : v.credit ? 'plainCreditNote' : 'plainInvoice']}
+      />
       <PartyBlocks>
         <SellerBlock
           s={v.seller}

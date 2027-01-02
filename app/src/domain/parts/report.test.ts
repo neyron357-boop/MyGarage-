@@ -4,6 +4,7 @@ import { AHMED, BOSS, Play } from './play';
 import { buildPartsReport, LEGACY, NOT_RECORDED, NOT_VERIFIED, WITHOUT_CONFIRMATION, type PartsReport } from './report';
 import { foldPart, STATEMENT } from './state';
 import type { PartState } from './types';
+import { PRODUCT } from '../../product';
 
 // Invented people, cars and numbers.
 const FRONT = '90001-AA111';
@@ -45,7 +46,7 @@ describe('the parts confirmation report', () => {
     expect([p.warnings, p.dispute, p.stage]).toEqual([[], undefined, 'Installed']);
     // The log is every event, one by one, and nothing else.
     expect(r.log.map((x) => [x.n, x.at, x.who])).toEqual(g.p!.events.map((e) => [e.n, formatDateTime(e.at), e.who.name]));
-    expect(r.source).toBe(`Source: MyGarage append-only event log, events 1–${g.p!.events.length}`);
+    expect(r.source).toBe(`Source: ${PRODUCT.name} append-only event log, events 1–${g.p!.events.length}`);
   });
 
   it('the history: from what to what, by whom and why', () => {
@@ -177,7 +178,7 @@ describe('the parts confirmation report', () => {
     const all = parts.flatMap((p) => p.events);
     expect(r.log.map((x) => x.n)).toEqual(all.map((_, i) => i + 1));
     expect([...new Set(r.log.map((x) => x.part))]).toEqual([1, 2, 3]);
-    expect(r.source).toBe(`Source: MyGarage append-only event log, events 1–${all.length}`);
+    expect(r.source).toBe(`Source: ${PRODUCT.name} append-only event log, events 1–${all.length}`);
     const p = r.parts[0];
     expect(p.buys.map((b) => [b.title, b.order!.pn, b.got!.partPn, b.check!.tone, b.returned!.why])).toEqual([
       ['Purchase 1 of 4', REAR, REAR, 'bad', 'Wrong part'],

@@ -21,7 +21,7 @@ function paper(lines: Line[], tilt = 0): PaperWord[] {
   }
   return out;
 }
-const ctx = { garageName: 'RUKN ZAMZAM GARAGE LLC', garageTrn: '100999888700003' };
+const ctx = { garageName: 'TEST AUTO SERVICE LLC', garageTrn: '100999888700003' };
 
 /** A dot-matrix form as a parts shop prints it: its header, the buyer, the date, the table, the totals' boxes. */
 const FORM: Line[] = [
@@ -32,7 +32,7 @@ const FORM: Line[] = [
   [100, 200, 'TRN: 100123456700003'],
   [100, 230, 'Invoice No. 51234'],
   [700, 240, 'TAX INVOICE'],
-  [100, 280, 'RUKN ZAMZAM GARAGE LLC'],
+  [100, 280, 'TEST AUTO SERVICE LLC'],
   [900, 280, 'DATE : 17-Nov-2026'],
   [100, 320, 'TRN: 100999888700003'],
   [900, 320, 'Sales Type : Sales Credit'],
@@ -103,7 +103,7 @@ describe('a paper read on the phone', () => {
   it('the garage’s own TRN and name are the buyer’s, not the seller’s', () => {
     const r = readPaper(paper(FORM.filter(([, , t]) => !t.includes('100123456700003'))), 1200, ctx);
     expect(r.read.vendorTrn).toBeUndefined();
-    expect(r.read.vendor).not.toMatch(/RUKN/);
+    expect(r.read.vendor).not.toMatch(/TEST AUTO/);
   });
 
   it('a known supplier: by its TRN, its e-mail, its phone or its name however the OCR parts the words', () => {

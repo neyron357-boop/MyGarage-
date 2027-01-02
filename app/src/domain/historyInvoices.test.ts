@@ -17,7 +17,7 @@ const invoiceA = (n: number) =>
   page(n, [
     [[400, 'INVOICE']],
     [[400, '# 301']],
-    [[40, 'RUKN TEST GARAGE'], [400, 'Date:'], [460, 'Mar 4, 2026']],
+    [[40, 'OWN TEST GARAGE'], [400, 'Date:'], [460, 'Mar 4, 2026']],
     [[40, 'Bill To:']],
     [[40, 'ACME CONTRACTING L.L.C.']],
     [[40, 'TOYOTA HILLUX']],

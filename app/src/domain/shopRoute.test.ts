@@ -37,7 +37,7 @@ describe('v1.159 (№33): «Маршрут» of a purchase', () => {
     expect(placeOfShop({ name: 'Demo', locationUrl: 'https://maps.google.com/?q=Al+Test+Industrial+Area+3' })).toEqual({ words: 'Al Test Industrial Area 3' });
     expect(placeOfShop({ name: 'Demo Parts', address: 'Test Area 4, shop 2' })).toEqual({ words: 'Demo Parts, Test Area 4, shop 2' });
     expect(placeOfShop({ name: 'Demo', locationUrl: 'https://www.google.com/maps/place/Demo+Parts+LLC/data=x' })).toEqual({ words: 'Demo Parts LLC' });
-    expect(placeOfShop({ name: 'Demo', address: '25.2854, 55.3843' })).toEqual({ point: { lat: 25.2854, lng: 55.3843 } });
+    expect(placeOfShop({ name: 'Demo', address: '25.2048, 55.2708' })).toEqual({ point: { lat: 25.2048, lng: 55.2708 } });
     expect(stops(shopRoute([{ name: 'W', address: 'Area 1' }, near], garage)!.url)).toEqual(['25.11,55.11', 'W, Area 1']);
   });
   it('a short link names no place: alone it opens itself, among others it is not counted in', () => {

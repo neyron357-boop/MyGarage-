@@ -11,6 +11,7 @@ import type { EstimateVersion, Invoice, Media, MediaOwner, Vehicle, WholeQuote }
 import { AppError } from './errors';
 import { downloadBlob } from './backup';
 import { redrawnQuote } from './estimate';
+import { garageNameOnPaper } from './firstStart';
 import { addMedia, mediaBlob } from './media';
 import { paperKindOf, paperPdfPages, scanChoice, type PaperKind } from './paperScan';
 import { proofsOf } from './proofs';
@@ -58,6 +59,8 @@ async function keep(ownerType: MediaOwner, ownerId: string, filename: string, ma
 }
 
 const pdf = () => import('../pdf/documents');
+/** A quote is the garage's: with no name yet it is asked for, not drawn without a seller. */
+const quotePdf = async () => (await garageNameOnPaper(), pdf());
 
 /**
  * A document's file name: what it is, then the car and its plate — "Quotation - Honda Accord - Dubai R 7720.pdf",
@@ -95,11 +98,11 @@ export async function versionPdf(versionId: string, again?: WholeQuote): Promise
   // only its own lines; the record of a yes of which something was taken back (v1.118).
   const job = again ? undefined : await jobOf(v);
   const redrawn = again ?? redrawnQuote(v, job!.items, job!.order && { order: job!.order, events: job!.events });
-  if (redrawn) return { blob: await (await pdf()).renderVersion(versionId, redrawn), filename };
+  if (redrawn) return { blob: await (await quotePdf()).renderVersion(versionId, redrawn), filename };
   // Paid before the invoice (v1.58.4): the quote shows the advance and what is left — drawn as it is now, not the one kept.
   const [payments, invoices] = await Promise.all([db.payments.where('orderId').equals(v.orderId).toArray(), db.invoices.where('orderId').equals(v.orderId).toArray()]);
-  if (!activeInvoice(invoices) && paidNet(payments) > 0) return { blob: await (await pdf()).renderVersion(versionId), filename };
-  return keep('version', versionId, filename, async () => (await pdf()).renderVersion(versionId));
+  if (!activeInvoice(invoices) && paidNet(payments) > 0) return { blob: await (await quotePdf()).renderVersion(versionId), filename };
+  return keep('version', versionId, filename, async () => (await quotePdf()).renderVersion(versionId));
 }
 
 /**
@@ -113,7 +116,7 @@ export async function keptVersionPdf(versionId: string): Promise<string | undefi
   const job = await jobOf(v);
   if (unsaidIn(v, job.order, job.items, job.events).size) return undefined;
   const filename = documentFileName(!isFirstQuote(v) ? `Quotation v${v.number}` : 'Quotation', await carOf(v.orderId));
-  await keep('version', versionId, filename, async () => (await pdf()).renderVersion(versionId));
+  await keep('version', versionId, filename, async () => (await quotePdf()).renderVersion(versionId));
   return (await stored(versionId))?.id;
 }
 
@@ -157,14 +160,14 @@ export async function quotationPdf(orderId: string, group?: string): Promise<Pdf
   if (!order) throw new AppError('err.notFound');
   const groups = groupsOf(order);
   const k = group && groups.length > 1 ? groups.findIndex((g) => g.id === group) : -1;
-  return { blob: await (await pdf()).renderQuotation(orderId, group), filename: documentFileName(k >= 0 ? `Quotation ${order.number}-${k + 1}` : 'Quotation', await carOf(orderId)) };
+  return { blob: await (await quotePdf()).renderQuotation(orderId, group), filename: documentFileName(k >= 0 ? `Quotation ${order.number}-${k + 1}` : 'Quotation', await carOf(orderId)) };
 }
 
 /** Every group of the job's lines (v1.45.1): one PDF, a page each («419-1», «419-2»). Not stored. */
 export async function quotationGroupsPdf(orderId: string): Promise<PdfFile> {
   const order = await db.orders.get(orderId);
   if (!order) throw new AppError('err.notFound');
-  return { blob: await (await pdf()).renderQuotationGroups(orderId), filename: documentFileName(`Quotation ${order.number}`, await carOf(orderId)) };
+  return { blob: await (await quotePdf()).renderQuotationGroups(orderId), filename: documentFileName(`Quotation ${order.number}`, await carOf(orderId)) };
 }
 
 /** The quote's options (v0.90, #72): a page each; `ids` — only those (one option — «Quotation 434-2»). */
@@ -172,7 +175,7 @@ export async function quoteOptionsPdf(orderId: string, ids?: string[]): Promise<
   const order = await db.orders.get(orderId);
   if (!order) throw new AppError('err.notFound');
   const k = ids?.length === 1 ? (order.quoteOptions ?? []).findIndex((o) => o.id === ids[0]) : -1;
-  return { blob: await (await pdf()).renderQuoteOptions(orderId, ids), filename: documentFileName(k >= 0 ? `Quotation ${order.number}-${k + 1}` : 'Quotation options', await carOf(orderId)) };
+  return { blob: await (await quotePdf()).renderQuoteOptions(orderId, ids), filename: documentFileName(k >= 0 ? `Quotation ${order.number}-${k + 1}` : 'Quotation options', await carOf(orderId)) };
 }
 
 /** Paid invoices stamped this session (made when asked: a payment taken back takes the stamp off). */

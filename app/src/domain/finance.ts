@@ -243,8 +243,8 @@ export function ownerSetupOf(settings: Pick<Settings, 'owner'>, incomeCats: read
     return { name: o.name || first?.nameEn || first?.nameRu || '', categories: o.categories ?? [], confirmed: !!o.categories?.length, decided: true };
   }
   const named = o?.name ? plainWords(o.name) : '';
-  // The garage's own «Emil» (v0.26) — the owner's money, as the garage writes it; or a category by the owner's name.
-  const looks = incomeCats.filter((c) => c.code === 'emil' || (!!named && (plainWords(c.nameEn) === named || plainWords(c.nameRu) === named)));
+  // A category by the owner's name.
+  const looks = incomeCats.filter((c) => !!named && (plainWords(c.nameEn) === named || plainWords(c.nameRu) === named));
   return { name: o?.name || looks[0]?.nameEn || looks[0]?.nameRu || '', categories: looks.map((c) => c.code), confirmed: false, decided: false };
 }
 
@@ -258,7 +258,7 @@ const letters = (s: string) =>
 function near(a: string, b: string): boolean {
   if (a === b) return true;
   if (a.length < 4 || b.length < 4 || a[0] !== b[0] || Math.abs(a.length - b.length) > 1) return false;
-  // One letter added, dropped or changed («Emill», «Emel»).
+  // One letter added, dropped or changed («Samm», «Sem»).
   let i = 0;
   let j = 0;
   let edits = 0;

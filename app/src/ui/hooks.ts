@@ -12,6 +12,7 @@ import { AppError } from '../services/errors';
 import { loadOrderBundle, seenBundle, watchSeen, type OrderBundle } from '../services/orders';
 import { getSettings } from '../services/settings';
 import { isDbLost, reopenForDb } from './dbLost';
+import { askGarageName } from './garageAsk';
 import { haptic } from './haptics';
 import { actionStart, tapSettled } from './tapGuard';
 import { useScreen } from './stack';
@@ -163,7 +164,11 @@ export function useAction({ exclusive = false }: { exclusive?: boolean } = {}) {
       setBusy(true);
       const started = actionStart();
       try {
-        const r = await fn();
+        const r = await fn().catch(async (e: unknown) => {
+          // A paper with nobody's name on it: the name asked, and the same thing done again (ui/garageAsk.ts).
+          if (e instanceof AppError && e.code === 'err.garageName' && (await askGarageName())) return fn();
+          throw e;
+        });
         if (successKey) notifications.show({ color: 'green', message: t(successKey), icon: createElement(IconCheck, { size: 18, stroke: 2.6 }) });
         return r;
       } catch (e) {

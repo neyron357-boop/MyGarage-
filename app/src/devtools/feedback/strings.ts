@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next';
+import { PRODUCT } from '../../product';
 import type { FbFeel } from './types';
 
 /*
@@ -117,7 +118,7 @@ const ru = {
     notes: 'Заметки',
   },
   md: {
-    title: 'Замечания по интерфейсу — MyGarage',
+    title: `Замечания по интерфейсу — ${PRODUCT.name}`,
     made: (at: string, count: number, version: string) => `Собрано ${at} (время Дубая) · версия приложения ${version} · замечаний: ${count}.`,
     rules: [
       'Комментарий в каждой задаче — слова владельца как есть. Не додумывай подробностей, которых в нём нет; если смысл неясен — спроси владельца.',
@@ -267,7 +268,7 @@ const en: FbStrings = {
     notes: 'Notes',
   },
   md: {
-    title: 'Interface notes — MyGarage',
+    title: `Interface notes — ${PRODUCT.name}`,
     made: (at: string, count: number, version: string) => `Collected ${at} (Dubai time) · app version ${version} · notes: ${count}.`,
     rules: [
       'The comment in each task is the owner’s own words. Do not invent details that are not in it; if its meaning is unclear, ask the owner.',

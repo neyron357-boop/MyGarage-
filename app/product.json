@@ -1,0 +1,23 @@
+{
+  "name": "NEXRON",
+  "shortName": "NEXRON",
+  "ownerAppWord": "Money",
+  "developer": "Neyron Technology Corporation",
+  "description": {
+    "ru": "Мастерская: приёмка, сметы, согласования, запчасти, инвойсы, касса",
+    "en": "Workshop: check-in, quotes, approvals, parts, invoices, cash"
+  },
+  "features": {
+    "eaglecartImport": false,
+    "garagePdfImport": false,
+    "oldInvoicesImport": false,
+    "contractorImport": false,
+    "launchScanner": false,
+    "feedbackPencil": false
+  },
+  "pages": {
+    "app": "",
+    "car": "",
+    "mechanic": ""
+  }
+}

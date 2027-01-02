@@ -5,7 +5,7 @@ import { getSettings } from '../../services/settings';
 
 /**
  * The line before a customer's message forwarded (v0.80.3, the owner: «если это клиент, то при пересылке короткое
- * примечание, от какого клиента»): «From customer Jun (+971 54 444 1554):» — in the language of the garage's own reports
+ * примечание, от какого клиента»): «From customer Omar (+971 50 000 0101):» — in the language of the garage's own reports
  * (the boss's, «WhatsApp → Автоматизация»). Not a customer's — no line.
  */
 export async function forwardNote(customer: { name: string; phone?: string } | undefined): Promise<string | undefined> {

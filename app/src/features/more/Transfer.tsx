@@ -8,6 +8,7 @@ import { haptic } from '../../ui/haptics';
 import { useLang } from '../../ui/hooks';
 import { canShareFile, downloadFile } from '../../ui/share';
 import { RestoreModal } from '../settings/RestoreModal';
+import { PRODUCT_FILE } from '../../product';
 
 /** "3,4 МБ" / "3.4 MB": the size in the interface's own number format. */
 function size(bytes: number, lang: string): string {
@@ -33,7 +34,7 @@ export function TransferSheet({ opened, onClose }: { opened: boolean; onClose: (
     if (!opened) return;
     let alive = true;
     setFile(undefined);
-    void exportBackup().then((blob) => alive && setFile(new File([blob], `mygarage-${dubaiDate()}.mygarage`, { type: 'application/octet-stream' })));
+    void exportBackup().then((blob) => alive && setFile(new File([blob], `${PRODUCT_FILE}-${dubaiDate()}.mygarage`, { type: 'application/octet-stream' })));
     return () => {
       alive = false;
     };

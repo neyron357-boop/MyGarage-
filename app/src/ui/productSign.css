@@ -1,0 +1,34 @@
+/* The product's sign (ProductSign.tsx): the brand's two colourings, by the ground it stands on. */
+.product-sign {
+  flex: none;
+  --sign-letter: #0b0d12;
+}
+[data-mantine-color-scheme='dark'] .product-sign {
+  --sign-letter: #ffffff;
+}
+.product-sign .sign-bolt {
+  fill: #ff3a0a;
+}
+.product-sign .sign-letter {
+  fill: var(--sign-letter);
+}
+/* The skins whose PC menu is dark (src/skins, --s-bar). */
+html:is([data-skin='swiss'], [data-skin='dash'], [data-skin='arabesque'], [data-skin='hazard'], [data-skin='rally']).desk .desk-side .product-sign {
+  --sign-letter: #ffffff;
+}
+/* …and the one whose menu is light though the skin is dark. */
+html[data-skin='pixel'].desk .desk-side .product-sign {
+  --sign-letter: #0b0d12;
+}
+.product-about {
+  display: block;
+  margin: 0 auto 6px;
+}
+/* The PC menu folded to a strip: the sign alone, as the other words of the menu. */
+html.desk .desk-shell[data-side-rail] .product-word {
+  opacity: 0;
+}
+/* Under a skin the word is in the menu's own ink, as the garage's name there (src/skins/kit.css). */
+html[data-skin][data-skin].desk .desk-side .product-word {
+  color: var(--s-bar-ink) !important;
+}

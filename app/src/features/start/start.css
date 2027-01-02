@@ -1,0 +1,42 @@
+/* The first step of a new garage (GarageStep.tsx): one column on both, the ways in for who has a garage at its foot. */
+.garage-step {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  min-height: 100dvh;
+  padding: calc(env(safe-area-inset-top) + 32px) 16px calc(env(safe-area-inset-bottom) + 16px);
+  background: var(--app-canvas);
+}
+.garage-step-form {
+  width: 100%;
+  max-width: 400px;
+}
+.garage-step h1 {
+  margin: 28px 0 20px;
+  font-size: 20px;
+  font-weight: 700;
+}
+.garage-step-countries {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 4px;
+}
+.garage-step-countries > .chip {
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 4px;
+}
+.garage-step-other {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 8px;
+}
+@media (min-width: 48.01em) {
+  .garage-step {
+    justify-content: center;
+  }
+}

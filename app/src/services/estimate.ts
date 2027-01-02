@@ -38,6 +38,7 @@ import { oneAtATime } from './serial';
 import { AppError } from './errors';
 import { addMedia, deleteMedia } from './media';
 import { logEvent, tryStage } from './orders';
+import { garageNameOnPaper } from './firstStart';
 import { getSettings } from './settings';
 import { syncLabourNames } from './labourName';
 import { keepLabour, placeLabourLast, usualLabourWords, wantsLabour } from './labourLine';
@@ -472,6 +473,8 @@ async function buildVersion(orderId: string, opts: SendOptions, lines?: OrderIte
  * customer. Called when the estimate really goes out (the message is sent, or the customer is there).
  */
 export async function sendVersion(orderId: string, opts: SendOptions): Promise<EstimateVersion> {
+  // No quote goes out in nobody's name (a yes given in person is a record, not a paper).
+  if (!neverSent({ sentVia: opts.via })) await garageNameOnPaper();
   // A percentage discount is counted on the lines as they are now.
   await syncDiscount(orderId, { why: opts.atInvoice ? 'invoice' : 'quote' });
   const { version, drafts, order } = await buildVersion(orderId, opts);
@@ -525,6 +528,7 @@ export async function settleVersion(versionId: string): Promise<void> {
 
 /** The version that "send" would freeze now, without freezing it (to show the message before it goes). */
 export async function previewVersion(orderId: string, opts: SendOptions): Promise<EstimateVersion> {
+  await garageNameOnPaper();
   await syncDiscount(orderId, { why: 'quote' });
   return (await buildVersion(orderId, opts)).version;
 }

@@ -67,6 +67,9 @@ export function tidy(text: string): string {
   return text
     // (a car with no plate: «your Kia Sportage ()»)
     .replace(/[ \t]*\([ \t]*\)/g, '')
+    // (a garage with no name yet: «Это .», «See you at .»)
+    .replace(/ (?:Это|This is)[ \t]*\./g, '')
+    .replace(/ (?:в|at|for choosing)[ \t]+(?=[.,!])/g, '')
     .replace(/,?[ \t]+!/g, '!')
     .replace(/,!/g, '!')
     .replace(/(^|\n),\s*/g, '$1')

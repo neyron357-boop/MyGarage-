@@ -5,7 +5,7 @@
  */
 
 /** Still being read: a screen's grey blocks, or nothing drawn yet. */
-const waiting = () => !document.querySelector('.screen, .page-shell') || !!document.querySelector('.skeleton');
+const waiting = () => !document.querySelector('.screen, .page-shell, .garage-step') || !!document.querySelector('.skeleton');
 
 /** Resolves once the screen the app opened on is there and painted — or after `most` ms, whatever it waits for. */
 export function firstScreen(most = 5000): Promise<void> {

@@ -721,7 +721,7 @@ function ownerSetupOf(settings, incomeCats) {
     return { name: o.name || first?.nameEn || first?.nameRu || "", categories: o.categories ?? [], confirmed: !!o.categories?.length, decided: true };
   }
   const named = o?.name ? plainWords(o.name) : "";
-  const looks = incomeCats.filter((c) => c.code === "emil" || !!named && (plainWords(c.nameEn) === named || plainWords(c.nameRu) === named));
+  const looks = incomeCats.filter((c) => !!named && (plainWords(c.nameEn) === named || plainWords(c.nameRu) === named));
   return { name: o?.name || looks[0]?.nameEn || looks[0]?.nameRu || "", categories: looks.map((c) => c.code), confirmed: false, decided: false };
 }
 var letters = (s) => s.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
@@ -964,6 +964,7 @@ function formatPlate(p, lang = "en") {
 // src/domain/invoicePage.ts
 var aed = (fils) => `${fils < 0 ? "-" : ""}AED ${formatAed(Math.abs(fils), "en", false)}`;
 var METHOD_EN = { cash: "Cash", card: "Card", transfer: "Bank transfer", cheque: "Cheque", outside: "Paid to the owner" };
+var invoiceTitle = (seller, credit = false) => `${seller.trn?.trim() ? "Tax " : ""}${credit ? "Credit Note" : "Invoice"}`;
 var NUMBER_LABEL = { invoice: { en: "Invoice Number", ar: "رقم الفاتورة" }, credit: { en: "Credit Note Number", ar: "رقم الإشعار" } };
 var plateText = (v) => {
   const p = normalizePlate(v.plate);
@@ -1003,7 +1004,7 @@ function invoicePageOf({ invoice: inv, original, invoices, payments, customer, v
   const discountLabel = pctLabel(inv.lines, inv.lines.filter((l) => l.kind === "discount").map((l) => l.description));
   const qty = inv.lines.filter((l) => l.kind !== "discount").reduce((a, l) => a + l.qty, 0);
   const methods = [...new Set(payments.filter((p) => p.kind !== "refund").map((p) => METHOD_EN[p.method]))].join(", ");
-  const qrText = [seller.name, `TRN ${seller.trn || "-"}`, `${credit ? "Tax Credit Note" : "Tax Invoice"} ${inv.number}`, formatDocDate(inv.issuedAt), `Total ${aed(inv.totalFils)}`, `VAT ${aed(inv.vatFils)}`].join("\n");
+  const qrText = [seller.name, ...seller.trn?.trim() ? [`TRN ${seller.trn}`] : [], `${invoiceTitle(seller, credit)} ${inv.number}`, formatDocDate(inv.issuedAt), `Total ${aed(inv.totalFils)}`, `VAT ${aed(inv.vatFils)}`].join("\n");
   const paid = paidOnInvoice(inv, invoices, payments);
   return {
     head,

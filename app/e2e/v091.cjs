@@ -259,16 +259,16 @@ async function playServer(page) {
 
   // v0.91.5: «Экспорт чатов» — the fast supplier's whole chat exported from the phone (made up), read and counted.
   const exported = [
-    '[12/03/2025, 09:14:05] Rukn Garage: *Toyota Camry 2018*',
+    '[12/03/2025, 09:14:05] Test Garage: *Toyota Camry 2018*',
     '1. FRONT BUMPER',
     '[12/03/2025, 09:30:41] Fast Toyota Parts: org 950 dup 400',
-    '[20/03/2025, 10:00:00] Rukn Garage: Toyota Hilux 2020 shock absorber?',
+    '[20/03/2025, 10:00:00] Test Garage: Toyota Hilux 2020 shock absorber?',
     '[20/03/2025, 10:05:00] Fast Toyota Parts: 350',
   ].join('\n');
   await top('[data-wa-export-input]').setInputFiles([{ name: 'WhatsApp Chat - Fast Toyota Parts.txt', mimeType: 'text/plain', buffer: Buffer.from(exported) }]);
   const exportSheet = page.locator('.mantine-Modal-content').filter({ has: page.locator('[data-wa-export-learn]') });
   await exportSheet.locator('[data-wa-export-row="0"][data-ready]').waitFor({ timeout: 10000 });
-  check((await exportSheet.locator('[data-wa-export-garage="Rukn Garage"][aria-pressed="true"]').count()) === 1, 'v0.91.5: the export read — its chat found by name, the garage’s side found');
+  check((await exportSheet.locator('[data-wa-export-garage="Test Garage"][aria-pressed="true"]').count()) === 1, 'v0.91.5: the export read — its chat found by name, the garage’s side found');
   await settle(400);
   await shot('phone-04d-export');
   await exportSheet.locator('[data-wa-export-learn]').click();

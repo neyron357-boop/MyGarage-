@@ -12,6 +12,7 @@ import { addIncome, setOpeningBalances } from './ledger';
 import { addCashMovement, addExpense, addPayment, closeCashDay } from './money';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
+import { addOwnerCategory } from '../testGarage';
 
 /*
  * The Money Tracker (v1.96) made of invented days typed the way the manager types them: the owner's money received and spent
@@ -36,7 +37,7 @@ const expense = async (date: string, fils: number, opts: { code?: string; method
     owedTo: opts.owedTo ? { kind: 'new', name: opts.owedTo } : undefined,
     overLimitComment: 'test',
   });
-const owner = () => saveOwner({ name: 'Emil', categories: ['emil'] });
+const owner = () => saveOwner({ name: 'Oscar', categories: ['c_oscar'] });
 const report = async (from: string, to: string, advance?: string) => reportOf(await loadFinance(), { from, to, advance });
 
 beforeAll(() => {
@@ -52,13 +53,16 @@ beforeEach(async () => {
   db.close();
   setDb(new GarageDB(`finance-${uid()}`));
   await ensureSeed();
+  await addOwnerCategory();
   await setOpeningBalances(0, 0);
 });
 
 describe('the owner and his money', () => {
   it('an income of the owner’s category is only proposed until the owner is confirmed — then an advance', async () => {
     at('2027-02-10', '09:15');
-    const i = await addIncome({ category: 'emil', method: 'cash', amountFils: 200_000, note: 'For parts' });
+    // His name is known, which money is his — not said: the category of that name.
+    await db.settings.update('main', { owner: { name: 'Oscar' } });
+    const i = await addIncome({ category: 'c_oscar', method: 'cash', amountFils: 200_000, note: 'For parts' });
     let r = await report('2027-02-01', '2027-02-28');
     const op = r.ops.find((o) => o.key === opKey('income', i.id))!;
     expect(op.type).toBe('other_income');
@@ -97,7 +101,7 @@ describe('the owner and his money', () => {
   it('an expense naming the owner is only proposed as cash handed back to him; a person confirms it', async () => {
     await owner();
     at('2027-02-12');
-    const e = await expense('2027-02-12', 120_000, { code: 'other', note: 'Emill collected' });
+    const e = await expense('2027-02-12', 120_000, { code: 'other', note: 'Oscarr collected' });
     let r = await report('2027-02-12', '2027-02-12');
     const key = opKey('expense', e.id);
     expect(r.ops[0].type).toBe('operating_expense');
@@ -125,7 +129,7 @@ describe('advances', () => {
     const oil = await expense('2027-02-16', 30_000, { code: 'consumables', note: 'Oil' });
     await linkFunds(opKey('expense', oil.id), [{ adv, fils: 30_000 }]);
     at('2027-02-17', '18:00');
-    const back = await addCashMovement({ direction: 'out', amountFils: 50_000, reason: 'collection', note: 'Handed to Emil' });
+    const back = await addCashMovement({ direction: 'out', amountFils: 50_000, reason: 'collection', note: 'Handed to Oscar' });
     await linkFunds(opKey('movement', back), [{ adv, fils: 50_000 }]);
 
     const r = await report('2027-02-14', '2027-02-17');

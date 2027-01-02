@@ -51,7 +51,8 @@ async function seed(page) {
     const { saveOwner } = await import('/src/services/finance.ts');
     const { checkIn } = await import('/src/services/orders.ts');
     await setOpeningBalances(12_000, 0);
-    await saveOwner({ name: 'Emil', categories: ['emil'] });
+    await (await import('/src/testGarage.ts')).addOwnerCategory();
+    await saveOwner({ name: 'Oscar', categories: ['c_oscar'] });
     const job = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '96196' }, make: 'Nissan', model: 'Patrol', name: 'V196 Invented Customer', phone: '050 196 0196', docLanguage: 'en', complaint: '', arrivedNow: true });
     return { job: job.id };
   });
@@ -129,7 +130,7 @@ async function seed(page) {
       const { addCashMovement } = await import('/src/services/money.ts');
       const { linkFunds } = await import('/src/services/finance.ts');
       const { opKey } = await import('/src/domain/finance.ts');
-      const back = await addCashMovement({ direction: 'out', amountFils: 50_000, reason: 'collection', note: 'Handed to Emil' });
+      const back = await addCashMovement({ direction: 'out', amountFils: 50_000, reason: 'collection', note: 'Handed to Oscar' });
       await linkFunds(opKey('movement', back), [{ adv, fils: 50_000 }]);
     },
     adv1,

@@ -1,3 +1,4 @@
+import { PRODUCT } from '../../product';
 import { formatDateTime } from '../dates';
 import { causesOf, compareRows, disputable, missingOf, type CompareRow, type DisputeCause, type Missing } from './dispute';
 import { specDiff, wordsOf, type SpecDiff } from './spec';
@@ -639,6 +640,6 @@ export function buildPartsReport(parts: PartState[], job: ReportJob, opts: Repor
     ].join(' · '),
     parts: made.map((x) => x.part),
     log,
-    source: log.length ? `Source: MyGarage append-only event log, events ${log[0].n}–${log[log.length - 1].n}` : `Source: MyGarage append-only event log, no events`,
+    source: log.length ? `Source: ${PRODUCT.name} append-only event log, events ${log[0].n}–${log[log.length - 1].n}` : `Source: ${PRODUCT.name} append-only event log, no events`,
   };
 }

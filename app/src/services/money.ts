@@ -18,6 +18,7 @@ import type { CashClosing, CashMovement, CashReason, Debt, Expense, ExpenseMetho
 import { countTables, entriesOf, entryOf, keepBeside, placeInDay, placeOfNew, putInto, recountClosings, settleByCount } from './cashDays';
 import { billedOnly, setDiscount, syncDiscount } from './discount';
 import { AppError } from './errors';
+import { garageNamed } from '../product';
 import { addSignature } from './payroll';
 import { assertDayOpen, assertJobOpen } from './monthLock';
 import { recordDecisions, sendVersion, setDone, setDoneMany } from './estimate';
@@ -212,6 +213,8 @@ function invoiceCheck(b: NonNullable<Awaited<ReturnType<typeof loadOrderBundle>>
   if (!billed.some((i) => i.kind !== 'discount')) throw new AppError('err.nothingToInvoice');
   // v1.154.1: an amount off that outgrew the lines (the dear one refused or taken off) — no invoice below nothing.
   if (grossOf(billed) < 0) throw new AppError('err.discountTooBig');
+  // A paper in nobody's name is no invoice: the screens ask for it and go on (ui/hooks.ts `useAction`).
+  if (!garageNamed(b.settings.name)) throw new AppError('err.garageName');
   return issuedAt;
 }
 

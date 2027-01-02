@@ -6,7 +6,7 @@ const ctx = {
   customer: { name: 'Ahmed', type: 'individual' },
   vehicle: { make: 'Toyota', model: 'Camry', plate: { emirate: 'DXB', code: 'Q', number: '12345' } },
   order: { number: 400 },
-  garageName: 'RUKN ZAMZAM GARAGE LLC',
+  garageName: 'TEST AUTO SERVICE LLC',
 } as never;
 
 describe('the service reminder from «Сегодня» (v1.19)', () => {

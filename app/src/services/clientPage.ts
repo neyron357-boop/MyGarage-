@@ -19,6 +19,7 @@ import { callJson, SyncError } from './sync/api';
 import { syncConfig } from './sync/config';
 import { refreshWa, waStore } from './whatsapp';
 import { keptVersionPdf } from './documents';
+import { carPage } from '../pages';
 
 /*
  * The customer's page of their car (v1.46; what it holds — domain/clientPage.ts). One link a car (`clientLinks`); the page is
@@ -53,12 +54,9 @@ export const pagesOn = (): boolean => !!transport || !!syncConfig();
 
 /**
  * Where the customers' pages are (v1.46.1, the owner: «ссылка слишком длинная… если клиент удалит последние строки ссылки, он
- * может перейти на само приложение мастерской»): a site of their own — the root of `neyron357-boop.github.io` (its repository
- * holds only the page, `npm run site`); the app is not there and nowhere on the page. On this computer while developing — the
- * dev server's `car.html`.
+ * может перейти на само приложение мастерской»): a site of their own when the settings name one (src/pages.ts; `npm run site` builds
+ * it — only the page, the app is not there); none named — `car.html` beside the app, which is nowhere on the page either.
  */
-export const PAGES_SITE = 'https://neyron357-boop.github.io/';
-
 const C_KEY = 'mygarage.clientCode';
 /** The garage's code (6 letters, from its server, kept here): the first part of every link after «#». */
 export async function linkCode(): Promise<string> {
@@ -92,10 +90,8 @@ export function newLinkId(n = 10): string {
 export const longLink = (id: string) => id.length > 12;
 
 /** The page's address: the pages' site, and after «#» (never sent to a server) the garage's code and the link's id. */
-export function pageAddress(code: string, id: string, here = typeof location !== 'undefined' ? location : undefined): string {
-  const dev = here && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(here.hostname);
-  const base = dev ? new URL('car.html', here.href.split('#')[0]).toString().replace(/\?.*$/, '') : PAGES_SITE;
-  return `${base}#${code}${id}`;
+export function pageAddress(code: string, id: string, here: Pick<Location, 'href'> | undefined = typeof location !== 'undefined' ? location : undefined): string {
+  return `${carPage(here)}#${code}${id}`;
 }
 
 /**

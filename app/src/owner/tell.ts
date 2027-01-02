@@ -109,7 +109,7 @@ type Cats = FeedHead['cats'];
 
 /*
  * v1.114 («куча текста не делай. слева разные иконки в зависимости от типа транзакции, справа понятный, не загруженная информация»).
- * An iPhone draws the app's own icon on the left of every notification and «from Garage Money» under the first line — a web app
+ * An iPhone draws the app's own icon on the left of every notification and «from <the app's name>» under the first line — a web app
  * changes neither (WebKit takes no `icon`, up to iOS 27). So the sign of what it is stands first in the title, as banks do it:
  *
  *   💰 +1,240.00 AED · Card          — the sign, the sum, how: what does not fit in one line is cut from the end, never the sum

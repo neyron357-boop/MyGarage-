@@ -1,5 +1,6 @@
 // Interface text uses the phone's own system font; Oswald is kept only for the UAE number plate.
 import '@fontsource/oswald/latin-600.css';
+import { lookFirstStep } from './services/firstStart';
 import { startScanDiags } from './services/scanDiags';
 import '@mantine/core/styles.css';
 import '@mantine/dates/styles.css';
@@ -47,6 +48,7 @@ import { resumeDiag } from './devtools/diag/resume';
 import { reopenForDb, watchDbOnReturn } from './ui/dbLost';
 import { refilled, syncConfig, syncState } from './services/sync/config';
 import { keepBaseOpen, watchBaseLost } from './services/sync/lost';
+import { feature, PRODUCT } from './product';
 
 /** The Mini App owns vertical swipes inside its webview. Telegram's header still handles dismissal. */
 function prepareTelegramGestures() {
@@ -111,12 +113,14 @@ async function start() {
   });
   try {
     await ensureSeed(i18n.language === 'en' ? 'en' : 'ru');
+    await lookFirstStep();
     running = true;
   } catch (e) {
     // IndexedDB is unavailable (private mode, blocked site data): the app cannot keep data.
     document.getElementById('root')!.innerHTML =
       '<div style="font-family:system-ui;padding:24px;max-width:520px;margin:auto">' +
-      '<h2>MyGarage</h2><p>Браузер не даёт сохранять данные (приватный режим или запрет хранения для сайта). ' +
+      `<h2>${PRODUCT.name}</h2>` +
+      '<p>Браузер не даёт сохранять данные (приватный режим или запрет хранения для сайта). ' +
       'Откройте приложение в обычном окне Chrome или Safari.</p>' +
       '<p>The browser does not allow storing data (private mode or blocked site data). Open the app in a normal Chrome or Safari window.</p>' +
       `<pre style="white-space:pre-wrap;color:#888">${String(e)}</pre></div>`;
@@ -169,7 +173,7 @@ async function start() {
   // Notifications (v0.74): the plan of what to remind of follows the data.
   startNotifyPlan();
   // v1.102: the LAUNCH scanner's diagnostics linked to their cars and jobs as they arrive
-  startScanDiags();
+  if (feature('launchScanner')) startScanDiags();
   // v1.108: the names of what was bought, a few at a time — a job's suppliers open at once
   startReadingAhead();
 }

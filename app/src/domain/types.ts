@@ -40,6 +40,11 @@ export interface Settings {
   phone: string;
   email: string;
   trn: string;
+  /**
+   * The garage's country (ISO 3166-1 alpha-2), said on the first step. Kept for the regional stage and read by no rule yet: the
+   * currency, the VAT, the phone numbers and the papers are the UAE's whatever it says.
+   */
+  country?: string;
   bankDetails: string;
   googleMapsUrl: string;
   /**
@@ -2167,7 +2172,7 @@ export interface CashMovement {
 
 /**
  * A category of money in (v0.26, table `incomeCategories` — made like `ExpenseCategory`): «Работа / ремонт»
- * (`service`), «Продажа» (`sales`), «Прочий приход» (`other`), «Emil» (`emil`) and the garage's own (`c_…`), each
+ * (`service`), «Продажа» (`sales`), «Прочий приход» (`other`) and the garage's own (`c_…`), each
  * renamed or taken out of the sheet (`active: false` — entries that have it still show its name). A customer's debt
  * paid (`debt`) is not one of them: it is a way of its own, always offered.
  */

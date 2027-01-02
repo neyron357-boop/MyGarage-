@@ -10,12 +10,12 @@ import { learnExports, readExports } from './waExport';
 /* Chats exported from the phone (v0.91.5) — made-up exports only: read, matched, counted; nothing of their words kept. */
 
 const IPHONE = [
-  '[12/03/2025, 09:14:05] Rukn Garage: *Toyota Camry 2018*',
+  '[12/03/2025, 09:14:05] Test Garage: *Toyota Camry 2018*',
   '1. FRONT BUMPER',
   '[12/03/2025, 09:30:41] Al Noor Parts: org 950 dup 400',
-  '[14/03/2025, 18:02:10] Rukn Garage: Toyota Prado 2016 headlight?',
+  '[14/03/2025, 18:02:10] Test Garage: Toyota Prado 2016 headlight?',
   '[14/03/2025, 18:10:00] Al Noor Parts: 650',
-  '[20/03/2025, 10:00:00] Rukn Garage: Lexus LX570 brake pads available?',
+  '[20/03/2025, 10:00:00] Test Garage: Lexus LX570 brake pads available?',
   '[20/03/2025, 10:05:00] Al Noor Parts: 280',
 ].join('\n');
 const ANDROID = ['3/12/25, 9:14 AM - Garage: Nissan Patrol 2016 gearbox mounting?', '3/12/25, 1:05 PM - +971 50 111 0002: not available'].join('\n');
@@ -33,7 +33,7 @@ beforeEach(async () => {
 describe('chats exported from the phone (v0.91.5)', () => {
   it('an iPhone zip and an Android text: matched to their chats (by name, by number), the garage side found, counted', async () => {
     const items = await readExports([zipOf('WhatsApp Chat - Al Noor Parts.zip', IPHONE), new File([ANDROID], 'WhatsApp Chat with +971 50 111 0002.txt', { type: 'text/plain' })]);
-    expect(items[0]).toMatchObject({ name: 'Al Noor Parts', garage: 'Rukn Garage', count: 6, group: false, empty: false, chat: { id: '971501110001@c.us', phone: '971501110001' } });
+    expect(items[0]).toMatchObject({ name: 'Al Noor Parts', garage: 'Test Garage', count: 6, group: false, empty: false, chat: { id: '971501110001@c.us', phone: '971501110001' } });
     expect(items[1]).toMatchObject({ chat: { id: '971501110002@c.us' }, garage: 'Garage', count: 2 });
     const r = await learnExports(items);
     expect(r).toMatchObject({ chats: 2, turns: 4 });

@@ -16,6 +16,7 @@ import { useAction, useSettings } from '../../ui/hooks';
 import { insecureContext } from '../../ui/device';
 import { useInstall } from '../../ui/pwa';
 import { SimpleGrid } from '../../ui/SimpleGrid';
+import { garageNamed } from '../../product';
 
 const DISMISS_KEY = 'mygarage.setupDismissed';
 
@@ -44,7 +45,7 @@ export function SetupChecklist({ s, compact }: { s: Settings; compact?: boolean 
   const [open, setOpen] = useState(last.open ?? !compact);
   if (staffDefault === undefined || dismissed) return null;
   const items: { key: string; icon: Icon; done: boolean; to?: string; action?: () => void }[] = [
-    { key: 'garage', icon: IconBuildingStore, done: s.name.trim() !== 'MyGarage' && !!s.phone.trim() && !!s.address.trim(), to: '/settings?tab=business' },
+    { key: 'garage', icon: IconBuildingStore, done: garageNamed(s.name) && !!s.phone.trim() && !!s.address.trim(), to: '/settings?tab=business' },
     { key: 'staff', icon: IconUsers, done: !staffDefault, to: '/settings?tab=staff' },
     { key: 'install', icon: IconDeviceMobile, done: install.standalone, to: '/settings?tab=data' },
   ];

@@ -88,6 +88,8 @@ import { ServicesTab } from './ServicesTab';
 import { LabourTab } from './LabourTab';
 import { EaglecartImportCard, EaglecartUndoRow } from './EaglecartImport';
 import { expenseCatName } from '../../domain/expenseCats';
+import { COUNTRIES } from '../../domain/countries';
+import { feature, PRODUCT_FILE } from '../../product';
 
 function Card({ title, description, children }: { title: ReactNode; description?: ReactNode; children: ReactNode }) {
   return (
@@ -146,7 +148,7 @@ function GaragePlaceCard({ v, set }: { v: Settings; set: (p: Partial<Settings>) 
       <SimpleGrid cols={{ base: 1, sm: 2 }}>
         <TextInput
           label={t('settings.place.point')}
-          placeholder="25.285400, 55.384300"
+          placeholder="25.204800, 55.270800"
           value={typed}
           inputMode="decimal"
           error={typed.trim() && !point ? t('settings.place.bad') : undefined}
@@ -239,6 +241,7 @@ function BusinessTab({ s }: { s: Settings }) {
         </Group>
         <SimpleGrid cols={{ base: 1, sm: 2 }}>
           <TextInput label={t('settings.name')} value={v.name} onChange={(e) => set({ name: e.currentTarget.value })} />
+          <Select label={t('start.country')} data={COUNTRIES.map((c) => ({ value: c, label: t(`start.countries.${c}`) }))} value={v.country ?? null} onChange={(c) => c && set({ country: c })} data-settings-country />
           <TextInput label="TRN" value={v.trn} onChange={(e) => set({ trn: e.currentTarget.value })} />
           {/* The right-hand side of the document header, as on the garage's invoices. */}
           <TextInput label={t('settings.nameAr')} dir="rtl" value={v.nameAr ?? ''} onChange={(e) => set({ nameAr: e.currentTarget.value })} />
@@ -688,7 +691,7 @@ function DataTab() {
           </div>
         </Group>
         <Group gap="xs">
-          <Button leftSection={<IconDownload size={18} />} loading={busy} onClick={() => run(() => saveBackupFile(`mygarage-backup-${dubaiDate()}.mygarage`), 'settings.backupDone')}>
+          <Button leftSection={<IconDownload size={18} />} loading={busy} onClick={() => run(() => saveBackupFile(`${PRODUCT_FILE}-backup-${dubaiDate()}.mygarage`), 'settings.backupDone')}>
             {t('settings.export')}
           </Button>
           <FileButton onChange={(f) => f && setRestoreFile(f)}>
@@ -703,7 +706,7 @@ function DataTab() {
           {t('settings.importWarning')}
         </Text>
       </Card>
-      <EaglecartImportCard />
+      {feature('eaglecartImport') && <EaglecartImportCard />}
       <DeviceCard />
       {counts?.orders === 0 && !syncConfig() && (
         <Card title={t('settings.demo')} description={t('settings.demoHint')}>
@@ -724,7 +727,7 @@ function DataTab() {
           handlers={{ 'aria-expanded': reset }}
           chevron
         />
-        {reset && <EaglecartUndoRow />}
+        {reset && feature('eaglecartImport') && <EaglecartUndoRow />}
         {reset && <ListRow left={<span className="row-icon" aria-hidden />} title={<span className="danger-text">{t('settings.wipe')}</span>} onClick={() => setWipe(true)} />}
       </List>
       <RestoreModal file={restoreFile} onClose={() => setRestoreFile(null)} title={t('settings.restoreTitle')} confirmLabel={t('settings.restore')} text={t('settings.restoreText')} />

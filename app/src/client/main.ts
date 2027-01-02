@@ -17,7 +17,7 @@ import { openViewer } from './viewer';
  * The customer's page of their car (v1.46; v1.46.1 — the owner: «ссылка слишком длинная… если клиент удалит последние строки,
  * он может перейти на само приложение… кружочки адаптированы плохо… сделай ещё качественнее по UX/UI и интерактивнее»).
  *
- * A light page of its own (no React, no app), on a site of its own: `https://neyron357-boop.github.io/#<garage's code><link's id>`
+ * A light page of its own (no React, no app), on a site of its own: `<the page's address>#<garage's code><link's id>`
  * — the app is not there. After «#» (no server ever sees it): the garage's code (6 letters — the key of the server's address left
  * on ntfy.sh, services/sync/relay.ts) and the link's id (10 letters); a link made before — `#<secret>.<id>`. The page last read is
  * kept on the phone: it shows at once, and when the garage's computer is off; it looks again every minute and a half while it is

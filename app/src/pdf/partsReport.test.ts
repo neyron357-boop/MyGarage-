@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { formatDateTime } from '../domain/dates';
 import { AHMED, Play } from '../domain/parts/play';
 import { buildPartsReport, type PartsReport } from '../domain/parts/report';
+import { PRODUCT } from '../product';
 import { foldPart } from '../domain/parts/state';
 
 /*
@@ -62,7 +63,7 @@ describe('the parts confirmation report on paper', () => {
     const conf = g.p!.confs[0];
     // The title is set in spaced letters.
     expect(text.replace(/ /g, '')).toContain('PARTSCONFIRMATIONREPORT');
-    for (const x of ['EXAMPLE GARAGE LLC', '№ 9001', 'TESTVIN0000000001', '12/01/2027 12:30', 'CONFIRMED BY THE MECHANIC', 'Ahmed (Mechanic)', formatDateTime(conf.at), 'I confirm that this is the part required for the repair of this vehicle.', 'Checked against: catalogue', FRONT, REAR, 'WRONG PART: the box and the part inside differ', 'COMPARISON', 'not a finding of fault', 'Source: MyGarage append-only event log'])
+    for (const x of ['EXAMPLE GARAGE LLC', '№ 9001', 'TESTVIN0000000001', '12/01/2027 12:30', 'CONFIRMED BY THE MECHANIC', 'Ahmed (Mechanic)', formatDateTime(conf.at), 'I confirm that this is the part required for the repair of this vehicle.', 'Checked against: catalogue', FRONT, REAR, 'WRONG PART: the box and the part inside differ', 'COMPARISON', 'not a finding of fault', `Source: ${PRODUCT.name} append-only event log`])
       expect(text.replace(/№\s*/, '№ '), x).toContain(x);
     // One picture is there; what a PDF cannot hold and what nobody has are said so.
     expect(text.match(/Image unavailable/g)).toHaveLength(2);

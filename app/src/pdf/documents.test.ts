@@ -1,7 +1,6 @@
 import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 import { formatDocDate } from '../domain/dates';
-import { DEFAULT_SETTINGS, GARAGE_IDENTITY, withGarageIdentity } from '../services/settings';
 import { barRuns, code128, qrModules } from './codes';
 
 // In the app the fonts are bundled files (Vite "?url"); here they are read from disk.
@@ -24,21 +23,9 @@ describe('document helpers', () => {
     expect(bits.startsWith('11010010000')).toBe(true); // start code B
     expect(bits.endsWith('1100011101011')).toBe(true); // stop
     expect(barRuns('0110111').map((r) => [r.x, r.w])).toEqual([[1, 2], [4, 3]]);
-    const q = qrModules('RUKN ZAMZAM GARAGE LLC\nTRN 104547914200003');
+    const q = qrModules('TEST AUTO SERVICE LLC\nTRN 100000000000003');
     expect(q.size).toBeGreaterThanOrEqual(21);
     expect(q.dark).toHaveLength(q.size * q.size);
-  });
-
-  it("fills the garage's details into settings that still have the placeholder", () => {
-    const old = { ...DEFAULT_SETTINGS, name: 'MyGarage', trn: '', nameAr: undefined, addressAr: undefined, docFooterAr: undefined, logoDataUrl: undefined, address: '', phone: '', email: '', docFooter: { ru: 'x', en: 'Thank you for choosing us!' } };
-    const patch = withGarageIdentity(old)!;
-    expect(patch).toMatchObject({ name: GARAGE_IDENTITY.name, trn: '104547914200003', nameAr: GARAGE_IDENTITY.nameAr, addressAr: GARAGE_IDENTITY.addressAr, phone: '+971547888330' });
-    expect(patch.logoDataUrl?.startsWith('data:image/png;base64,')).toBe(true);
-    expect(patch.docFooter?.en).toBe('Thank you for your business. Standard terms apply.');
-    // A garage that typed its own details keeps them.
-    const own = { ...DEFAULT_SETTINGS, name: 'Other Garage', trn: '100000000000003', nameAr: undefined, addressAr: undefined };
-    expect(withGarageIdentity(own)?.name).toBeUndefined();
-    expect(withGarageIdentity({ ...DEFAULT_SETTINGS })).toBeNull();
   });
 });
 

@@ -1,14 +1,14 @@
 /*
  * The garage's name under each request to a supplier (v1.19, the owner: «в каждом запросе поставщикам на детали —
- * подпись RUKN ZAM ZAM GARAGE LLC, мелко, если это возможно в WhatsApp»). WhatsApp has no small type: its formatting is
+ * подпись … (the garage’s name), мелко, если это возможно в WhatsApp»). WhatsApp has no small type: its formatting is
  * bold, italics, strike, monospace, quotes and lists. Letters can be small all the same — Unicode's small capitals
- * («ʀᴜᴋɴ ᴢᴀᴍᴢᴀᴍ ɢᴀʀᴀɢᴇ ʟʟᴄ»: a capital's shape at a small letter's height), in italics — the quietest line a message can
+ * («ᴛᴇꜱᴛ ᴀᴜᴛᴏ ꜱᴇʀᴠɪᴄᴇ ʟʟᴄ»: a capital's shape at a small letter's height), in italics — the quietest line a message can
  * have. The name is the garage's own (Настройки → the name on its invoices). A supplier's answer that copies our request
  * copies the line too — it is ours, never their words (`isSignatureLine`).
  *
  * v1.88 (the owner's note #67: «в каждых таких запросах нужно добавить TRN номер компании, тот TRN, который в наших инвойсах
- * вставляется, и коротко описать адрес — Al Qusais 4, Dubai — грамотно»): under the name — the garage's TRN as on its
- * invoices and its address, short and written properly (`shortAddress`: «AL QUSAIS INDUSTRIAL 4, Dubai Uae» → «Al Qusais
+ * вставляется, и коротко описать адрес — Al Quoz 4, Dubai — грамотно»): under the name — the garage's TRN as on its
+ * invoices and its address, short and written properly (`shortAddress`: «AL QUOZ INDUSTRIAL 4, Dubai Uae» → «Al Quoz
  * Industrial Area 4, Dubai»), one italic line. Both from Настройки, nothing typed here.
  */
 
@@ -32,7 +32,7 @@ const SMALL: Record<string, string> = {
 };
 const SMALL_SET = new Set(Object.values(SMALL).filter((c) => !/[a-z]/.test(c)));
 
-/** «RUKN ZAMZAM GARAGE LLC» → «ʀᴜᴋɴ ᴢᴀᴍᴢᴀᴍ ɢᴀʀᴀɢᴇ ʟʟᴄ»; digits, dots and other scripts as they are. */
+/** «TEST AUTO SERVICE LLC» → «ᴛᴇꜱᴛ ᴀᴜᴛᴏ ꜱᴇʀᴠɪᴄᴇ ʟʟᴄ»; digits, dots and other scripts as they are. */
 export function smallCaps(text: string): string {
   return [...text.toUpperCase()].map((c) => SMALL[c] ?? c).join('');
 }
@@ -46,7 +46,7 @@ function plain(text: string | undefined): string {
 const KEEP = new Set(['LLC', 'FZE', 'FZCO', 'FZ', 'P.O.', 'PO', 'DIP', 'JLT', 'JAFZA', 'DIC', 'DMC', 'JVC', 'JBR', 'DIFC']);
 const COUNTRY = /\b(u\.?\s?a\.?\s?e\.?|united\s+arab\s+emirates)\s*$/i;
 
-/** «QUSAIS» → «Qusais», «al-quoz» → «Al-Quoz»: each word's first letter big, the rest small; numbers and abbreviations as they are. */
+/** «QUOZ» → «Quoz», «al-quoz» → «Al-Quoz»: each word's first letter big, the rest small; numbers and abbreviations as they are. */
 function wordCase(word: string): string {
   if (KEEP.has(word.toUpperCase())) return word.toUpperCase();
   if (/\d/.test(word)) return word.toUpperCase();
@@ -55,8 +55,8 @@ function wordCase(word: string): string {
 
 /**
  * The garage's address short and written properly, for a message (v1.88): words in their case, «Industrial N» — «Industrial
- * Area N», the country left out (a supplier here knows it), a part said twice — once. «AL QUSAIS INDUSTRIAL 4, Dubai Uae» →
- * «Al Qusais Industrial Area 4, Dubai».
+ * Area N», the country left out (a supplier here knows it), a part said twice — once. «AL QUOZ INDUSTRIAL 4, Dubai Uae» →
+ * «Al Quoz Industrial Area 4, Dubai».
  */
 export function shortAddress(address: string | undefined): string {
   const parts: string[] = [];
@@ -85,7 +85,7 @@ export function signatureLine(from: SignFrom): string {
   return n ? `_${smallCaps(n)}_` : '';
 }
 
-/** The line under the name (v1.88): «TRN 100… · Al Qusais Industrial Area 4, Dubai», in italics. None without either. */
+/** The line under the name (v1.88): «TRN 100… · Al Quoz Industrial Area 4, Dubai», in italics. None without either. */
 export function garageLine(from: SignFrom): string {
   const s = signerFrom(from);
   const trn = trnOf(s.trn);

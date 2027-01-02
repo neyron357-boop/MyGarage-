@@ -5,7 +5,7 @@
  *
  * The message is JSON: { title, body, tag, url, badge, quiet }. The same `tag` again replaces the notification before it (a
  * price not told is one notification however many times it was said). An iPhone asks for one thing: every push shows a
- * notification — so one is always shown, whatever came.
+ * notification — so one is always shown, whatever came. One with no title says the app's name (product-sw.js, made by vite.config.ts).
  */
 
 self.addEventListener('push', (event) => {
@@ -19,7 +19,7 @@ self.addEventListener('push', (event) => {
       d = {};
     }
   }
-  const title = typeof d.title === 'string' && d.title ? d.title : 'MyGarage';
+  const title = typeof d.title === 'string' && d.title ? d.title : self.PRODUCT_NAME || '';
   const options = {
     body: typeof d.body === 'string' ? d.body : '',
     icon: 'icon-192.png',

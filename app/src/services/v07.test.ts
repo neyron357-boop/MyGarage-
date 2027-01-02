@@ -187,13 +187,13 @@ describe('Today list from the jobs on the board', () => {
 });
 
 describe('messages of v0.7', () => {
-  const ctx = (name = 'Musa Khan') => ({ customer: { name } as Customer, vehicle: { make: 'Nissan', model: 'Sunny', year: 2019, plate: { emirate: 'DXB', code: 'A', number: '12345' } } as Vehicle, order: { number: 7, complaint: 'Brake noise' } as Order, garageName: 'Rukn ZamZam' });
+  const ctx = (name = 'Musa Khan') => ({ customer: { name } as Customer, vehicle: { make: 'Nissan', model: 'Sunny', year: 2019, plate: { emirate: 'DXB', code: 'A', number: '12345' } } as Vehicle, order: { number: 7, complaint: 'Brake noise' } as Order, garageName: 'Test Auto Service' });
   it('a customer without a name gets a proper greeting', () => {
     expect(tidy('Hello , this is G.')).toBe('Hello , this is G.');
     expect(tidy('Hello !')).toBe('Hello!');
     expect(tidy(', your Sunny is ready!')).toBe('Your Sunny is ready!');
     expect(simpleMessage('carReady', ctx(''), 'ru', { amount: '100 AED' })).toMatch(/^Ваш Nissan Sunny/);
-    expect(simpleMessage('followUp', ctx(''), 'en')).toMatch(/^Hello! This is Rukn ZamZam\./);
+    expect(simpleMessage('followUp', ctx(''), 'en')).toMatch(/^Hello! This is Test Auto Service\./);
   });
   it('request to a seller, options for the customer, the work report, the mechanic task', () => {
     expect(partRequestText({ make: 'Toyota', model: 'Camry', year: 2018, vin: 'JT123' }, { titleEn: 'Headlight LH', partNumber: '81150-06B20', qty: 1 })).toBe(

@@ -195,6 +195,7 @@ import { asOnJob, chosenGroup, draftLines, groupGross, groupOf, groupsAwaiting, 
 import { lineTwins } from '../../domain/lineTwins';
 import { chooseLineGroup, draftBack, draftToJob, markGroupsSent, removeLineGroup, restoreLineGroup, setGroupsAre } from '../../services/lineGroups';
 import { quotationGroupsPdf } from '../../services/documents';
+import { garageNameOnPaper } from '../../services/firstStart';
 import { PartThumb, WorkThumb } from './PartThumb';
 import { usePhotoPick } from '../../ui/photoPick';
 import { PartsBatchSheet } from './PartsBatch';
@@ -1952,14 +1953,17 @@ export function JobPage() {
       notifications.show({ color: 'orange', message: t('lg.unpriced', { n }) });
       return;
     }
-    setGroupSheet(null);
-    setSend({
-      text: optionsMessage(ctx, docLang, groupsOut.map((g) => ({ name: g.name, items: g.items })), addDays(nowIso(), b.settings.estimateValidityDays)),
-      template: 'quoteOptions',
-      lang: docLang,
-      orderId: oid,
-      pdf: () => quotationGroupsPdf(oid),
-      onConfirm: () => markGroupsSent(oid, groupsOut.map((g) => g.id)),
+    void run(async () => {
+      await garageNameOnPaper();
+      setGroupSheet(null);
+      setSend({
+        text: optionsMessage(ctx, docLang, groupsOut.map((g) => ({ name: g.name, items: g.items })), addDays(nowIso(), b.settings.estimateValidityDays)),
+        template: 'quoteOptions',
+        lang: docLang,
+        orderId: oid,
+        pdf: () => quotationGroupsPdf(oid),
+        onConfirm: () => markGroupsSent(oid, groupsOut.map((g) => g.id)),
+      });
     });
   };
   // The groups went and he has not chosen yet: said under the lines, his answer read (CustomerAnswerRow).

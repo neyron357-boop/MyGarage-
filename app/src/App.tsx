@@ -97,6 +97,9 @@ import { WaConfirm } from './features/whatsapp/WaConfirm';
 import { useWaDeskAlerts } from './features/whatsapp/waAlerts';
 import { setWindowTitle } from './ui/windowTitle';
 import { useClientLockGuard } from './ui/clientLock';
+import { feature, PRODUCT } from './product';
+import { GarageNameAsk } from './features/start/GarageNameAsk';
+import { GarageStep, useGarageStep } from './features/start/GarageStep';
 
 /** Every screen of the app, for a given location (the phone renders two at once while you go back). */
 function AppRoutes({ location }: { location: Location }) {
@@ -199,7 +202,7 @@ const NAV_GROUPS = [
       // v1.101: the customers' documents — a passing, an insurance… found again
       { to: '/docs', icon: IconFolder, key: 'docs.title' },
       // v1.102: the LAUNCH scanner's diagnostics
-      { to: '/diagnostics', icon: IconStethoscope, key: 'scan.title' },
+      ...(feature('launchScanner') ? [{ to: '/diagnostics', icon: IconStethoscope, key: 'scan.title' }] : []),
       { to: '/parts', icon: IconPackage, key: 'nav.parts' },
       { to: '/parts?tab=suppliers', icon: IconTruck, key: 'nav.suppliers' },
       // v1.88 (notes #72, #73): no «Заметки» and «Снимки» in the PC's menu — the garage's notes and the shots are reached from the
@@ -273,7 +276,7 @@ function SideNav() {
             <span className="desk-brand-logo">
               <img src={settings.logoDataUrl} alt="" />
             </span>
-            <span className="desk-brand-name">{settings.name || 'MyGarage'}</span>
+            <span className="desk-brand-name">{settings.name || PRODUCT.name}</span>
           </>
         ) : (
           <Logo size={30} />
@@ -791,7 +794,7 @@ function DeskTabStrip({ onMainTo }: { onMainTo: (path: string) => void }) {
     <div ref={strip} className="desk-tabs" role="tablist" aria-label={t('desk.tabs')}>
       {tabs.tabs.map((tab, k) => {
         const on = tab.id === tabs.active;
-        const name = tab.title || String(titleOf(tab.path.split('?')[0]) || 'MyGarage');
+        const name = tab.title || String(titleOf(tab.path.split('?')[0]) || PRODUCT.name);
         return (
           <div
             key={tab.id}
@@ -1002,7 +1005,7 @@ function DesktopShell() {
   useEffect(() => forgetTwins(ids.split(',')), [ids]);
   useTabArrows();
   useEffect(() => {
-    if (front?.title) setWindowTitle(window.matchMedia('(display-mode: standalone)').matches ? front.title : `${front.title} — MyGarage`);
+    if (front?.title) setWindowTitle(window.matchMedia('(display-mode: standalone)').matches ? front.title : `${front.title} — ${PRODUCT.name}`);
   }, [front?.title, tabs.active]);
   const many = tabs.tabs.length > 1;
   useEffect(() => {
@@ -1074,6 +1077,8 @@ function PhoneShell() {
 
 function Shell() {
   const mobile = usePhone();
+  // A new garage with no name yet: its first step instead of the screens.
+  const firstStep = useGarageStep();
   // A job shown to its customer (v0.67): the app's chrome hidden, every other address back to the job.
   useClientLockGuard();
   useSheetSwipe(mobile);
@@ -1103,6 +1108,13 @@ function Shell() {
   useEffect(() => {
     notifications.cleanQueue();
   }, [pathname]);
+  if (firstStep)
+    return (
+      <>
+        <GarageStep wait={firstStep === 'wait'} />
+        <PwaUpdater />
+      </>
+    );
   return mobile ? <PhoneShell /> : <DesktopShell />;
 }
 
@@ -1167,6 +1179,7 @@ function Providers({ children }: { children: React.ReactNode }) {
       <ZamSays />
       <PdfViewerHost />
       <WaConfirm />
+      <GarageNameAsk />
       {children}
     </DatesProvider>
   );

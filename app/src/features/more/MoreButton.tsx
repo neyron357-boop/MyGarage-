@@ -11,6 +11,7 @@ import { openTodos } from '../../services/todos';
 import { warrantiesToSee } from '../../services/warranties';
 import { haptic } from '../../ui/haptics';
 import { useHistoryLayer } from '../../ui/historyLayer';
+import { feature } from '../../product';
 import { recentSections } from '../../ui/recentSections';
 import { useStack } from '../../ui/stack';
 import { queueCount } from '../board/boardFresh';
@@ -36,6 +37,9 @@ const LOOK: Record<MoreKey, { icon: Icon; label: string }> = {
 };
 /** («Поставщики» — a tab inside «Запчасти»: only in «Недавно», when it was the one left open.) */
 const GROUPS: MoreKey[][] = [['todo', 'queue', 'archive'], ['customers', 'service', 'warranties', 'docs', 'diagnostics', 'parts'], ['settings']];
+
+/** The scanner's screen only where the build has it. */
+const shown = (k: MoreKey) => k !== 'diagnostics' || feature('launchScanner');
 
 type Counts = Partial<Record<MoreKey, number>>;
 /** As read last: shown at once, until they are read again. */
@@ -80,7 +84,7 @@ function BackCloses({ onBack }: { onBack: () => void }) {
 function Sections({ onPick }: { onPick: (key: MoreKey) => void }) {
   const { t } = useTranslation();
   const counts = useCounts();
-  const [recent] = useState(() => recentSections().slots);
+  const [recent] = useState(() => recentSections().slots.filter(shown));
   const row = (key: MoreKey, again?: boolean) => {
     const { icon: Sign, label } = LOOK[key];
     return (
@@ -108,7 +112,7 @@ function Sections({ onPick }: { onPick: (key: MoreKey) => void }) {
       )}
       {GROUPS.map((g) => (
         <div key={g[0]} className="more-group">
-          {g.map((k) => row(k))}
+          {g.filter(shown).map((k) => row(k))}
         </div>
       ))}
     </>

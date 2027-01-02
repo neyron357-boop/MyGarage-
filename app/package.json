@@ -16,6 +16,7 @@
     "site:publish": "node scripts/site.cjs --publish",
     "preview:diag": "vite preview --mode diag --host --port 4175",
     "preview": "vite preview",
+    "clean:check": "node scripts/clean-check.cjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",

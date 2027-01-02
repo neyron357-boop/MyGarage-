@@ -81,10 +81,10 @@ describe('findJobs — any job’s documents for a chat that is not its customer
 
 describe('forwardNote — whose a customer’s message forwarded is (v0.80.3)', () => {
   it('in the language of the garage’s own reports; not a customer — no line', async () => {
-    expect(await forwardNote({ name: 'Jun', phone: '971544441554' })).toBe('From customer Jun (+971 54 444 1554):');
-    expect(await forwardNote({ name: 'Jun' })).toBe('From customer Jun:');
+    expect(await forwardNote({ name: 'Omar', phone: '971500000101' })).toBe('From customer Omar (+971 50 000 0101):');
+    expect(await forwardNote({ name: 'Omar' })).toBe('From customer Omar:');
     await saveWaAuto('boss', { lang: 'ru' });
-    expect(await forwardNote({ name: 'Jun', phone: '+971544441554' })).toBe('От клиента Jun (+971 54 444 1554):');
+    expect(await forwardNote({ name: 'Omar', phone: '+971500000101' })).toBe('От клиента Omar (+971 50 000 0101):');
     expect(await forwardNote(undefined)).toBeUndefined();
   });
 });

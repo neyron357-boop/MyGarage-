@@ -13,7 +13,7 @@ const T = w('ChatThread.tsx', 'MessageParts.tsx', 'WhatsAppPage.tsx');
 /** The hands of the chats. */
 const wa = async (c) => {
   const { p, page, ev, go, right } = c;
-  await ev(() => { for (const l of Object.values(window.__wa.messages)) for (const m of Array.isArray(l) ? l : []) if (m.text === 'Rukn garage') m.text = 'My Garage'; });
+  await ev(() => { for (const l of Object.values(window.__wa.messages)) for (const m of Array.isArray(l) ? l : []) if (m.text === 'Test garage') m.text = 'My Garage'; });
   const id = await ev(() => { const { fatima, unknown, ivan, anna } = window.__wa; return { fatima, unknown, ivan, anna }; });
   // the AI's first reading of the chats («1/10» in the head) goes by before the pictures
   await go('#/whatsapp', 600); await go('#/whatsapp/chat/' + encodeURIComponent(id.anna), 1200); await page.locator('.wa-study').waitFor({ timeout: 6000 }).catch(() => 0); await page.waitForFunction(() => !document.querySelector('.wa-study'), null, { timeout: 45000 }).catch(() => console.log('note: the study goes on'));

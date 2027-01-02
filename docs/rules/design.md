@@ -152,7 +152,8 @@
   и щёлкает при каждом переходе его середины — переключатель переставляется за пальцем; конец касания на нём не
   отменять (`preventDefault` оставит его следить за пальцем).
   Иконка приложения — `scripts/app-icon.cjs` (`public/icon*`, `apple-touch-icon.png`), затем стартовые экраны iPhone —
-  `scripts/ios-splash.ps1` → `public/splash/`.
+  `scripts/splash.cjs` → `public/splash/`. В кандидате (`claude/production`) иконки и знак — только файлы `docs/production/brand`
+  без правок, имя и разработчик — только `app/product.json` (`src/product.ts`; страж — `src/product.test.ts`).
 - Дизайн — только через тему и общие компоненты `ui/components.tsx`: `PageHeader` (крупный заголовок, на телефоне —
   стеклянные круглые кнопки шапки; действия — в `right`), `RowGroup`/`FormRow` (строки «подпись слева — значение
   справа»), `List/ListRow`, `Section`, `Kpi`, `EmptyState`, `Tip` (подсказка как TipKit), `StickyBar`, `ScrollTabs`,

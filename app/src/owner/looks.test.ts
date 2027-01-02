@@ -3,7 +3,7 @@ import { initials, isCompany, lookOf, lookOfPurpose } from './looks';
 import type { FeedOp } from './types';
 
 const cats = Object.fromEntries(
-  [['parts', 'Spare parts', 'Запчасти'], ['fuel', 'Fuel', 'Топливо'], ['taxi', 'Taxi and delivery', 'Такси и доставка'], ['tax', 'Government fees', 'Госпошлины'], ['cup', 'Coffee and tea', 'Кофе и чай'], ['mine', 'Emil', 'Emil'], ['wash', 'Car wash', 'Мойка машин'], ['recovery', 'Recovery', 'Эвакуация машин'], ['insurance', 'Car insurance', 'Страховка машины'], ['tyres', 'Tyres', 'Автошины'], ['tyres2', 'Wheels', 'Шины'], ['bank', 'Bank fees', 'Банковские комиссии'], ['wc', 'Toilet supplies', 'Для туалета'], ['shop', 'Supermarket', 'Супермаркет'], ['steam', 'Steam cleaning', 'Чистка паром'], ['sewage', 'Water and sewage', 'Канализация']].map(([k, en, ru]) => [k, { en, ru }]),
+  [['parts', 'Spare parts', 'Запчасти'], ['fuel', 'Fuel', 'Топливо'], ['taxi', 'Taxi and delivery', 'Такси и доставка'], ['tax', 'Government fees', 'Госпошлины'], ['cup', 'Coffee and tea', 'Кофе и чай'], ['mine', 'Oscar', 'Oscar'], ['wash', 'Car wash', 'Мойка машин'], ['recovery', 'Recovery', 'Эвакуация машин'], ['insurance', 'Car insurance', 'Страховка машины'], ['tyres', 'Tyres', 'Автошины'], ['tyres2', 'Wheels', 'Шины'], ['bank', 'Bank fees', 'Банковские комиссии'], ['wc', 'Toilet supplies', 'Для туалета'], ['shop', 'Supermarket', 'Супермаркет'], ['steam', 'Steam cleaning', 'Чистка паром'], ['sewage', 'Water and sewage', 'Канализация']].map(([k, en, ru]) => [k, { en, ru }]),
 );
 const signOf = (k: string) => lookOfPurpose(k, cats).sign;
 

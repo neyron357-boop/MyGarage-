@@ -12,6 +12,8 @@ import { addExpense, addPayment, createDebt, issueInvoice } from './money';
 import { assignMechanic, changeStage, completeQc, createOrder } from './orders';
 import { saveSupplier, setProcurement } from './parts';
 import { AppError } from './errors';
+import { garageNamed } from '../product';
+import { getSettings, saveSettings } from './settings';
 import { syncConfig } from './sync/config';
 
 const hoursAgo = (h: number) => addDays(nowIso(), -h / 24);
@@ -85,8 +87,17 @@ async function receiveParts(orderId: string, supplierId: string, paidCash = fals
 export function loadDemoData(): Promise<void> {
   // On a paired device it would go to the garage's real data (v1.133.1).
   if (syncConfig()) return Promise.reject(new AppError('err.demoPaired'));
-  return muteLocalWrites(() => loadDemo());
+  return muteLocalWrites(async () => {
+    await nameDemo();
+    await loadDemo();
+  });
 }
+/** The demo's own garage — nobody's; one that has its name keeps it. */
+export const DEMO_GARAGE = { name: 'Test Auto Service', address: 'Industrial Area 1, Dubai, UAE', phone: '+971500000000', email: 'hello@example.com', trn: '100000000000003' };
+export async function nameDemo(): Promise<void> {
+  if (!garageNamed((await getSettings()).name)) await saveSettings(DEMO_GARAGE);
+}
+
 async function loadDemo(): Promise<void> {
   const yesterday = dubaiDate(addDays(nowIso(), -1));
   const mech = (await db.employees.toArray()).filter((e) => e.active);

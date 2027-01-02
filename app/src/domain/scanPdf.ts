@@ -1,3 +1,4 @@
+import { PRODUCT } from '../product';
 import { onA4 } from './paperPage';
 
 /*
@@ -16,6 +17,9 @@ export interface ScanPage {
 }
 
 const enc = new TextEncoder();
+/** Words as a PDF's string holds them as they are. */
+const plain = (s: string) => s.replace(/[^\x20-\x7e]/g, '').replace(/[()\\]/g, '');
+const PRODUCER = plain(PRODUCT.name);
 const num = (n: number) => (Math.round(n * 100) / 100).toString();
 
 /** A PDF of the pages (one A4 sheet each). */
@@ -39,8 +43,8 @@ export function scanPdf(pages: ScanPage[], title = 'Scan'): Uint8Array {
   const pageNo = (i: number) => 4 + i * 3;
   obj(1, () => put('<< /Type /Catalog /Pages 2 0 R >>'));
   obj(2, () => put(`<< /Type /Pages /Kids [${pages.map((_, i) => `${pageNo(i)} 0 R`).join(' ')}] /Count ${pages.length} >>`));
-  const safe = title.replace(/[^\x20-\x7e]/g, '').replace(/[()\\]/g, '');
-  obj(3, () => put(`<< /Title (${safe}) /Producer (MyGarage) >>`));
+  const safe = plain(title);
+  obj(3, () => put(`<< /Title (${safe}) /Producer (${PRODUCER}) >>`));
   pages.forEach((p, i) => {
     const n = pageNo(i);
     const place = onA4(p.w, p.h);

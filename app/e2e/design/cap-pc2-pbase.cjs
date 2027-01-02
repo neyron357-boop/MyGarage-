@@ -137,7 +137,7 @@ parts.settings = { seed: 'base', async run(c) {
   const { p, page, s, go, shown, ev } = c;
   const G = 'Настройки'; const code = F + 'settings/SettingsPage.tsx';
   const tab = async (k, ms = 1700) => { await go('#/settings?tab=' + k, ms); await nav(c); };
-  await ev(async () => { const { db } = await import('/src/db/db.ts'); await db.incomeCategories.toCollection().modify((x) => { if (x.code === 'emil') { x.nameRu = 'Вклад владельца'; x.nameEn = 'Owner’s money'; } }); });
+  await ev(async () => { const { db } = await import('/src/db/db.ts'); await db.incomeCategories.toCollection().modify((x) => { if (x.code === 'c_oscar') { x.nameRu = 'Вклад владельца'; x.nameEn = 'Owner’s money'; } }); });
   await s('pc-settings', 'Настройки: мастерская', G, { code, fit: true, links: [...SIDE, ...N] }, () => tab('business'));
   await s('pc-settings-unsaved', 'Не сохранено', G, { code, links: N }, async () => { await tab('business'); await page.locator('main input[type="text"], main input:not([type]), .desk-main input[type="text"]').first().fill('MY GARAGE AUTO REPAIR LLC'); await p.wait(800); });
   await ev(() => 0); await page.getByRole('button', { name: /Отменить|Сбросить/ }).first().click().catch(() => 0); await p.wait(400);

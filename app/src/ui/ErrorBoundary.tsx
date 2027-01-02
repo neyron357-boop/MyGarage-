@@ -6,6 +6,7 @@ import { dubaiDate } from '../domain/dates';
 import { saveBackupFile } from '../services/backup';
 import { isDbLost, reopenForDb } from './dbLost';
 import { openRoute } from './openRoute';
+import { PRODUCT_FILE } from '../product';
 
 function Fallback({ error, onReset }: { error: Error; onReset: () => void }) {
   const { t } = useTranslation();
@@ -46,7 +47,7 @@ function Fallback({ error, onReset }: { error: Error; onReset: () => void }) {
           variant="subtle"
           size="compact-sm"
           leftSection={<IconDownload size={16} />}
-          onClick={() => void saveBackupFile(`mygarage-backup-${dubaiDate()}.mygarage`)}
+          onClick={() => void saveBackupFile(`${PRODUCT_FILE}-backup-${dubaiDate()}.mygarage`)}
         >
           {t('crash.backup')}
         </Button>

@@ -191,7 +191,21 @@ async function launchBrowser() {
   let partNow = 1;
   const step = async (name, fn) => { if (PART_FROM.some((x) => name.startsWith(x))) partNow++; if (process.env.PART && Number(process.env.PART) !== partNow && !['board empty', 'load demo'].includes(name)) return; if (process.env.ONLY && !['board empty', 'load demo'].includes(name) && !process.env.ONLY.split('|').some((w) => name.includes(w))) return; try { await fn(); console.log('OK  ', name); } catch (e) { console.log('FAIL', name, e.message.split('\n').filter((l) => l.trim() && !/^=+/.test(l.trim())).slice(0, 4).join(' | ')); await shot('fail-' + name.replace(/\W+/g, '_').slice(0, 60)); throw e; } };
 
-  await step('board empty', async () => { await page.goto(BASE); await page.getByText('Доска', { exact: true }).first().waitFor(); await shot('01-board-empty'); });
+  await step('board empty', async () => {
+    // A new garage's first step (features/start/GarageStep.tsx), as a person meets it; the whole of it — e2e/rc02.cjs. Named — the
+    // checks go on with the candidate's hidden screens on, as the dev server gives an automated browser (services/newGarage.ts).
+    await page.addInitScript(() => localStorage.getItem('smoke.named') || localStorage.setItem('dev.clean', '1'));
+    await page.goto(BASE);
+    await page.locator('[data-start-name]').fill('Test Auto Service');
+    await page.locator('[data-start-country="AE"]').click();
+    await page.locator('[data-start-phone]').fill('+971 50 000 0000');
+    await page.locator('[data-start-go]').click();
+    await page.getByText('Доска', { exact: true }).first().waitFor();
+    await page.evaluate(() => (localStorage.setItem('smoke.named', '1'), localStorage.removeItem('dev.clean')));
+    await page.reload();
+    await page.getByText('Доска', { exact: true }).first().waitFor();
+    await shot('01-board-empty');
+  });
   await step('load demo', async () => {
     await page.goto(BASE + '#/settings?tab=data');
     await page.getByRole('button', { name: 'Загрузить демо-данные' }).click();
@@ -1132,8 +1146,8 @@ async function launchBrowser() {
   await step('v0.13: a job from an invoice PDF in one go', async () => {
     // The garage's tax invoice (as Eaglecart prints it): a new car and customer, the lines at the printed prices.
     const pdf = makePdf([
-      [38, 800, 'RUKN ZAMZAM GARAGE LLC'], [245, 760, 'TAX INVOICE'],
-      [38, 730, 'SELLER'], [470, 730, 'BILL TO'], [38, 712, 'RUKN ZAMZAM GARAGE LLC'],
+      [38, 800, 'TEST AUTO SERVICE LLC'], [245, 760, 'TAX INVOICE'],
+      [38, 730, 'SELLER'], [470, 730, 'BILL TO'], [38, 712, 'TEST AUTO SERVICE LLC'],
       [400, 712, 'SAND DUNE TRADING LLC'], [420, 696, '+971 50 765 4321'], [420, 680, 'Kia Sportage (White)'], [420, 664, 'PLATE : K 40404'],
       [38, 664, 'Invoice Number : 512'], [38, 648, 'Date : 12 Nov 2026, 10:00:00 AM'],
       [38, 610, '#'], [55, 610, 'Description'], [250, 610, 'Price'], [360, 610, 'VAT'], [440, 610, 'Qty'], [500, 610, 'Total'],
@@ -2558,20 +2572,21 @@ async function launchBrowser() {
     }, job.invoiceId);
     if (got.buyer !== '' || !got.name || !got.phone) throw new Error('the customer added after the invoice: ' + JSON.stringify(got));
   });
-  await step('v0.26: income categories — «Emil» picked; one of its own added from the chips and picked at once; a hold takes one out («Отменить» brings it back), its entry keeps its name', async () => {
+  await step('v0.26: income categories — one of the garage’s own picked; one of its own added from the chips and picked at once; a hold takes one out («Отменить» brings it back), its entry keeps its name', async () => {
     const top = () => page.getByRole('dialog').last();
     const sheet = page.getByRole('dialog').first();
     const addIn = () => front('button').filter({ hasText: /^Приход$/ }).first().click();
+    await page.evaluate(async () => (await import('/src/testGarage.ts')).addOwnerCategory());
     await page.goto(BASE + '#/money?tab=book');
-    // «Emil» — among the chips, picked for 120: its row in the book says «Emil».
+    // «Oscar», the garage's own — among the chips, picked for 120: its row in the book says «Oscar».
     await addIn();
     await sheet.getByLabel('Сумма').fill('120');
-    await sheet.locator('button.chip[data-income="emil"]').filter({ hasText: 'Emil' }).click();
-    await sheet.locator('button.chip[data-income="emil"][data-active="true"]').waitFor();
-    await shot('38a-income-emil');
+    await sheet.locator('button.chip[data-income="c_oscar"]').filter({ hasText: 'Oscar' }).click();
+    await sheet.locator('button.chip[data-income="c_oscar"][data-active="true"]').waitFor();
+    await shot('38a-income-own');
     await sheet.getByRole('button', { name: /^Записать приход/ }).click();
     await sheet.waitFor({ state: 'detached' });
-    await front('.list-row').filter({ hasText: 'Emil' }).filter({ hasText: '120.00' }).first().waitFor();
+    await front('.list-row').filter({ hasText: 'Oscar' }).filter({ hasText: '120.00' }).first().waitFor();
     // «＋»: a category of its own by its name — picked at once.
     await addIn();
     await sheet.getByLabel('Сумма').fill('15');
@@ -2618,7 +2633,7 @@ async function launchBrowser() {
     await row.waitFor();
     // Settings → Categories: money in above the expenses, the one taken out greyed («не работает»).
     await page.goto(BASE + '#/settings?tab=categories');
-    await front('.list-row').filter({ hasText: 'Emil' }).waitFor();
+    await front('.list-row').filter({ hasText: 'Oscar' }).waitFor();
     await front('.list-row').filter({ hasText: 'Чаевые' }).filter({ hasText: 'не работает' }).waitFor();
     await shot('38e-settings-income-categories', true);
   });

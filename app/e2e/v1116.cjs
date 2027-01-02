@@ -56,7 +56,8 @@ async function seed(page) {
     const { db } = await import('/src/db/db.ts');
     await ensureSeed();
     await setOpeningBalances(900_000, 0);
-    await saveOwner({ name: 'Emil', categories: ['emil'] });
+    await (await import('/src/testGarage.ts')).addOwnerCategory();
+    await saveOwner({ name: 'Oscar', categories: ['c_oscar'] });
     const cat = async (code) => (await db.expenseCategories.where('code').equals(code).first()).id;
     window.__p = {
       cat,
@@ -190,7 +191,7 @@ async function seed(page) {
     await p.addPayment(n.id, { kind: 'prepayment', method: 'cash', amountFils: 50_000 });
     await p.spend('2027-03-23', 'utilities', 400, { note: 'Water and power' });
     await addIncome({ category: 'sales', amountFils: 12_000, method: 'cash' });
-    await addIncome({ category: 'emil', amountFils: 200_000, method: 'cash' });
+    await addIncome({ category: 'c_oscar', amountFils: 200_000, method: 'cash' });
     return { kia: k.id, patrol: n.id };
   }, ids.water);
   // (From here the clock runs: a fixed one would hold the screens' moves half-way.)

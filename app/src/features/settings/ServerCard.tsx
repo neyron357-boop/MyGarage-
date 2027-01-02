@@ -51,7 +51,7 @@ function useErrorText() {
   };
 }
 
-function PairSheet({ opened, onClose }: { opened: boolean; onClose: () => void }) {
+export function PairSheet({ opened, onClose }: { opened: boolean; onClose: () => void }) {
   const { t } = useTranslation();
   const errorText = useErrorText();
   const [address, setAddress] = useState('');

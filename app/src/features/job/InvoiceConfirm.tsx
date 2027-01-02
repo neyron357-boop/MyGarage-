@@ -155,7 +155,7 @@ export function InvoiceConfirmBody({ b, day, onDay, total, onTotal, agreeing, on
         </Text>
       )}
       <Text size="sm" fw={600} mt={live.some((i) => qtyShort(i)) ? 'sm' : undefined} data-invoice-who>
-        {[c.name || t('customer.noName'), t(`invoice.type.${chooseInvoiceType(c)}`)].join(' · ')}
+        {[c.name || t('customer.noName'), t(b.settings.trn.trim() ? `invoice.type.${chooseInvoiceType(c)}` : 'invoice.plain')].join(' · ')}
       </Text>
       {c.type === 'company' && !c.trn && (
         <Group gap="sm" wrap="nowrap" justify="space-between" mt={6}>

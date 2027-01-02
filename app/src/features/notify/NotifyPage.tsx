@@ -18,6 +18,7 @@ import { useAction, usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { SheetFor } from '../../ui/lazy';
 import { TASK_META } from '../zam/taskMeta';
 import { ReminderSheet } from './ReminderSheet';
+import { feature, PRODUCT } from '../../product';
 
 /** v0.97: the news said at once, each its sign and colour. */
 const NEWS_META: Record<NewsKind, { icon: Icon; color: string }> = {
@@ -72,7 +73,7 @@ function DeviceCard() {
     });
   const test = () =>
     void run(async () => {
-      const r = await testPush('MyGarage', t('notify.testBody'));
+      const r = await testPush(PRODUCT.name, t('notify.testBody'));
       notifications.show(r.ok ? { color: 'green', message: t('notify.testSent'), icon: <IconCheck size={18} stroke={2.6} /> } : { color: 'orange', message: t('notify.testFailed') });
     });
   const row = (icon: React.ReactNode, color: string, title: string, sub?: string, action?: React.ReactNode) => (
@@ -315,7 +316,7 @@ export function NotifyPage() {
             <div className="notify-group">
               <div className="group-title">{t('notify.news.title')}</div>
               <List>
-                {NEWS_KINDS.map((k) => {
+                {NEWS_KINDS.filter((k) => k !== 'scan' || feature('launchScanner')).map((k) => {
                   const m = NEWS_META[k];
                   const on = s.news[k];
                   return (

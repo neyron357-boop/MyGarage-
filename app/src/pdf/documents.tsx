@@ -26,7 +26,7 @@ import { tidyDetail } from '../domain/lineDetail';
 import { AdvicePage } from './advice';
 import { CustomerBlock, InvoicePage, PartyBlocks, SellerBlock } from './invoicePage';
 import { FACES, render } from './render';
-import { adviceCar, adviceRows, invoicePageOf, METHOD_EN, netDiscount, oneRate, pctLabel, carShown, type InvoicePageView } from '../domain/invoicePage';
+import { invoiceTitle, adviceCar, adviceRows, invoicePageOf, METHOD_EN, netDiscount, oneRate, pctLabel, carShown, type InvoicePageView } from '../domain/invoicePage';
 import { aedWords, receiptFigures, type DebtReceiptRow } from '../domain/payReceipt';
 import { onA4 } from '../domain/paperPage';
 
@@ -84,7 +84,7 @@ function Footer({ settings, lang }: { settings: Settings; lang: Lang }) {
   return (
     <View style={[s.footer, { borderTopWidth: 0.75, borderColor: COLOR.rowRule, paddingTop: 3, color: COLOR.footer, fontSize: 6.8 }]} fixed>
       <Text>
-        {settings.name}: {settings.docFooter[lang] ?? ''}
+        {[settings.name.trim(), settings.docFooter[lang]].filter(Boolean).join(': ')}
       </Text>
       <Text render={({ pageNumber, totalPages }) => `${pageNumber} / ${totalPages}`} />
     </View>
@@ -519,7 +519,7 @@ export async function renderReceipt(paymentId: string): Promise<Blob> {
   const head = b.settings;
   const who = partyOf(b.customer);
   const car = carShown(b.vehicle);
-  const forWhat = p.kind === 'prepayment' ? `Advance payment, job ${b.order.number}` : `${refund ? 'Refund, ' : ''}${fig.invoiceNumber ? `Tax Invoice ${fig.invoiceNumber}` : `job ${b.order.number}`}`;
+  const forWhat = p.kind === 'prepayment' ? `Advance payment, job ${b.order.number}` : `${refund ? 'Refund, ' : ''}${fig.invoiceNumber ? `${invoiceTitle(b.invoices.find((i) => i.number === fig.invoiceNumber)?.seller ?? b.settings)} ${fig.invoiceNumber}` : `job ${b.order.number}`}`;
   const sign = (en: string, ar: string, capEn: string, capAr: string) => ({ en, ar, capEn, capAr });
   return render((fam) => (
     <Document title={p.receiptNumber}>

@@ -1,5 +1,6 @@
 import { canonicalMake } from './carCatalog';
 import { normalizePhone } from './phone';
+import { PRODUCT } from '../product';
 import { BOOK_FRAMES, BOOK_STYLES, BOOK_THEME } from './supplierBookTemplate';
 import type { BookCell, Supplier, SupplierBookRow } from './types';
 import { unzip, zipStore, type ZipFile } from './zip';
@@ -572,11 +573,11 @@ function freshBook(p: Parts, today: string): ZipFile[] {
   const lines = [
     'Контакты. Фильтруй по категории, марке и специализации. Для одной марки — лист «Индекс марок».',
     '«Услуги для гаража» — мастерские и выезд по работам.',
-    'Обратно в MyGarage: Запчасти → Поставщики → Excel → Загрузить.',
+    `Обратно в ${PRODUCT.name}: Запчасти → Поставщики → Excel → Загрузить.`,
   ];
   const guideRows: OutRow[] = [
     { ht: 39, cells: [{ v: 'Поставщики автозапчастей и услуг • ОАЭ', s: 17 }] },
-    { ht: 27.75, cells: [{ v: `MyGarage • ${today.split('-').reverse().join('/')}`, s: 23 }] },
+    { ht: 27.75, cells: [{ v: `${PRODUCT.name} • ${today.split('-').reverse().join('/')}`, s: 23 }] },
     { cells: [] },
     { ht: 22.5, cells: ['Записей', 'Автозапчасти', 'Другие категории', 'Услуги для гаража'].map((v) => ({ v, s: 28 })) },
     { ht: 35.25, cells: [p.counts.all, p.counts.parts, p.counts.other, p.counts.services].map((n) => ({ v: String(n), s: 29 })) },

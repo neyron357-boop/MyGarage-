@@ -30,6 +30,7 @@ import type { PlateFound } from '../../services/plateReader';
 import { haptic } from '../../ui/haptics';
 import { usePhotoPick } from '../../ui/photoPick';
 import { dropCarShot, heldCarShot, heldPlate } from './carShot';
+import { feature } from '../../product';
 import { DocImportButton } from './DocImport';
 import { CarShot, LAST_EMIRATE, lastEmirate, PlateBlock, plateState, type ShotState } from './PlateBlock';
 import { FormRow, PageHeader, PlateText, RowGroup, StickyBar, undoToast } from '../../ui/components';
@@ -698,7 +699,7 @@ export function NewOrderPage() {
   const noName = t('customer.noName');
   return (
     <>
-      <PageHeader back title={t('newOrder.title')} right={<DocImportButton />} />
+      <PageHeader back title={t('newOrder.title')} right={feature('garagePdfImport') ? <DocImportButton /> : undefined} />
       <Stack gap={0}>
         <DeskSplit
           desk={!onPhone}

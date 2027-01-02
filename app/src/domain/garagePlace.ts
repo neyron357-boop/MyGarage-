@@ -16,7 +16,7 @@ const ok = (lat: number, lng: number): Point | undefined => (Number.isFinite(lat
 
 /**
  * A point said in words: a Google Maps link (…/@25.28,55.38,17z, …!3d25.28!4d55.38, ?q=25.28,55.38, ll=, destination=…) or the two
- * numbers themselves («25.2854, 55.3843»). A short link (maps.app.goo.gl/…) says none — the numbers are typed then.
+ * numbers themselves («25.2048, 55.2708»). A short link (maps.app.goo.gl/…) says none — the numbers are typed then.
  */
 export function pointIn(text: string | undefined): Point | undefined {
   const s = String(text ?? '').trim();

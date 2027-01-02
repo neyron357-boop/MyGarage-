@@ -1,5 +1,6 @@
 import { Alert, Box, Button, Group, Modal, SegmentedControl, Stack, Table, Text } from '@mantine/core';
 import { IconAlertTriangle, IconCheck, IconFileDollar, IconFileImport, IconFileInvoice, IconFileSpreadsheet, IconFileText, IconListCheck, IconReportAnalytics } from '@tabler/icons-react';
+import { feature } from '../../product';
 import { ContractorImportSheet } from './ContractorImport';
 import { StatementSheet } from '../money/Statement';
 import { useEffect, useRef, useState } from 'react';
@@ -74,7 +75,8 @@ export function CustomerHistory({ customer }: { customer: Customer }) {
     undefined,
     150,
   );
-  if (!stats || (customer.type !== 'company' && !stats.n && !stats.own)) return null;
+  const imports = feature('oldInvoicesImport') || feature('contractorImport');
+  if (!stats || (!stats.n && !stats.own && (customer.type !== 'company' || !imports))) return null;
   return (
     <>
       <Section title={t('history.title')}>
@@ -89,24 +91,28 @@ export function CustomerHistory({ customer }: { customer: Customer }) {
             />
           )}
           {(stats.n > 0 || stats.own > 0) && <ListRow left={<IconReportAnalytics size={22} stroke={1.8} />} title={t('history.report')} chevron onClick={() => setReporting(true)} />}
-          <ListRow
-            left={<IconFileImport size={22} stroke={1.8} />}
-            title={t('history.import')}
-            chevron
-            onClick={() => {
-              setRound((n) => n + 1);
-              setImporting(true);
-            }}
-          />
-          <ListRow
-            left={<IconFileInvoice size={22} stroke={1.8} />}
-            title={t('contractor.row')}
-            chevron
-            onClick={() => {
-              setRound((n) => n + 1);
-              setContracting(true);
-            }}
-          />
+          {feature('oldInvoicesImport') && (
+            <ListRow
+              left={<IconFileImport size={22} stroke={1.8} />}
+              title={t('history.import')}
+              chevron
+              onClick={() => {
+                setRound((n) => n + 1);
+                setImporting(true);
+              }}
+            />
+          )}
+          {feature('contractorImport') && (
+            <ListRow
+              left={<IconFileInvoice size={22} stroke={1.8} />}
+              title={t('contractor.row')}
+              chevron
+              onClick={() => {
+                setRound((n) => n + 1);
+                setContracting(true);
+              }}
+            />
+          )}
         </List>
       </Section>
       <LazySheet opened={stating}>{(o) => <StatementSheet customerId={customer.id} opened={o} onClose={() => setStating(false)} />}</LazySheet>

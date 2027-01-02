@@ -14,6 +14,8 @@ import { waTab } from '../../ui/tabBar';
 import { BoardViewSheet } from '../board/BoardViewSheet';
 import { CamButtonSheet, useCamButton } from '../more/CamButtonSheet';
 import { TransferSheet } from '../more/Transfer';
+import { PRODUCT } from '../../product';
+import { ProductSign } from '../../ui/ProductSign';
 
 /*
  * What is set up once (v1.156, the owner's choice №31, option 5): it stood on the screen «Ещё» among the things of every day — the garage
@@ -36,7 +38,7 @@ export function GarageCard({ s }: { s: Settings }) {
     <button type="button" className="garage-card tap" data-route="/settings?tab=business" onClick={() => navigate('/settings?tab=business', { state: { inner: true } })}>
       <span className="garage-logo">{s.logoDataUrl ? <Image src={s.logoDataUrl} alt="" fit="contain" w={52} h={52} /> : <IconTool size={28} stroke={1.8} aria-hidden />}</span>
       <span className="garage-name">
-        <span>{s.name || 'MyGarage'}</span>
+        <span>{s.name || PRODUCT.name}</span>
         <span className="garage-sub">{t('settings.garageSub')}</span>
       </span>
       <IconChevronRight size={20} className="garage-chevron" aria-hidden />
@@ -123,8 +125,12 @@ export function PhoneDeviceRows() {
 }
 
 export const AppVersion = () => (
-  <Text size="xs" c="dimmed" ta="center" mt="xl" className="tnum selectable" data-app-version>
-    MyGarage {__APP_VERSION__} · {formatDate(__BUILD_DATE__)}
+  <Text size="xs" c="dimmed" ta="center" mt="xl" component="div" className="tnum selectable" data-app-version>
+    <ProductSign size={34} className="product-about" />
+    <div>
+      {PRODUCT.name} {__APP_VERSION__} · {formatDate(__BUILD_DATE__)}
+    </div>
+    <div>{PRODUCT.developer}</div>
   </Text>
 );
 

@@ -11,6 +11,7 @@ import { checkIn } from './orders';
 import { loadReportRecords, reportFor } from './report';
 import { addItem } from './estimate';
 import { ensureSeed } from './seed';
+import { addOwnerCategory } from '../testGarage';
 
 /*
  * v1.115, the owner's notes №134 and №136 on invented days: the net profit — every job and every expense, without the owner's own money —
@@ -32,6 +33,7 @@ beforeEach(async () => {
   db.close();
   setDb(new GarageDB(`report-${uid()}`));
   await ensureSeed();
+  await addOwnerCategory();
   await setOpeningBalances(0, 0);
 });
 
@@ -47,14 +49,14 @@ describe('the net profit (№134)', () => {
     expect([(await net()).received, (await net()).net]).toEqual([0, 0]);
     await addPayment(o.id, { kind: 'payment', amountFils: 105000, method: 'cash' });
     await expense('2027-02-11', 30000);
-    await addIncome({ date: '2027-02-12', category: 'emil', amountFils: 500000, method: 'cash' });
-    const back = await expense('2027-02-13', 200000, 'other', 'to Emil');
+    await addIncome({ date: '2027-02-12', category: 'c_oscar', amountFils: 500000, method: 'cash' });
+    const back = await expense('2027-02-13', 200000, 'other', 'to Oscar');
     // Nobody said who the owner is: his money is not known yet — it stands in «other income», as before.
     expect((await net()).otherIncome).toBe(500000);
-    await saveOwner({ name: 'Emil', categories: ['emil'] });
+    await saveOwner({ name: 'Oscar', categories: ['c_oscar'] });
     let r = await net();
     expect([r.received, r.otherIncome, r.expensesGross]).toEqual([105000, 0, 230000]);
-    // «to Emil» only looks like money handed back to him: until a person says so, it is an expense.
+    // «to Oscar» only looks like money handed back to him: until a person says so, it is an expense.
     await setOpType(`expense:${back.id}`, 'cash_returned_to_owner');
     r = await net();
     expect([r.expensesGross, r.net, r.result]).toEqual([30000, 105000, 105000 - 30000]);

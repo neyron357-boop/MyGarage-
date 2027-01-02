@@ -1,7 +1,7 @@
 import { db, uid } from '../db/db';
 import type { ExpenseCategory, IncomeCategory, JobTemplate, RelatedRule, TemplateItem } from '../domain/types';
 import { DEBTS_CATEGORY_ID, DEBTS_CODE } from '../domain/debtPay';
-import { DEFAULT_SETTINGS, withGarageIdentity } from './settings';
+import { DEFAULT_SETTINGS } from './settings';
 import { baseLost } from './sync/lost';
 
 const aed = (n: number) => Math.round(n * 100);
@@ -118,12 +118,11 @@ const CATEGORIES: (Omit<ExpenseCategory, 'id' | 'active'> & { id?: string })[] =
   { code: 'other', nameRu: 'Прочее', nameEn: 'Other', monthlyLimitFils: aed(500) },
 ];
 
-/** Categories of money in (v0.26): the app's three and «Emil» — a name, the same in both languages. */
+/** Categories of money in (v0.26): the app's three; the garage adds its own. */
 const INCOME_CATEGORIES: Omit<IncomeCategory, 'id' | 'active'>[] = [
   { code: 'service', nameRu: 'Работа / ремонт', nameEn: 'Work / repair', position: 0 },
   { code: 'sales', nameRu: 'Продажа', nameEn: 'Sale', position: 1 },
   { code: 'other', nameRu: 'Прочий приход', nameEn: 'Other income', position: 2 },
-  { code: 'emil', nameRu: 'Emil', nameEn: 'Emil', position: 3 },
 ];
 
 /** Placeholder names of the two starter mechanics (renamed by the manager in Settings → Staff). */
@@ -138,13 +137,8 @@ export async function ensureSeed(lang: 'ru' | 'en' = 'ru', whole = false): Promi
   if (!whole && (await baseLost())) return;
   const mechanic = lang === 'en' ? 'Mechanic' : 'Механик';
   await db.transaction('rw', [db.settings, db.jobTemplates, db.relatedRules, db.expenseCategories, db.incomeCategories, db.employees], async () => {
-    const current = await db.settings.get('main');
-    if (!current) await db.settings.put({ ...DEFAULT_SETTINGS });
-    else {
-      // Installs from before the garage's own documents: fill its details and the Arabic header.
-      const patch = withGarageIdentity({ ...DEFAULT_SETTINGS, ...current });
-      if (patch) await db.settings.put({ ...current, ...patch });
-    }
+    // (settings that are here are the garage's: nothing is written over them)
+    if (!(await db.settings.get('main'))) await db.settings.put({ ...DEFAULT_SETTINGS });
     if ((await db.jobTemplates.count()) === 0) {
       await db.jobTemplates.bulkAdd(TEMPLATES.map((t) => ({ ...t, id: uid(), active: true })));
       await db.relatedRules.bulkAdd(RELATED.map((r) => ({ ...r, id: uid() })));

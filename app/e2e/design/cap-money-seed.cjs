@@ -59,9 +59,10 @@ module.exports = async function month(p) {
       await db.cashMovements.clear();
       await db.settings.update('main', { cashStartFils: aed(4200), cardStartFils: aed(38500) });
       // the owner's own money in
-      const own = (await db.incomeCategories.toArray()).find((c) => c.code === 'emil');
+      await (await import('/src/testGarage.ts')).addOwnerCategory();
+      const own = (await db.incomeCategories.toArray()).find((c) => c.code === 'c_oscar');
       if (own) await db.incomeCategories.put({ ...own, nameRu: 'Omar', nameEn: 'Omar' });
-      await saveOwner({ name: 'Omar', categories: ['emil'] });
+      await saveOwner({ name: 'Omar', categories: ['c_oscar'] });
       // the people
       const staff = (await db.employees.toArray()).sort((a, b) => a.name.localeCompare(b.name));
       const [e1, e2] = staff;
@@ -119,7 +120,7 @@ module.exports = async function month(p) {
       await sal(1, '18:10', third.id, mon(-1), 'salary', 1800, 'cash', { signature: await demoSignature(6) });
       // ---- this month
       await spend(1, '11:00', { cat: 'rent', sum: 6500, method: 'transfer', vendor: 'Al Waha Properties', note: 'Аренда гаража' });
-      await at(1, '11:30', () => addIncome({ date: day(1), category: 'emil', amountFils: aed(5000), method: 'transfer', note: 'На аренду и зарплаты' }));
+      await at(1, '11:30', () => addIncome({ date: day(1), category: 'c_oscar', amountFils: aed(5000), method: 'transfer', note: 'На аренду и зарплаты' }));
       await done(2, '10:00', { plate: plate('DXB', 'F', '61044'), make: 'Lexus', model: 'LX', year: 2020, name: 'Hamad Al Ketbi', phone: '050 977 3120', complaint: 'Service' }, [['ENGINE OIL 5W-30', 320, 'part', 210], ['OIL FILTER', 85, 'part', 45], labour(150)], { pay: 'card' });
       await spend(2, '10:40', { cat: 'parts', sum: 267.75, vat: 12.75, method: 'cash', vendor: 'Al Quoz Auto Parts', supplierId: quoz.id, orderId: (await db.orders.toArray()).sort((a, b) => b.number - a.number)[0].id });
       await count(2);

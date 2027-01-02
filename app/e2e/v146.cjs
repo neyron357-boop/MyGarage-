@@ -345,8 +345,8 @@ const watch = (page, tag) => {
     await settle(1200);
     const text = await page.evaluate(() => document.body.innerText + [...document.querySelectorAll('textarea')].map((t) => t.value).join(' '));
     check(/car\.html#Gr4ge7[2-9a-zA-Z]{10}\b/.test(text), 'the message carries the short link');
-    const prod = await page.evaluate(async () => (await import('/src/services/clientPage.ts')).pageAddress('Gr4ge7', 'k7Qm2Xa9rT', new URL('https://neyron357-boop.github.io/MyGarage-/')));
-    check(prod === 'https://neyron357-boop.github.io/#Gr4ge7k7Qm2Xa9rT' && prod.length < 60, `the link on the public site — the pages' own, short (${prod}, ${prod.length})`);
+    const prod = await page.evaluate(async () => (await import('/src/services/clientPage.ts')).pageAddress('Gr4ge7', 'k7Qm2Xa9rT', new URL('https://garage.example/app/#/orders/1')));
+    check(prod === 'https://garage.example/app/car.html#Gr4ge7k7Qm2Xa9rT' && prod.length < 60, `the link on the app's own site — the page beside it, short (${prod}, ${prod.length})`);
     await page.screenshot({ path: `${OUT}/app-04-send.png` });
     await ctx.close();
 

@@ -18,6 +18,7 @@ import { syncConfig } from './sync/config';
 import { syncRecords } from './sync/engine';
 import { queueWa } from './waOutbox';
 import { waReady } from './whatsapp';
+import { mechanicPage } from '../pages';
 
 /*
  * The parts' confirmations (v1.133, mechanic parts confirmation): the mechanic says which part it is before it is bought. The garage's
@@ -117,7 +118,6 @@ const first = async () => {
 
 /* ---------- Asked of the mechanic ---------- */
 
-export const MECHANIC_PAGE = 'https://neyron357-boop.github.io/mechanic/';
 export interface MadeLink {
   id: string;
   key: string;
@@ -126,8 +126,7 @@ export interface MadeLink {
   to: { id: string; name: string };
 }
 export function mechanicUrl(l: Pick<MadeLink, 'code' | 'key'>): string {
-  const here = typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
-  return `${here ? `${location.origin}/mechanic.html` : MECHANIC_PAGE}#${l.code}${l.key}`;
+  return `${mechanicPage()}#${l.code}${l.key}`;
 }
 
 /** The job's own mechanics first, then the others at work. */

@@ -14,6 +14,7 @@ import { addExpense, addPayment, cashState, closeCashDay, quickInvoice } from '.
 import { importMoneyPlan, moneySheetOfBook, planMoneyImport } from './moneySheet';
 import { checkIn } from './orders';
 import { ensureSeed } from './seed';
+import { addOwnerCategory } from '../testGarage';
 
 /*
  * v0.27 — the user: «в расходах добавить тип расхода … оплата не из кассы, это значит другими деньгами оплата. но это не
@@ -64,6 +65,7 @@ beforeEach(async () => {
   db.close();
   setDb(new GarageDB(`test-${uid()}`));
   await ensureSeed();
+  await addOwnerCategory();
   await setOpeningBalances(100_000, 0);
 });
 
@@ -82,7 +84,7 @@ describe('money past the cash box (v0.27)', () => {
   });
 
   it('money in «Владельцу» (the owner took it): income, the cash and the card totals untouched', async () => {
-    await addIncome({ category: 'emil', amountFils: 50_000, method: 'outside' });
+    await addIncome({ category: 'c_oscar', amountFils: 50_000, method: 'outside' });
     expect(await cash()).toBe(100_000);
     const book = await loadLedger();
     expect(book.entries.map((x) => [x.purse, x.kind, x.amountFils])).toEqual([['outside', 'in', 50_000]]);
@@ -128,7 +130,7 @@ describe('money past the cash box (v0.27)', () => {
   it('the money sheet: Payment «Owner» — in no balance and no total; back in as it was, and not twice', async () => {
     await addExpense({ date: '2026-11-10', categoryId: await cat('tools'), amountFils: 35_000, vatFils: 0, method: 'outside' });
     await addIncome({ date: '2026-11-10', category: 'sales', amountFils: 2_000, method: 'cash' });
-    await addIncome({ date: '2026-11-10', category: 'emil', amountFils: 50_000, method: 'outside' });
+    await addIncome({ date: '2026-11-10', category: 'c_oscar', amountFils: 50_000, method: 'outside' });
     const sheet = await moneySheetOfBook();
     expect(sheet.rows.map((r) => [r.type, r.payment, r.amountFils])).toEqual([
       ['Expense', 'Owner', 35_000],

@@ -22,8 +22,8 @@ describe('the AI agent prompt (v1.93)', () => {
     expect(text).not.toMatch(/undefined/);
   });
   it('v1.98 (note #89): up to ten real shops nearest to the garage, their contacts', () => {
-    const text = partsAgentPrompt({ make: 'Toyota', model: 'Hilux' }, [{ name: 'RADIATOR', qty: 1 }], { address: 'Al Qusais Industrial Area 4, Dubai', map: 'https://www.google.com/maps/search/?api=1&query=25.1,55.3' });
-    expect(text).toContain('- Location: Al Qusais Industrial Area 4, Dubai');
+    const text = partsAgentPrompt({ make: 'Toyota', model: 'Hilux' }, [{ name: 'RADIATOR', qty: 1 }], { address: 'Al Quoz Industrial Area 4, Dubai', map: 'https://www.google.com/maps/search/?api=1&query=25.1,55.3' });
+    expect(text).toContain('- Location: Al Quoz Industrial Area 4, Dubai');
     expect(text).toContain('- Map: https://www.google.com/maps/search/?api=1&query=25.1,55.3');
     expect(text).toMatch(/up to 10 real shops nearest to the garage/);
     expect(text).toMatch(/phone and WhatsApp number/);

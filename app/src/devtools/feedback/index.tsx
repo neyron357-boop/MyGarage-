@@ -3,6 +3,7 @@ import { IconPencil } from '@tabler/icons-react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { Component, lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { feature } from '../../product';
 import { FormRow } from '../../ui/components';
 import './feedback.css';
 import { fbDb } from './store';
@@ -14,11 +15,11 @@ import { countTaps } from './tapCount';
  * the element that is wrong, say it in two or three words, saved; «Мои замечания» — the list and «Экспорт для агента».
  *
  * This file is all the app loads at start (the pencil and the switch); the rest comes when the pencil is first used.
- * Off for good: VITE_FEEDBACK=off at build time. Off on this device: «Ещё → Оформление → Кнопка замечаний».
+ * Off for good: `feedbackPencil` of product.json, or VITE_FEEDBACK=off at build time. Off on this device: «Ещё → Оформление → Кнопка замечаний».
  * Removed: this folder and its two lines in `App.tsx` and `ui/Appearance.tsx`.
  */
 
-export const FEEDBACK_BUILT = import.meta.env.VITE_FEEDBACK !== 'off';
+export const FEEDBACK_BUILT = import.meta.env.VITE_FEEDBACK !== 'off' && feature('feedbackPencil');
 
 const KEY = 'mygarage.feedback';
 const POS_KEY = 'mygarage.feedback.pos';

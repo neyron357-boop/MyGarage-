@@ -53,6 +53,9 @@ export const COLOR = {
 export const AR_LABEL = {
   taxInvoice: 'فاتورة ضريبية',
   creditNote: 'إشعار دائن ضريبي',
+  // (a seller with no TRN: no tax paper)
+  plainInvoice: 'فاتورة',
+  plainCreditNote: 'إشعار دائن',
   quotation: 'عرض سعر',
   seller: 'البائع',
   billTo: 'الفاتورة إلى',
@@ -198,7 +201,7 @@ export function PaidStamp({ on }: { on: string }) {
 }
 
 /**
- * "Telephone  الهاتف: +971 54 788 8330". English, Arabic and the value are separate runs: in one run
+ * "Telephone  الهاتف: +971 50 000 0000". English, Arabic and the value are separate runs: in one run
  * the bidirectional algorithm would carry the number into the Arabic and print it reversed.
  */
 export function BiLine({ en, ar, value, size = 9, color, right, bold, colon = true, mb }: { en: string; ar: string; value?: ReactNode; size?: number; color?: string; right?: boolean; bold?: boolean; colon?: boolean; mb?: number }) {
@@ -225,33 +228,39 @@ export function BiLine({ en, ar, value, size = 9, color, right, bold, colon = tr
   );
 }
 
-/** Company in English (left), logo (middle), company in Arabic (right). `compact`: half-page (A5) documents. */
+/**
+ * Company in English (left), logo (middle), company in Arabic (right). `compact`: half-page (A5) documents. No Arabic — the phone is not
+ * said twice: the name has the whole line but the logo's place, the logo stands at the right edge.
+ */
 export function GarageHeader({ s, compact }: { s: Letterhead; compact?: boolean }) {
   const phone = s.phone ? formatPhone(s.phone) : '';
   const k = compact ? 0.72 : 1;
+  const arabic = !!(s.nameAr?.trim() || s.addressAr?.trim());
   return (
     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', minHeight: 66 * k }}>
-      <View style={{ flex: 1, maxWidth: 168 * k + (compact ? 20 : 0) }}>
+      <View style={{ flex: 1, ...(arabic ? { maxWidth: 168 * k + (compact ? 20 : 0) } : {}) }}>
         <Text style={{ fontSize: 15 * k, fontWeight: 'bold', color: COLOR.head, lineHeight: 1.15 }}>{s.name}</Text>
         {s.address ? <Text style={{ fontSize: 9 * Math.max(k, 0.85), marginTop: 5 * k }}>{s.address}</Text> : null}
         {phone ? <Text style={{ fontSize: 9 * Math.max(k, 0.85), marginTop: 3 * k }}>{phone}</Text> : null}
       </View>
-      <View style={{ width: 120 * k, alignItems: 'center' }}>
+      <View style={{ width: 120 * k, alignItems: arabic ? 'center' : 'flex-end' }}>
         {s.logoDataUrl ? <Image src={s.logoDataUrl} style={{ width: 82.5 * k, height: 38.2 * k, objectFit: 'contain' }} /> : null}
       </View>
-      <View style={{ flex: 1, maxWidth: 176 * k + (compact ? 20 : 0), alignItems: 'flex-end' }}>
-        {s.nameAr ? (
-          <Ar size={15 * k} bold color={COLOR.head} align="right" inline={false}>
-            {s.nameAr}
-          </Ar>
-        ) : null}
-        {s.addressAr ? (
-          <Ar size={9 * Math.max(k, 0.85)} align="right" inline={false}>
-            {s.addressAr}
-          </Ar>
-        ) : null}
-        {phone ? <Text style={{ fontSize: 9 * Math.max(k, 0.85), marginTop: 2 }}>{phone}</Text> : null}
-      </View>
+      {arabic && (
+        <View style={{ flex: 1, maxWidth: 176 * k + (compact ? 20 : 0), alignItems: 'flex-end' }}>
+          {s.nameAr ? (
+            <Ar size={15 * k} bold color={COLOR.head} align="right" inline={false}>
+              {s.nameAr}
+            </Ar>
+          ) : null}
+          {s.addressAr ? (
+            <Ar size={9 * Math.max(k, 0.85)} align="right" inline={false}>
+              {s.addressAr}
+            </Ar>
+          ) : null}
+          {phone ? <Text style={{ fontSize: 9 * Math.max(k, 0.85), marginTop: 2 }}>{phone}</Text> : null}
+        </View>
+      )}
     </View>
   );
 }
@@ -528,7 +537,7 @@ export function Signatures({ company, customer, left, right }: { company: string
   const col = (en: string, ar: string, who: string, capEn: string, capAr: string) => (
     <View style={{ flex: 1, paddingHorizontal: 2 }}>
       {/* Same height on both sides, so the two signature lines are level even if a name wraps. */}
-      {/* The heading, then the name on its own line (Б6: «… — RUKN ZAMZAM GARAGE LLC» and «… — AHMED AL MANSOORI» met in the
+      {/* The heading, then the name on its own line (Б6: «… — THE GARAGE LLC» and «… — ITS CUSTOMER» met in the
           middle); the same height on both sides, so the two signature lines are level. */}
       <View style={{ height: 30 }}>
         <View style={{ flexDirection: 'row', alignItems: 'baseline' }}>
@@ -563,8 +572,7 @@ export function GarageFooter({ s, en }: { s: Letterhead; en?: string }) {
   return (
     <View style={{ borderTopWidth: 0.75, borderColor: COLOR.rowRule, marginTop: air.footer, paddingTop: 3, flexDirection: 'row', justifyContent: 'center', alignItems: 'baseline', flexWrap: 'wrap' }} wrap={false}>
       <Text style={{ fontSize: 6.8, color: COLOR.footer }}>
-        {s.name}
-        {text ? `: ${text}` : ''}
+        {[s.name.trim(), text].filter(Boolean).join(': ')}
         {'  '}
       </Text>
       {s.docFooterAr ? (

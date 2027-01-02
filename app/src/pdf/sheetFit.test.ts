@@ -48,14 +48,11 @@ let vehicleId = '';
 beforeEach(async () => {
   const dbm = await import('../db/db');
   const { ensureSeed } = await import('../services/seed');
-  const { getSettings, saveSettings, withGarageIdentity } = await import('../services/settings');
   const { createCustomer, createVehicle } = await import('../services/customers');
   dbm.db.close();
   dbm.setDb(new dbm.GarageDB(`sheet-${dbm.uid()}`));
   await ensureSeed();
-  // The garage's whole letterhead (logo, Arabic) and a company with every detail: the fullest heads a sheet can have.
-  const patch = withGarageIdentity({ ...(await getSettings()), name: 'MyGarage', trn: '' });
-  if (patch) await saveSettings(patch);
+  // The garage's whole letterhead (logo, Arabic — testGarage.ts) and a company with every detail: the fullest heads a sheet can have.
   const c = await createCustomer({ name: 'TEST DRIVER', phone: '+971500000001', email: 'fleet@example.com', preferredChannel: 'whatsapp', docLanguage: 'en', type: 'company', companyName: 'EXAMPLE FLEET LLC', trn: '100000000000003', address: 'Industrial Area 4, Sharjah' } as never);
   const v = await createVehicle(c.id, { plate: { emirate: 'DXB', code: 'CC', number: '11111' }, make: 'Toyota', model: 'Land Cruiser', vin: 'JTMHV05J604123456' });
   customerId = c.id;

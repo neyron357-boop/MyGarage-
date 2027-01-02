@@ -75,7 +75,7 @@ async function garage(browser) {
       return api.emit('request', req, res);
     }
     // (the manager's app is on the same site: the models' photos are its)
-    const f = p.startsWith('/MyGarage-/cars/') ? path.join(cars, path.basename(p)) : path.join(SITE, p.endsWith('/') ? `${p}index.html` : p);
+    const f = p.startsWith('/cars/') ? path.join(cars, path.basename(p)) : path.join(SITE, p.endsWith('/') ? `${p}index.html` : p);
     if ((!f.startsWith(SITE) && !f.startsWith(cars)) || !fs.existsSync(f)) return res.writeHead(404).end();
     res.writeHead(200, { 'Content-Type': TYPES[path.extname(f).slice(1)] ?? 'application/octet-stream' }).end(fs.readFileSync(f));
   });

@@ -12,6 +12,7 @@ import { useLongPress } from './longPress';
 import type { usePhotoPick } from './photoPick';
 import { soundUrl } from './pictureLoad';
 import { canShareFile, shareOrDownload } from './share';
+import { PRODUCT_FILE } from '../product';
 
 export interface ViewerItem {
   id: string;
@@ -49,7 +50,7 @@ function usePhotoFile(item?: ViewerItem) {
         .get(item.id)
         .then((rec) => {
           if (!alive || !rec?.card || rec.blob) return;
-          setFile((f) => f ?? new File([rec.card!], `MyGarage-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}-${item.id.slice(0, 4)}.jpg`, { type: rec.card!.type || 'image/jpeg' }));
+          setFile((f) => f ?? new File([rec.card!], `${PRODUCT_FILE}-${new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '')}-${item.id.slice(0, 4)}.jpg`, { type: rec.card!.type || 'image/jpeg' }));
         })
         .catch(() => undefined);
     // After the photo itself (v0.42.3): the copy to share does not take its bandwidth — and by then it is mostly in the
@@ -61,7 +62,7 @@ function usePhotoFile(item?: ViewerItem) {
         if (!alive || !blob) return;
         const ext = blob.type === 'image/png' ? 'png' : blob.type === 'application/pdf' ? 'pdf' : blob.type.startsWith('video/') ? 'mp4' : 'jpg';
         const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, '');
-        setFile(new File([blob], `MyGarage-${stamp}-${item.id.slice(0, 4)}.${ext}`, { type: blob.type || 'image/jpeg' }));
+        setFile(new File([blob], `${PRODUCT_FILE}-${stamp}-${item.id.slice(0, 4)}.${ext}`, { type: blob.type || 'image/jpeg' }));
       })
       .catch(() => undefined);
     return () => {

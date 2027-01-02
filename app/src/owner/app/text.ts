@@ -1,8 +1,9 @@
+import { OWNER_APP } from '../../product';
 import type { OwnerLang } from '../words';
 
 /** The words of the owner's screens (v1.109); an operation's own — ../words.ts, shared with the notifications. */
 const EN = {
-  app: 'Garage Money',
+  app: OWNER_APP,
   back: 'Back',
   close: 'Close',
   tabHome: 'Home',
@@ -169,7 +170,7 @@ const EN = {
   modeDaySay: 'The whole day in one, at 22:00',
   modeOff: 'Off',
   turnOn: 'Turn on notifications',
-  denied: 'Notifications are not allowed for this app. To allow them: Settings → Notifications → Garage Money.',
+  denied: `Notifications are not allowed for this app. To allow them: Settings → Notifications → ${OWNER_APP}.`,
   deniedAndroid: 'Notifications are not allowed for this app. Allow them in the phone’s settings.',
   failed: 'It did not work. Check the internet and try again.',
   askShort: 'A notification comes when money comes in or goes out.',
@@ -188,7 +189,7 @@ const EN = {
   stepShareSay: 'The square with an arrow up',
   stepAdd: 'Choose Add to Home Screen',
   stepAddSay: 'A little lower in the list. Then Add, at the top',
-  stepOpen: 'Open Garage Money',
+  stepOpen: `Open ${OWNER_APP}`,
   stepOpenSay: 'It is now with your other apps',
   stepDots: 'Tap the three dots of the browser',
   stepDotsSay: 'At the top',
@@ -219,7 +220,7 @@ const EN = {
 export type Text = typeof EN;
 
 const RU: Text = {
-  app: 'Garage Money',
+  app: OWNER_APP,
   back: 'Назад',
   close: 'Закрыть',
   tabHome: 'Главная',
@@ -374,7 +375,7 @@ const RU: Text = {
   modeDaySay: 'Весь день одним, в 22:00',
   modeOff: 'Выключены',
   turnOn: 'Включить уведомления',
-  denied: 'Уведомления этому приложению запрещены. Разрешить: Настройки → Уведомления → Garage Money.',
+  denied: `Уведомления этому приложению запрещены. Разрешить: Настройки → Уведомления → ${OWNER_APP}.`,
   deniedAndroid: 'Уведомления этому приложению запрещены. Разрешите их в настройках телефона.',
   failed: 'Не получилось. Проверьте интернет и попробуйте ещё раз.',
   askShort: 'Уведомление приходит, когда деньги пришли или ушли.',
@@ -392,7 +393,7 @@ const RU: Text = {
   stepShareSay: 'Квадрат со стрелкой вверх',
   stepAdd: 'Выберите «На экран “Домой”»',
   stepAddSay: 'Чуть ниже в списке. Затем «Добавить» сверху',
-  stepOpen: 'Откройте Garage Money',
+  stepOpen: `Откройте ${OWNER_APP}`,
   stepOpenSay: 'Теперь оно среди ваших приложений',
   stepDots: 'Нажмите три точки браузера',
   stepDotsSay: 'Сверху',

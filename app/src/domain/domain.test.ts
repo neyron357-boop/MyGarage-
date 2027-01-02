@@ -690,13 +690,13 @@ describe('reports', () => {
     const income = (id: string, category: string, amountFils: number, more: object = {}) => ({ id, date: '2026-11-10', category, amountFils, method: 'cash' as const, createdAt: '', ...more });
     const net = computeReport({
       ...money,
-      incomes: [income('emil', 'emil', 800000), income('scrap', 'other', 5000), income('debt', 'debt', 100000, { historyParts: [{ invoiceId: 'h1', amountFils: 60000 }] })],
+      incomes: [income('oscar', 'c_oscar', 800000), income('scrap', 'other', 5000), income('debt', 'debt', 100000, { historyParts: [{ invoiceId: 'h1', amountFils: 60000 }] })],
       payments: [{ id: 'p', orderId: 'o1', customerId: 'c1', kind: 'payment', method: 'cash', amountFils: 31500, receiptNumber: '', receivedAt: '2026-11-10T12:00:00.000Z', incomeId: 'debt' }],
       expenses: [
         { id: 'back', date: '2026-11-11', categoryId: 'other', amountFils: 200000, vatFils: 0, method: 'cash', createdAt: '' },
         { id: 'rent', date: '2026-11-11', categoryId: 'rent', amountFils: 10000, vatFils: 0, method: 'cash', createdAt: '' },
       ],
-      aside: { incomes: new Set(['emil']), expenses: new Set(['back']) },
+      aside: { incomes: new Set(['oscar']), expenses: new Set(['back']) },
     });
     expect([net.oldInvoicesPaid, net.otherIncome, net.expensesGross]).toEqual([60000, 5000 + (100000 - 31500 - 60000), 10000]);
     expect(net.generalByCategory).toEqual([{ categoryId: 'rent', gross: 10000, expenseIds: ['rent'] }]);

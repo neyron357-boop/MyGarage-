@@ -33,7 +33,7 @@ function sheetCategory(e: LedgerEntry, cats: Map<string, ExpenseCategory>, incom
       // A debt paid is money for repairs, as a job's payment is.
       if (e.category === 'sales') return 'Sales';
       if (e.category === 'service' || e.category === 'debt') return 'Repair Labor';
-      // The garage's own (v0.26: «Emil») goes out by its name — and comes back in as it.
+      // The garage's own (v0.26) goes out by its name — and comes back in as it.
       const c = e.category === 'other' ? undefined : incomeCats.get(e.category);
       return c ? c.nameEn || c.nameRu : 'Other';
     }

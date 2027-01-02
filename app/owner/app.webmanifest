@@ -1,7 +1,7 @@
 {
   "id": "/owner/",
-  "name": "Garage Money",
-  "short_name": "Garage Money",
+  "name": "%OWNER_NAME%",
+  "short_name": "%OWNER_NAME%",
   "description": "The garage’s money, every operation",
   "start_url": "./",
   "scope": "./",

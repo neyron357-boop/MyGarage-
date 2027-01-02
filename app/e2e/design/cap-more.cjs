@@ -437,7 +437,7 @@ const parts = {
     await h.take('phone-settings-service-group', 'Группа услуг', G, async () => { await p.sel('[aria-label="Изменить"]').first().click(); await h.shown(); return { sheet: true, code: ST }; });
     await p.close();
     // the app's own fourth category carries a person's name — an invented word in the picture
-    await p.page.evaluate(async () => { const { db } = await import('/src/db/db.ts'); await db.incomeCategories.toCollection().modify((x) => { if (x.code === 'emil') { x.nameRu = 'Вклад владельца'; x.nameEn = 'Owner’s money'; } }); });
+    await p.page.evaluate(async () => { const { db } = await import('/src/db/db.ts'); await db.incomeCategories.toCollection().modify((x) => { if (x.code === 'c_oscar') { x.nameRu = 'Вклад владельца'; x.nameEn = 'Owner’s money'; } }); });
     await tab('categories');
     await h.take('phone-settings-categories', 'Категории денег', G, async () => ({ fit: true, max: 2400, code, links: [['.list-row', 'phone-settings-category']] }));
     await h.take('phone-settings-category', 'Категория расхода', G, async () => { await p.sel('.list-row').filter({ hasText: 'Запчасти' }).first().click(); await h.shown(); return { sheet: true, code }; });

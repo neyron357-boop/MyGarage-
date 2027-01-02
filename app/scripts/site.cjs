@@ -1,14 +1,13 @@
 /*
  * The customers' pages of their cars — their own site (v1.46.1, the owner: «ссылка слишком длинная… если клиент удалит
- * последние строки ссылки, он может перейти на само приложение мастерской»): the root of https://neyron357-boop.github.io/,
- * its repository (neyron357-boop/neyron357-boop.github.io) holding only the page — the app is not there, a link is
- * `https://neyron357-boop.github.io/#<garage's code><link's id>`.
+ * последние строки ссылки, он может перейти на само приложение мастерской»): a folder of pages
+ * for any address (product.json `pages.car`) holding only the page — the app is not there, a link is `<address>#<garage's code><link's id>`.
  *
  * And /owner/ — the owner's money app (v1.109, src/owner/app): a small app of its own, on the same site.
  * And /mechanic/ — the mechanic's page of the parts he confirms (v1.133, src/mechanic): one light page, no worker.
  *
  *   npm run site            — built into dist-site/ (index.html, its scripts and styles, the icon; owner/, mechanic/)
- *   npm run site:publish    — built and pushed to that repository (GitHub Pages publishes its main branch by itself)
+ *   npm run site:publish    — built and pushed to the repository SITE_REPO names (none is written here: nobody's live site is the default)
  *   node scripts/site.cjs --owner — only the owner's app, for its checks (e2e/owner.cjs)
  *   node scripts/site.cjs --mechanic — only the mechanic's page (e2e/mechanic.cjs)
  */
@@ -17,10 +16,12 @@ const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { product, fillJson } = require('./product.cjs');
 
 const app = path.join(__dirname, '..');
 const out = path.join(app, 'dist-site');
-const REPO = 'https://github.com/neyron357-boop/neyron357-boop.github.io.git';
+const REPO = process.env.SITE_REPO || '';
+if (process.argv.includes('--publish') && !REPO) throw new Error('SITE_REPO: where to publish is not said');
 const run = (cmd, args, cwd = app) => execFileSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
 
 const only = process.argv.includes('--owner') ? 'owner' : process.argv.includes('--mechanic') ? 'mechanic' : '';
@@ -52,18 +53,22 @@ const own = path.join(out, 'owner');
 const page = path.join(own, 'index.html');
 fs.writeFileSync(page, fs.readFileSync(path.join(own, 'owner.html'), 'utf8').replace(/\.\/owner\//g, './'));
 fs.rmSync(path.join(own, 'owner.html'));
-for (const f of fs.readdirSync(path.join(app, 'owner'))) if (f !== 'sw.js') fs.copyFileSync(path.join(app, 'owner', f), path.join(own, f));
+for (const f of fs.readdirSync(path.join(app, 'owner'))) {
+  if (f === 'sw.js') continue;
+  if (f.endsWith('.webmanifest')) fs.writeFileSync(path.join(own, f), fillJson(fs.readFileSync(path.join(app, 'owner', f), 'utf8')));
+  else fs.copyFileSync(path.join(app, 'owner', f), path.join(own, f));
+}
 // (v1.112: what an invoice's PDF is drawn with — five megabytes — is brought by the first invoice opened, and kept from then on)
 const assets = fs.readdirSync(path.join(own, 'assets')).map((f) => `assets/${f}`);
 const later = assets.filter((f) => /\/(paper|pdf\.worker)[.-]|\.ttf$/.test(f));
 const kept = ['./', ...assets.filter((f) => !later.includes(f)), 'icon.svg', 'icon-180.png', 'icon-192.png', 'badge.png'];
 const ver = crypto.createHash('sha256');
-const worker = fs.readFileSync(path.join(app, 'owner', 'sw.js'), 'utf8');
+const worker = fillJson(fs.readFileSync(path.join(app, 'owner', 'sw.js'), 'utf8'));
 for (const f of kept) ver.update(fs.readFileSync(f === './' ? page : path.join(own, f)));
 fs.writeFileSync(path.join(own, 'sw.js'), worker.replace('__VER__', ver.update(worker + later.join()).digest('hex').slice(0, 12)).replace('__FILES__', JSON.stringify(kept)).replace('__LATER__', JSON.stringify(later)));
 fs.writeFileSync(path.join(out, '.nojekyll'), '');
 fs.writeFileSync(path.join(out, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
-fs.writeFileSync(path.join(out, 'README.md'), '# Pages\n\nThe customers’ pages of their cars (`app/src/client`) the owner’s money app (`app/src/owner`) and the mechanics’ page of the parts (`app/src/mechanic`), made by MyGarage (`npm run site:publish`). Nothing to edit here.\n');
+fs.writeFileSync(path.join(out, 'README.md'), '# Pages\n\nThe customers’ pages of their cars (`app/src/client`) the owner’s money app (`app/src/owner`) and the mechanics’ page of the parts (`app/src/mechanic`), made by ' + product.name + ' (`npm run site:publish`). Nothing to edit here.\n');
 console.log(`site built: ${out}`);
 if (only) return;
 
@@ -80,9 +85,9 @@ if (process.argv.includes('--publish')) {
       return '';
     }
   })();
-  git('-c', 'user.name=MyGarage', '-c', 'user.email=mygarage@users.noreply.github.com', 'commit', '-q', '-m', `Car pages${commit ? ` (MyGarage ${commit})` : ''}`);
+  git('-c', `user.name=${product.name}`, '-c', 'user.email=site@localhost', 'commit', '-q', '-m', `Car pages${commit ? ` (${product.name} ${commit})` : ''}`);
   // The site is only what is built now: its history is not kept.
   git('push', '-f', REPO, 'main');
   fs.rmSync(dir, { recursive: true, force: true });
-  console.log('published: https://neyron357-boop.github.io/');
+  console.log('published');
 }

@@ -7,6 +7,7 @@ import { byPosition, itemAmounts, itemTitle } from '../../domain/items';
 import { liveOptions, optionable, optionGross, optionItems, optionName } from '../../domain/quoteOptions';
 import type { OrderItem, QuoteOption } from '../../domain/types';
 import { quoteOptionsPdf, viewPdf } from '../../services/documents';
+import { garageNameOnPaper } from '../../services/firstStart';
 import { optionsMessage } from '../../services/messages';
 import type { OrderBundle } from '../../services/orders';
 import { addQuoteOption, chooseQuoteOption, markOptionsSent, putQuoteOptions, removeQuoteOption, renameQuoteOption, toggleOptionLine } from '../../services/quoteOptions';
@@ -155,7 +156,8 @@ export function QuoteOptionsSheet({ b, opened, onClose, onSend }: { b: OrderBund
   const shown = options.map((o, k) => ({ o, k })).filter(({ o }) => o.itemIds.length);
   // A line without its price (a request's part still to find): the options wait for it — never «0.00» to the customer.
   const unpriced = shown.some(({ o }) => optionItems(b.items, o).some((i) => i.kind !== 'discount' && !i.customerSupplied && !(i.unitPriceFils > 0)));
-  const send = () => {
+  const send = async () => {
+    await garageNameOnPaper();
     const ctx = { customer: b.customer, vehicle: b.vehicle, order: b.order, garageName: b.settings.name };
     const ids = shown.map(({ o }) => o.id);
     onSend({
@@ -177,12 +179,12 @@ export function QuoteOptionsSheet({ b, opened, onClose, onSend }: { b: OrderBund
       {options.length ? (
         <Stack gap="md">
           {options.map((o, k) => (
-            <OptionCard key={o.id} b={b} option={o} n={k + 1} lines={lines} onPdf={() => viewPdf(quoteOptionsPdf(b.order.id, [o.id]), `${b.order.number}-${k + 1} · ${optionName(o, k + 1, lang)}`)} />
+            <OptionCard key={o.id} b={b} option={o} n={k + 1} lines={lines} onPdf={() => void run(async () => (await garageNameOnPaper(), viewPdf(quoteOptionsPdf(b.order.id, [o.id]), `${b.order.number}-${k + 1} · ${optionName(o, k + 1, lang)}`)))} />
           ))}
           <Button variant="default" leftSection={<IconPlus size={18} />} onClick={add} loading={busy} data-qo-add>
             {t('qo.add')}
           </Button>
-          <Button size="md" leftSection={<IconSend size={18} />} onClick={send} disabled={shown.length < 2 || unpriced} data-qo-send>
+          <Button size="md" leftSection={<IconSend size={18} />} onClick={() => void run(send)} disabled={shown.length < 2 || unpriced} data-qo-send>
             {t('qo.send', { n: shown.length })}
           </Button>
         </Stack>

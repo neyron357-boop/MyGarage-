@@ -1,6 +1,6 @@
 /**
  * The window's title (v1.58.2, the WhatsApp audit М2): the screen names it; a PC puts the number of unread WhatsApp messages
- * before it — «(3) Доска — MyGarage», as WhatsApp Web's own tab.
+ * before it — «(3) Доска — …», as WhatsApp Web's own tab.
  */
 let base = '';
 let count = 0;

@@ -1,9 +1,10 @@
-import { Font, pdf } from '@react-pdf/renderer';
-import { Children, cloneElement, isValidElement, type ReactNode } from 'react';
+import { Document, Font, pdf } from '@react-pdf/renderer';
+import { Children, cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 import arabicBold from './fonts/MarkaziText-Bold.ttf?url';
 import arabicRegular from './fonts/MarkaziText-Regular.ttf?url';
 import tinosBold from './fonts/Tinos-Bold.ttf?url';
 import tinosRegular from './fonts/Tinos-Regular.ttf?url';
+import { PRODUCT } from '../product';
 import { SheetRunContext, type Fit, type SheetRun } from './garage';
 
 /*
@@ -12,6 +13,9 @@ import { SheetRunContext, type Fit, type SheetRun } from './garage';
  */
 
 Font.registerHyphenationCallback((w) => [w]);
+
+/** The file's own notes say what program made it; on the paper the product is never named. */
+const madeBy = (doc: ReactNode) => (isValidElement(doc) && doc.type === Document ? cloneElement(doc as ReactElement<{ producer?: string; creator?: string }>, { producer: PRODUCT.name, creator: PRODUCT.name }) : doc);
 
 let queue: Promise<unknown> = Promise.resolve();
 let fontSeq = 0;
@@ -34,7 +38,7 @@ function draw(build: (fontFamily: string) => ReactNode, sheets: SheetRun, face: 
   const files = FACES[face] ?? FACES.serif!;
   Font.register({ family: latin, fonts: [{ src: files.regular }, { src: files.bold, fontWeight: 'bold' }] });
   Font.register({ family: arabic, fonts: [{ src: arabicRegular }, { src: arabicBold, fontWeight: 'bold' }] });
-  return pdf((<SheetRunContext.Provider value={sheets}>{build([latin, arabic] as unknown as string)}</SheetRunContext.Provider>) as React.ReactElement).toBlob();
+  return pdf((<SheetRunContext.Provider value={sheets}>{madeBy(build([latin, arabic] as unknown as string))}</SheetRunContext.Provider>) as React.ReactElement).toBlob();
 }
 
 /**

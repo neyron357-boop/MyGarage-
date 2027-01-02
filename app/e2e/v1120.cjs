@@ -26,7 +26,7 @@ async function playServer(page) {
     const g = c.getContext('2d');
     g.fillStyle = '#667';
     g.fillRect(0, 0, 320, 200);
-    await db.settings.put({ ...s, name: 'Test Garage LLC', address: 'Industrial Area 4, Dubai', googleMapsUrl: 'https://maps.app.goo.gl/TestGarage1', place: { point: { lat: 25.2854, lng: 55.3843 }, landmarks: 'behind the petrol station', photo: c.toDataURL('image/jpeg') } });
+    await db.settings.put({ ...s, name: 'Test Garage LLC', address: 'Industrial Area 4, Dubai', googleMapsUrl: 'https://maps.app.goo.gl/TestGarage1', place: { point: { lat: 25.2048, lng: 55.2708 }, landmarks: 'behind the petrol station', photo: c.toDataURL('image/jpeg') } });
     const t = Date.now() - 60_000;
     const last = { id: `false_${CHAT}_Q1`, t, me: false, type: 'chat', text: 'Bro send garage location', ack: 0 };
     const chats = [{ id: CHAT, name: 'Ali Test', group: false, phone: '971501234567', unread: 1, t, archived: false, pinned: false, muted: false, self: false, last }];

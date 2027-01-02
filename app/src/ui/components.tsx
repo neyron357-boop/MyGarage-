@@ -50,6 +50,8 @@ import { onCelebrate, useAutoAnimate, useRolling } from './motion';
 import { createPortal } from 'react-dom';
 import { setWindowTitle } from './windowTitle';
 import { SimpleGrid } from './SimpleGrid';
+import { PRODUCT } from '../product';
+import { ProductSign } from './ProductSign';
 
 /* ---------------- Toasts ---------------- */
 
@@ -453,7 +455,7 @@ function DeskBar({ title, back, right, subtitle, eyebrow }: HeaderProps) {
   const tab = useDeskTab();
   const inSide = !!useDeskPane()?.side;
   // The window's own title follows the screen (v0.72): the task bar, Alt+Tab and a second window say which screen it
-  // is — «Honda Accord 2017», not «MyGarage» five times. The installed app's window puts its name before it itself.
+  // is — «Honda Accord 2017», not the app's name five times. The installed app's window puts its name before it itself.
   // The PC's tabs (v0.89): the screen names its tab; the window says the tab in front's (the job beside — not its).
   useEffect(() => {
     if (inSide) return;
@@ -461,7 +463,7 @@ function DeskBar({ title, back, right, subtitle, eyebrow }: HeaderProps) {
     if (text) noteTab(tab, { title: text });
     if (deskTabs().active !== tab) return;
     const alone = window.matchMedia('(display-mode: standalone)').matches;
-    const next = text ? (alone ? text : `${text} — MyGarage`) : 'MyGarage';
+    const next = text ? (alone ? text : `${text} — ${PRODUCT.name}`) : PRODUCT.name;
     setWindowTitle(next);
   });
   useEffect(() => {
@@ -1303,15 +1305,9 @@ export function ContactTiles({ phone, whatsapp, telegram, whatsappHref, children
 
 export function Logo({ size = 28 }: { size?: number }) {
   return (
-    <Group gap={9} wrap="nowrap">
-      <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden>
-        <rect width="32" height="32" rx="8" fill="#1C1C1E" />
-        <path d="M6.5 19.5l2.2-5.6a3 3 0 012.8-1.9h9a3 3 0 012.8 1.9l2.2 5.6v4.2a1 1 0 01-1 1h-2a1 1 0 01-1-1v-1H10.5v1a1 1 0 01-1 1h-2a1 1 0 01-1-1z" fill="#fff" />
-        <path d="M9.6 17.2l1.5-3.4a1 1 0 01.9-.6h8a1 1 0 01.9.6l1.5 3.4z" fill="#1C1C1E" />
-        <circle cx="11" cy="20.3" r="1.4" fill="#1C1C1E" />
-        <circle cx="21" cy="20.3" r="1.4" fill="#1C1C1E" />
-      </svg>
-      <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: size * 0.64, letterSpacing: '-0.01em' }}>MyGarage</span>
+    <Group gap={9} wrap="nowrap" className="product-logo">
+      <ProductSign size={size} />
+      <span className="product-word" style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: size * 0.64, letterSpacing: '-0.01em' }}>{PRODUCT.name}</span>
     </Group>
   );
 }
