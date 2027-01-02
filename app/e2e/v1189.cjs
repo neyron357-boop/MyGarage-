@@ -67,8 +67,8 @@ async function launch() {
     await shot('01-compact');
 
     // И5
-    const mark = top('.app-set[data-app-set="name"]');
-    check((await mark.count()) === 1 && /× ?4|4 ×/.test(await mark.innerText()) && /названия/.test((await mark.getAttribute('title')) ?? ''), 'И5: the quantity off the name — the app\'s mark (once, its title says where from)');
+    // (v1.166, №9: how many — plain, no mark of where from)
+    check((await top('.app-set[data-app-set="name"]').count()) === 0 && /× ?4|4 ×/.test(await top('.job-lines').first().innerText()), 'И5: the quantity off the name — on its row, no mark');
 
     // И6 + И1: the car's own tab
     await openJobTab(page, 'car');

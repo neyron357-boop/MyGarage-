@@ -3,7 +3,6 @@
  * these files are made, not written; change the app's code and run `npm run owner:server` (a test says when one is behind).
  *   owner.mjs — the owner's money app (v1.109, src/owner/server.ts): the feed from the records, what to tell and in which words;
  *   place.mjs — the garage's place as «/» sends it (v1.120, src/domain/garagePlace.ts): the server answers «send location» with it.
- *   parts.mjs — a part's story told by its events (v1.133, src/domain/parts/server.ts): what may be done, what it makes, what is missing.
  */
 const path = require('path');
 const { build } = require('esbuild');
@@ -13,7 +12,6 @@ const gen = (file) => path.join(app, '..', 'server', 'src', 'gen', file);
 const BUNDLES = {
   owner: { entry: 'src/owner/server.ts', out: gen('owner.mjs') },
   place: { entry: 'src/domain/garagePlace.ts', out: gen('place.mjs') },
-  parts: { entry: 'src/domain/parts/server.ts', out: gen('parts.mjs') },
 };
 
 /** A bundle's text (what its file has to be). */

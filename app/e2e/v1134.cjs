@@ -85,10 +85,10 @@ async function launch() {
     });
     const item = (id) => page.evaluate(async (x) => (await (await import('/src/db/db.ts')).db.items.get(x)), id);
     await page.goto(BASE + `#/orders/${ids.job}`);
-    // (v1.152: on the pill while it says nothing else, under the name beside «Ждём» / «Спросить»)
+    // (v1.152: on the pill while it says nothing else; v1.166, №9: beside «Ждём» / «Спросить» — only in «+ Цена»: one mark a line)
     const rough = page.locator('[data-rough]:visible');
-    check(await until(async () => (await rough.count()) === 1), 'a rough price on the pads alone', await rough.count());
-    check(/^≈ \d+$/.test((await text(rough)).trim()), 'said as rough', await text(rough));
+    const padsRow = page.locator('.job-lines .list-row:visible').filter({ hasText: 'PADS' }).first();
+    check(await until(async () => (await padsRow.locator('.price-add').count()) === 1) && (await rough.count()) === 0, 'the pads: their pill alone, no second mark', await text(padsRow));
     const was = await item(ids.pads);
     check(!was.unitPriceFils && was.costPriceFils === undefined, 'nothing written on the line', was);
     check((await page.locator('[data-autopilot]').count()) === 0, 'no step row over the lines (v1.152)');
@@ -107,7 +107,7 @@ async function launch() {
     await shot('2-about');
 
     // taken by a tap: the customer's price; what it costs the garage stays unknown
-    await press(page.locator('.job-lines .list-row:visible', { has: rough }).locator('.price-add'));
+    await press(padsRow.locator('.price-add'));
     const byHand = page.locator('[data-pill-price]:visible');
     if (await until(async () => (await byHand.count()) > 0).catch(() => false)) await press(byHand);
     const take = page.locator('[data-rough-take]:visible');

@@ -4,7 +4,7 @@ import { IconBrandWhatsapp, IconChevronDown, IconChevronRight, IconCircle, IconC
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { db } from '../../db/db';
-import { buyStep, buySum, buyWords, cashShort, clientStep, mechanicStep, ownerStep, whenShort, type BuyOkLine, type BuyPay } from '../../domain/buyOk';
+import { buyStep, buySum, buyWords, cashShort, clientStep, ownerStep, whenShort, type BuyOkLine, type BuyPay } from '../../domain/buyOk';
 import { formatDateTime, formatDate, nowIso } from '../../domain/dates';
 import { isAside, unpriced } from '../../domain/flow';
 import { pointIn } from '../../domain/garagePlace';
@@ -45,7 +45,6 @@ import { useWaSel } from '../../ui/waSel';
 import { CustomerLineView, useCustomerLine } from '../customers/CustomerLine';
 import { ChatPicker } from '../whatsapp/ChatPicker';
 import { usePasteFiles } from '../whatsapp/Files';
-import { partsAsked, partsSince, partStops } from '../../services/partChecks';
 import { BuyByHand, BuyPayRow, BuySteps, type StepsHandle, type Who } from './BuyOk';
 import { SupplierChips } from './PartTools';
 
@@ -86,7 +85,7 @@ function BuySet({ name, label, value, warn, open, onToggle, children }: { name: 
   );
 }
 
-export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: OrderBundle; opened: boolean; onClose: () => void; only?: readonly string[]; onTab?: (group: string) => void; /** v1.133: the parts' confirmations. */ onParts?: () => void }) {
+export function BuySheet({ b, opened, onClose, only, onTab }: { b: OrderBundle; opened: boolean; onClose: () => void; only?: readonly string[]; onTab?: (group: string) => void; }) {
   const { t, i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'ru';
   const errorText = useErrorText();
@@ -160,17 +159,8 @@ export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: Orde
   useWaAsks();
   const way = ownerAskOnWay(b.order.id);
   const onWay = way && ownerStep(lines, pay, { asks: [{ ...way.note, at: '' }], oks: [], shots: [] }).state === 'asked' ? way.state : undefined;
-  const clientOk = client.state === 'ok' || client.state === 'free';
-  // v1.133: which part it is — the mechanic's word before the order (services/buyOk.ts `buyGate` holds it too).
-  const stopsKey = chosen.map(({ i }) => i.id).join();
-  const mech = useScreenLiveQuery(async () => ({ on: !!(await partsSince()), stops: await partStops(b.order, b.vehicle, chosen.map(({ i }) => i)), asked: await partsAsked(chosen.map(({ i }) => i.id)) }), [stopsKey, b.items, b.vehicle]);
-  const stopped = chosen.filter(({ i }) => mech?.stops.has(i.id));
-  const mechanic = mechanicStep(chosen.map(({ i }) => ({ stops: mech?.stops.get(i.id) ?? [], asked: !!mech?.asked.has(i.id) })));
-  // v1.159: the mechanic is asked first; the manager may go on with the yeses meanwhile (a tap on the row).
-  const [later, setLater] = useState(false);
-  const step = buyStep({ picked: chosen.length, noShop: lost, noPrice: bare.length, mechanic, later, client: client.state, owner: owner.state, asking: onWay === 'going' });
+  const step = buyStep({ picked: chosen.length, noShop: lost, noPrice: bare.length, client: client.state, owner: owner.state, asking: onWay === 'going' });
   const turn: Who | undefined = step === 'client' ? 'client' : step === 'ask' || step === 'confirm' ? 'owner' : undefined;
-  const next: Who | undefined = step !== 'mechanic' ? undefined : !clientOk ? 'client' : owner.state !== 'ok' ? 'owner' : undefined;
   const steps = useRef<StepsHandle>(null);
   const [off, setOff] = useState<Who>();
   // (whose yes the dialog is about — while it goes away too)
@@ -261,7 +251,6 @@ export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: Orde
     if (!opened) return;
     took.current = [];
     setSets({});
-    setLater(false);
     // (a question that could not be sent is not what he knows — only when there is nothing else)
     // (of these parts: the job's own purchase and the draft's are two)
     const told = openBuyOf({ events: b.events, items: scope });
@@ -458,7 +447,6 @@ export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: Orde
     } else if (step === 'client') yes.current('client', { by: 'spoken' });
     else if (step === 'ask') ask();
     else if (step === 'confirm') steps.current?.pick('owner');
-    else if (step === 'mechanic') onParts?.();
     else void go();
   };
   const label = {
@@ -466,7 +454,6 @@ export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: Orde
     supplier: t('buy.pickSupplier'),
     price: t('buyOk.needPrice', { n: bare.length }),
     client: t('buyOk.yes.client'),
-    mechanic: t('pc.ask', { n: stopped.length }),
     ask: t('buyOk.ask'),
     confirm: t('buyOk.okShot'),
     // (that it is with VAT — said under the sum on top)
@@ -530,14 +517,11 @@ export function BuySheet({ b, opened, onClose, only, onTab, onParts }: { b: Orde
             onWay={onWay}
             noPrice={chosen.filter(({ i }) => i.approvalState !== 'approved' && unpriced(i)).length}
             turn={turn}
-            next={next}
-            onNext={() => (setLater(true), haptic('selection'))}
             busy={busy}
             onTake={take}
             onShot={shot}
             onSpoken={(who) => yes.current(who, { by: 'spoken' })}
             onOff={setOff}
-            mechanic={mech?.on && chosen.length ? { step: mechanic, left: stopped.length, open: onParts } : undefined}
           />
         )}
         {parts.length > 0 && (

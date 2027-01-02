@@ -1,8 +1,8 @@
 import { ActionIcon, Button } from '@mantine/core';
-import { IconBrandWhatsapp, IconChevronRight, IconCircle, IconCircleCheckFilled, IconClock, IconX } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconCircle, IconCircleCheckFilled, IconClock, IconX } from '@tabler/icons-react';
 import { useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BUY_PAYS, whenShort, type BuyPay, type ClientStep, type MechanicStep, type OwnerStep } from '../../domain/buyOk';
+import { BUY_PAYS, whenShort, type BuyPay, type ClientStep, type OwnerStep } from '../../domain/buyOk';
 import { hoursBetween, nowIso, shortDuration } from '../../domain/dates';
 import { formatAed } from '../../domain/money';
 import { NBSP } from '../../domain/nbsp';
@@ -62,8 +62,8 @@ export interface StepsHandle {
   gallery: (who: Who) => void;
 }
 
-/** «Подтверждение»: the mechanic (where the parts are confirmed), the customer, the owner. */
-export function BuySteps({ client, wrote, of, owner, boss, onWay, noPrice, turn, next, busy, onNext, onTake, onShot, onSpoken, onOff, handle, mechanic }: {
+/** «Подтверждение»: the customer, the owner. */
+export function BuySteps({ client, wrote, of, owner, boss, onWay, noPrice, turn, busy, onTake, onShot, onSpoken, onOff, handle }: {
   client: ClientStep;
   /** v1.159: the newest words of his chat are his own, said after the quote went. */
   wrote?: boolean;
@@ -78,9 +78,6 @@ export function BuySteps({ client, wrote, of, owner, boss, onWay, noPrice, turn,
   noPrice: number;
   /** Whose yes is needed now. */
   turn?: Who;
-  /** The big button is the mechanic's — whose yes may be taken without waiting for him: a tap on the row passes the button to it. */
-  next?: Who;
-  onNext?: () => void;
   busy: boolean;
   /** v1.131 (№153): «Скрин» takes it of the chat itself — true; false — from the gallery. */
   onTake?: (who: Who) => boolean;
@@ -88,8 +85,6 @@ export function BuySteps({ client, wrote, of, owner, boss, onWay, noPrice, turn,
   onSpoken: (who: Who) => void;
   onOff: (who: Who) => void;
   handle?: Ref<StepsHandle>;
-  /** v1.133: the parts' confirmations by the mechanic — how many of the picked are held; a tap opens them. */
-  mechanic?: { step: MechanicStep; left: number; open?: () => void };
 }) {
   const { t } = useTranslation();
   const lang = useLang();
@@ -139,19 +134,8 @@ export function BuySteps({ client, wrote, of, owner, boss, onWay, noPrice, turn,
   return (
     <div data-buy-steps>
       <div className="ios-group buy-ok" role="group" aria-label={t('buyOk.title')}>
-        {mechanic && (
-          <button type="button" className="buy-ok-row buy-ok-mech" data-buy-step="mechanic" data-state={mechanic.step === 'ok' ? 'ok' : mechanic.step === 'wait' ? 'asked' : 'none'} onClick={mechanic.open}>
-            <span className="buy-ok-mark" aria-hidden>
-              {mechanic.step === 'ok' ? <IconCircleCheckFilled size={24} /> : mechanic.step === 'wait' ? <IconClock size={24} stroke={1.8} /> : <IconCircle size={24} stroke={1.5} />}
-            </span>
-            <span className="buy-ok-name">{t('pc.seal.mechanicName')}</span>
-            <span className="buy-ok-sub">{mechanic.left ? t('pc.buyLeft', { n: mechanic.left }) : t('pc.buyOk')}</span>
-            <span className="buy-ok-side">{mechanic.left > 0 && <IconChevronRight size={18} stroke={2} className="buy-set-chev" aria-hidden />}</span>
-          </button>
-        )}
         {(['client', 'owner'] as const).map((who) => {
           const s = said[who];
-          const pass = next === who;
           return (
             <div key={who} className="buy-ok-row" data-buy-step={who} data-state={s.state} data-turn={turn === who || undefined} data-idle={(who === 'owner' && !clientDone && s.state !== 'ok') || undefined}>
               <span className="buy-ok-mark" aria-hidden>
@@ -165,9 +149,7 @@ export function BuySteps({ client, wrote, of, owner, boss, onWay, noPrice, turn,
                   {s.warn && <span className="buy-row-warn">{s.warn}</span>}
                 </span>
               )}
-              {pass && <button type="button" className="buy-ok-pass" aria-label={t(`buyOk.${who}`)} onClick={onNext} data-buy-pass />}
               <span className="buy-ok-side">
-                {pass && <IconChevronRight size={18} stroke={2} className="buy-set-chev" aria-hidden />}
                 {/* (the customer's is the big button itself) */}
                 {turn === who && who === 'owner' && (
                   <Button size="compact-md" radius="xl" variant="default" disabled={busy} onClick={() => onSpoken(who)} data-buy-spoken>

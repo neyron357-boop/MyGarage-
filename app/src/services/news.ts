@@ -38,6 +38,9 @@ const KEEP_DAYS = 3;
 const JOB_URL = /^#\/orders\/([^/?]+)/;
 
 /** Kept until seen (two devices that saw the same thing write the same record once). */
+/** What a mechanic said of a part (v1.133, gone in v1.166): a garage's server not updated yet may still write one. */
+const GONE_KIND: string = 'parts';
+
 async function keepNews(kind: NewsKind, item: NewsItem, seen: boolean): Promise<void> {
   if (await db.news.get(item.key)) return;
   const now = nowIso();
@@ -49,7 +52,7 @@ async function keepNews(kind: NewsKind, item: NewsItem, seen: boolean): Promise<
 /** What has not been looked at yet, the newest first. */
 export async function unseenNews(now = nowIso()): Promise<NewsRow[]> {
   const since = addDays(now, -KEEP_DAYS);
-  return (await db.news.where('at').above(since).toArray()).filter((n) => !n.seenAt).sort((a, b) => b.at.localeCompare(a.at));
+  return (await db.news.where('at').above(since).toArray()).filter((n) => !n.seenAt && n.kind !== GONE_KIND).sort((a, b) => b.at.localeCompare(a.at));
 }
 
 /** Looked at; returns those that were not yet — for «Отменить». */

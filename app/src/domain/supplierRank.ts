@@ -60,7 +60,7 @@ const NONE: SupplierUse = { jobs: 0, papers: 0, lines: 0, makeJobs: {}, returns:
 /** Jobs and paper invoices alike: how much the garage bought from it. */
 export const buys = (u: Pick<SupplierUse, 'jobs' | 'papers'>) => u.jobs + u.papers;
 
-const makeKey = (m?: string) => (m ? canonicalMake(m).toLowerCase() : '');
+export const makeKey = (m?: string) => (m ? canonicalMake(m).toLowerCase() : '');
 const modelKey = (m?: string) => (m ?? '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 
 export function supplierUse(lines: BoughtLine[], returns: { supplierId?: string }[] = []): Map<string, SupplierUse> {

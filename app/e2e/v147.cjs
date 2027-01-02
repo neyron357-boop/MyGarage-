@@ -135,9 +135,9 @@ function newJob(page, plate, title) {
       await best.click();
       await page.waitForTimeout(300);
       const picked = (await sheet.locator('[data-ask-supplier][aria-pressed="true"] .ask-row-name').allInnerTexts()).map((x) => x.trim());
-      check(picked.includes('SHARJAH RADIATORS LLC') && picked.includes('Sakura Spare Parts'), `«Лучшие» picks the AI's best (${picked.join(', ')})`);
+      check(picked.length === 3 && !picked.includes('Silent Motors'), `«Частые» (v1.166, №7) — three the garage orders from, whatever the AI says (${picked.join(', ')})`);
       await shot('phone-03-best');
-    } else check(false, '«Лучшие» is there');
+    } else check(false, '«Частые» is there');
     await close();
 
     // 2. Opened again: no second question, its order at once

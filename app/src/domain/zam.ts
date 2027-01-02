@@ -126,7 +126,7 @@ export function weightOf(task: Task, now: string, todo?: Todo): number {
 }
 
 function newsWeight(n: ZamNews, now: string): number {
-  const base = { answer: 86, payment: 78, request: 72, quote: 80, booking: 58, prices: 60, stock: 38, scan: 55, parts: 74, server: 62 }[n.kind] ?? 40;
+  const base = { answer: 86, payment: 78, request: 72, quote: 80, booking: 58, prices: 60, stock: 38, scan: 55, server: 62 }[n.kind] ?? 40;
   return hoursBetween(n.at, now) > 24 ? base - 22 : base;
 }
 

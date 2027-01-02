@@ -1,8 +1,13 @@
 import { db } from '../db/db';
-import { askedFor, notAskedYet } from '../domain/askedBefore';
+import { askedFor } from '../domain/askedBefore';
+import { nextToAsk } from '../domain/askPick';
+import { anyCountryPart } from '../domain/carOrigin';
+import { mostOrdered, soldForMake } from '../domain/oftenOrdered';
+import { wholeTable } from './tableCache';
+import type { Ranked } from '../domain/supplierRank';
 import { autopilotStep, quoteOut, type AutopilotStep } from '../domain/autopilot';
 import { isAside, liveLines } from '../domain/flow';
-import { itemAmounts } from '../domain/items';
+import { itemAmounts, itemTitle } from '../domain/items';
 import { linePill, nextPill, type PillFacts } from '../domain/linePill';
 import type { Order, OrderItem } from '../domain/types';
 import { waAutoOf } from '../domain/waAuto';
@@ -18,8 +23,8 @@ import { askedBefore, askSuppliers } from './waAsk';
 
 /*
  * A request's autopilot on its job (v0.98, domain/autopilot.ts): how far its quote is (the news «Смета готова»), and — on the lines
- * themselves since v1.152 (the owner's №17: «Умная пилюля») — whom to ask the price of each part of: the best ranked for this car and
- * these parts, as «Поставщики» lists them.
+ * themselves since v1.152 (the owner's №17: «Умная пилюля») — whom to ask the price of each part of: those the garage
+ * orders from most (v1.166), as «Спросить цену» offers them.
  */
 
 export interface AutopilotView {
@@ -59,7 +64,7 @@ export async function autopilotOf(orderId: string): Promise<AutopilotView | unde
 export interface LineAsks {
   /** The parts whose request is on its way: prepared and not sent yet, or a queue of suppliers goes on over them. */
   busy: ReadonlySet<string>;
-  /** Whom to ask about a part — the best ranked not asked about it yet, at most `AUTO_ASK`. */
+  /** Whom to ask about a part — those ordered from most not asked about it yet, at most `AUTO_ASK`. */
   who: ReadonlyMap<string, { id: string; name: string }[]>;
   /** When a pill's word changes by itself (then it is read again). */
   next?: number;
@@ -91,9 +96,13 @@ export async function lineAsks(orderId: string, now = Date.now()): Promise<LineA
     for (const draft of [false, true]) {
       const mine = open.filter((i) => isAside(i) === draft);
       if (!mine.length) continue;
-      const ranked = ((await suppliersForJob(orderId, 'en', undefined, draft))?.parts ?? []).filter((r) => !!r.chat || (!!waDigits(r.supplier.phone) && waTarget(r.supplier).state !== 'none'));
+      const data = await suppliersForJob(orderId, 'en', wholeTable, draft);
+      const make = data?.vehicle?.make;
+      // (v1.166, №7: the same shops as «Спросить цену» offers — those ordered from most)
+      const reachable = (r: Ranked) => !!r.chat || (!!waDigits(r.supplier.phone) && waTarget(r.supplier).state !== 'none');
       for (const i of mine) {
-        const list = ranked.filter((r) => notAskedYet(askedFor(before, r.supplier.id, r.supplier.phone), [i]).length > 0).slice(0, max);
+        const any = anyCountryPart(itemTitle(i, 'en'));
+        const list = nextToAsk(mostOrdered(data?.parts ?? [], data?.ordered ?? new Map(), any ? undefined : make), [i], { before: (r) => askedFor(before, r.supplier.id, r.supplier.phone), reachable, sells: (r) => any || soldForMake(r, make) }, max);
         if (list.length) who.set(i.id, list.map((r) => ({ id: r.supplier.id, name: r.supplier.name })));
       }
     }

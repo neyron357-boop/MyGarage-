@@ -1,4 +1,5 @@
 import { db, purge, rewriteInvoice, uid } from '../db/db';
+import { isTold, toldChanged } from '../domain/toldChange';
 import { binOf, draftLike, withoutRemoved, withRemoved } from '../domain/bin';
 import { nowIso } from '../domain/dates';
 import { flowStage, isToSend, jobPhase, nothingToBill, stepToward, type Phase } from '../domain/flow';
@@ -15,7 +16,7 @@ import { syncLabourNames } from './labourName';
 import { isCharge, labourBack } from './labourLine';
 import { AppError } from './errors';
 import { assertJobOpen } from './monthLock';
-import { agreeDrafts, agreeNewPrice, ensureFollowUps, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
+import { agreeDrafts, agreeNewPrice, ensureFollowUps, LOCKED_FIELDS, recordDecisions, removeItem, restoreItem, sendVersion, setDone, updateItem, withdrawItems } from './estimate';
 import { followsBack, noteFollowOff } from './followUps';
 import { settleGroups } from './groupFlags';
 import { createDebt, issueCreditNote, settleIfPaid } from './money';
@@ -626,6 +627,35 @@ export async function reviseLine(itemId: string): Promise<void> {
     await logEvent(item.orderId, 'item_revised', { itemId, title: item.titleRu || item.titleEn });
   });
   await syncStage(item.orderId);
+}
+
+/**
+ * A line's card saved (v1.166, the owner's note №8: «я просто открыл карточку чтобы посмотреть каталог, позиция переместилась как
+ * новое»). A draft — as any change. One the customer was told of leaves its quote here and nowhere before — and only if what he was
+ * told is another thing now (domain/toldChange.ts): 'again' — a draft, to be told again; 'kept' — what is ours is written, the line
+ * waits or is agreed as it was.
+ */
+export async function saveLine(itemId: string, patch: Partial<OrderItem>): Promise<'draft' | 'kept' | 'again'> {
+  const item = await db.items.get(itemId);
+  if (!item) throw new AppError('err.notFound');
+  if (!isTold(item)) {
+    await updateItem(itemId, patch);
+    return 'draft';
+  }
+  const order = await db.orders.get(item.orderId);
+  if (!toldChanged(item, { ...item, ...patch }, order?.docLanguage ?? 'en')) {
+    await updateItem(itemId, Object.fromEntries(Object.entries(patch).filter(([k]) => !LOCKED_FIELDS.includes(k as keyof OrderItem))));
+    return 'kept';
+  }
+  await assertUnlocked(item.orderId);
+  if (activeInvoice(await db.invoices.where('orderId').equals(item.orderId).toArray())) throw new AppError('err.invoiceExists');
+  // (the app's own labour charge: from here its price is the one its card showed and he saved — a draft of the app's would be counted
+  // again by the parts of today, or go with them)
+  if (item.labourGuess || item.autoLabour) await updateItem(itemId, { labourGuess: undefined, autoLabour: undefined }, { log: false });
+  if (item.approvalState === 'pending') await takeBack([itemId]);
+  else await reviseLine(itemId);
+  await updateItem(itemId, patch);
+  return 'again';
 }
 
 /**

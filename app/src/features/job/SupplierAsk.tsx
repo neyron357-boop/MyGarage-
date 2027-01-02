@@ -1,6 +1,8 @@
 import { waTarget } from '../../domain/supplierWa';
 import { askedFor, notAskedYet, type AskedBefore } from '../../domain/askedBefore';
 import { askWord, firstAnswerAt, nextToAsk, partsToAsk, shopPrice, usualReply, type AskWord } from '../../domain/askPick';
+import { anyCountryPart } from '../../domain/carOrigin';
+import { mostOrdered, soldForMake } from '../../domain/oftenOrdered';
 import { countLines, narrowRequest, requestParts } from '../../domain/requestEdit';
 import { garageSigner } from '../../domain/signature';
 import { resolveMany, resolveSupplierWa } from '../../services/supplierWa';
@@ -128,10 +130,10 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
   // that comes after the manager touched the list (picked, searched) does not move the rows under his finger: the next opening
   // shows it.
   const [aiPicks, setAiPicks] = useState<AiPicks | null>(null);
-  // Waiting for it (5 s at most) before the sheet picks the best by itself — from the opening, until it is known there is nothing to wait for.
-  const [aiWait, setAiWait] = useState(false);
   const aiAsked = useRef(false);
   const touched = useRef(false);
+  // (a face touched in the low sheet moves no row of the whole list: the AI's order may still come into it)
+  const listTouched = useRef(false);
   const openGen = useRef(0);
   // (before it is painted: not a frame of what stood in it the last time)
   useLayoutEffect(() => {
@@ -147,35 +149,28 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
     setAll(false);
     setEdit(null);
     setAiPicks(null);
-    setAiWait(true);
     aiAsked.current = false;
     touched.current = false;
+    listTouched.current = false;
   }, [opened]);
   const aiBusy = useAiWorking(aiPickKey(b.order.id));
+  // v1.166 (№7): the three of the low sheet are those ordered from most — the AI only orders the whole window, and is asked when it is open.
+  // (the whole one opens at once with nobody or nothing to choose — `quick` below)
+  const whole = all || !canSend || (!!trio && (!trio.length || !parts?.size));
   useEffect(() => {
-    if (!opened || !data || aiAsked.current) return;
+    if (!opened || !data || !whole || aiAsked.current) return;
     aiAsked.current = true;
     const every = data.partLines;
     const open = every.filter((i) => !i.procurementStatus || i.procurementStatus === 'needed');
     const job = { make: data.vehicle?.make, model: data.vehicle?.model, year: data.vehicle?.year, parts: (open.length ? open : every).map((i) => itemTitle(i, 'en')).filter(Boolean) };
     const kept = aiPicksKept(b.order.id, job, lang);
-    if (kept) {
-      setAiPicks(kept);
-      setAiWait(false);
-      return;
-    }
-    if (!job.parts.length || !aiOn()) return setAiWait(false);
+    if (kept) return setAiPicks(kept);
+    if (!job.parts.length || !aiOn()) return;
     const gen = openGen.current;
-    const stop = setTimeout(() => setAiWait(false), 5000);
-    void aiPickSuppliers(b.order.id, data.parts, job, lang)
-      .then((p) => {
-        if (p && gen === openGen.current && !touched.current) setAiPicks(p);
-      })
-      .finally(() => {
-        clearTimeout(stop);
-        if (gen === openGen.current) setAiWait(false);
-      });
-  }, [opened, data, b.order.id, lang]);
+    void aiPickSuppliers(b.order.id, data.parts, job, lang).then((p) => {
+      if (p && gen === openGen.current && !listTouched.current) setAiPicks(p);
+    });
+  }, [opened, data, whole, b.order.id, lang]);
   // The rules' order with the AI's picks first (v1.47).
   const ranked = useMemo(() => withAiPicks(data?.parts ?? [], aiPicks), [data, aiPicks]);
   const lines = data?.partLines ?? [];
@@ -192,23 +187,24 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
     const was = beforeOf(r);
     return !!was && notAskedYet(was, asked).length === 0;
   };
-  // design/calm (the owner's series 5: one «Начать», the app takes the best ones), v1.157 (№32) — a job asked about before too: the best three
-  // not asked about these parts, ready as the sheet opens; the tap is the manager's. First those who sold such a part for this very model
-  // (v1.05.1), then the best for this car; v1.47: once the AI has had its say (5 s at most). Chosen once: a later word moves nobody under his finger.
+  // design/calm (the owner's series 5: one «Начать», the app takes the best ones), v1.157 (№32) — a job asked about before too: three not
+  // asked about these parts, ready as the sheet opens; the tap is the manager's. v1.166 (№7: «3 самых часто заказываемых») — those the garage
+  // orders from most (domain/oftenOrdered.ts). Chosen once: a later word moves nobody under his finger.
   useEffect(() => {
-    if (!opened || !data || !shelf || trio || aiWait) return;
+    if (!opened || !data || !shelf || trio) return;
     const number = (r: Ranked) => !!r.supplier.phone && waTarget(r.supplier).state !== 'none';
-    const soldFor = (r: Ranked) => r.why.some((w) => w.kind === 'sold' && !!w.model);
-    const best3 = nextToAsk([...ranked.filter(soldFor), ...ranked.filter((r) => !soldFor(r))], asked, { before: beforeOf, reachable: number }).map((r) => r.supplier.id);
+    const make = data.vehicle?.make;
+    const any = asked.length > 0 && asked.every((i) => anyCountryPart(itemTitle(i, 'en')));
+    const best3 = nextToAsk(mostOrdered(data.parts, data.ordered, any ? undefined : make), asked, { before: beforeOf, reachable: number, sells: (r) => any || soldForMake(r, make) }).map((r) => r.supplier.id);
     setTrio(best3);
-    if (!touched.current) setLead(best3);
+    if (!touched.current && canSend) setLead(best3);
     setParts(new Set(asked.map((i) => i.id)));
     autoPicked.current = new Set(best3);
     // v1.08: the WhatsApp of those at the top made sure of in the background (one at a time) — the rows say it as it comes
     const base = (id: string) => !id.startsWith('wa:');
     void resolveMany([...best3, ...data.parts.filter((r) => r.supplier.mark !== 'off').slice(0, 6).map((r) => r.supplier.id)].filter(base), 8).catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opened, data, shelf, trio, aiWait]);
+  }, [opened, data, shelf, trio]);
   // (picked while the garage's WhatsApp is here — it may come a moment after the sheet; picked or searched already in the whole window — his)
   // No WhatsApp here — only those who sold such a part for this very model, as before.
   const sold3 = useMemo(() => (trio ?? []).filter((id) => ranked.some((r) => r.supplier.id === id && r.why.some((w) => w.kind === 'sold' && !!w.model))).join(), [trio, ranked]);
@@ -325,6 +321,7 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
   const pick = (r: Ranked) => {
     const id = r.supplier.id;
     touched.current = true;
+    if (!quick) listTouched.current = true;
     setWho((w) => toggle(w, id));
     if (who.has(id) || id.startsWith('wa:') || waTarget(r.supplier).state !== 'unknown' || !canSend) return;
     setChecking((c) => new Set(c).add(id));
@@ -391,7 +388,6 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
           faces={faces}
           on={who}
           onFace={pick}
-          ai={aiBusy}
           text={text}
           onWords={onWords}
           unclear={said}
@@ -450,12 +446,12 @@ export function SupplierAskSheet({ b, opened, onClose, draft = false, part }: { 
             </div>
             {/* The best for this car and parts, one tap (v0.99, audit W29) — while they are not the ones picked. */}
             {best.length > 1 && !best.every((id) => who.has(id)) && (
-              <Button variant="subtle" size="compact-md" h={44} onClick={() => ((touched.current = true), setWho(new Set(best)), haptic('selection'))} data-ask-best>
+              <Button variant="subtle" size="compact-md" h={44} onClick={() => ((touched.current = listTouched.current = true), setWho(new Set(best)), haptic('selection'))} data-ask-best>
                 {t('ask.best', { n: best.length })}
               </Button>
             )}
           </Group>
-          <SearchField value={query} onChange={(v) => ((touched.current = true), setQuery(v))} placeholder={t('ask.search')} />
+          <SearchField value={query} onChange={(v) => ((touched.current = listTouched.current = true), setQuery(v))} placeholder={t('ask.search')} />
           {(pickedRows.length > 0 || first.length > 0) && (
             <div className="ios-group" style={{ marginTop: 8 }} data-ask-free>
               {pickedRows.map(row)}

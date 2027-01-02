@@ -264,7 +264,7 @@ export const SCHEMA_STEPS: readonly Record<string, string>[] = [
     scanLinks: 'id, vehicleId, orderId, _t',
     scanners: 'id, _t',
   },
-  // v25 (v1.133): the parts' confirmations — a copy to read, written only by the garage's server (its journal is there).
+  // v25 (v1.133): the parts a mechanic confirmed — the feature is gone (v1.166, №10), nothing reads the table; a device's base only goes on.
   {
     partChecks: 'id, orderId, _t',
   },
@@ -273,7 +273,6 @@ export const SCHEMA_STEPS: readonly Record<string, string>[] = [
 export const SCHEMA_NOW: Record<string, string> = Object.assign({}, ...SCHEMA_STEPS);
 export const SCHEMA_VERSION = SCHEMA_STEPS.length;
 
-type PartCheckRow = import('../services/partChecks').PartCheckRow;
 
 export class GarageDB extends Dexie {
   settings!: Table<Settings, string>;
@@ -344,8 +343,6 @@ export class GarageDB extends Dexie {
   clientDocs!: Table<ClientDoc, string>;
   /** v1.102: the LAUNCH scanner (MyGarage Scanner Sync): its sessions, the garage's links, its state (services/scanDiags.ts). */
   scanDiags!: Table<ScanDiag, string>;
-  /** v1.133: each part's story as the garage's server keeps it, a job's links, and since when (services/partChecks.ts). */
-  partChecks!: Table<PartCheckRow, string>;
   scanLinks!: Table<ScanLink, string>;
   scanners!: Table<ScannerState, string>;
   /** Invoices given before this app, read off their PDFs (v0.45): the customer's reports read them, money here does not. */

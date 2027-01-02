@@ -4,6 +4,7 @@ import { aiDetailSaid, autoDetailOf, describable, detailIsApps, lineOffer, words
 import { nowIso } from '../domain/dates';
 import { activeInvoice } from '../domain/invoice';
 import { itemTitle } from '../domain/items';
+import { isTold } from '../domain/toldChange';
 import type { OrderItem } from '../domain/types';
 import { aiOn, askAi } from './ai';
 import { aiTrust } from './aiTrust';
@@ -92,6 +93,8 @@ async function settle(orderId: string): Promise<number> {
     // changed meanwhile by a person — theirs
     const now = await db.items.get(i.id);
     if (!now || !detailIsApps(now)) continue;
+    // v1.166 (№8): words the customer was told do not change by themselves (none told — they may be said)
+    if (isTold(now) && (now.detail ?? '').trim()) continue;
     if (a.text === (now.detail ?? '').trim().toLocaleUpperCase('en') && now.autoDetail?.text === a.text && !a.name) continue;
     const at = nowIso();
     const byAi = !!words && a.from === 'offer' && a.text !== (autoDetailOf(i, make)?.text ?? '');

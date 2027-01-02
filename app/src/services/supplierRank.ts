@@ -8,7 +8,10 @@ import { partName } from '../domain/partMatch';
 import { rateSeen, seenOf } from '../domain/chatStudy';
 import { splitForMake } from '../domain/supplierMakes';
 import { buys, knowOf, pickTop, rankForJob, withSaidNo, rankSuppliers, relevance, supplierUse, useOf, type BoughtLine, type Ranked, type SupplierKnow, type SupplierUse, type TopCandidate } from '../domain/supplierRank';
-import type { ChatFact, Lang, Order, OrderItem, Supplier, Vehicle } from '../domain/types';
+import { isBought } from '../domain/priceBook';
+import { firstOf } from '../domain/jobCopy';
+import { timesOrdered, type Ordered, type ShopOrder } from '../domain/oftenOrdered';
+import type { ChatFact, Expense, Lang, Order, OrderItem, Supplier, Vehicle } from '../domain/types';
 import { chatIdOf, chatRole, waDigits, type ChatRoles, type WaChat, type Who } from '../domain/whatsapp';
 import { AppError } from './errors';
 import { noesOf, saidNoFor } from '../domain/saidNo';
@@ -72,6 +75,36 @@ export async function boughtLines(given?: Jobs, read: ReadTable = anew): Promise
     }
   }
   return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/**
+ * Every purchase from a shop (v1.166, №7; domain/oftenOrdered.ts): a job's parts ordered from it, the suppliers' papers, the expenses. One
+ * purchase written down twice — the line, its paper and its expense — has one key: the job's (a copied job's — its first one's). A paper or
+ * a receipt tied to no job (v0.81: a scanned one is, until he ties it) within `NEAR_DAYS` of a job's part from the same shop is that part's.
+ * Of the expenses and the papers — parts and consumables only: a tow, a wash, a machine shop sells no part.
+ */
+const NEAR_DAYS = 3;
+const GOODS = new Set(['parts', 'consumables']);
+export async function shopOrders(given?: Jobs, read: ReadTable = anew): Promise<ShopOrder[]> {
+  const [jobs, papers, expenses, cats] = await Promise.all([given ?? readJobs(read), read(db.papers), read(db.expenses), read(db.expenseCategories)]);
+  const goods = new Set(cats.filter((c) => GOODS.has(c.code ?? '')).map((c) => c.id));
+  const orders = new Map(jobs.orders.map((o) => [o.id, o]));
+  const jobKey = (id: string) => firstOf(orders.get(id) ?? { id }, orders);
+  const out: ShopOrder[] = [];
+  for (const i of jobs.items) if (i.supplierId && orders.has(i.orderId) && isBought(i)) out.push({ supplierId: i.supplierId, key: jobKey(i.orderId), at: (i.orderedAt ?? i.receivedAt ?? i.createdAt).slice(0, 10) });
+  const spent = new Map(expenses.map((e) => [e.id, e]));
+  const days = new Map<string, number[]>();
+  for (const o of out) days.set(o.supplierId, [...(days.get(o.supplierId) ?? []), Date.parse(o.at)]);
+  const near = (supplierId: string, at: string) => !!days.get(supplierId)?.some((d) => Math.abs(d - Date.parse(at)) <= NEAR_DAYS * 86_400_000);
+  const expenseKey = (e: Expense) => (e.orderId ? jobKey(e.orderId) : `exp:${e.splitId ?? e.id}`);
+  for (const p of papers) {
+    if (!p.supplierId || (p.state !== 'done' && p.state !== 'look') || (p.kind && p.kind !== 'parts')) continue;
+    const e = p.expenseId ? spent.get(p.expenseId) : undefined;
+    const at = p.date ?? p.createdAt.slice(0, 10);
+    if (e?.orderId || !near(p.supplierId, at)) out.push({ supplierId: p.supplierId, key: e ? expenseKey(e) : `paper:${p.id}`, at });
+  }
+  for (const e of expenses) if (e.supplierId && !e.voidedAt && goods.has(e.categoryId) && (e.orderId || !near(e.supplierId, e.date))) out.push({ supplierId: e.supplierId, key: expenseKey(e), at: e.date });
+  return out;
 }
 
 /** How long after the first screen what was bought is read ahead, and for how long at a time. */
@@ -214,13 +247,13 @@ export async function suppliersRanked(from: ReadTable = anew): Promise<{ list: S
 }
 
 /** The tables the suppliers for a job are read from (`useCalmQuery`). */
-export const JOB_SUPPLIER_TABLES = [...TOP_TABLES, 'orders', 'vehicles', 'drivers'];
+export const JOB_SUPPLIER_TABLES = [...TOP_TABLES, 'orders', 'vehicles', 'drivers', 'expenses'];
 
 /**
  * The suppliers for a job (its parts sellers; its contractors when it has work done outside), best fit first. v1.118 (№137): `draft` —
  * for the parts of the manager's draft, and only them (asked from its own tab); not said — the job's, never the draft's.
  */
-export async function suppliersForJob(orderId: string, lang: Lang, read: ReadTable = anew, draft = false): Promise<{ parts: Ranked[]; contractors: Ranked[]; off: Supplier[]; partLines: OrderItem[]; vehicle?: Vehicle; notFor: Ranked[] } | null> {
+export async function suppliersForJob(orderId: string, lang: Lang, read: ReadTable = anew, draft = false): Promise<{ parts: Ranked[]; contractors: Ranked[]; off: Supplier[]; partLines: OrderItem[]; vehicle?: Vehicle; notFor: Ranked[]; /** v1.166 (№7): how often each shop is ordered from. */ ordered: Map<string, Ordered> } | null> {
   // (each table once — v1.108)
   const [jobs, suppliers, customers, returns, facts] = await Promise.all([readJobs(read), read(db.suppliers), read(db.customers), read(db.supplierReturns), read(db.chatFacts)]);
   const order = jobs.orders.find((o) => o.id === orderId);
@@ -267,6 +300,7 @@ export async function suppliersForJob(orderId: string, lang: Lang, read: ReadTab
     off: all.filter((s) => s.mark === 'off').sort((a, b) => a.name.localeCompare(b.name)),
     partLines,
     vehicle,
+    ordered: timesOrdered(await shopOrders(jobs, read), Date.parse(now)),
   };
 }
 

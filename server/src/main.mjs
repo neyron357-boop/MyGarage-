@@ -11,7 +11,6 @@ import { createEvents } from './events.mjs';
 import { createMirror } from './mirror.mjs';
 import { createOutage } from './outage.mjs';
 import { createOwner } from './owner.mjs';
-import { createParts } from './parts.mjs';
 import { createPush } from './push.mjs';
 import { createRelay } from './relay.mjs';
 import { loadConfig, VERSION } from './config.mjs';
@@ -76,12 +75,9 @@ push.start();
 // The owner's money app (v1.109): his feed made here from the garage's records, a notification of every operation.
 owner = createOwner({ store, push, relay, log });
 owner.start();
-// v1.133: which part it is, said by the mechanic before it is bought — the journal, the links, his page (parts.mjs).
-const mechanics = createParts({ store, ai, push, events, cards, clientPages, log });
-mechanics.start();
 // The garage's WhatsApp (v0.78): this computer as a linked device of it — a bridge of its own beside the server,
 // started when it was linked (server/whatsapp, whatsapp.mjs).
-const wa = createWhatsApp({ config, store, log, events, ai, mayOrder: mechanics.mayOrder });
+const wa = createWhatsApp({ config, store, log, events, ai });
 wa.start();
 pairing.issue();
 
@@ -133,7 +129,7 @@ function backupNow() {
   }
 }
 
-const api = createServer(createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages, owner, mechanics }));
+const api = createServer(createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages, owner }));
 // Streams stay open (events): no idle cut-off on this side.
 api.keepAliveTimeout = 65_000;
 api.requestTimeout = 0;
@@ -148,7 +144,7 @@ api.listen(config.port, config.host, () => {
 });
 // v1.06: the base every hour, and a second copy of everything on a disk or the OneDrive (mirror.mjs).
 const mirror = createMirror({ store, dataDir: config.dataDir, log });
-const admin = createServer(createAdmin({ store, config, pairing, publicUrl, tunnel, events, relay, ai, push, wa, mirror, mechanics, log }));
+const admin = createServer(createAdmin({ store, config, pairing, publicUrl, tunnel, events, relay, ai, push, wa, mirror, log }));
 admin.listen(config.adminPort, config.adminHost, () => log(`this computer's page: http://localhost:${config.adminPort}`));
 
 // v1.136: a failure said once, when it is over (outage.mjs).
@@ -172,7 +168,6 @@ function stop() {
   push.stop();
   outage.stop();
   owner.stop();
-  mechanics.stop();
   wa.stop();
   relay?.stop();
   events.closeAll();

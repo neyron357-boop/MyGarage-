@@ -140,7 +140,7 @@ function html(spec, r) {
   const small = r.w < 700 ? 74 : 76;
   const cover = `<section>
     <h1>${spec.n ? `№${spec.n} · ` : ''}${esc(spec.title)}</h1><p class="sub">${esc(spec.page ?? '')}${spec.feel?.length ? ` · ${esc(spec.feel.join(', '))}` : ''}</p>
-    <div class="now"><div style="position:relative">${pic(r.base, nowW)}${box}</div><div><b>Сейчас</b><p>${esc(spec.now ?? '')}</p></div></div>
+    <div class="now"${r.w < 700 ? '' : ' style="flex-wrap:wrap;gap:8px"'}><div style="position:relative">${pic(r.base, nowW)}${box}</div><div><b>Сейчас</b><p>${esc(spec.now ?? '')}</p></div></div>
     <div class="grid">${r.list.map((v) => `<div>${pic((v.frames.at(-1)).file, small, spec.cut)}<b class="n${v.pick ? ' on' : ''}">${v.n}</b><span>${esc(v.name)}</span></div>`).join('')}</div>
     <p class="foot">Ответ — номером: «4» · «4 и 7» · «ещё»</p></section>`;
   const st = spec.study;

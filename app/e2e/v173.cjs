@@ -132,11 +132,8 @@ const linesOf = (page, id) =>
     check(!!oil && oil.net === 17143 && oil.gross === 18000 && oil.from === 'model' && oil.car === 'Camry', `the service on the job at 180 as a Camry’s (${JSON.stringify(oil)})`);
     check(!!part && part.net === 0 && part.from === null, `the part without a price (${JSON.stringify(part)})`);
     check(!!wash && wash.net === 0 && wash.from === null, `the wash without a price (${JSON.stringify(wash)})`);
-    const mark = top('[data-svc-history="model"]').first();
-    await mark.waitFor({ timeout: 5000 }).catch(() => {});
-    const markText = (await mark.count()) ? await mark.innerText() : '';
-    check(/как у Camry/.test(markText), `the line says where its price is from: «${markText}»`);
-    await mark.scrollIntoViewIfNeeded().catch(() => {});
+    // (v1.166, №9: where the price is from — kept on the line, not said on its row)
+    check((await top('[data-svc-history]').count()) === 0, 'the row says nothing of where its price is from');
     await page.screenshot({ path: path.join(OUT, 'phone-line.png') });
 
     // A price typed by hand — the mark goes.
@@ -147,7 +144,7 @@ const linesOf = (page, id) =>
       await updateItem(i.id, { unitPriceFils: 19048, unitGrossFils: 20000 });
     }, jobs.fresh);
     await page.waitForTimeout(1500);
-    check((await top('[data-svc-history]').count()) === 0, 'the price typed by hand — the mark is gone');
+    check((await linesOf(page, jobs.fresh)).find((l) => l.title === 'ENGINE OIL CHANGE').gross === 20000, 'the price typed by hand stays');
 
     // The same old Camry again: the template — its service at this car's own price, its parts without one.
     await page.goto(BASE + '#/orders/' + jobs.again);
@@ -166,11 +163,6 @@ const linesOf = (page, id) =>
     const parts = tplLines.filter((l) => l.kind === 'part');
     check(!!svc && svc.net === 9500 && svc.from === 'car', `the template’s service at this car’s own price (${JSON.stringify(svc)})`);
     check(parts.length === 2 && parts.every((p) => p.net === 0 && p.from === null), `the template’s parts without a price (${JSON.stringify(parts)})`);
-    const carMark = top('[data-svc-history="car"]').first();
-    await carMark.waitFor({ timeout: 5000 }).catch(() => {});
-    const carText = (await carMark.count()) ? await carMark.innerText() : '';
-    check(/как раньше/.test(carText), `this car’s own price is said so: «${carText}»`);
-    await carMark.scrollIntoViewIfNeeded().catch(() => {});
     await page.screenshot({ path: path.join(OUT, 'phone-template.png') });
     await ctx.close();
 
@@ -198,9 +190,6 @@ const linesOf = (page, id) =>
     await desk.waitForTimeout(1200);
     const pcLine = (await linesOf(desk, pcJobs.fresh)).find((l) => l.title === 'ENGINE OIL CHANGE');
     check(!!pcLine && pcLine.net === 17143 && pcLine.from === 'model', `a PC: typed in full and Enter — at 180 (${JSON.stringify(pcLine)})`);
-    const deskMark = desk.locator('[data-svc-history="model"]').first();
-    await deskMark.waitFor({ timeout: 8000 }).catch(() => {});
-    check((await deskMark.count()) === 1, 'a PC: the mark on the line');
     // The job's quick chips: a service's — at its own price, an SUV's wash — without one.
     for (const name of ['OIL AND OIL FILTER CHANGE', 'CAR WASH']) {
       await desk.locator(`.quick-chip[title="${name}"]`).first().click();

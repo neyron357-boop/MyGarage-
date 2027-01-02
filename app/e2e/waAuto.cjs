@@ -394,12 +394,9 @@ async function playServer(page) {
     await go(`#/orders/${job.id}`, 1200);
     await top().locator('.list-row', { hasText: 'BRAKE PADS FRONT' }).first().click();
     // (the line was agreed with the customer: its sheet opens its editor by «Изменить»)
-    // v0.99 (audit З11): back to a draft only by a second tap that says so.
     const edit = page.locator('[data-line-edit]');
     if (await edit.isVisible().catch(() => false)) {
-      await edit.click();
-      // (the tap guard drops a second tap within 0.35 s on what changed under the finger)
-      await page.waitForTimeout(450);
+      // (v1.166, №8: one tap — nothing is withdrawn until it is saved changed)
       await edit.click();
     }
     // v1.93: the offers — a screen of their own (v1.160, №40: a list; the green sign opens the message read).

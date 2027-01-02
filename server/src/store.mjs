@@ -2,8 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { checkBase, copyBase, dropParts, takeReturned } from './baseFile.mjs';
-import { createPartsStore, OWN_TABLES } from './partsStore.mjs';
+import { checkBase, copyBase, dropParts, GONE_TABLES, takeReturned } from './baseFile.mjs';
 import { eaglecartNumbered, FIRST_OWN, fromEaglecart, invoiceNumbers, planRenumber } from './numbers.mjs';
 
 /*
@@ -110,10 +109,6 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   if (!db.prepare('PRAGMA table_info(devices)').all().some((c) => c.name === 'install')) db.exec('ALTER TABLE devices ADD COLUMN install TEXT');
   let rev = Number(db.prepare('SELECT COALESCE(MAX(rev), 0) AS r FROM records').get().r);
   const now = () => new Date().toISOString();
-  // v1.133: the parts' journal (partsStore.mjs) — tables of its own.
-  const parts = createPartsStore(db);
-  /** A photo in the parts' journal is what was confirmed: no device puts another in its place, changes or deletes it. */
-  const fixedMedia = (tbl, id) => tbl === 'media' && !!parts.file(id);
   /** Who is told which tables were written (v1.109, owner.mjs), after the write is in. */
   const watchers = new Set();
   const wrote = (tables) => {
@@ -144,6 +139,10 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   const topReserved = db.prepare('SELECT MAX(number) AS n FROM reserved');
   const unreserve = db.prepare('DELETE FROM reserved WHERE number = ?');
   const reserve = db.prepare('INSERT INTO reserved (number, device, at) VALUES (?, ?, ?)');
+
+  // What is left of a feature that is gone (baseFile.mjs `GONE_TABLES`): let go once, on every device — an app of the version before
+  // stops showing it by this alone.
+  for (const tbl of GONE_TABLES) for (const r of liveRows.all(tbl)) putRecord.run(tbl, r.id, null, 1, ++rev, null, now());
 
   function record(tbl, id) {
     const row = getRecord.get(tbl, id);
@@ -188,12 +187,10 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
         // A copy (v0.41.2): a record the device had from the server and never changed since. Sent at a first
         // connection — kept only if the server has nothing for it; never over a newer one or over its deletion.
         if (c.c && getRecord.get(tbl, id)) continue;
-        // v1.133: what only this server writes, and the journal's photos — the device gets back what is here.
-        if (!server && (OWN_TABLES.has(tbl) || fixedMedia(tbl, id))) {
-          const had = getRecord.get(tbl, id);
-          if (had) putRecord.run(tbl, id, had.data, had.deleted, ++rev, null, at);
-          else if (OWN_TABLES.has(tbl)) putRecord.run(tbl, id, null, 1, ++rev, null, at);
-          if (had || OWN_TABLES.has(tbl)) continue;
+        // A device of an older version holds them still: told once more that they are gone.
+        if (GONE_TABLES.has(tbl)) {
+          putRecord.run(tbl, id, null, 1, ++rev, null, at);
+          continue;
         }
         if (c.d === null || c.d === undefined) {
           putRecord.run(tbl, id, null, 1, ++rev, deviceId, at);
@@ -310,7 +307,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
     db.exec('BEGIN IMMEDIATE');
     try {
       for (const r of db.prepare('SELECT tbl, id FROM records WHERE deleted = 0').all()) {
-        if (have.get(r.tbl)?.has(r.id) || (r.tbl === 'counters' && given.has(r.id)) || OWN_TABLES.has(r.tbl) || fixedMedia(r.tbl, r.id)) continue;
+        if (have.get(r.tbl)?.has(r.id) || (r.tbl === 'counters' && given.has(r.id)) || GONE_TABLES.has(r.tbl)) continue;
         putRecord.run(r.tbl, r.id, null, 1, ++rev, deviceId, at);
         removed++;
       }
@@ -375,7 +372,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
 
   function counts() {
     // (the server's own records are not a garage's data: with them alone it is empty still, and takes the first device's)
-    const recs = db.prepare('SELECT tbl, COUNT(*) AS n FROM records WHERE deleted = 0 GROUP BY tbl').all().filter((r) => !OWN_TABLES.has(r.tbl));
+    const recs = db.prepare('SELECT tbl, COUNT(*) AS n FROM records WHERE deleted = 0 GROUP BY tbl').all().filter((r) => !GONE_TABLES.has(r.tbl));
     const files = db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM files WHERE variant = 'blob'").get();
     const byTable = Object.fromEntries(recs.map((r) => [r.tbl, Number(r.n)]));
     return { records: recs.reduce((s, r) => s + Number(r.n), 0), byTable, files: Number(files.n), bytes: Number(files.bytes), rev };
@@ -441,12 +438,6 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
 
   /** Keep a file that came in (already written to `tmpPath`): moved to its place, indexed. */
   function keepFile(id, variant, type, tmpPath, size, sha256) {
-    // v1.133: a photo in the parts' journal stays the one that was shown and confirmed — another under its id is not kept.
-    const fixed = parts.file(id) && getFile.get(id, variant);
-    if (fixed) {
-      fs.rmSync(tmpPath, { force: true });
-      return fixed.path;
-    }
     const rel = placeFor(id, variant, type);
     const abs = path.join(dataDir, rel);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
@@ -693,7 +684,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   }
   const claimCount = () => Number(db.prepare('SELECT COUNT(*) AS n FROM claims').get().n);
 
-  return { parts, dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, checkBase, metaGet, metaSet, pageGet, pagePut, pageOff, rowsOf, pdfsOf, toldAll, toldPut, onWrite: (fn) => (watchers.add(fn), () => watchers.delete(fn)), aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
+  return { dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, checkBase, metaGet, metaSet, pageGet, pagePut, pageOff, rowsOf, pdfsOf, toldAll, toldPut, onWrite: (fn) => (watchers.add(fn), () => watchers.delete(fn)), aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
 }
 
 export function httpError(status, message) {

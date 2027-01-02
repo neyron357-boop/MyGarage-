@@ -161,14 +161,14 @@ async function launch() {
       check(lines.oil.length === 1 && /OIL/.test(lines.oil[0].titleEn) && lines.oil[0].detail === '4LTR 5W30', `${tag}: the job's oil line gets «4LTR 5W30» (an oil line there already — no second one) (${lines.oil[0]?.titleEn} · ${lines.oil[0]?.detail})`);
       check(lines.wash.length === 1 && lines.wash[0].costPriceFils === 3500 && lines.wash[0].unitPriceFils === 4500 && lines.wash[0].fromPhoto.kind === 'wash', `${tag}: the wash line on the other job — purchase 35, the customer 45 before VAT`);
 
-      // The sign on the job's line: «по фото».
+      // No sign of it on the job's line.
       await page.locator('[data-ai-photo]').first().click();
       await page.waitForURL(/\/orders\//, { timeout: 10000 });
       await page.goto(BASE + `#/orders/${seed.cars[0].orderId}`);
-      await page.locator('[data-from-photo]').first().waitFor({ timeout: 10000 });
+      await page.locator('[data-line]:visible').first().waitFor({ timeout: 10000 });
       await settle(600);
       await shot('2-job-oil');
-      check((await page.locator('[data-from-photo]').count()) === 1, `${tag}: the oil line shows it came off the photo`);
+      check((await page.locator('[data-from-photo]').count()) === 0, `${tag}: the oil line says nothing of where it came from (v1.166, №9)`);
 
       // The same photos again — nothing new.
       const again = await page.evaluate(async () => (await import(window.__url('services/groupPhotos.ts'))).readGroupPhotos());

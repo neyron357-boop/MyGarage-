@@ -112,9 +112,8 @@ const playAi = (page) =>
     // The job: what the oil change takes off the shelf, under it.
     await page.goto(BASE + '#/orders/' + s.job);
     await top('[data-shelf-note]').first().waitFor({ timeout: 20000 });
-    check((await top('[data-shelf-use]').count()) === 2, 'under the oil change — its oil and its filter');
+    check((await top('[data-shelf-use]').count()) === 1, 'under the oil change — one of what it uses (v1.166, №9), the oil');
     check(/SAMPLELUBE 5W-30\s*·\s4 л/.test(await top('[data-shelf-use="engineOil"]').innerText()), 'the only oil, one can (litres not known yet)');
-    check(/SAMPLEFILT SF-7741/.test(await top('[data-shelf-use="oilFilter"]').innerText()), 'the filter made for this car');
     await page.screenshot({ path: path.join(OUT, 'phone-job.png') });
 
     // The litres by hand: 4.5.

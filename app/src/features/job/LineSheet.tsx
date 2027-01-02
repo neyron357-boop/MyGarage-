@@ -19,8 +19,10 @@ import { aiAfterLine } from '../../services/ai';
 import { LineMedia } from './LineMedia';
 import { LineFacts, LineRead } from './LineRead';
 import { VinCatalogsRow } from './VinCatalogs';
-import { addItem, ensureFollowUps, ensureLabourLine, setLinePhotos, updateItem } from '../../services/estimate';
+import { addItem, ensureFollowUps, ensureLabourLine, setLinePhotos } from '../../services/estimate';
 import { setUnconfirmed, syncStage } from '../../services/flow';
+import { saveLineUndo } from '../../services/saveLine';
+import { isTold } from '../../domain/toldChange';
 import { withUndo } from '../../services/jobUndo';
 import { optionsText } from '../../services/messages';
 import { BoughtList, OfferList } from './Offers';
@@ -433,7 +435,9 @@ export function LineSheet({
   const fromCost = (c: number | undefined, n = qty) =>
     c === undefined ? undefined : kind === 'part' ? saleInMode(c, taxRate, mode, b.settings, n) : enteredPrice({ unitPriceFils: withMarkup(c, b.settings.defaultMarkupBp) }, taxRate, mode);
   /** The price is the markup's (or none yet): it follows the cost; one typed here by hand does not (v1.137). */
-  const ruled = !price || (!byHand && (price === fromCost(cost) || (kind === 'part' && price === put.price) || (!!item && price === startOf().price && pricedByApp(item, b.settings))));
+  // v1.166 (№8): a line the customer was told of — its price and words are what he was told: nothing of ours moves them, only a hand here.
+  const told = !!item && isTold(item);
+  const ruled = !told && (!price || (!byHand && (price === fromCost(cost) || (kind === 'part' && price === put.price) || (!!item && price === startOf().price && pricedByApp(item, b.settings)))));
   const own = kind === 'part' && part === 'customer';
   // Work is one (an edited line keeps the quantity it has); a part and a service — as many as typed (v0.68: a service's
   // quantity, the user: «по услугам добавить количество»).
@@ -448,11 +452,21 @@ export function LineSheet({
     // v1.65: saved — the card goes at once, the line follows a moment later (the writes and what comes after them — the labour
     // line, its name, the job's step — kept the card over the job, its button spinning, ~1 s at CPU ×4). An error says itself.
     if (how === false) onClose();
+    // (looked at only: nothing is written)
+    if (told && !dirty) return;
     return run(async () => {
       const typed = lineName(title.trim());
       // A typed name goes where its letters belong (Cyrillic → Russian title), whatever the documents' language.
       const titles = picked && itemTitle(picked, lang) === typed ? { titleRu: picked.titleRu || typed, titleEn: picked.titleEn || typed } : /[а-яё]/i.test(typed) ? { titleRu: typed, titleEn: undefined } : { titleEn: typed, titleRu: undefined };
       const patch: Partial<OrderItem> = { ...titles, qty: lineQty, ...priced, lineOff: own ? undefined : cleanOff(off), detail: cleanDetail(detail) };
+      if (told) {
+        // v1.166 (№8): only what was changed here — a price put through the VAT and back, or a name in two languages, is no change.
+        const was = startOf();
+        if (typed === was.title) (delete patch.titleRu, delete patch.titleEn);
+        if (price === was.price && mode === was.mode) (delete patch.unitPriceFils, delete patch.unitGrossFils, delete patch.vatRateBp);
+        if (JSON.stringify(off) === JSON.stringify(was.off)) delete patch.lineOff;
+        if (detail === was.detail) delete patch.detail;
+      }
       // v1.100.3: a price typed over a 0 typed by hand («+ Цена») — a price again
       if (item?.zeroByHand && price) patch.zeroByHand = undefined;
       const status = kind === 'part' && !own ? (part as Exclude<PartState, 'customer'>) : undefined;
@@ -488,14 +502,18 @@ export function LineSheet({
         if (service) patch.ownCost = outside ? undefined : kit ? ownCostOf(materials) : ownCost;
       }
       let itemId = item?.id;
+      let stayed = false;
       if (item) {
         // v1.164.1: a shop's now — its piece back on the shelf first
         const off = kind === 'part' && stays === false && (await db.items.get(item.id))?.fromStock ? await dropOwnStock(item.id) : undefined;
-        await updateItem(item.id, patch);
-        if (off) undoToast(t('stock.ownOff', { name: itemTitle(item, 'en') }), t('common.undo'), () => void run(() => undoDropOwnStock(off, { detail: patch.detail })));
-        if (status && status !== partStateOf(item)) await setProcurement(item.id, { status });
         // v1.76: renamed — the services its new name brings (an alignment, a skimming, the AC's gas)
-        await ensureFollowUps(b.order.id);
+        const { went, undo } = await saveLineUndo(item, patch, () => ensureFollowUps(b.order.id));
+        stayed = went === 'kept';
+        const offBack = off && (() => undoDropOwnStock(off, { detail: 'detail' in patch ? patch.detail : item.detail }));
+        // (both — one «Отменить» for both: the second would put the first one out)
+        if (went === 'again') undoToast(t('job.changedAgain', { name: itemTitle(item, lang) }), t('common.undo'), () => void run(async () => (await undo(), await offBack?.())));
+        else if (offBack) undoToast(t('stock.ownOff', { name: itemTitle(item, 'en') }), t('common.undo'), () => void run(offBack));
+        if (status && status !== partStateOf(item)) await setProcurement(item.id, { status });
       } else {
         itemId = (await addItem(b.order.id, { kind: lineKind, block: 'A', ...patch, procurementStatus: status, ...(group ? { group } : {}) })).id;
         // A job's first part brings its labour charge (v0.90, #70); it stays last of the lines.
@@ -508,7 +526,8 @@ export function LineSheet({
       haptic('light');
       // A part saved: the garage's AI looks at its name (v0.48) — in the background.
       // Every line's name looked at, and the labour charge said by the parts (v0.86).
-      if (itemId) aiAfterLine(itemId);
+      // (not at one the customer was told of and that stays so — v1.166: its words are what he was told)
+      if (itemId && !stayed) aiAfterLine(itemId);
       // (closed already — a second close now would shut a sheet opened since; or on another line already)
       if (!next) return;
       if (!itemId) return onClose();
@@ -566,7 +585,7 @@ export function LineSheet({
   const handTo = (to: Outsource | undefined, maker?: LineMaker) => {
     const costFree = cost === undefined || cost === put.cost || priceOfOther(to);
     const m = hisPrice(to) ?? maker;
-    const priceFree = (!price && !item?.zeroByHand && !(byHand && price === 0)) || (put.price !== undefined && price === put.price);
+    const priceFree = !told && ((!price && !item?.zeroByHand && !(byHand && price === 0)) || (put.price !== undefined && price === put.price));
     const c = costFree ? m?.costFils : cost;
     // (No price of his: the customer's is left as it was — empty.)
     const sale = priceFree && to ? fromCost(c) : undefined;
@@ -649,9 +668,11 @@ export function LineSheet({
       const again = !kept.hand && kept.card.cost !== undefined && (kept.qty !== lineQty || kept.mode !== mode) ? fromCost(kept.card.cost) : kept.card.price;
       x = { next: { ...kept.card, price: again }, was: handPrice && price !== again ? { price } : {} };
     } else x = takeShop(shopNow, to, { prev: taken, handPrice, sale: fromCost, make, ...(onStock ? { stock: { cost: item?.costPriceFils } } : {}) });
-    const hand = kept ? kept.hand : to.offer ? false : handPrice;
+    // (told — the customer's price and words stay, the shop and its cost are ours)
+    if (told) x = { next: { ...x.next, price, detail }, was: { ...x.was, price: undefined } };
+    const hand = told ? true : kept ? kept.hand : to.offer ? false : handPrice;
     putShop(x.next);
-    setByHand(kept ? hand : hand && byHand);
+    setByHand(told ? byHand : kept ? hand : hand && byHand);
     setPut({ price: hand ? undefined : x.next.price });
     setWas(x.was);
     setShopTook(to.offer?.id);
@@ -796,7 +817,7 @@ export function LineSheet({
     rate,
     qty,
     onQty: (n) => {
-      if (cost && price && !byHand && price === fromCost(cost)) setPrice(fromCost(cost, n));
+      if (!told && cost && price && !byHand && price === fromCost(cost)) setPrice(fromCost(cost, n));
       setQty(n);
     },
     qtyTop,
@@ -818,6 +839,12 @@ export function LineSheet({
   // The line-items rework (18/12): typed and not saved — a tap beside the card does not shut it, the × and Escape ask first.
   const dirty = opened && (fresh.length > 0 || stays === false || outDays !== undefined || JSON.stringify(typedNow) !== JSON.stringify(startOf()));
   const keepTyped = useKeepTyped(dirty, onClose);
+  // v1.166 (№8): what the customer was told is another thing with what is typed here — the button says what «Сохранить» will do.
+  const again = (() => {
+    if (!told || !dirty) return false;
+    const was = startOf();
+    return lineName(title.trim()) !== was.title || (['qty', 'mode', 'price', 'off', 'detail'] as const).some((k) => JSON.stringify(typedNow[k]) !== JSON.stringify(was[k])) || (part === 'customer') !== (was.part === 'customer');
+  })();
   // A service the parts brought by themselves (v1.76): said in its card — after which part, and that it goes if taken off.
   const followFor = item?.follow?.for ?? [];
   // «‹ 3 / 7 ›» (the line-items rework, 18/12): the job's lines one after another without closing — what was typed here is saved
@@ -1225,7 +1252,7 @@ export function LineSheet({
                   make={make}
                   taken={taken}
                   clientOf={(o) => {
-                    const gross = o === taken ? figures.client?.gross : grossAt(o.costFils ?? 0);
+                    const gross = o === taken || told ? figures.client?.gross : grossAt(o.costFils ?? 0);
                     return gross === undefined ? undefined : Math.round(gross / lineQty);
                   }}
                   each={lineQty !== 1}
@@ -1349,8 +1376,8 @@ export function LineSheet({
         {/* Pinned to the bottom of the sheet: "Save" is in reach however long the form is. */}
         {!locked && <div className="sheet-footer">
           {item ? (
-            <Button size="lg" fullWidth loading={busy} disabled={!title.trim() || !!shelf?.busy} onClick={() => void save()}>
-              {t('common.save')}
+            <Button size="lg" fullWidth loading={busy} disabled={!title.trim() || !!shelf?.busy} onClick={() => void save()} data-line-save={again ? 'again' : undefined}>
+              {again ? t('job.saveAgain') : t('common.save')}
             </Button>
           ) : (
             // A new line: «＋ Ещё» keeps the sheet for the next one (prices later — v0.68); the name typed is saved

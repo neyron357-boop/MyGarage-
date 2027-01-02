@@ -160,8 +160,8 @@ function newJob(page, make, model, plate, title) {
       await page.waitForTimeout(300);
       const picked = await a.sheet.locator('[data-ask-supplier][aria-pressed="true"]').allInnerTexts();
       check(
-        picked.some((x) => /DRAGON CHINESE/.test(x)) && picked.some((x) => /Tiggo Parts/.test(x)) && !picked.some((x) => /Sakura/.test(x)),
-        `an MG: «Лучшие» picks the Chinese shops (${picked.map((x) => x.split('\n')[0]).join(', ')})`,
+        picked.length === 3 && !picked.some((x) => /Sakura|Desert American/.test(x)),
+        `an MG: «Частые» (v1.166, №7) — three, none that sells for other countries only (${picked.map((x) => x.split('\n').slice(0, 2).join(' ')).join(', ')})`,
       );
       await shot('phone-02-mg-best-picked');
     } else check(false, 'an MG: «Лучшие» is there');

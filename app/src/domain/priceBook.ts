@@ -205,15 +205,17 @@ export function purchaseHints(points: PricePoint[], line: PricedLine, limit = 30
 /** Bought from a supplier on a job: ordered, on its way, here, fitted or done — not refused, sent back, the customer's or our shelf's. */
 const BOUGHT_STATES = new Set(['ordered', 'in_transit', 'received', 'installed']);
 
+/** A part bought from a shop on a job (v1.166: its price known or not — it was ordered). */
+export const isBought = (i: OrderItem): boolean =>
+  i.kind === 'part' && !!i.supplierId && !i.customerSupplied && !i.fromStock && i.approvalState !== 'declined' && i.approvalState !== 'cancelled' && (!!i.done || BOUGHT_STATES.has(i.procurementStatus ?? 'needed'));
+
 /**
  * A job's line bought from a supplier as a price of the book (v1.98, note #87): its seller, its cost (one piece, without VAT), the
  * kind its description says (else the kind of the offer it was bought by — domain/supplierOrder.ts `orderKind`), when it was ordered
  * (else came, else the line was made), its car. None — not a purchase.
  */
 export function boughtLinePoint(i: OrderItem, car: { make?: string; model?: string; vin?: string } | undefined): PricePoint | undefined {
-  if (i.kind !== 'part' || !i.supplierId || !(i.costPriceFils && i.costPriceFils > 0) || i.customerSupplied || i.fromStock) return undefined;
-  if (i.approvalState === 'declined' || i.approvalState === 'cancelled') return undefined;
-  if (!i.done && !BOUGHT_STATES.has(i.procurementStatus ?? 'needed')) return undefined;
+  if (!isBought(i) || !(i.costPriceFils && i.costPriceFils > 0)) return undefined;
   const part = lineName((i.titleEn || i.titleRu || '').trim());
   if (!part) return undefined;
   const offer = (i.offers ?? []).find((o) => o.supplierId === i.supplierId && o.costFils === i.costPriceFils);

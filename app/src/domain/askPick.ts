@@ -35,10 +35,11 @@ export function partsToAsk<T extends Part>(lines: T[], x: { onShelf?: (id: strin
 /**
  * The best ones to ask now, in their order: nobody asked about any of these parts — he who has the others' request already would be asked
  * piecemeal; all of them asked — those who do not know of some. Not one who does not answer, sells for other countries only, or said «нет».
+ * `sells` (v1.166, №7) — it does sell for this car, whatever countries its card names: bought from for its make, or any shop's part.
  */
-export function nextToAsk(ranked: Ranked[], items: { id: string }[], x: { before: (r: Ranked) => AskedBefore | undefined; reachable: (r: Ranked) => boolean }, n = 3): Ranked[] {
+export function nextToAsk(ranked: Ranked[], items: { id: string }[], x: { before: (r: Ranked) => AskedBefore | undefined; reachable: (r: Ranked) => boolean; sells?: (r: Ranked) => boolean }, n = 3): Ranked[] {
   if (!items.length) return [];
-  const fit = (r: Ranked) => r.supplier.mark !== 'off' && r.supplier.mark !== 'silent' && r.fit !== 'other' && !r.why.some((w) => w.kind === 'saidNo') && x.reachable(r);
+  const fit = (r: Ranked) => r.supplier.mark !== 'off' && r.supplier.mark !== 'silent' && (r.fit !== 'other' || !!x.sells?.(r)) && !r.why.some((w) => w.kind === 'saidNo') && x.reachable(r);
   const fresh: Ranked[] = [];
   const some: Ranked[] = [];
   for (const r of ranked) {

@@ -212,7 +212,7 @@ export function createPairing() {
   };
 }
 
-export function createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages, owner, mechanics }) {
+export function createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages, owner }) {
   // v1.60 («Ответ как я»): the reply the manager would send, written in his manner (myReply.mjs) — read, asked, never sent here.
   // The garage's LAUNCH scanner (v1.102, scanner.mjs): its diagnostics, written as records every device syncs.
   const scanner = createScanner({ store, log, events });
@@ -318,31 +318,6 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
       const status = e.status || 500;
       if (status >= 500) log(`error owner: ${e.stack || e.message}`);
       if (!res.headersSent && !left.signal.aborted) send(res, status, e.body ?? { ok: false, error: status >= 500 ? 'error' : e.message }, open);
-      else res.destroy();
-    }
-  }
-
-  /**
-   * The mechanic's page (v1.133, parts.mjs): one address, everything in the question's body, as the owner's app — the link's key, the
-   * PIN and the visit's key are never in an address. His photos come with it (up to 13 MB of text).
-   */
-  async function mechanicRoute(req, res) {
-    const open = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Access-Control-Max-Age': '7200', 'Cache-Control': 'no-store' };
-    if (req.method === 'OPTIONS') {
-      res.writeHead(204, open);
-      return res.end();
-    }
-    for (const [k, v] of Object.entries(open)) res.setHeader(k, v);
-    try {
-      if (req.method !== 'POST') throw httpError(404, 'not found');
-      const who = String(req.headers['cf-connecting-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0] || req.socket.remoteAddress || '').trim();
-      const r = await mechanics.mechanic(await readJson(req, 13 * 1024 * 1024), { who, agent: String(req.headers['user-agent'] || '') });
-      if (r.file) return await sendFile(req, res, r.file);
-      return send(res, 200, r, open);
-    } catch (e) {
-      const status = e.status || 500;
-      if (status >= 500) log(`error mechanic: ${e.stack || e.message}`);
-      if (!res.headersSent) send(res, status, e.body ?? { ok: false, code: status >= 500 ? 'error' : 'bad' }, open);
       else res.destroy();
     }
   }
@@ -543,8 +518,6 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
     if (clientPages && req.url.startsWith('/api/c/')) return pageRoute(req, res);
     // The owner's app (v1.109, owner.mjs): the same, by the owner's link.
     if (owner && req.url.split('?')[0] === '/api/o') return ownerRoute(req, res);
-    // The mechanic's page (v1.133, parts.mjs): by his link and his PIN.
-    if (mechanics && req.url.split('?')[0] === '/api/m') return mechanicRoute(req, res);
     if (req.method === 'OPTIONS') {
       // The app on this same computer asks it straight (v0.42.3, Chrome's Private / Local Network Access).
       const near = allowed && req.headers['access-control-request-private-network'] ? { 'Access-Control-Allow-Private-Network': 'true' } : {};
@@ -651,9 +624,6 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
         if (req.method === 'POST' && parts[2] === 'page') return send(res, 200, clientPages.put(await readJson(req, 3 * 1024 * 1024)));
         if (req.method === 'POST' && parts[2] === 'off') return send(res, 200, clientPages.off(await readJson(req, 4096)));
       }
-
-      // The parts' confirmations (v1.133, parts.mjs): what the manager asks and does of them.
-      if (mechanics && req.method === 'POST' && url.pathname === '/api/parts') return send(res, 200, await mechanics.device(await readJson(req, 256 * 1024), device));
 
       // Notifications (v0.74, push.mjs): the device's subscription, the plan the app made, a test.
       if (parts[0] === 'api' && parts[1] === 'push' && parts.length === 3 && push) {

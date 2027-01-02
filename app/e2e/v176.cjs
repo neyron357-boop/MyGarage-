@@ -103,18 +103,10 @@ const linesOf = (page, id) =>
     check(!!skim && skim.title === 'DISC SKIMMING' && skim.qty === 2 && skim.net === 3000, `disc skimming 2 × 30 (${JSON.stringify(skim)})`);
     const order = got.map((l) => l.title);
     check(order.indexOf('WHEEL ALIGNMENT') > order.indexOf('FRONT BRAKE PADS') && order[order.length - 1].startsWith('LABOUR'), `the services after the parts, the labour charge last (${order.join(' · ')})`);
-    const alignMark = top('[data-follow="align"]').first();
-    await alignMark.waitFor({ timeout: 5000 }).catch(() => {});
-    // (the line-items rework, 18/12: a short mark on the row — «к детали»; after which lines and why — its title and the card)
-    const why = (m) => m.evaluate((e) => e.closest('.app-set')?.getAttribute('title') ?? '');
-    const alignText = (await alignMark.count()) ? await alignMark.innerText() : '';
-    const alignWhy = (await alignMark.count()) ? await why(alignMark) : '';
-    check(/к детали/.test(alignText) && /после TIE ROD END/.test(alignWhy), `the alignment: a short mark, why in its title: «${alignText}» / «${alignWhy}»`);
-    const skimMark = top('[data-follow="skim"]').first();
-    const skimWhy = (await skimMark.count()) ? await why(skimMark) : '';
-    const skimRow = (await skimMark.count()) ? await skimMark.evaluate((e) => e.closest('.list-row')?.textContent ?? '') : '';
-    check(/2 ×|× 2/.test(skimRow) && /после FRONT BRAKE PADS/.test(skimWhy), `the skimming: how many on its row, why in its title: «${skimRow}» / «${skimWhy}»`);
-    await alignMark.scrollIntoViewIfNeeded().catch(() => {});
+    // (v1.166, №9: after which lines and why — in its card, not on the row)
+    check((await top('[data-follow]').count()) === 0, 'the rows say nothing of why they are there');
+    const skimRow = await top('.list-row').filter({ hasText: 'DISC SKIMMING' }).first().innerText();
+    check(/2 ×|× 2/.test(skimRow), `the skimming: how many on its row («${skimRow}»)`);
     await page.screenshot({ path: path.join(OUT, 'phone-job.png') });
 
     // Rear pads too — the same line, now four discs.
@@ -189,8 +181,6 @@ const linesOf = (page, id) =>
     const pcLines = await linesOf(desk, pcJob);
     check(pcLines.some((l) => l.follow === 'align' && l.net === 10000), `a PC: the alignment (${pcLines.map((l) => l.title).join(' · ')})`);
     check(pcLines.some((l) => l.follow === 'skim' && l.qty === 2), 'a PC: skimming × 2');
-    await desk.locator('[data-follow="align"]').first().waitFor({ timeout: 8000 }).catch(() => {});
-    check((await desk.locator('[data-follow]').count()) === 2, 'a PC: the marks on both lines');
     await desk.screenshot({ path: path.join(OUT, 'pc-job.png') });
     await pc.close();
   } catch (e) {

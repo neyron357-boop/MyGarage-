@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 /* The rules on the garage's server are these ones (v1.109): its bundles are made from this code — behind, `npm run owner:server`. */
 describe('server/src/gen', () => {
-  it.each(['owner', 'place', 'parts'])('%s.mjs is the app’s code as it is now', async (name) => {
+  it.each(['owner', 'place'])('%s.mjs is the app’s code as it is now', async (name) => {
     const fs = await import('node:fs');
     const { createRequire } = await import('node:module');
     const path = decodeURIComponent(new URL('../../scripts/owner-server.cjs', import.meta.url).pathname).replace(/^\/([A-Z]:)/, '$1');

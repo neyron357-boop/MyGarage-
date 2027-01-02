@@ -10,7 +10,6 @@ import type { Customer, EstimateVersion, ItemDecision, Order, OrderEvent, OrderI
 import { waAutoOf, type WaTarget } from '../domain/waAuto';
 import { neverSent, shownQuote } from '../domain/wholeQuote';
 import { AppError } from './errors';
-import { needMechanic } from './partChecks';
 import { agreeLines, reviseLine, syncStage } from './flow';
 import { withUndo } from './jobUndo';
 import { draftBack, draftToJob, linesBack, onlyMoved, type DraftMoved } from './lineGroups';
@@ -113,8 +112,6 @@ export async function buyGate(orderId: string, asks: BuyAsk[], pay: BuyPay): Pro
   if (asks.some((a) => !f.items.some((i) => i.id === a.itemId && orderable(i)))) throw new AppError('buyOk.err.gone');
   const words = buyWords(f.events);
   needClient(f, words);
-  // v1.133: which part it is — said by the mechanic, its number checked; or ordered without it, with a reason (services/partChecks.ts).
-  await needMechanic(f.order, f.vehicle, f.items, names);
   const lines = dealLines(f.items, asks);
   const left = lines.filter((l) => !okFor(words.oks, l, pay)).map((l) => l.itemId);
   if (left.length) throw new AppError('buyOk.err.owner', { names: names(f.items.filter((i) => left.includes(i.id))) });
@@ -267,10 +264,11 @@ export function ownerAskOnWay(orderId: string): { state: 'review' | 'going' | 'f
 const short = (id: string) => id.replace(/[^A-Za-z0-9-]/g, '').slice(0, 6);
 /**
  * An order's key on the garage's server: its job, its shop and its parts — the server's queue is one for all devices, and what an order
- * holds is known only where it was made. Too many parts for a key (200 signs) — `_`: any part of the job.
+ * holds is known only where it was made. Too many parts for a key (200 signs) — `_`: any part of the job. `to` (v1.166): a garage's server
+ * of before looks for the parts in the fourth place and holds an order until a mechanic confirms them — a question nobody asks any more.
  */
 export function buyKey(orderId: string, supplierId: string, itemIds: string[]): string {
-  const key = (parts: string) => `buy:${orderId}:${supplierId}:${parts}:${uid().slice(0, 8)}`;
+  const key = (parts: string) => `buy:${orderId}:${supplierId}:to:${parts}:${uid().slice(0, 8)}`;
   const named = key(itemIds.map(short).join('.'));
   return named.length <= 200 ? named : key('_');
 }

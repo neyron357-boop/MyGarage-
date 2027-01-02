@@ -209,33 +209,19 @@ export function clientStep(i: { items: OrderItem[]; consent: Consent; decisions:
 
 /* ---------- What is next ---------- */
 
-/** Where the mechanic's word stands: `ask` — he is to be asked, `wait` — asked (or the rest is the manager's own check: a number, the VIN). */
-export type MechanicStep = 'ok' | 'ask' | 'wait';
-
-/** His part of the picked ones: `stops` — what holds each before its order (domain/parts/line.ts), `asked` — he was asked about it as it is now. */
-export function mechanicStep(parts: { stops: readonly string[]; asked: boolean }[]): MechanicStep {
-  const held = parts.filter((p) => p.stops.length);
-  if (!held.length) return 'ok';
-  const his = (p: (typeof held)[number]) => p.stops.some((s) => !/^(oem|vin)/.test(s)) && (!p.asked || p.stops.some((s) => s === 'rejected' || s === 'correction' || s === 'drift'));
-  return held.some(his) ? 'ask' : 'wait';
-}
-
-export type BuyStep = 'parts' | 'supplier' | 'price' | 'mechanic' | 'client' | 'ask' | 'confirm' | 'go';
+export type BuyStep = 'parts' | 'supplier' | 'price' | 'client' | 'ask' | 'confirm' | 'go';
 
 /**
- * v1.159 (№33 «Как в банке»: «Главная кнопка сама делает следующий шаг», «Механик — первый и на экране, и на деле»): the one step the big
- * button does now. What is bought, from whom, for how much; the mechanic asked first — he may be asked before anybody's yes, and while he
- * thinks the customer's and the owner's go on; the golden rule as it was — the customer, the owner, then the shop — and nothing is ordered
- * while the mechanic's word is missing. `later` — the manager goes on with the yeses and asks the mechanic after them.
+ * v1.159 (№33 «Как в банке»: «Главная кнопка сама делает следующий шаг»): the one step the big button does now. What is bought, from whom,
+ * for how much; then the golden rule — the customer, the owner, the shop. (The mechanic's word before an order is gone with v1.166, №10.)
  */
-export function buyStep(i: { picked: number; noShop: number; noPrice: number; mechanic: MechanicStep; later?: boolean; client: ClientStep['state']; owner: OwnerStep['state']; /** The question to the owner is on its way. */ asking?: boolean }): BuyStep {
+export function buyStep(i: { picked: number; noShop: number; noPrice: number; client: ClientStep['state']; owner: OwnerStep['state']; /** The question to the owner is on its way. */ asking?: boolean }): BuyStep {
   if (!i.picked) return 'parts';
   if (i.noShop) return 'supplier';
   if (i.noPrice) return 'price';
-  if (i.mechanic === 'ask' && !i.later) return 'mechanic';
   if (i.client !== 'ok' && i.client !== 'free') return 'client';
   if (i.owner !== 'ok') return i.owner === 'asked' || i.asking ? 'confirm' : 'ask';
-  return i.mechanic === 'ok' ? 'go' : 'mechanic';
+  return 'go';
 }
 
 /* ---------- The money ---------- */

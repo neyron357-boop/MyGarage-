@@ -32,24 +32,26 @@ export function useQtyWords() {
 
 const RoleIcon = ({ role, size = 15 }: { role: ShelfRole; size?: number }) => (inLitres(role) ? <IconDroplet size={size} stroke={2} aria-hidden /> : <IconFilter size={size} stroke={2} aria-hidden />);
 
+/** Nothing is picked off the shelf for it yet. */
+export const shelfUnpicked = (u: PlannedUse, js: JobShelf) => !u.off && !(u.id && js.products.has(u.id));
+
+/** Of a line's uses — the one its row says (v1.166, №9: one mark a line): what is still to pick, else the first. The rest are at «Готово». */
+export const oneUse = (uses: PlannedUse[], js: JobShelf): PlannedUse | undefined => uses.find((u) => shelfUnpicked(u, js)) ?? uses.find((u) => !u.off) ?? uses[0];
+
 /** A job's line's second line: what it uses off the shelf («HAVOLINE 5W-30 · 4.5 л»); a tap — its sheet. */
-export function ShelfLineNote({ uses, js, onOpen }: { uses: PlannedUse[]; js: JobShelf; onOpen: (u: PlannedUse) => void }) {
+export function ShelfLineNote({ use: u, js, onOpen }: { use: PlannedUse; js: JobShelf; onOpen: (u: PlannedUse) => void }) {
   const { t } = useTranslation();
   const qtyWords = useQtyWords();
+  const p = u.id ? js.products.get(u.id) : undefined;
   return (
     <div className="shelf-note" onClick={(e) => e.stopPropagation()} data-shelf-note>
-      {uses.map((u) => {
-        const p = u.id ? js.products.get(u.id) : undefined;
-        return (
-          <button key={u.role} type="button" className="shelf-chip" data-pick={!p && !u.off ? 'none' : undefined} data-out={u.out ? 'true' : undefined} onClick={() => onOpen(u)} data-shelf-use={u.role}>
-            <span>{u.off ? t('shelf.off', { role: t(`shelf.roles.${u.role}`) }) : p ? shelfShort(p) : t(`shelf.roles.${u.role}`)}</span>
-            {/* (v1.154.1: what to do — whole, never cut off) */}
-            {!p && !u.off && ' '}
-            {!p && !u.off && <span className="shelf-chip-qty">{`— ${t('shelf.pick')}`}</span>}
-            {p && !u.off && <span className="shelf-chip-qty">{` · ${qtyWords(u.role, u.qty)}`}</span>}
-          </button>
-        );
-      })}
+      <button type="button" className="shelf-chip" data-pick={!p && !u.off ? 'none' : undefined} data-out={u.out ? 'true' : undefined} onClick={() => onOpen(u)} data-shelf-use={u.role}>
+        <span>{u.off ? t('shelf.off', { role: t(`shelf.roles.${u.role}`) }) : p ? shelfShort(p) : t(`shelf.roles.${u.role}`)}</span>
+        {/* (v1.154.1: what to do — whole, never cut off) */}
+        {!p && !u.off && ' '}
+        {!p && !u.off && <span className="shelf-chip-qty">{`— ${t('shelf.pick')}`}</span>}
+        {p && !u.off && <span className="shelf-chip-qty">{` · ${qtyWords(u.role, u.qty)}`}</span>}
+      </button>
     </div>
   );
 }

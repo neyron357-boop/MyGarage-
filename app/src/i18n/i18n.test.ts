@@ -11,7 +11,7 @@ function keys(obj: object, prefix = ''): string[] {
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {
     const p = join(dir, f);
-    return statSync(p).isDirectory() ? files(p) : /\.(tsx?|ts)$/.test(f) && !f.endsWith('.test.ts') && !p.includes('i18n') && !/[\\/]mechanic[\\/]/.test(p) ? [p] : [];
+    return statSync(p).isDirectory() ? files(p) : /\.(tsx?|ts)$/.test(f) && !f.endsWith('.test.ts') && !p.includes('i18n') ? [p] : [];
   });
 }
 
@@ -20,7 +20,6 @@ describe('translations', () => {
   it('Russian and English have the same keys', () => {
     expect(keys(en).sort()).toEqual([...ruKeys].sort());
   });
-  // (the mechanic's page has words of its own, in five languages — src/mechanic/strings.ts)
   it('every literal key used in the code exists', () => {
     const src = join(__dirname, '..');
     const used = new Set<string>();

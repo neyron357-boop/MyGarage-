@@ -420,6 +420,8 @@ describe('the order between «Заказать» and the shop', () => {
       const key = buyKey(job, shop, Array.from({ length: n }, id));
       expect(key).toMatch(/^[A-Za-z0-9:._@-]{3,200}$/);
       expect(key.startsWith(`buy:${job}:${shop}:`)).toBe(true);
+      // v1.166: a garage's server of before reads the parts in the fourth place and holds the order for a mechanic's word — none are there
+      expect(key.split(':')[3]).toBe('to');
     }
   });
 

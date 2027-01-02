@@ -3363,20 +3363,11 @@ html:not(.desk) .suppliers-actions > button:first-child { min-width: max-content
   .shelf-chip {
     position: relative;
   }
-  /* 44 pt high (v1.154.1); two uses one over the other share the room between them, neither reaches over the other's words. */
-  .shelf-note {
-    row-gap: 10px;
-  }
+  /* 44 pt high (v1.154.1). */
   .shelf-chip::after {
     content: '';
     position: absolute;
     inset: -12px -3px;
-  }
-  .shelf-chip:not(:first-child)::after {
-    top: -5px;
-  }
-  .shelf-chip:not(:last-child)::after {
-    bottom: -5px;
   }
 }
 .job-lines .list-row.clickable:has(.shelf-chip:active) {
@@ -7104,17 +7095,6 @@ button.money-till:active {
   align-items: center;
   gap: 8px;
 }
-/* (the big button is the mechanic's now: a tap here passes it to this yes) */
-.buy-ok-pass {
-  position: absolute;
-  inset: 0;
-  border: 0;
-  background: none;
-  cursor: pointer;
-}
-.buy-ok-pass:active {
-  background: var(--app-press);
-}
 .buy-till .nowrap {
   white-space: nowrap;
 }
@@ -8749,141 +8729,6 @@ html.desk .shop-strip {
 }
 html.desk .offer-list .row-hover {
   right: 62px;
-}
-
-/* ---------------- The parts' confirmations (v1.133, features/job/PartsCheck.tsx) ---------------- */
-.pc-badge,
-.pc-seal {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-weight: 500;
-}
-/* A part's long name gives way («…»), the «×» after it never (v1.143.3: it was pushed over the sheet's edge). */
-.pc-head {
-  flex: 1;
-  min-width: 0;
-}
-.pc-head + .mantine-Modal-close {
-  flex: none;
-}
-.pc-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pc-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 14px;
-  font-size: 15px;
-  font-weight: 600;
-}
-.pc-sub {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 10px;
-}
-.pc-nophoto {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 10px;
-  background: var(--app-fill);
-  color: var(--app-label-3);
-}
-.line-pc {
-  position: relative;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  cursor: pointer;
-}
-.line-pc::after {
-  content: '';
-  position: absolute;
-  inset: -12px -6px;
-}
-.pc-seal-row,
-.pc-fact {
-  display: flex;
-  gap: 12px;
-  padding: 10px 16px;
-  font-size: 15px;
-  line-height: 1.35;
-}
-.pc-seal-row {
-  justify-content: space-between;
-}
-.pc-seal {
-  text-align: right;
-}
-.pc-seal-row + .pc-seal-row,
-.pc-fact + .pc-fact,
-.pc-compare + .pc-compare,
-.pc-event + .pc-event {
-  border-top: 0.5px solid var(--app-hairline);
-}
-.pc-fact-label {
-  flex: 0 0 92px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--app-label-2);
-}
-.pc-fact-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.pc-compare,
-.pc-event {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 10px 16px;
-  font-size: 15px;
-  overflow-wrap: anywhere;
-}
-.pc-compare .pc-fact-label {
-  flex: none;
-}
-.pc-compare-name {
-  font-weight: 600;
-}
-.pc-compare[data-differs] .pc-compare-name,
-.pc-compare[data-differs] .pc-compare-name + .tnum {
-  color: var(--mantine-color-red-light-color);
-}
-.pc-compare-by {
-  font-size: 13px;
-  color: var(--app-label-2);
-}
-.pc-ver {
-  margin-left: 6px;
-  font-size: 13px;
-  color: var(--app-label-2);
-}
-.pc-photos {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.pc-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-.buy-ok-mech {
-  width: 100%;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
 }
 
 /* ---------- v1.138 — fewer taps (package 4 of the audit of 30/12) ---------- */

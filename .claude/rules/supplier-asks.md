@@ -4,6 +4,7 @@ paths:
   - "app/src/domain/askTurns.ts"
   - "app/src/domain/askedBefore.ts"
   - "app/src/domain/diagramSheet.ts"
+  - "app/src/domain/oftenOrdered.ts"
   - "app/src/domain/orderLock.ts"
   - "app/src/domain/partsPrompt.ts"
   - "app/src/domain/requestEdit.ts"

@@ -111,9 +111,9 @@ async function seed(page) {
       if (page.url().includes('/orders/') === false) await openJob(s.a);
       await page.reload();
       await top('.list-row').first().waitFor({ timeout: 30000 });
-      // (the line-items rework, 18/12: the quantity said once — «× 2» with the app's wand; «из названия» — its title)
-      const mark = top('[data-qty-by-name="2"]');
-      check((await mark.count()) === 1 && /× ?2|2 ×/.test(await mark.innerText()) && /названия/.test(await mark.evaluate((e) => e.closest('.app-set')?.getAttribute('title') ?? '')), `${view} Б1: «× 2» with the wand on the line, «из названия» its title`);
+      // (v1.166, №9: how many — said once, no wand, nothing of where from)
+      const rodRow = (await top('.list-row').filter({ hasText: 'TIE ROD' }).first().innerText()).replace(/\s+/g, ' ');
+      check(/× ?2|2 ×/.test(rodRow) && !/названия/.test(rodRow) && (await top('[data-qty-by-name]').count()) === 0, `${view} Б1: «× 2» on the line, no mark (${rodRow.slice(0, 80)})`);
       const padsRow = (await top('.list-row').filter({ hasText: 'BRAKE PADS' }).first().innerText()).replace(/\s+/g, ' ');
       check(/× ?4|4 ×/.test(padsRow) && (padsRow.match(/×/g) || []).length === 1, `${view} Б1: the pads — «× 4» said once (${padsRow.slice(0, 80)})`);
       await shot('02-qty-by-name');

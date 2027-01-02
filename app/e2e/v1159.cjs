@@ -3,7 +3,7 @@ const path = require('path');
 const { chromium } = require('playwright');
 /*
  * v1.159 — №33 «Как в банке»: «Заказать» begins with the sum and whose yes is there; the rest — quiet rows opened in place; one button does the next step.
- * The mechanic first — and the yeses may go on without him; «Клиент согласен» writes his yes with «Отменить»; no shop — the button opens them; the parts,
+ * «Клиент согласен» writes his yes with «Отменить»; no shop — the button opens them; the parts,
  * the time, the payment change where they stand; «Маршрут» — every shop with an address, the nearest to the garage first; nothing is ordered without both yeses.
  * WhatsApp is played in the page — nothing goes out; no server needed.
  *   node e2e/v1159.cjs [base]        ONLY=390|390en|320|desk — one of them
@@ -18,8 +18,8 @@ const SCREENS = [
   { name: 'desk', w: 1440, h: 900, lang: 'ru', scheme: 'light', desk: true },
 ].filter((s) => !process.env.ONLY || process.env.ONLY === s.name);
 const W = {
-  ru: { parts: /^3 детали · с VAT$/, silent: /^смета уже 4 ч, молчит$/, unsent: /смета не ушла/, after: 'после клиента', mech: 'можно заказывать', yes: 'Клиент согласен', ask: 'Спросить владельца', askMech: /^Запросить подтверждение · 3$/, go: 'Заказать · 514.50', shop: 'Выбрать магазин', price: /^Нужна цена · 1$/, two: '2 адреса', oneOf: '1 из 2 адресов', evening: 'Сейчас', deliver: 'Привезут', undo: 'Отменить', hm: /^Устно · \d\d:\d\d$/ },
-  en: { parts: /^3 parts · incl\. VAT$/, silent: /^quote sent 4 h ago, no reply$/, unsent: /quote not sent/, after: 'after the customer', mech: 'may be ordered', yes: 'Customer agreed', ask: 'Ask the owner', askMech: /^Request confirmation · 3$/, go: 'Order · 514.50', shop: 'Pick a shop', price: /^Price needed · 1$/, two: '2 addresses', oneOf: '1 of 2 addresses', evening: 'Now', deliver: 'They deliver', undo: 'Undo', hm: /^In person · \d\d:\d\d$/ },
+  ru: { parts: /^3 детали · с VAT$/, silent: /^смета уже 4 ч, молчит$/, unsent: /смета не ушла/, after: 'после клиента', yes: 'Клиент согласен', ask: 'Спросить владельца', go: 'Заказать · 514.50', shop: 'Выбрать магазин', price: /^Нужна цена · 1$/, two: '2 адреса', oneOf: '1 из 2 адресов', evening: 'Сейчас', deliver: 'Привезут', undo: 'Отменить', hm: /^Устно · \d\d:\d\d$/ },
+  en: { parts: /^3 parts · incl\. VAT$/, silent: /^quote sent 4 h ago, no reply$/, unsent: /quote not sent/, after: 'after the customer', yes: 'Customer agreed', ask: 'Ask the owner', go: 'Order · 514.50', shop: 'Pick a shop', price: /^Price needed · 1$/, two: '2 addresses', oneOf: '1 of 2 addresses', evening: 'Now', deliver: 'They deliver', undo: 'Undo', hm: /^In person · \d\d:\d\d$/ },
 };
 const failed = [];
 
@@ -84,8 +84,6 @@ async function seed(page) {
     await at(4, () => sendVersion(o.id, { via: 'whatsapp' }));
     const two = await checkIn({ plate: { emirate: 'DXB', code: 'K', number: '10203' }, ...kia, name: 'Second Client', phone: '050 700 3355', docLanguage: 'en', complaint: 'Noise', arrivedNow: true });
     const hose = await addItem(two.id, { kind: 'part', block: 'A', titleEn: 'RADIATOR HOSE', qty: 1, unitPriceFils: 9000 });
-    const now = new Date(Date.now() + 1000).toISOString();
-    await db.partChecks.put({ id: 'setup', orderId: '', since: now, v: 1, updatedAt: now });
     return { job: o.id, ids, two: two.id, hose: hose.id };
   });
 }
@@ -185,7 +183,7 @@ async function screen(browser, S) {
     /* ---------- The sheet as it opens ---------- */
     await open(job);
     check((await text(sheet.locator('.buy-sum-figure'))).replace(/ /g, '') === '514.50' && w.parts.test(await text(sheet.locator('.buy-sum-sub'))), 'the sum with VAT and how many parts — first', await text(sheet.locator('[data-buy-sum]')));
-    check((await row('mechanic').getAttribute('data-state')) === 'ok' && (await text(row('mechanic'))).includes(w.mech), 'the mechanic — may be ordered');
+    check((await row('mechanic').count()) === 0, 'no mechanic among the yeses (v1.166, №10)');
     check((await row('client').getAttribute('data-state')) === 'asked' && w.silent.test(await text(row('client').locator('.buy-ok-sub'))), 'the customer — the quote is with him, silent', await text(row('client')));
     check((await text(row('owner'))).includes(w.after), 'the owner — after him', await text(row('owner')));
     check(/Crescent/.test(await text(head('shops'))) && /17:00/.test(await text(head('when'))) && (await text(sheet.locator('[data-buy-route]'))).endsWith(w.two), 'the quiet rows say what they stand at', await text(sheet.locator('.buy-sets')));
@@ -246,20 +244,6 @@ async function screen(browser, S) {
     await press(sheet.locator(`[data-buy-part="${ids[0]}"] [data-buy-price]`));
     await wait(350);
     await close();
-
-    /* ---------- The mechanic first ---------- */
-    const since = (h) => page.evaluate(async (x) => (await import('/src/db/db.ts')).db.partChecks.update('setup', { since: new Date(Date.now() - x * 3600e3).toISOString() }), h);
-    await since(40);
-    await open(job);
-    check(await until(async () => w.askMech.test(await text(next))), 'the mechanic is to be asked — before anybody’s yes', await text(next));
-    check((await row('mechanic').getAttribute('data-state')) === 'none', 'his row is not ticked');
-    await fits('the mechanic first');
-    await shot('5-mechanic');
-    await press(row('client').locator('[data-buy-pass]'));
-    await wait(300);
-    check((await text(next)) === w.yes, 'a tap on the customer — his yes can be taken meanwhile', await text(next));
-    await close();
-    await since(-1);
 
     /* ---------- The yeses ---------- */
     // his own words in the chat after the quote: not «silent»

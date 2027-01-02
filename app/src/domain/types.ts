@@ -829,7 +829,7 @@ export interface MoneyLogRow {
 export interface NewsRow {
   /** What it is about, once (`answer:<msg>`, `prices:<msg>`…) — two devices that saw it write the same record. */
   id: string;
-  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'quote' | 'booking' | 'parts' | 'server';
+  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'quote' | 'booking' | 'server';
   title: string;
   body?: string;
   orderId?: string;
@@ -1084,7 +1084,7 @@ export type MediaOwner =
   | 'clientDoc'
   /** A photo's own files (v1.67.1): a photographed paper's scan, kept as a PDF. */
   | 'media'
-  /** v1.133: a photo or a recording in a part's story (the parts' confirmations) — kept as it was, its owner the job. */
+  /** v1.133–v1.165: a photo in a part's story — the feature is gone (v1.166), the photos taken for it are only kept. */
   | 'partCheck';
 
 export interface Media {

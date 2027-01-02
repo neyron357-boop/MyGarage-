@@ -55,7 +55,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // v1.19.3: 64 MB (a note's video forwarded) — WhatsApp Web takes a file whole through its page
 const MAX_FILE = 64 * 1024 * 1024;
 
-export function createWhatsApp({ config, store, log = () => {}, events, ai = null, mayOrder, placeWait, port = Number(process.env.WA_PORT) || 8790, bridge = null, dir = path.join(here, '..', 'whatsapp') }) {
+export function createWhatsApp({ config, store, log = () => {}, events, ai = null, placeWait, port = Number(process.env.WA_PORT) || 8790, bridge = null, dir = path.join(here, '..', 'whatsapp') }) {
   /** A test's own bridge (already running): nothing is started here. */
   const given = bridge;
   const base = given?.url ?? `http://127.0.0.1:${port}`;
@@ -449,8 +449,6 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
   /* ----- What goes by itself (v0.79, waOutbox.mjs) ----- */
 
   const outbox = createOutbox({
-    // v1.133: which orders to shops may go — the parts' confirmations (parts.mjs)
-    may: mayOrder,
     dir: path.join(config.dataDir, DIRS.service, 'whatsapp', 'outbox'),
     store,
     // v1.10.3: a held queue step decided here — the garage's AI reads what the supplier before it wrote

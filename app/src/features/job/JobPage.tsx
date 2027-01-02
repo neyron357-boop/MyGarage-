@@ -91,7 +91,7 @@ import type { TFunction } from 'i18next';
 import { mechanicsOf } from '../../domain/crew';
 import { jobCrew } from '../../services/payroll';
 import { billingOf, debtDueOf, debtSince, overdue } from '../../domain/debts';
-import { addDays, dayShort, dubaiDate, dubaiTime, dueShort, formatDate, hoursBetween, monthLong, nowIso, shortDuration } from '../../domain/dates';
+import { addDays, dubaiDate, dueShort, formatDate, hoursBetween, monthLong, nowIso, shortDuration } from '../../domain/dates';
 import { notifications } from '@mantine/notifications';
 import { lockedMonthOf } from '../../domain/monthLock';
 import { currentDiscount, discountBase } from '../../domain/discount';
@@ -115,11 +115,10 @@ import { AppError } from '../../services/errors';
 import { debtPdf, invoicePdf, openPdf, quotationPdf } from '../../services/documents';
 import { addItem, addLinePhotos, ensureLabourLine, updateItem } from '../../services/estimate';
 import { onLabourGone } from '../../services/labourLine';
-import { untouched as untouchedFollow } from '../../domain/followUps';
 import { askSuppliers, onAnswerMoved } from '../../services/waAsk';
 import { NotGoneRows } from '../whatsapp/NotGone';
 import { undoLeave } from '../../services/flow';
-import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, reviseLine, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
+import { amendInvoice, answerLines, approveAll, carArrived, dropLine, editInvoice, leaveOnDebt, lineDone, phaseOf, statusOf, refuseAll, removeLines, reopenJob, reorderLines, repriceLine, restoreFromBin, setUnconfirmed, syncStage, takeBack } from '../../services/flow';
 import { chatGreeting, invoiceSend, optionsMessage, partNamesText, reportText, whatsappUrl } from '../../services/messages';
 import { waCan, waReady } from '../../services/whatsapp';
 import { forgetAsks, waAsks } from '../../services/waConfirm';
@@ -141,7 +140,6 @@ import { celebrate } from '../../ui/motion';
 import { useLongPress } from '../../ui/longPress';
 import { useSortable } from '../../ui/sortable';
 import { useAction, useLang, useOrderBundle, usePhone, useScreenLiveQuery } from '../../ui/hooks';
-import { labourByWords, labourHowText } from './LabourHow';
 import { useLabourTime } from './useLabourTime';
 import { timeText } from '../../domain/labourTime';
 import { useCalmQuery } from '../../ui/calmQuery';
@@ -149,6 +147,9 @@ import { comingOf } from '../../domain/shopTalk';
 import { askedOtherwise } from '../../domain/askedName';
 import { lineLoss } from '../../domain/lineFigures';
 import { shopAsksNow } from '../../domain/shopNow';
+import { lineMark } from '../../domain/lineMark';
+import { isTold } from '../../domain/toldChange';
+import { VinCatalogsRow } from './VinCatalogs';
 import { shortSupplier } from '../../domain/suppliers';
 import { historyOffersFor, priceFromHistory, roughPricesFor, takeReadyPrice, undoHistoryPrices, type HistoryOffer } from '../../services/priceBook';
 import { askAbout } from '../../services/autopilot';
@@ -245,7 +246,7 @@ import { labourWords, plainLabour } from '../../domain/labourName';
 import { QtyCheckSheet } from './QtyCheck';
 import { LineCheckList, LinesCheckSheet, useLineCheck } from './LineCheck';
 import { InvoiceConfirmBody, useRoundTotal } from './InvoiceConfirm';
-import { ShelfLineNote, ShelfUseSheetFor, useJobShelf } from './ShelfUse';
+import { oneUse, ShelfLineNote, shelfUnpicked, ShelfUseSheetFor, useJobShelf } from './ShelfUse';
 import { inLitres, lineRoles, packOf, type PlannedUse } from '../../domain/shelf';
 import type { JobShelf } from '../../services/shelf';
 import { metaOf, PhaseTrack, useMetaGlow } from './phase';
@@ -254,9 +255,6 @@ import { JobStatusPill } from '../board/PlaceSheet';
 import { DeclinedBefore, PrevVisit } from './PrevVisit';
 import { CustomerAnswerRow } from './CustomerAnswer';
 import { MechanicRow } from './MechanicFound';
-import { lineWord, PartBadge, PartsCheckSheet, PartsRow } from './PartsCheck';
-import { askable, jobParts } from '../../services/partChecks';
-import type { PartStatus } from '../../domain/parts/types';
 import { PaymentShotRow } from './PaymentShot';
 import { roughText } from './rough';
 import { AskTurnsRow } from './AskTurns';
@@ -278,7 +276,7 @@ function StockPanel({ fits, make, onTake, onNo }: { fits: StockFit[]; make?: str
   const lang = useLang();
   return (
     <div className="stock-panel" data-stock-panel onClick={(e) => e.stopPropagation()}>
-      {fits.slice(0, 2).map((f) => {
+      {fits.slice(0, 1).map((f) => {
         const car = stockCar(f.part);
         // the job's own make is not said again («Camry», not «Toyota Camry» on a Toyota's job)
         const carText = car.make && make && car.make.toLowerCase() === make.toLowerCase() ? car.model ?? car.make : [car.make, car.model].filter(Boolean).join(' ');
@@ -544,14 +542,12 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
   if (item) last.current = b.items.find((x) => x.id === item.id) ?? item;
   // Typing a new price: closed again each time the sheet opens (kept while it slides away).
   const [pricing, setPricing] = useState(false);
-  const [editAsk, setEditAsk] = useState(false);
   const [returning, setReturning] = useState(false);
   const [openFor, setOpenFor] = useState(item);
   if (item !== openFor) {
     setOpenFor(item);
     if (item) {
       setPricing(false);
-      setEditAsk(false);
       setReturning(false);
     }
   }
@@ -621,6 +617,12 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
             {!i.done && <ReturnTerms item={i} />}
           </>
         )}
+        {/* v1.166 (№8): the catalogues by the car's VIN at once — he went for them through «Изменить» */}
+        {part && (
+          <div className="ios-group">
+            <VinCatalogsRow car={{ vin: b.vehicle.vin, make: b.vehicle.make, model: b.vehicle.model, year: b.vehicle.year }} fold />
+          </div>
+        )}
         {/* v1.24: off the garage's shelf — back onto it (the line wants its part again), with «Отменить» */}
         {part && i.fromStock && !invoiced && !i.done && (
           <Button
@@ -685,23 +687,16 @@ function LineActions({ b, item, onClose, onEdit }: { b: OrderBundle; item: Order
         {(waiting || (agreed && !invoiced && i.kind !== 'discount')) && (
           <Button
             variant="subtle"
-            color={editAsk ? 'orange' : undefined}
-            loading={busy}
             leftSection={<IconPencil size={18} />}
+            // v1.166 (№8): its card, nothing written — the line leaves its quote with «Сохранить», if what the customer was told changed
+            // (services/flow.ts `saveLine`; v0.99, З11, took it out at a second tap here, before anything was changed).
             onClick={() => {
-              // v0.99 (audit З11): the line back to a draft only after a second tap that says so — a look at it took the
-              // customer's yes away.
-              if (!editAsk) return setEditAsk(true);
-              void run(async () => {
-                if (waiting) await takeBack([i.id]);
-                else await reviseLine(i.id);
-                onClose();
-                onEdit({ ...i, approvalState: 'draft', done: false });
-              });
+              onClose();
+              onEdit(i);
             }}
             data-line-edit
           >
-            {editAsk ? t('job.editAgain') : t('common.edit')}
+            {t('common.edit')}
           </Button>
         )}
         {(waiting || (agreed && !invoiced)) && (
@@ -757,30 +752,6 @@ const JOB_TABS_PHONE = ['main', 'car', 'notes', 'expenses'] as const;
 async function answerOne(i: OrderItem, decision: 'approve' | 'decline', t: TFunction, run: (fn: () => Promise<void>) => unknown): Promise<void> {
   const { undo } = await withUndo(i.orderId, () => answerLines([i.id], decision));
   undoToast(t(decision === 'approve' ? 'job.agreedOne' : 'job.refusedOne', { name: lineName(i.titleEn || i.titleRu || '') }), t('common.undo'), () => void run(undo));
-}
-
-/**
- * A figure the app set itself (v1.18.9, stress audit И5): one mark for all — the quantity read off the name, a supplier's answer's
- * cost, the history's cost or labour price; its words say from where (the title says more). Gone once a person types the figure.
- */
-function AppSet({ from, title, ai, children }: { from: 'name' | 'reply' | 'history' | 'photo'; title: string; /** Read by the garage's AI (v1.54, С8 · П4): its spark instead of the wand. */ ai?: boolean; children: ReactNode }) {
-  return (
-    <span className="app-set" data-app-set={from} data-ai={ai || undefined} title={title}>
-      {ai ? <AiMark size={13} /> : <IconWand size={13} stroke={2.2} aria-hidden />}
-      {children}
-    </span>
-  );
-}
-
-/**
- * Where a service's price the history put is from (v1.73, domain/servicePrice.ts): «как раньше · 05/12» — this car; «как у его Camry ·
- * 05/12» — the customer's other car; «как у Camry · 05/12» — anyone's car of that model or kind.
- */
-function svcFromWords(h: NonNullable<OrderItem['histPrice']>, t: TFunction): string {
-  const d = dayShort(`${h.at}T12:00:00+04:00`, `${dubaiDate()}T12:00:00+04:00`);
-  const day = d.word ? t(`common.${d.word}`).toLocaleLowerCase() : d.text;
-  if (h.from === 'car' || !h.car) return t('appSet.svcCar', { day });
-  return t(h.from === 'fleet' || h.from === 'customer' ? 'appSet.svcCustomer' : 'appSet.svcOther', { car: h.car, day });
 }
 
 /** A part as a part; the labour charge as work; anything else done to the car — a service (v0.68), outside or here. */
@@ -857,8 +828,6 @@ interface LineApi {
   photo: (i: OrderItem) => void;
   /** A battery's warranty card (v1.75). */
   card: (i: OrderItem) => void;
-  /** v1.133: the part's confirmations — its card. */
-  part: (id: string) => void;
   /** v1.137: the shop whose price stands on a renamed line, asked about it as it is now. */
   askAgain: (i: OrderItem) => void;
   grip: ReturnType<typeof useSortable>;
@@ -894,7 +863,6 @@ const JobLine = memo(function JobLine({
   shelf,
   shelfJs,
   card,
-  pc,
   askedAs,
   make,
   docLang,
@@ -936,8 +904,6 @@ const JobLine = memo(function JobLine({
   shelfJs?: JobShelf;
   /** A battery's warranty card (v1.75): undefined — not a battery; null — no card kept yet. */
   card?: BatteryWarranty | null;
-  /** v1.133: what the mechanic said of the part, while there is something to say. */
-  pc?: PartStatus | 'issue';
   /** v1.137: the part its shop was asked about, while the line has become another one at that price. */
   askedAs?: string;
   make?: string;
@@ -1015,200 +981,140 @@ const JobLine = memo(function JobLine({
   const outNote = i.outsource && !i.done ? [doer, !doer || i.outsource.state === 'back' ? t(`outsource.states.${i.outsource.state}`) : ''].filter(Boolean).join(' · ') : '';
   const qtyText = i.qty !== 1 && (i.kind === 'part' || kind === 'service') ? (unitGross(i) ? `${i.qty} × ${formatAed(unitGross(i), lang, false)}` : `× ${i.qty}`) : '';
   // The pill of a line without a price (v1.152): its price ready to be put, else the word of its own state; the rough price stands on
-  // the pill while it says nothing else, under the name while it does.
+  // the pill while it says nothing else; beside «Ждём», «Спросить» it is in «+ Цена» (v1.166: one mark a line).
   const word: PillWord = noPrice && !ready ? pill : 'price';
-  const roughAside = noPrice && !ready && !!rough && word !== 'price';
-  const facts: ReactNode[] = [
-    outNote && (
-      <span key="out" data-line-doer={i.outsource?.supplierId ?? ''}>
-        {outNote}
-      </span>
-    ),
-    roughAside && (
-      <span key="rough" className="tnum" data-rough={rough} title={t('price.rough')}>
-        {roughText(rough)}
-      </span>
-    ),
-    comes && (
-      <span key="comes" data-coming>
-        {comes}
-      </span>
-    ),
-    // Its name asks for more than its quantity (v0.70): «×2?» in orange — a tap asks.
-    !picking && qtyShort(i) && (
-      <button
-        key="qty"
-        type="button"
-        className="qty-short"
-        onClick={(e) => {
-          e.stopPropagation();
-          api.current.qty(i);
-        }}
-      >
-        {t('qty.short', { n: qtyShort(i) })}
-      </button>
-    ),
-    // How many — said once (the line-items rework, 18/12/2026: the name's «× 2», a grey «× 2» and a teal «×2 · по названию» were
-    // three): «× 4», or «4 × 126.00» once it has a price (v1.22.2); a part's and a service's (a labour charge is one). Read off the
-    // name (v1.18.4, Б1) — the app's wand on it, until it is typed by hand.
-    qtyText &&
-      (i.qtyByName && i.qtyByName === i.qty ? (
-        <AppSet key="qty" from="name" title={t('appSet.name')}>
-          <span className="qty-by-name" data-qty-by-name={i.qty}>
-            {qtyText}
+  // v1.166 (№9): of everything true of the line — one mark (domain/lineMark.ts); where its figures came from is in its card.
+  const shelved = !!shelf && !!shelfJs;
+  const shopNow = shopAsksNow(i);
+  const mark = lineMark(
+    {
+      stock,
+      askAgain: !picking && askedAs,
+      qty: !picking && qtyShort(i),
+      twin,
+      shopNow,
+      returned: i.procurementStatus === 'returned' && partNote,
+      warrantyAsk: !picking && card === null,
+      shelfPick: shelved && shelf.some((u) => shelfUnpicked(u, shelfJs)),
+      coming: comes,
+      doer: outNote,
+      part: partNote,
+      time,
+      shelf: shelved,
+      off: i.lineOff,
+      noVat: i.vatRateBp === 0 && !i.customerSupplied,
+      who,
+      warranty: !picking && card && !card.none,
+    },
+    noPrice && !ready && word !== 'price',
+  );
+  /** The mark, when it is words among the facts (the shelf's, a shop's and the stock's stand on lines of their own). */
+  const markWords = (): ReactNode => {
+    switch (mark) {
+      case 'qty':
+        // Its name asks for more than its quantity (v0.70): «×2?» in orange — a tap asks.
+        return (
+          <button
+            type="button"
+            className="qty-short"
+            onClick={(e) => {
+              e.stopPropagation();
+              api.current.qty(i);
+            }}
+          >
+            {t('qty.short', { n: qtyShort(i) })}
+          </button>
+        );
+      case 'twin':
+        // v1.101 (note №100): the same line twice on the job.
+        return (
+          <span className="line-twin" data-line-twin>
+            {twin}
           </span>
-        </AppSet>
-      ) : (
-        qtyText
-      )),
-    // A cost the history put (v1.06) — the same mark as every figure the app set (v1.18.9, И5).
-    i.costFrom && i.costPriceFils === i.costFrom.fils && !i.costBy && (
-      <AppSet key="cost-history" from="history" title={t('appSet.history')}>
-        {t('appSet.costHistory')}
-      </AppSet>
-    ),
-    // A service's price the history put (v1.73): which car's and when — until a price is typed by hand.
-    i.histPrice && i.unitPriceFils > 0 && i.unitPriceFils === i.histPrice.fils && (
-      <AppSet key="svc-history" from="history" title={t('appSet.svcTitle')}>
-        <span className="svc-history" data-svc-history={i.histPrice.from}>
-          {svcFromWords(i.histPrice, t)}
-        </span>
-      </AppSet>
-    ),
-    // v1.80 (notes #57, #58): put off a group's photo by the garage's AI — the oil's description, the wash's price; while they are its own.
-    i.fromPhoto && (i.fromPhoto.kind === 'oil' ? !!i.fromPhoto.detail && i.detail === i.fromPhoto.detail : i.fromPhoto.fils === i.unitPriceFils || (i.fromPhoto.cost ?? i.fromPhoto.fils) === i.costPriceFils) && (
-      <AppSet key="photo" from="photo" title={t(i.fromPhoto.kind === 'oil' ? 'appSet.photoOil' : 'appSet.photoWash')} ai>
-        <span className="line-photo" data-from-photo={i.fromPhoto.kind}>
-          {t('appSet.photo', { time: dubaiTime(i.fromPhoto.at) })}
-        </span>
-      </AppSet>
-    ),
-    // A service the job's parts brought by themselves (v1.76, domain/followUps.ts): after which lines — and, the discs, how many; until
-    // a person changes its count or price.
-    i.follow && untouchedFollow(i) && (
-      // (the line-items rework, 18/12: «после FRONT SHOCK ABSORBER LEFT & RIGHT × 2» took the row two more lines — a short mark here;
-      // after which lines and why — its title and its card)
-      <AppSet key="follow" from="history" title={`${t('follow.after', { what: i.follow.for.join(', ') })}. ${t('follow.title')}`} ai={!!i.follow.ai}>
-        <span className="line-follow" data-follow={i.follow.id} data-follow-for={i.follow.for.join(', ')}>
-          {t('follow.short', { count: i.follow.for.length })}
-        </span>
-      </AppSet>
-    ),
-    // Its cost put by a supplier's answer (v1.18.4, stress audit Б6): whose and when, until it is typed by hand.
-    i.costBy?.who && i.costPriceFils === i.costBy.fils && (
-      <AppSet key="by-reply" from="reply" title={i.costAi ? t('ai.costByAi') : t('appSet.reply')} ai={!!i.costAi}>
-        <span className="line-by-reply" data-by-reply>
-          {t('job.byReply', { who: shortSupplier(i.costBy.who) + (costShown && i.costPriceFils ? ` ${formatAed(i.costPriceFils, lang, false)}` : ''), time: i.costBy.at ? dubaiTime(i.costBy.at) : '' }).replace(/ · $/, '')}
-        </span>
-      </AppSet>
-    ),
-    // v1.138: what it cost us — only while the job's profit is shown (its eye: the customer may stand by the screen).
-    costShown && !!i.costPriceFils && !(i.costBy?.who && i.costPriceFils === i.costBy.fils) && (
-      <span key="cost" className="tnum" data-line-cost>
-        {t('job.costIs', { sum: formatAed(i.costPriceFils, lang, false) })}
-      </span>
-    ),
-    // How long the work takes (v1.130, note №152) — the garage's AI's range for these parts and this car.
-    time && (
-      <AppSet key="time" from="name" title={t('labourList.timeTitle')} ai>
-        <span className="labour-time tnum" data-labour-time>
-          {t('labourList.time', { time })}
-        </span>
-      </AppSet>
-    ),
-    // The labour charge priced by the garage's history (v0.90, #70), by its price list (v1.66) — said, until a price is typed by hand.
-    i.labourGuess && i.unitPriceFils > 0 && i.unitPriceFils === i.labourGuess.fils && (
-      <AppSet key="guess" from="history" ai={!!i.labourGuess.ai} title={i.labourGuess.basis === 'list' ? labourHowText(i.labourGuess, t, lang) : t('job.byHistoryN', { n: i.labourGuess.jobs })}>
-        <span className="labour-guess" data-labour-guess={i.labourGuess.basis}>
-          {labourByWords(i.labourGuess, t)}
-        </span>
-      </AppSet>
-    ),
-    // Its own discount (v0.82), in green.
-    i.lineOff && (
-      <span key="off" className="line-off-note">
-        {offLabel(i.lineOff, lang)}
-      </span>
-    ),
-    partNote && (
-      <span key="part" className="part-note" data-part-note={i.procurementStatus === 'returned' ? 'returned' : undefined} style={{ color: `var(--mantine-color-${i.procurementStatus === 'returned' ? 'red' : i.customerSupplied ? 'gray' : 'green'}-light-color)` }}>
-        {partNote}
-      </span>
-    ),
-    // v1.101 (note №100): the same line twice on the job — in orange among its facts.
-    twin && (
-      <span key="twin" className="line-twin" data-line-twin>
-        {twin}
-      </span>
-    ),
-    who,
-    i.vatRateBp === 0 && !i.customerSupplied ? t('item.noVat') : '',
-    // v1.75: a battery — its warranty card: «Гарантия?» while none is kept, then until when (a tap — the card).
-    // v1.133: the mechanic's word on it; a tap — the part's card.
-    pc && !picking && (
-      <button
-        key="pc"
-        type="button"
-        className="line-pc"
-        data-line-pc={pc}
-        data-pc-of={i.id}
-        onClick={(e) => {
-          e.stopPropagation();
-          api.current.part(i.id);
-        }}
-      >
-        <PartBadge status={pc === 'issue' ? 'wrong' : pc} short word={pc} />
-      </button>
-    ),
-    card !== undefined && !picking && <LineWarranty key="warranty" card={card} onOpen={() => api.current.card(i)} />,
-  ];
+        );
+      case 'returned':
+      case 'part':
+        return (
+          <span className="part-note" data-part-note={mark === 'returned' ? 'returned' : undefined} style={{ color: `var(--mantine-color-${mark === 'returned' ? 'red' : i.customerSupplied ? 'gray' : 'green'}-light-color)` }}>
+            {partNote}
+          </span>
+        );
+      case 'warrantyAsk':
+      case 'warranty':
+        // v1.75: a battery — «Гарантия?» while no card is kept, then until when (a tap — the card).
+        return card !== undefined && <LineWarranty card={card} onOpen={() => api.current.card(i)} />;
+      case 'coming':
+        return <span data-coming>{comes}</span>;
+      case 'doer':
+        return <span data-line-doer={i.outsource?.supplierId ?? ''}>{outNote}</span>;
+      case 'time':
+        // How long the work takes (v1.130, note №152) — the garage's AI's range for these parts and this car.
+        return (
+          <span className="app-set" title={t('labourList.timeTitle')} data-app-set="ai">
+            <AiMark size={13} />
+            <span className="labour-time tnum" data-labour-time>
+              {t('labourList.time', { time })}
+            </span>
+          </span>
+        );
+      case 'off':
+        return i.lineOff && <span className="line-off-note">{offLabel(i.lineOff, lang)}</span>;
+      case 'noVat':
+        return t('item.noVat');
+      case 'who':
+        return who;
+      default:
+        return undefined;
+    }
+  };
   /**
    * Under a line's name (v1.22.2): the labour charge's words after «:» and its description, each a line of its own (they may be
-   * long); then its short facts in one run (`LineMeta`).
+   * long); then how many at what price and the mark, in one run (`LineMeta`).
    */
   const sub = (() => {
+    const shelfShown = mark === 'shelf' || mark === 'shelfPick' ? oneUse(shelf!, shelfJs!) : undefined;
     // The oil off the shelf says its grade and litres itself: the description that says the same litres is not said again.
-    const oils = (shelf ?? []).filter((u) => inLitres(u.role) && !u.off && u.id);
     const said = tidyDetail(i.detail);
-    const desc = said && oils.some((u) => packOf(said) === u.qty) ? undefined : said;
-    const meta = facts.filter(Boolean);
-    const shelved = !!shelf && !!shelfJs;
-    const asks = shopAsksNow(i);
-    const was = picking ? undefined : askedAs;
-    if (!title.detail && !desc && !meta.length && !asks && !was && !shelved) return undefined;
+    const desc = said && shelfShown && inLitres(shelfShown.role) && !shelfShown.off && shelfShown.id && packOf(said) === shelfShown.qty ? undefined : said;
+    const meta = [
+      // How many — said once (the line-items rework, 18/12/2026): «× 4», or «4 × 126.00» once it has a price; a part's and a service's.
+      qtyText,
+      // v1.138: what it cost us — only while the job's profit is shown (its eye: the customer may stand by the screen).
+      costShown && !!i.costPriceFils && (
+        <span className="tnum" data-line-cost>
+          {t('job.costIs', { sum: formatAed(i.costPriceFils, lang, false) })}
+        </span>
+      ),
+      markWords(),
+    ].filter(Boolean);
+    const shop = mark === 'shopNow' || mark === 'askAgain';
+    if (!title.detail && !desc && !meta.length && !shop && !shelfShown) return undefined;
     return (
       <>
         {/* A labour charge's words after «:» (v1.06.2): under its name, quieter — not four lines of capitals. */}
         {title.detail && <span className="labour-detail">{title.detail}</span>}
         {/* Its description (v1.19.4): used, a copy, its warranty — as the documents print it under the name. */}
         {desc && (
-          <span className="line-detail-text">
-            {/* v1.106 (note №106): put by the app — its mark, until typed by hand */}
-            {i.autoDetail && i.detail === i.autoDetail.text ? (
-              <AppSet from={i.autoDetail.from === 'offer' ? 'reply' : 'name'} ai={i.autoDetail.by === 'ai'} title={t(i.autoDetail.by === 'ai' ? 'appSet.detailAi' : i.autoDetail.from === 'offer' ? 'appSet.detailOffer' : 'appSet.detailName')}>
-                <span data-auto-detail={i.autoDetail.from}>{desc}</span>
-              </AppSet>
-            ) : (
-              desc
-            )}
+          <span className="line-detail-text" data-auto-detail={i.autoDetail && i.detail === i.autoDetail.text ? i.autoDetail.from : undefined}>
+            {desc}
           </span>
         )}
-        {shelved && <ShelfLineNote uses={shelf} js={shelfJs} onOpen={(u) => api.current.shelf(u)} />}
+        {shelfShown && <ShelfLineNote use={shelfShown} js={shelfJs!} onOpen={(u) => api.current.shelf(u)} />}
         <LineMeta parts={meta} />
         {/* v1.137 (№21): what the shop asks now of a line the customer has the price of — its cost stays. */}
-        {asks && (
-          <span className="line-shop" data-shop-now={asks.fils} title={asks.who}>
-            {t('job.shopNow', { sum: formatAed(asks.fils, lang, false) })}
+        {mark === 'shopNow' && shopNow && (
+          <span className="line-shop" data-shop-now={shopNow.fils} title={shopNow.who}>
+            {t('job.shopNow', { sum: formatAed(shopNow.fils, lang, false) })}
           </span>
         )}
         {/* …(№23): renamed into another part after its shop priced it — asked again in one tap (through «Проверить и отправить»). */}
-        {was && (
+        {mark === 'askAgain' && (
           <span className="line-shop">
-            <span>{t('job.askedAs', { name: was })}</span>
             <button
               type="button"
               className="qty-short"
               data-ask-again={i.id}
+              title={t('job.askedAs', { name: askedAs })}
               onClick={(e) => {
                 e.stopPropagation();
                 api.current.askAgain(i);
@@ -1267,20 +1173,13 @@ const JobLine = memo(function JobLine({
         <Text span inherit td={i.approvalState === 'declined' ? 'line-through' : undefined} c={i.approvalState === 'declined' ? 'dimmed' : undefined} data-line={i.id}>
           {wholeWords(title.head)}
           {/* The garage's AI looking at the line's name (v0.86: every line): its mark twinkles after the name. */}
-          {i.kind !== 'discount' && <AiLineWork itemId={i.id} />}
-          {/* Its cost put by the AI from a supplier's answer (v0.86): said by the AI's mark — unless the answer's own mark says it
-              under the name (v1.54, С8 · П4: one fact, one mark). */}
-          {i.costAi && !(i.costBy?.who && i.costPriceFils === i.costBy.fils) && (
-            <span style={{ marginLeft: 6, verticalAlign: -2, display: 'inline-flex' }}>
-              <AiMark size={15} label={t('ai.costByAi')} />
-            </span>
-          )}
+          {i.kind !== 'discount' && !mark && <AiLineWork itemId={i.id} />}
         </Text>
       }
       subtitle={sub}
       // v1.24: the shelf has it — under the line (not to order what is here). The history's prices are not here (v1.62, the owner:
       // «цены из истории мешают взору… лучше там, где добавление цены; в экране заказа — чисто заголовок и цена»): «+ Цена» has them.
-      below={stock ? <StockPanel fits={stock} make={make} onTake={(f) => api.current.stock(i, f)} onNo={(f) => api.current.stockNo(i, f)} /> : undefined}
+      below={mark === 'stock' && stock ? <StockPanel fits={stock} make={make} onTake={(f) => api.current.stock(i, f)} onNo={(f) => api.current.stockNo(i, f)} /> : undefined}
       // Its whole name (v1.06.1): «FRONT DEFERNTIAL RIGHT SEAL…» hid the word that says which seal.
       titleClamp={0}
       right={
@@ -1295,7 +1194,7 @@ const JobLine = memo(function JobLine({
             data-loss={loss || undefined}
             title={loss ? t('job.lossBy', { sum: formatAed(loss, lang, false) }) : undefined}
             aria-label={!noPrice ? t('job.changePrice') : ready ? t('job.readyTake', { sum: formatAed(ready, lang) }) : word !== 'price' ? `${t(`pill.${word}`)} · ${t('price.add')}` : rough ? t('price.roughAdd', { sum: roughText(rough) }) : t('price.add')}
-            data-rough={noPrice && !ready && rough && !roughAside ? rough : undefined}
+            data-rough={noPrice && !ready && rough && word === 'price' ? rough : undefined}
             data-pill={noPrice && !ready ? word : undefined}
             aria-haspopup={word === 'ask' ? 'menu' : undefined}
             data-ready-take={(noPrice && ready) || undefined}
@@ -1608,9 +1507,6 @@ export function JobPage() {
   const [complaintOpen, setComplaintOpen] = useState(false);
   const [send, setSend] = useState<SendRequest | null>(null);
   const [mechanicOpen, setMechanicOpen] = useState(false);
-  // v1.133: the parts' confirmations — their sheet, and a part's card in it.
-  const [partsOpen, setPartsOpen] = useState<{ part?: string } | null>(null);
-  const jp = useScreenLiveQuery(() => (id ? jobParts(id) : undefined), [id]);
   const [dueOpen, setDueOpen] = useState(false);
   const [remindOpen, setRemindOpen] = useState(false);
   const [dayOpen, setDayOpen] = useState(false);
@@ -1876,7 +1772,7 @@ export function JobPage() {
   const editable = open && !inv && !jobLocked;
   comeBack.current = () => {
     const left = stashedLine(b.order.id);
-    const line = left && editable && !sheet ? b.items.find((x) => x.id === left.item && x.approvalState === 'draft') : undefined;
+    const line = left && editable && !sheet ? b.items.find((x) => x.id === left.item && (x.approvalState === 'draft' || isTold(x))) : undefined;
     if (line) setSheet({ kind: sheetKind(line), item: line, edit: !left!.read });
   };
   // v1.129 (№150): no labour charge on the open group — its place under the lines; taken off (×) — not on this job.
@@ -1907,7 +1803,8 @@ export function JobPage() {
       const { done, undo } = await withUndo(oid, () => removeLines([i.id]));
       const [removed] = done;
       setSheet(null);
-      if (removed) undoToast(t('item.removed', { title: itemTitle(removed, lang) }), t('common.undo'), () => void run(undo));
+      // (one the customer was told of is not deleted but cancelled — said and undone the same, v1.166)
+      if (removed || isTold(i)) undoToast(t('item.removed', { title: itemTitle(removed ?? i, lang) }), t('common.undo'), () => void run(undo));
     });
   /** The quote to the customer's chat; the lines wait for the answer only once it really went. */
   const sendNow = () => run(() => sv.prepare(oid, { via: c.preferredChannel === 'telegram' ? 'telegram' : 'whatsapp' }));
@@ -2085,10 +1982,6 @@ export function JobPage() {
   /** The shelf's parts for a part to find (v1.24) — while the job is open; not while lines are being picked. */
   const stockOf = (i: OrderItem): StockFit[] | undefined => (!picking && open ? inStock?.get(i.id) : undefined);
   // What a line's row asks of the screen at a tap (v1.65, `JobLine`): the latest of these, never compared.
-  const openParts = () => {
-    setBuyOpen(null);
-    setPartsOpen({});
-  };
   /** One at a time for its key: a second quick tap on a line's button, before the line is read again, does nothing. */
   const once = (key: string, fn: () => Promise<unknown>) => {
     if (doing.current.has(key)) return;
@@ -2145,7 +2038,6 @@ export function JobPage() {
       linePhoto.camera();
     },
     card: (i) => setCardOf({ itemId: i.id }),
-    part: (pid) => setPartsOpen({ part: pid }),
     askAgain: (i) =>
       once(`ask:${i.id}`, async () => {
         // (this device sends nothing itself: the sheet, with its other ways out)
@@ -2228,7 +2120,6 @@ export function JobPage() {
       shelf={aside || picking ? undefined : shelfByLine.get(i.id)}
       shelfJs={shelfJs}
       card={aside || !wantsCard(i) ? undefined : (cards?.get(i.id) ?? null)}
-      pc={aside ? undefined : lineWord(jp?.by.get(i.id))}
       askedAs={aside || !editable ? undefined : askedOtherwise(i, b.order.asks)?.was}
       make={b.vehicle.make}
       docLang={docLang}
@@ -2357,11 +2248,12 @@ export function JobPage() {
   // The prices of the lines going that the app set itself (Е12): the AI's cost, the history's, a supplier's answer's, the labour guess.
   const byApp = (() => {
     const going = live.filter((i) => i.kind !== 'discount' && isToSend(i) && i.unitPriceFils > 0);
-    const ai = going.filter((i) => i.costAi);
+    // (v1.166: a service at a like car's price, a wash off its group's photo — their rows no longer say it)
+    const ai = going.filter((i) => i.costAi || (i.fromPhoto?.kind === 'wash' && i.unitPriceFils === i.fromPhoto.fils));
     // The labour charge priced by the price list (v1.66) — said so, not «by history».
-    const list = going.filter((i) => !i.costAi && i.labourGuess?.basis === 'list' && i.unitPriceFils === i.labourGuess.fils);
-    const history = going.filter((i) => !i.costAi && !list.includes(i) && ((i.costFrom && i.costPriceFils === i.costFrom.fils) || (i.labourGuess && i.unitPriceFils === i.labourGuess.fils)));
-    const reply = going.filter((i) => !i.costAi && !history.includes(i) && !list.includes(i) && i.costBy && i.costPriceFils === i.costBy.fils);
+    const list = going.filter((i) => !ai.includes(i) && i.labourGuess?.basis === 'list' && i.unitPriceFils === i.labourGuess.fils);
+    const history = going.filter((i) => !ai.includes(i) && !list.includes(i) && ((i.histPrice && i.unitPriceFils === i.histPrice.fils) || (i.costFrom && i.costPriceFils === i.costFrom.fils) || (i.labourGuess && i.unitPriceFils === i.labourGuess.fils)));
+    const reply = going.filter((i) => !ai.includes(i) && !history.includes(i) && !list.includes(i) && i.costBy && i.costPriceFils === i.costBy.fils);
     return { ai: ai.length, history: history.length, list: list.length, reply: reply.length, ids: [...ai, ...history, ...list, ...reply].map((i) => i.id) };
   })();
   /** The lines in question shown (v1.22.2): the first in the middle of the screen, each lit for a moment (`.line-lit`). */
@@ -2430,8 +2322,6 @@ export function JobPage() {
   if (canDue && !phone) tiles.push({ key: 'due', icon: IconClock, onClick: () => setDueOpen(true) });
   // A reminder about this job, on the phone at its time (v0.74); and the job kept quiet — a car that stands for weeks
   // is not said again every hour («Сегодня» lists it all the same).
-  // v1.133: the parts and the mechanic's word on them (while the garage's server keeps it).
-  if (jp && (jp.by.size || askable(b.order, b.items).length)) tiles.push({ key: 'parts', icon: IconTool, color: 'orange', onClick: () => setPartsOpen({}) });
   if (open) tiles.push({ key: 'remind', icon: IconAlarm, onClick: () => setRemindOpen(true) });
   if (open) {
     const quiet = !!b.order.notifyOff;
@@ -3242,8 +3132,6 @@ export function JobPage() {
             {onChosen && (phase === 'wait' || (phase === 'booked' && waiting.length > 0) || sentOptions.length > 0 || groupsWait.length > 0) && <CustomerAnswerRow orderId={oid} phone={c?.whatsapp || c?.phone} />}
             {/* v1.49 (AI audit Н9, Н10): what the mechanics found and finished, said in the work group — a proposal, one tap puts it. */}
             {onChosen && phase !== 'out' && <MechanicRow orderId={oid} lang={b.order.docLanguage ?? 'en'} />}
-            {/* v1.133: what the mechanic has not confirmed yet, or what is out of step — a tap: the parts. */}
-            {onChosen && phase !== 'out' && <PartsRow b={b} jp={jp} onOpen={() => setPartsOpen({})} />}
             {/* v1.10: suppliers asked in turn — whom it waits for, the next one and when, «Следующему сейчас» / «Стоп». */}
             {(onChosen || onDraft) && !!b.order.askTurns?.length && <AskTurnsRow b={b} draft={onDraft} />}
             {/* v1.06 (the owner's dream): every part priced from what the garage paid for it for this car — the quote without waiting. */}
@@ -3656,8 +3544,8 @@ export function JobPage() {
       <LazySheet opened={labourOpen}>{(o) => <LabourSheet b={b} group={multi ? openG : undefined} opened={o} onClose={() => setLabourOpen(false)} />}</LazySheet>
       <LazySheet opened={askOpen === 'job'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} part={askPart} />}</LazySheet>
       <LazySheet opened={askOpen === 'draft'}>{(o) => <SupplierAskSheet b={b} opened={o} onClose={() => setAskOpen(null)} part={askPart} draft />}</LazySheet>
-      <LazySheet opened={buyOpen === 'job'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} onParts={openParts} />}</LazySheet>
-      <LazySheet opened={buyOpen === 'draft'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} onParts={openParts} only={draftBuy} onTab={pickGroup} />}</LazySheet>
+      <LazySheet opened={buyOpen === 'job'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} />}</LazySheet>
+      <LazySheet opened={buyOpen === 'draft'}>{(o) => <BuySheet b={b} opened={o} onClose={() => setBuyOpen(null)} only={draftBuy} onTab={pickGroup} />}</LazySheet>
       <LazySheet opened={!!priceFor}>
         {(o) => <PriceSheet b={b} roughs={roughs} item={lastPrice.current} opened={o} onClose={() => setPriceFor(null)} serviceOf={(x) => sheetKind(x) === 'service'} seq={priceSeq} />}
       </LazySheet>
@@ -3692,9 +3580,6 @@ export function JobPage() {
       <LazySheet opened={remindOpen} keyboard>{(o) => <ReminderSheet opened={o} onClose={() => setRemindOpen(false)} orderId={oid} />}</LazySheet>
       <JobDaySheet job={b} opened={dayOpen} onClose={() => setDayOpen(false)} />
       <DriverSheet order={b.order} opened={driverOpen} onClose={() => setDriverOpen(false)} />
-      <LazySheet opened={!!partsOpen} keyboard>
-        {(o) => <PartsCheckSheet b={b} jp={jp} opened={o} onClose={() => setPartsOpen(null)} part={partsOpen?.part} onPart={(pid) => setPartsOpen({ part: pid })} />}
-      </LazySheet>
       <LazySheet opened={mechanicOpen}>
         {(o) => (
           <MechanicSheet b={b} opened={o} onClose={() => setMechanicOpen(false)} />

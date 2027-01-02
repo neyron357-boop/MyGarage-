@@ -10336,14 +10336,6 @@ html:not(.desk) .ios-group > .wa-steps {
   color: var(--mantine-color-dimmed);
   cursor: pointer;
 }
-/* v0.90 (#70): the labour charge priced by the garage's history — a quiet word, until a price is typed. */
-.labour-guess {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  color: var(--mantine-color-teal-light-color);
-  font-weight: 500;
-}
 /* «Поставщики»: the parts and the suppliers, a tap each. */
 .ask-row-wrap {
   display: flex;
@@ -12193,11 +12185,6 @@ button.supplier-papers .supplier-stats {
   overflow-wrap: anywhere;
 }
 
-/* v1.18.4 (stress audit 30/11, Б1): a quantity the app read off the name — said in orange until it is typed by hand. */
-.qty-by-name {
-  color: var(--mantine-color-orange-7);
-  font-weight: 600;
-}
 /* v1.18.4 (Б2): the quick sheet says once what its prices are; a price typed without VAT shows its gross beside it. */
 .qa-caption {
   padding: 6px 16px 2px;
@@ -12206,11 +12193,6 @@ button.supplier-papers .supplier-stats {
 }
 .qa-price-gross {
   color: var(--mantine-color-dimmed);
-  font-weight: 500;
-}
-/* v1.18.4 (Б6): a cost a supplier's answer put — whose and when, as «по истории». */
-.line-by-reply {
-  color: var(--mantine-color-teal-7);
   font-weight: 500;
 }
 
@@ -12311,38 +12293,8 @@ button.supplier-papers .supplier-stats {
   color: var(--mantine-color-teal-light-color);
   font-weight: 500;
 }
-.app-set .qty-by-name,
-.app-set .line-by-reply,
-.app-set .labour-guess {
-  color: inherit;
-}
-/* v1.73: a service's price the history put — which car's and when. The wand never gives way to the words; a narrow row wraps the
-   words inside their fact (the facts of a line keep one line each, this one may take two) — not clipped as «как у Camry · (». */
 .app-set > svg {
   flex: none;
-}
-.line-meta-item:has(> .app-set > .svc-history) {
-  white-space: normal;
-}
-.app-set > .svc-history {
-  color: inherit;
-  min-width: 0;
-}
-/* v1.76: a service the parts brought — «2 диска · после FRONT BRAKE PADS»: the same, wrapped inside its fact, never clipped. */
-.line-meta-item:has(> .app-set > .line-follow) {
-  white-space: normal;
-}
-.app-set > .line-follow {
-  color: inherit;
-  min-width: 0;
-}
-/* v1.80: put off a group's photo — «с фото группы · 10:52»: the same, wrapped inside its fact, never clipped («10:5» on a phone). */
-.line-meta-item:has(> .app-set > .line-photo) {
-  white-space: normal;
-}
-.app-set > .line-photo {
-  color: inherit;
-  min-width: 0;
 }
 /* v1.130: how long the work takes — «1.5–2 h of work»: the same, wrapped inside its fact, never clipped. */
 .line-meta-item:has(> .app-set > .labour-time) {

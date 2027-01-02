@@ -98,7 +98,8 @@ async function launch() {
   // price (an engine mount on a saloon), not the history's 300.
   check(lines[2].auto && lines[2].t === 'LABOUR CHARGES: ENGINE MOUNT', '#70: the labour charge came by itself, last, named by the part: ' + lines[2].t);
   check(lines[2].p >= 10_000 && lines[2].p < 28_000 && lines[2].guess === 'list', '#70/v1.66: … priced by the labour price list: ' + JSON.stringify(lines[2]));
-  await top('[data-labour-guess]').first().waitFor();
+  // (v1.166, №9: where the price is from is not said on the row)
+  check((await top('[data-labour-guess]').count()) === 0, 'the row says nothing of where the price is from');
   await shot('phone-02-labour-by-history');
 
   // (#72 «Варианты» — since v1.45 the groups' tabs do it: e2e/v145.cjs)

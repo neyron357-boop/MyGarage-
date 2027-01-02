@@ -21,7 +21,6 @@ before(async () => {
     ai: { status: () => ({}), setKey: () => done.push('key') },
     wa: { status: () => ({}), admin: async (w) => done.push(`wa ${w}`) },
     mirror: { status: () => ({}), setOneDrive: () => done.push('mirror') },
-    mechanics: { headPinDrop: () => done.push('pin') },
     log: (m) => log.push(m),
   });
   server = createServer(admin);
@@ -43,7 +42,7 @@ const ask = (method, path, headers = {}, body = '') =>
   });
 
 const KEY = JSON.stringify({ key: 'A'.repeat(30) });
-const COMMANDS = [['/code'], ['/mirror?onedrive=1'], ['/tunnel?on=1'], ['/renumber', '{}'], ['/records', '{"changes":[]}'], ['/parts-pin'], ['/ai-key', KEY], ['/wa/logout'], ['/revoke?id=d1']];
+const COMMANDS = [['/code'], ['/mirror?onedrive=1'], ['/tunnel?on=1'], ['/renumber', '{}'], ['/records', '{"changes":[]}'], ['/ai-key', KEY], ['/wa/logout'], ['/revoke?id=d1']];
 
 describe('this computer’s page', () => {
   it('takes no command from another site', async () => {
@@ -82,7 +81,7 @@ describe('this computer’s page', () => {
       const r = await ask('POST', path, { 'X-MyGarage-Page': '1', Origin: `http://localhost:${port}`, 'Sec-Fetch-Site': 'same-origin', 'Content-Type': 'application/json' }, body);
       assert.ok(r.status < 300, `${path} ${r.status}`);
     }
-    assert.deepEqual(done, ['code', 'mirror', 'tunnel', 'renumber', 'records', 'pin', 'key', 'wa logout', 'revoke d1']);
+    assert.deepEqual(done, ['code', 'mirror', 'tunnel', 'renumber', 'records', 'key', 'wa logout', 'revoke d1']);
     assert.equal((await ask('POST', '/records', { 'Content-Type': 'application/json' }, '{"changes":[]}')).status, 200);
     assert.ok(log.some((l) => /page: \/ai-key$/.test(l)));
     assert.ok(!log.some((l) => /AAAA|654321/.test(l)));

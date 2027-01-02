@@ -101,7 +101,7 @@ const charge = (page, id) =>
       const sheet = () => page.locator('.mantine-Modal-content').last();
       const press = (l) => (phone ? l.tap() : l.click());
       // «+ Цена» of the labour charge: the row's price, a tap.
-      const openPrice = async () => press(top('.list-row:has([data-labour-guess]) .price-tap-row').first());
+      const openPrice = async () => press(top('.list-row').filter({ hasText: 'LABOUR CHARGE' }).locator('.price-tap-row').first());
       const ids = await seed(page);
       await page.goto(BASE + '#/orders/' + ids.job);
       await page.locator('.tab-plus[data-add-line], .screen[data-role="top"] [data-add-line], .page-shell [data-add-line]').first().waitFor({ timeout: 20000 });
@@ -129,9 +129,10 @@ const charge = (page, id) =>
       if (phone) await press(sheet().locator('.mantine-Modal-close'));
       else await page.keyboard.press('Escape');
       await page.waitForTimeout(1200);
-      const mark = top('[data-labour-guess]').first();
+      // (v1.166, №9: the list and the AI are said in «+ Цена», not on the row)
+      const mark = top('.list-row').filter({ hasText: 'LABOUR CHARGES' }).first();
       await mark.waitFor({ timeout: 5000 });
-      check(/прайс и ИИ/.test(await mark.innerText()), `${name}: the mark says the list and the AI («${await mark.innerText()}»)`);
+      check((await top('[data-labour-guess]').count()) === 0, `${name}: the row says nothing of where the price is from`);
       await mark.scrollIntoViewIfNeeded();
       await page.waitForTimeout(6000);
       await page.screenshot({ path: shotName(`${name}-job`) });

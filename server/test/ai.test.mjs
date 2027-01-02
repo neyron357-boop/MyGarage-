@@ -906,34 +906,4 @@ describe('v1.13: a supplier’s picture as plain lines', () => {
     assert.equal(seen[0].body.generationConfig.maxOutputTokens, 8192);
     assert.equal(seen[1].body.generationConfig.maxOutputTokens, 2048);
   });
-
-  it('v1.133: the parts — questions only for the lines asked, the same car asked once; a story stands on records that are there', async () => {
-    let n = 0;
-    const { f } = fake([[/generateContent/, (_u, init) => {
-      n += 1;
-      const said = JSON.stringify(JSON.parse(init.body));
-      if (/"causes"/.test(said)) return answer({ text: 'The request changed.', causes: [{ cause: 'A', events: [2, 99] }, { cause: 'B', events: [77] }] });
-      return answer({ lines: [{ n: 1, note: 'two places', questions: [{ k: 'end', label: 'Front or rear?', kind: 'pick', role: 'spot', need: true, options: [{ label: 'FRONT', where: '' }, { label: 'REAR', where: '' }] }] }, { n: 1, note: 'again', questions: [] }, { n: 9, note: 'nobody asked', questions: [] }] });
-    }]]);
-    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
-    const ask = { car: 'Hyundai Sonata 2016', lines: [{ name: 'MAIN SEAL', qty: 1 }] };
-    const r = await ai.partClarify(ask);
-    assert.deepEqual(r.lines.map((l) => [l.n, l.questions.length]), [[1, 1]]);
-    await ai.partClarify(ask);
-    assert.equal(n, 1);
-    await assert.rejects(ai.partClarify({ lines: [] }), /no parts/);
-    const story = await ai.partStory({ car: 'x', events: [{ n: 1, what: 'requested' }, { n: 2, what: 'corrected' }] });
-    assert.deepEqual(story.causes, [{ cause: 'A', events: [2] }]);
-  });
-
-  it('v1.133: words in the mechanic’s language — one missing, none is taken; a voice with nothing said has no parts', async () => {
-    const { f } = fake([[/generateContent/, (_u, init) => (/inlineData|inline_data/.test(init.body) ? answer({ text: '…', lang: 'hi', english: 'x', parts: [{ name: 'seal', qty: 1, note: '' }] }) : answer({ words: ['один'] }))]]);
-    const ai = createAi({ dataDir: dir, env: { GEMINI_API_KEY: 'AQ.k-1234567890123456' }, fetchImpl: f });
-    assert.deepEqual((await ai.partWords({ lang: 'ru', words: ['one'] })).words, ['один']);
-    await assert.rejects(ai.partWords({ lang: 'ru', words: ['one', 'two'] }), /another number/);
-    await assert.rejects(ai.partWords({ lang: 'xx', words: ['one'] }), /no words/);
-    const heard = await ai.partVoice({ audio: { type: 'audio/webm', data: Buffer.alloc(900, 3).toString('base64') } });
-    assert.equal(heard.text, '');
-    assert.deepEqual(heard.parts, []);
-  });
 });

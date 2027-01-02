@@ -13,7 +13,6 @@ import { chatIdOf } from '../../domain/whatsapp';
 import { PersonAvatar } from '../../ui/components';
 import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
-import { AiMark } from '../ai/Ai';
 import { replyTime, WaAvatar } from '../whatsapp/WaParts';
 
 /** A supplier's face: its WhatsApp picture, else its initials. */
@@ -36,7 +35,7 @@ const NAMES = 3;
  * — faces, names, how fast each answers. A tap on a face — without him; the sign by the parts — the words that go; everything else is
  * behind «Другие».
  */
-export function AskQuick({ parts, lang, note, faces, on, onFace, ai, text, onWords, unclear, onMore }: {
+export function AskQuick({ parts, lang, note, faces, on, onFace, text, onWords, unclear, onMore }: {
   parts: OrderItem[];
   lang: 'en' | 'ru';
   /** What of the others («на остальные 2 цена уже есть»), the photos going with it. */
@@ -45,7 +44,6 @@ export function AskQuick({ parts, lang, note, faces, on, onFace, ai, text, onWor
   faces?: Ranked[];
   on: ReadonlySet<string>;
   onFace: (r: Ranked) => void;
-  ai: boolean;
   text: string;
   onWords: (t: string) => void;
   /** What to put right in his words (v1.164.1) — under them: on a small phone, or over the keyboard, a line by the button was not seen. */
@@ -105,12 +103,6 @@ export function AskQuick({ parts, lang, note, faces, on, onFace, ai, text, onWor
               <Skeleton height={14} width={72} radius="xl" mt={10} />
             </span>
           ))}
-          {ai && (
-            <span className="ask-ai-busy" data-ask-ai-busy>
-              <AiMark size={16} busy />
-              {t('ask.aiPicking')}
-            </span>
-          )}
         </div>
       )}
     </div>

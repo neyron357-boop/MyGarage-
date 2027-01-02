@@ -825,7 +825,7 @@ describe('suppliers', () => {
     expect(more.body).toBe(`HEADLIGHT 300.00 · AIR FILTER 170.00\n${tFor('ru')('notify.news.pricesToo', { list: 'Noor Parts' })}`);
     expect(more.title).toContain('2');
     // The manager does not want prices told: none.
-    await saveSettings({ notify: { ...notifyOf(undefined), news: { answer: true, prices: false, payment: true, request: true, stock: true, scan: true, parts: true, server: true } } });
+    await saveSettings({ notify: { ...notifyOf(undefined), news: { answer: true, prices: false, payment: true, request: true, stock: true, scan: true, server: true } } });
     const disc = await addItem(o.id, { kind: 'part', block: 'A', titleEn: 'Brake disc', unitPriceFils: 0 });
     await recordLinkAsk(o.id, supId, [disc], 'BRAKE DISC');
     chatMsgs['55512345678901@lid'] = [{ id: 'false_x_N2', chat: '55512345678901@lid', t: Date.now() + 9000, me: false, type: 'chat', text: '95', ack: 0 }];

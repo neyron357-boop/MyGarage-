@@ -85,7 +85,7 @@ html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen .list:not(.mini-li
 html[data-skin='swiss'][data-skin='swiss']:not(.desk) .screen[data-path] .screen-body .list:not(.wa-chats, .mini-list) { margin-inline: 0; }
 html[data-skin='swiss'][data-skin='swiss']:not(.desk) .list-row .title { letter-spacing: -.02em; font-weight: 700 !important; }
 html[data-skin='swiss'][data-skin='swiss']:not(.desk) .list-row > .money { font-size: 19px !important; font-weight: 800 !important; letter-spacing: -.04em; }
-html[data-skin='swiss'][data-skin='swiss'] .job-lines :is(.kind-thumb, .kind-thumb ~ *, .line-photo) { border-radius: 0 !important; }
+html[data-skin='swiss'][data-skin='swiss'] .job-lines :is(.kind-thumb, .kind-thumb ~ *) { border-radius: 0 !important; }
 html[data-skin='swiss'][data-skin='swiss'] .job-lines .kind-thumb { background: #0a0a0a !important; color: #fff !important; }
 html[data-skin='swiss'][data-skin='swiss'] .chip.paper-row { background: none !important; }
 /* returns: two answers stand one under the other, or the part's name has no room */
