@@ -1,11 +1,13 @@
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
+const countScreen = require('./variantsCount.cjs');
 /*
  * «10 вариантов» (v1.144): the owner picked a place with the pencil and explained nothing — ten options of it, shot in the app itself on
  * the demo data, in one PDF made for a phone: the first page — as it is now and all ten small; the second — what was found (his taps, what is illogical, what can go); then a page an option.
  *
  *   npm run variants -- ../docs/design/variants/<spec>.cjs [more specs]     (the dev server on 5173, or BASE_URL)
+ * An option heavier than the screen is now — more actions, dark buttons, words or sizes of text — is not put in the PDF: golden.md beside the skill.
  *   ONLY=3,7 — these options alone, while drawing them; the pictures — test-results/variants/<spec>/, the PDF beside them.
  *
  * A spec: how to write one and what makes ten good options — .claude/skills/variants/SKILL.md. The app's code is not touched: an option is
@@ -13,6 +15,8 @@ const { chromium } = require('playwright');
  */
 const BASE = (process.env.BASE_URL || 'http://localhost:5173/').replace(/\/?$/, '/');
 const OUT = path.join(__dirname, '..', 'test-results', 'variants');
+/** A spec made before the golden rules (02/01/2027), drawn again as it was: OLD=1. Never for a new one. */
+const OLD = process.env.OLD === '1';
 const ONLY = (process.env.ONLY || '').split(',').map(Number).filter(Boolean);
 const KINDS = { place: 'Место', look: 'Вид', act: 'Поведение' };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -26,6 +30,35 @@ async function launch() {
     }
   }
   throw new Error('no browser');
+}
+
+/** The owner, 02/01/2027: «исключительно по золотым правилам… скрывались, пока не вызову… меньше текстов… быстро» — .claude/skills/variants/golden.md. */
+function goldenFaults(v, always = []) {
+  const out = [];
+  if (!v.like) out.push('like — whose way it is (or «свой приём»)');
+  if (!Array.isArray(v.hides)) out.push('hides: [{ what, where }] — what is put away and where it is called from ([] when nothing)');
+  for (const x of [...(v.hides ?? []), ...always]) {
+    if (!x.what || !x.where) out.push('hides: what and where');
+    // A gesture nobody sees is not a way: the same must be in sight somewhere.
+    else if (/удерж|свайп|смахн/i.test(x.where) && !x.seen) out.push(`«${x.what}» — by a gesture only; seen — where the same is in sight`);
+  }
+  // What is put away is a tap farther: said, not kept quiet.
+  if (v.hides?.length && v.slower === undefined) out.push('slower — what takes a tap more now (null when nothing does)');
+  const q = v.quick;
+  if (!q?.what || !(q.now >= 1) || !(q.then >= 1)) out.push('quick: { what, now, then } — taps to the thing done most');
+  else if (q.then > q.now) out.push(`«${q.what}»: ${q.then} taps instead of ${q.now}`);
+  return out;
+}
+
+/** What an option may not be: heavier than the screen is now. `whole` — the whole screen was picked: ten actions at most. */
+function heavier(now, c, whole) {
+  const out = [];
+  const limit = whole ? Math.min(now.actions, 10) : now.actions;
+  if (c.actions > limit) out.push(`actions ${c.actions}, at most ${limit} (now ${now.actions}): ${c.names.join(', ')}`);
+  if (c.dark > Math.min(2, Math.max(1, now.dark))) out.push(`dark buttons ${c.dark} (now ${now.dark}): ${c.darkNames.join(', ')}`);
+  if (c.words > now.words) out.push(`words ${c.words} (now ${now.words})`);
+  if (c.sizes > now.sizes) out.push(`sizes of text ${c.sizes} (now ${now.sizes}): ${c.px.join(', ')}`);
+  return out;
 }
 
 /** What is wrong with a spec, before anything is drawn. */
@@ -49,7 +82,9 @@ function faults(spec) {
     if (!v.css && !v.dom) out.push(`${i + 1}: changes nothing (css or dom)`);
     if (v.kind === 'act' && !v.steps?.length) out.push(`${i + 1}: behaviour is shown by steps — before and after the tap`);
     if ((v.steps?.length ?? 0) > 2) out.push(`${i + 1}: two steps at most`);
+    if (!OLD) out.push(...goldenFaults(v, spec.always).map((x) => `${i + 1}: ${x}`));
   });
+  if (!OLD && spec.variants.filter((v) => v.hides?.length || spec.always?.length).length < 7) out.push('at least seven options put something away (hides)');
   return out;
 }
 
@@ -91,6 +126,7 @@ async function shoot(browser, spec, dir) {
   const now = await open();
   const rect = await now.locator(spec.el).first().boundingBox();
   const base = await snap(now, 'now');
+  const was = await now.evaluate(countScreen);
   await now.close();
   const one = async (v, i) => {
     if (ONLY.length && !ONLY.includes(i + 1)) return null;
@@ -100,13 +136,14 @@ async function shoot(browser, spec, dir) {
       if (v.css) await page.addStyleTag({ content: v.css });
       if (v.dom) await page.evaluate(v.dom);
       const frames = [{ file: await snap(page, `${i + 1}`), say: v.say ?? '' }];
+      const count = await page.evaluate(countScreen);
       for (const [k, step] of (v.steps ?? []).entries()) {
         await step.do(page);
         frames.push({ file: await snap(page, `${i + 1}-${k + 1}`), say: step.say });
       }
       // An option that changes nothing on the screen is an option that did not work.
       if (frames.every((f) => fs.readFileSync(f.file).equals(fs.readFileSync(base)))) throw new Error('the same as now');
-      return { ...v, n: i + 1, frames };
+      return { ...v, n: i + 1, frames, count, heavy: OLD ? [] : heavier(was, count, !!spec.whole) };
     } catch (e) {
       throw new Error(`option ${i + 1} «${v.name}»: ${e.message}`);
     } finally {
@@ -119,7 +156,10 @@ async function shoot(browser, spec, dir) {
   await Promise.all([0, 1, 2].map(async () => { for (let x; (x = queue.shift()); ) done[x[1]] = await one(...x); }));
   await ctx.close();
   if (errors.length) throw new Error(`errors in the page: ${[...new Set(errors)].join(' · ')}`);
-  return { w, h, rect, base, list: done.filter(Boolean) };
+  const list = done.filter(Boolean);
+  const heavy = list.flatMap((v) => v.heavy.map((x) => `option ${v.n} «${v.name}»: ${x}`));
+  if (heavy.length) throw new Error(`heavier than the golden rules let (now ${was.actions}: ${was.names.join(', ')})\n${heavy.join('\n')}`);
+  return { w, h, rect, base, was, list };
 }
 
 const data = (f) => `data:image/jpeg;base64,${fs.readFileSync(f).toString('base64')}`;
@@ -132,6 +172,9 @@ function html(spec, r) {
     const high = cut ? Math.min(cut.h, r.h) : r.h;
     return `<div class="pic" style="width:${wide}px;height:${Math.round(high * k)}px"><img src="${data(file)}" style="width:${wide}px;margin-top:${-Math.round((cut?.y ?? 0) * k)}px"></div>`;
   };
+  const fell = (a, b) => (a === b ? `<b>${b}</b>` : `<s>${a}</s> <b>${b}</b>`);
+  const away = (list, word) => (list?.length ? `<b>${word}:</b> ${list.map((x) => `${esc(x.what)} → ${esc(x.where)}`).join('; ')}. ` : '');
+  const gold = (v) => (OLD ? '' : `<p class="gold">Действий ${fell(r.was.actions, v.count.actions)} · слов ${fell(r.was.words, v.count.words)} · «${esc(v.quick.what)}» — касаний ${fell(v.quick.now, v.quick.then)}</p><p class="gold2">${away(v.hides, 'Спрятано')}${v.slower ? `<span class="slow"><b>Дольше:</b> ${esc(v.slower)}.</span> ` : ''}<b>Как:</b> ${esc(v.like)}</p>`);
   const tag = (v) => `<span class="tag">${KINDS[v.kind]}</span>${v.pick ? '<span class="tag pick">Мой совет</span>' : ''}`;
   // A frame round what was picked, on «now».
   const nowW = r.w < 700 ? 136 : 414;
@@ -140,8 +183,8 @@ function html(spec, r) {
   const small = r.w < 700 ? 74 : 76;
   const cover = `<section>
     <h1>${spec.n ? `№${spec.n} · ` : ''}${esc(spec.title)}</h1><p class="sub">${esc(spec.page ?? '')}${spec.feel?.length ? ` · ${esc(spec.feel.join(', '))}` : ''}</p>
-    <div class="now"${r.w < 700 ? '' : ' style="flex-wrap:wrap;gap:8px"'}><div style="position:relative">${pic(r.base, nowW)}${box}</div><div><b>Сейчас</b><p>${esc(spec.now ?? '')}</p></div></div>
-    <div class="grid">${r.list.map((v) => `<div>${pic((v.frames.at(-1)).file, small, spec.cut)}<b class="n${v.pick ? ' on' : ''}">${v.n}</b><span>${esc(v.name)}</span></div>`).join('')}</div>
+    <div class="now"${r.w < 700 ? '' : ' style="flex-wrap:wrap;gap:8px"'}><div style="position:relative">${pic(r.base, nowW)}${box}</div><div><b>Сейчас</b><p>${esc(spec.now ?? '')}</p>${OLD ? '' : `<p><b>Действий ${r.was.actions} · слов ${r.was.words}</b></p>`}</div></div>
+    <div class="grid">${r.list.map((v) => `<div>${pic((v.frames.at(-1)).file, small, spec.cut)}<b class="n${v.pick ? ' on' : ''}">${v.n}</b><span>${esc(v.name)}${OLD ? '' : `<br><em>${v.count.actions} действ.</em>`}</span></div>`).join('')}</div>
     <p class="foot">Ответ — номером: «4» · «4 и 7» · «ещё»</p></section>`;
   const st = spec.study;
   const max = Math.max(1, ...(st.taps?.items ?? []).map((x) => x.n));
@@ -152,12 +195,13 @@ function html(spec, r) {
         : '<p>Касаний пока нет: счётчик только начал считать. Частоту не выдумываю.</p>'
     }
     <h3>Где нелогично</h3>${st.logic.length ? st.logic.map((x, i) => `<div class="find"><b>${i + 1}</b><p>${esc(x.bad)}<br><span>→ ${esc(x.fix)}</span></p></div>`).join('') : '<p>Нелогичного не нашёл.</p>'}
-    <h3>Что можно убрать</h3>${st.less.length ? `<ul>${st.less.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p>Лишнего нет.</p>'}</section>`;
+    <h3>Что можно убрать</h3>${st.less.length ? `<ul>${st.less.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : '<p>Лишнего нет.</p>'}
+    ${!OLD && spec.always?.length ? `<h3>Спрятано во всех вариантах — на касание дальше</h3><ul>${spec.always.map((x) => `<li>${esc(x.what)} → ${esc(x.where)}</li>`).join('')}</ul>` : ''}</section>`;
   const pages = r.list.map((v) => {
     const f = v.frames;
     const cut = v.cut ?? spec.cut;
-    const top = `<header><b class="big${v.pick ? ' on' : ''}">${v.n}</b><div><h2>${esc(v.name)}</h2><div>${tag(v)}</div></div></header><p class="what">${esc(v.what)}</p><p class="plus"><b>＋ Новое:</b> ${esc(v.plus)}${v.fixes?.length ? ` <span>Исправляет: ${v.fixes.join(', ')}.</span>` : ''}</p>${v.against ? `<p class="against">Против прежнего решения: ${esc(v.against)}</p>` : ''}`;
-    const room = H - 40 - (v.against ? 262 : 224);
+    const top = `<header><b class="big${v.pick ? ' on' : ''}">${v.n}</b><div><h2>${esc(v.name)}</h2><div>${tag(v)}</div></div></header><p class="what">${esc(v.what)}</p><p class="plus"><b>＋ Новое:</b> ${esc(v.plus)}${v.fixes?.length ? ` <span>Исправляет: ${v.fixes.join(', ')}.</span>` : ''}</p>${gold(v)}${v.against ? `<p class="against">Против прежнего решения: ${esc(v.against)}</p>` : ''}`;
+    const room = H - 40 - (v.against ? 262 : 224) - (OLD ? 0 : 66);
     let body;
     if (f.length === 1) body = `<div class="mid">${pic(f[0].file, Math.min(414, Math.floor((room * r.w) / r.h)))}</div>`;
     else {
@@ -181,7 +225,7 @@ function html(spec, r) {
     .n, .big { background: #1c1c1e; color: #fff; text-align: center } .on { background: #1e7b3a } .foot { margin-top: 18px; font-weight: 600; font-size: 16px }
     header { display: flex; gap: 12px; align-items: center } .big { width: 48px; height: 48px; border-radius: 24px; font-size: 24px; line-height: 48px; flex-shrink: 0 }
     .tag { display: inline-block; margin: 4px 6px 0 0; padding: 2px 9px; border-radius: 10px; background: #ededf0; font-size: 12px; font-weight: 600 } .pick { background: #e2f6e8; color: #1e7b3a }
-    .what { margin: 10px 0 0; font-size: 16px; line-height: 1.32 } .plus { margin-top: 6px; padding: 7px 10px; border-radius: 10px; background: #f2f2f7; font-size: 15px; line-height: 1.3 } .against { margin-top: 5px; font-size: 13px; line-height: 1.3; color: #b25e00 } .mid { display: grid; justify-items: center; margin-top: 12px }
+    .what { margin: 10px 0 0; font-size: 16px; line-height: 1.32 } .plus { margin-top: 6px; padding: 7px 10px; border-radius: 10px; background: #f2f2f7; font-size: 15px; line-height: 1.3 } .against { margin-top: 5px; font-size: 13px; line-height: 1.3; color: #b25e00 } .gold { margin-top: 7px; font-size: 14px } .gold s { color: #8e8e93 } .gold2 { margin-top: 3px; font-size: 13px; line-height: 1.3; color: #48484a } .slow { color: #b25e00 } .grid em { font-style: normal; color: #6e6e73 } .mid { display: grid; justify-items: center; margin-top: 12px }
     .step { margin-top: 10px; display: grid; justify-items: center } .step p { justify-self: start; font-weight: 600; font-size: 14px; margin-bottom: 4px }
       .plus span { color: #1e7b3a; font-weight: 600 } h3 { font-size: 16px; margin: 20px 0 6px } .study p, .study li { font-size: 15px; line-height: 1.35 } .study ul { padding-left: 18px } .study li { margin-bottom: 5px }
     .find { display: flex; gap: 10px; margin-bottom: 11px } .find > b { width: 24px; height: 24px; border-radius: 12px; background: #1c1c1e; color: #fff; text-align: center; line-height: 24px; font-size: 13px; flex-shrink: 0 } .find span { color: #1e7b3a }
