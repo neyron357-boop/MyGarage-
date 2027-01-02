@@ -87,6 +87,8 @@ export interface DayJob {
   writtenOffFils: number;
   /** Left on credit today (a promise signed today, v1.93): its sum, what is still owed of the job now — 0, paid off the same day. */
   debtToday?: { fils: number; leftFils: number };
+  /** The car left that day: still owed when the day was over, whatever was paid since (v1.171). */
+  dayLeftFils: number;
 }
 
 export interface DayReport {
@@ -105,7 +107,7 @@ export interface DayReport {
    * As they stand now and what today did. v1.93: what was taken on credit today and paid off today is said as both (`takenPaidFils`,
    * `takenLeftFils`; the customers' — `newPaidFils`): the purchase owed is no money, its payment is the money that went once.
    */
-  debts: { customersFils: number; customers: number; newFils: number; newCount: number; newPaidFils: number; paidFils: number; weFils: number; we: number; takenFils: number; paidOffFils: number; takenPaidFils: number; takenLeftFils: number };
+  debts: { customersFils: number; customers: number; newFils: number; newCount: number; newPaidFils: number; /** Of the new ones — still owed when the day was over (v1.171). */ newLeftFils: number; paidFils: number; weFils: number; we: number; takenFils: number; paidOffFils: number; takenPaidFils: number; takenLeftFils: number };
 }
 
 const ref = (e: Pick<LedgerEntry, 'source' | 'id'>) => `${e.source} ${e.id}`;
@@ -250,6 +252,7 @@ export function dayReport(input: DayInput): DayReport {
       paidTodayFils: paidNet(payments.filter((p) => on(p.receivedAt))),
       dueFils: Math.max(0, due),
       how,
+      dayLeftFils: !on(o.deliveredAt) || o.imported?.history || (o.waived && dubaiDate(o.waived.at) <= day) ? 0 : Math.max(0, (invoice?.totalFils ?? paidNet(payments) + due) - paidNet(payments.filter((p) => dubaiDate(p.receivedAt) <= day))),
       ...(debtDue ? { debtDue } : {}),
       writtenOffFils: how === 'waived' && o.waived ? Math.min(o.waived.fils, invoice?.totalFils ?? o.waived.fils) : 0,
       ...(debtFils > 0 && on(o.deliveredAt) ? { debtToday: { fils: debtFils, leftFils: how === 'debt' ? Math.max(0, due) : 0 } } : {}),
@@ -275,6 +278,7 @@ export function dayReport(input: DayInput): DayReport {
     newFils: leftOnDebt.reduce((s, j) => s + (j.debtToday?.fils ?? j.dueFils), 0),
     newCount: leftOnDebt.length,
     newPaidFils: leftOnDebt.reduce((s, j) => s + (j.debtToday ? Math.max(0, j.debtToday.fils - j.debtToday.leftFils) : 0), 0),
+    newLeftFils: jobs.reduce((s, j) => s + j.dayLeftFils, 0),
     paidFils: sum(debtIncomes) + sum(paidLater),
     weFils: input.owed.weFils,
     we: input.owed.we,

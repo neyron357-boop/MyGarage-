@@ -1,6 +1,6 @@
 import { normalizePlate, PLATE_NAME } from '../domain/plates';
 import type { Plate } from '../domain/types';
-import { few, partLines, sum2, type Scene, type Story, type StoryCar, type StoryIcon, type StoryStep } from './story';
+import { few, owedWord, partLines, sum2, type Scene, type Story, type StoryCar, type StoryIcon, type StoryStep } from './story';
 
 /*
  * A frame of the owner's video at a moment — one picture for one time, nothing kept between frames. Upper part: the step told now (what,
@@ -11,7 +11,7 @@ export const W = 1080;
 export const H = 1920;
 export const FPS = 30;
 
-const C = { bg: '#000000', card: '#1C1C1E', line: '#38383A', ink: '#FFFFFF', dim: '#98989F', faint: '#48484A', in: '#30D158', out: '#FF6B61', inBg: '#12351D', outBg: '#40201E', plain: '#D1D1D6', plainBg: '#2C2C2E' };
+const C = { bg: '#000000', card: '#1C1C1E', line: '#38383A', ink: '#FFFFFF', dim: '#98989F', faint: '#48484A', in: '#30D158', out: '#FF6B61', inBg: '#12351D', outBg: '#40201E', owe: '#FF9F0A', oweBg: '#3D2A0C', plain: '#D1D1D6', plainBg: '#2C2C2E' };
 const FACE = '"Inter Video", "Segoe UI", system-ui, sans-serif';
 const PAD = 56;
 
@@ -142,8 +142,8 @@ function icon(c: Ctx, name: StoryIcon, cx: number, cy: number, size: number, col
 }
 
 const signOf = (s: StoryStep) => (!s.fils ? undefined : s.kind === 'in' ? '+' : s.kind === 'out' ? '−' : undefined);
-const colorOf = (s: StoryStep) => (s.kind === 'in' ? C.in : s.kind === 'out' ? C.out : C.ink);
-const bgOf = (s: StoryStep) => (s.kind === 'in' ? C.inBg : s.kind === 'out' ? C.outBg : C.plainBg);
+const colorOf = (s: StoryStep) => (s.kind === 'in' ? C.in : s.kind === 'out' ? C.out : s.kind === 'credit' ? C.owe : C.ink);
+const bgOf = (s: StoryStep) => (s.kind === 'in' ? C.inBg : s.kind === 'out' ? C.outBg : s.kind === 'credit' ? C.oweBg : C.plainBg);
 export const WAY: Record<StoryStep['way'], string> = { cash: 'Cash', card: 'By card', transfer: 'Bank transfer', cheque: 'By cheque', outside: 'Not from the cash box' };
 
 /* ---------- A car: its plate, its photo ---------- */
@@ -216,7 +216,15 @@ function plateLine(c: Ctx, car: StoryCar | undefined, words: (string | undefined
   const room = width - (pw ? pw + gap : 0);
   const list = words.filter((w): w is string => !!w);
   c.font = font(px, 500);
-  while (list.length > 1 && c.measureText(list.join(' · ')).width > room) list.pop();
+  const long = () => c.measureText(list.join(' · ')).width > room;
+  // (bought at one place, owed to a person: who is owed stays — the car's name goes first, its plate says it, then the shop)
+  const last = list.length - 1;
+  const owed = list[last]?.match(/(?:^| · )(owed to .+)$/)?.[1];
+  if (owed && long()) {
+    if (pw && last > 0) list.splice(last - 1, 1);
+    if (long()) list[list.length - 1] = owed;
+  }
+  while (list.length > 1 && long()) list.pop();
   // (a sum is never cut in the middle: smaller letters, or not at all)
   if (list.length === 1 && /^Part of/.test(list[0])) {
     px = fit(c, list[0], px, Math.round(px * 0.7), 500, room);
@@ -349,7 +357,7 @@ function stepScene(c: Ctx, s: StoryStep, t: number, dur: number, pics: Pictures)
   const p = (at: number) => span(t, at, 0.5);
   const col = colorOf(s);
   const imgs = s.docs.map((d) => pics.get(d)).filter((x): x is Pic => !!x);
-  const chip = [s.tag, s.way === 'outside' && s.kind === 'in' ? 'To the owner' : s.way !== 'cash' && s.kind !== 'count' ? WAY[s.way] : ''].filter(Boolean).join(' · ');
+  const chip = [s.kind === 'credit' ? `On credit · ${owedWord(s)}` : '', s.tag, s.way === 'outside' && s.kind === 'in' ? 'To the owner' : s.way !== 'cash' && s.kind !== 'count' ? WAY[s.way] : ''].filter(Boolean).join(' · ');
   const chipWidth = (words = chip, size = 32) => {
     c.font = font(size, 600);
     return c.measureText(words).width + 48;
@@ -467,7 +475,7 @@ function manyScene(c: Ctx, s: StoryStep, t: number, dur: number, pics: Pictures)
     return a + size * 0.6 + money(c, outFils, x + a + size * 0.6, at, size, C.out, { sign: '−', draw });
   };
   // (paid one way, and no room to say it on each line — here)
-  const way = !two && s.way !== 'cash' && parts.every((q) => q.way === s.way) ? WAY[s.way] : '';
+  const way = s.kind === 'credit' ? owedWord(s) : !two && s.way !== 'cash' && parts.every((q) => q.way === s.way) ? WAY[s.way] : '';
   c.font = font(34, 700);
   const titleW = c.measureText(s.title).width;
   c.font = font(34, 500);
@@ -490,7 +498,7 @@ function manyScene(c: Ctx, s: StoryStep, t: number, dur: number, pics: Pictures)
   });
   layer(c, p(0.12), 50, () => box(c, PAD, top, W - PAD * 2, listH, 40, C.card));
   // What is left after it: under its sum, or — many of them — a column of its own.
-  const afterOf = (st: StoryStep | undefined) => (st?.cashFils === undefined ? '' : st.earlier ? `${sum2(st.earlier)} from earlier` : `${st.cashFils < 0 ? '−' : ''}${sum2(st.cashFils)} left`);
+  const afterOf = (st: StoryStep | undefined) => (st?.kind === 'credit' ? owedWord(st).toLowerCase() : st?.cashFils === undefined ? '' : st.earlier ? `${sum2(st.earlier)} from earlier` : `${st.cashFils < 0 ? '−' : ''}${sum2(st.cashFils)} left`);
   const sumsW = two ? 0 : Math.max(...lines.map((l) => money(c, l.fils, 0, 0, 34, C.ink, { sign: '−', draw: false })));
   c.font = font(26, 500);
   const aftersW = two ? 0 : Math.max(...lines.map((l) => c.measureText(afterOf(l.step)).width));
@@ -504,10 +512,11 @@ function manyScene(c: Ctx, s: StoryStep, t: number, dur: number, pics: Pictures)
         c.fillStyle = C.line;
         c.fillRect(x, y0 - 1, right - x, 2);
       }
-      const tone = l.kind === 'in' ? C.in : C.out;
+      const tone = l.kind === 'in' ? C.in : l.kind === 'credit' ? C.owe : C.out;
+      const lineSign = l.kind === 'in' ? '+' : l.kind === 'credit' ? undefined : '−';
       const st = l.step;
       const size = two ? Math.round(Math.min(46, rowH * 0.36)) : 34;
-      const aw = money(c, l.fils, 0, 0, size, tone, { sign: l.kind === 'in' ? '+' : '−', draw: false });
+      const aw = money(c, l.fils, 0, 0, size, tone, { sign: lineSign, draw: false });
       const tile = two ? rowH - 34 : 44;
       if (st) mark(c, st, pics, x, y0 + (rowH - tile) / 2, tile);
       const left = x + (st ? tile + (two ? 24 : 18) : 0);
@@ -515,7 +524,7 @@ function manyScene(c: Ctx, s: StoryStep, t: number, dur: number, pics: Pictures)
       const past = st && st.way !== 'cash' && st.kind !== 'count' ? WAY[st.way] : undefined;
       if (!two) {
         const base = y0 + rowH / 2 + 11;
-        money(c, l.fils, right, base, size, tone, { sign: l.kind === 'in' ? '+' : '−', align: 'right' });
+        money(c, l.fils, right, base, size, tone, { sign: lineSign, align: 'right' });
         // (the plate stays whatever the words are; no plate — the car's name)
         const after = afterOf(st);
         if (after) text(c, after, right - sumsW - 24, base - 1, 26, C.dim, 500, 'right');
@@ -535,7 +544,7 @@ function manyScene(c: Ctx, s: StoryStep, t: number, dur: number, pics: Pictures)
       const after = afterOf(st);
       const base = y0 + rowH * 0.42;
       const low = y0 + rowH * 0.77;
-      money(c, l.fils, right, after ? base : y0 + rowH / 2 + size * 0.36, size, tone, { sign: l.kind === 'in' ? '+' : '−', align: 'right' });
+      money(c, l.fils, right, after ? base : y0 + rowH / 2 + size * 0.36, size, tone, { sign: lineSign, align: 'right' });
       let taken = aw;
       if (after) {
         c.font = font(small, 500);
@@ -604,10 +613,24 @@ function outroScene(c: Ctx, s: Story, t: number, voice: number) {
     y += 50;
   }
   if (s.notes.length) y -= 14;
+  const top0 = y + (s.notes.length ? 24 : 0);
+  // What is owed: two in a row.
+  const owes = s.owes ?? [];
+  const half = (W - PAD * 2 - 48) / 2;
+  owes.forEach((o, i) =>
+    layer(c, span(t, from + 0.05 + i * 0.1, 0.5), 30, () => {
+      const x = PAD + (i % 2) * (half + 48);
+      const at = top0 + Math.floor(i / 2) * 54;
+      const sum = money(c, o.fils, x + half, at, 38, o.tone === 'we' ? C.owe : C.ink, { align: 'right' });
+      const px = fit(c, o.label, 34, 26, 500, half - sum - 16);
+      text(c, cut(c, o.label, px, 500, half - sum - 16), x, at, px, C.dim, 500);
+    }),
+  );
+  y += Math.ceil(owes.length / 2) * 54 + (owes.length && s.notes.length ? 10 : 0);
   // (each by its name while they fit: «The rest» says nothing)
   const space = PANEL - 34 - y - 96;
   const cols = s.went.length > Math.floor(space / 66) ? 2 : 1;
-  const went = cols > 1 ? few(s.went, Math.max(2, 2 * Math.floor(space / 46))) : s.went;
+  const went = cols > 1 ? few(s.went, Math.max(2, 2 * Math.floor(space / 40))) : s.went;
   if (!went.length) return;
   layer(c, span(t, from + 0.1, 0.5), 30, () => text(c, 'Where it went', PAD, y + 46, 42, C.ink, 700));
   y += 96;

@@ -1,4 +1,4 @@
-import type { LedgerEntry, LedgerSource } from './ledger';
+import { voucherAtOnce, type LedgerEntry, type LedgerSource } from './ledger';
 
 /*
  * Where one money that came in went (v1.141, the owner's question on every receipt — the manager: «пришёл приход от клиента… через
@@ -48,6 +48,11 @@ export interface MoneyTrail {
   /** Bought on credit for this very car and not paid by that day (oldest first), what was left of each then. */
   unpaid: { e: LedgerEntry; leftFils: number }[];
   unpaidFils: number;
+  /**
+   * Taken on credit, paid since or not (v1.171, the owner's video): everything of these days, and of before — what is still owed for this very car.
+   * No money moved: not in the sums above.
+   */
+  credits: { e: LedgerEntry; leftFils: number; own: boolean }[];
 }
 
 export interface TrailInput {
@@ -103,7 +108,7 @@ export function moneyTrail({ entries, ref, till, mine, codes }: TrailInput): Mon
   };
 
   const startFils = beforeFils + entry.amountFils;
-  const t: MoneyTrail = { entry, purse, till, beforeFils, startFils, rows: [], otherInFils: 0, outFils: 0, countFils: 0, earlierFils: 0, leftFils: startFils, groups: [], unpaid: [], unpaidFils: 0 };
+  const t: MoneyTrail = { entry, purse, till, beforeFils, startFils, rows: [], otherInFils: 0, outFils: 0, countFils: 0, earlierFils: 0, leftFils: startFils, groups: [], unpaid: [], unpaidFils: 0, credits: [] };
   const sums = new Map<TrailTo, { fils: number; n: number }>();
   for (let i = from; i < entries.length; i++) {
     const e = entries[i];
@@ -133,11 +138,13 @@ export function moneyTrail({ entries, ref, till, mine, codes }: TrailInput): Mon
   // What is owed now, and what was paid of it after that day — owed still on that day.
   const later = new Map<string, number>();
   for (const e of entries) if (e.source === 'credit' && e.credit && e.date > till) later.set(e.credit.expenseId, (later.get(e.credit.expenseId) ?? 0) + e.amountFils);
-  t.unpaid = entries.flatMap((e) => {
-    if (e.source !== 'expense' || e.purse !== 'credit' || e.date > till || !own(e)) return [];
+  const taken = entries.flatMap((e) => {
+    if (e.source !== 'expense' || e.purse !== 'credit' || e.date > till) return [];
     const leftFils = (e.leftFils ?? 0) + (later.get(e.id) ?? 0) + (e.vouchers ?? []).reduce((s, v) => s + (v.date > till ? v.fils : 0), 0);
-    return leftFils > 0 ? [{ e, leftFils }] : [];
+    return [{ e, leftFils, own: own(e) }];
   });
+  t.unpaid = taken.flatMap((x) => (x.own && x.leftFils > 0 ? [{ e: x.e, leftFils: x.leftFils }] : []));
+  t.credits = taken.filter((x) => !voucherAtOnce(x.e) && (x.e.date >= entry.date || (x.own && x.leftFils > 0)));
   t.unpaidFils = t.unpaid.reduce((s, x) => s + x.leftFils, 0);
   return t;
 }

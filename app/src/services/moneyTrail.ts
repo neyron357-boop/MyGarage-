@@ -46,6 +46,8 @@ export interface TrailData {
   edges: Map<string, string>;
   /** By the line, a purchase paid in parts: what the whole of it came to (its receipt says that sum). */
   wholes: Map<string, number>;
+  /** Of what was taken on credit (`trail.credits`): the same of them — the video shows them, the PDF has its own. */
+  onCredit: Pick<TrailData, 'photos' | 'wholes' | 'edges'>;
 }
 
 const keyOf = (e: Pick<LedgerEntry, 'source' | 'id'>) => `${e.source}:${e.id}`;
@@ -77,13 +79,15 @@ export async function loadTrailData(ref: { source: LedgerSource; id: string }, t
   const one = jobs.length === 1 && !spread ? jobs[0] : undefined;
   const ids = (list: (string | undefined)[]) => [...new Set(list.filter((x): x is string => !!x))];
   const orders = new Map(raw.orders.map((o) => [o.id, o]));
-  const [vehicles, customers, incomeCats, settings, invoices, { photos, wholes, edges }] = await Promise.all([
-    db.vehicles.bulkGet(ids([...entries.map((e) => e.vehicleId), ...jobs.map((o) => o.vehicleId)])),
-    db.customers.bulkGet(ids([...entries.map((e) => e.customerId), ...jobs.map((o) => o.customerId)])),
+  const all = [...entries, ...trail.credits.map((x) => x.e)];
+  const [vehicles, customers, incomeCats, settings, invoices, { photos, wholes, edges }, onCredit] = await Promise.all([
+    db.vehicles.bulkGet(ids([...all.flatMap((e) => [e.vehicleId, orders.get(e.orderId ?? '')?.vehicleId]), ...jobs.map((o) => o.vehicleId)])),
+    db.customers.bulkGet(ids([...all.map((e) => e.customerId), ...jobs.map((o) => o.customerId)])),
     loadIncomeCategories(),
     getSettings(),
     one ? db.invoices.where('orderId').equals(one.id).toArray() : [],
     photosOf(entries, raw.expenses),
+    photosOf(trail.credits.map((x) => x.e), raw.expenses),
   ]);
   // As it stood on the last day: an invoice of a later day, a payment after it are not of this paper.
   const inv = activeInvoice(invoices);
@@ -106,6 +110,7 @@ export async function loadTrailData(ref: { source: LedgerSource; id: string }, t
     photos,
     edges,
     wholes,
+    onCredit,
   };
 }
 

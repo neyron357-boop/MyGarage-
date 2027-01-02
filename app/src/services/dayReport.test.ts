@@ -358,6 +358,19 @@ describe('v1.111 (the owner’s note №127): the shop and the one the garage ow
 });
 
 describe('v1.93: a debt taken and paid off the same day', () => {
+  it('v1.171: left owing — as it was when the day was over, whatever came later; no promise signed', async () => {
+    at('10:00');
+    const b = await car('44444', 'Nissan', 'Sunny', 'Musa Khan', '050 444 5566');
+    await addItem(b.id, { kind: 'labor', block: 'A', titleEn: 'AC SERVICE', unitPriceFils: 20_000 });
+    await approveAll(b.id);
+    await quickInvoice(b.id);
+    await db.orders.update(b.id, { stage: 'delivered', deliveredAt: new Date().toISOString() });
+    const due = bundleAmountDue((await loadOrderBundle(b.id))!);
+    expect((await loadDay(DAY)).r.debts.newLeftFils).toBe(due);
+    vi.setSystemTime(new Date(Date.now() + 3 * 86_400_000));
+    await addDebtPayment({ amountFils: due, method: 'cash', customerId: (await db.orders.get(b.id))!.customerId, orderId: b.id });
+    expect((await loadDay(DAY)).r.debts.newLeftFils).toBe(due);
+  });
   it('bought on credit and paid off today: both said, the money once, the cash as it is; a car left on credit and paid back today too', async () => {
     at('09:00');
     const e = await addExpense({ date: DAY, categoryId: await cat('parts'), amountFils: 50_000, vatFils: 0, method: 'credit', vendor: 'Star Spares' });
@@ -388,6 +401,7 @@ describe('v1.93: a debt taken and paid off the same day', () => {
     const job = r.jobs.find((j) => j.order.id === b.id)!;
     expect(job.how).toBe('paid');
     expect(job.debtToday).toEqual({ fils: due, leftFils: 0 });
+    expect([job.dayLeftFils, r.debts.newLeftFils]).toEqual([0, 0]);
     expect([r.debts.newFils, r.debts.newCount, r.debts.newPaidFils, r.debts.paidFils]).toEqual([due, 1, due, due]);
 
     const v = dayView(d, 'en', '2027-03-10T17:10:00.000Z', new Map());

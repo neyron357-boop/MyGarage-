@@ -1,6 +1,6 @@
 import { db } from '../db/db';
 import { dubaiDate, formatDate } from '../domain/dates';
-import type { LedgerSource } from '../domain/ledger';
+import { voucherAtOnce, type LedgerSource } from '../domain/ledger';
 import { fitWords, nameParts, spokenLines, sum2, type Story, type StoryStep } from '../video/story';
 import { aiOn, askAi } from './ai';
 import { SyncError } from './sync/error';
@@ -8,7 +8,7 @@ import { sendWaFile } from './whatsapp';
 import { loadDay } from './dayReport';
 import { dayStory, type Told } from './dayVideo';
 import { AppError } from './errors';
-import { loadTrailData, trailMark } from './moneyTrail';
+import { loadTrailData, trailKey, trailMark, words } from './moneyTrail';
 import { trailCars, trailStory } from './trailVideo';
 
 /*
@@ -39,17 +39,19 @@ export interface OwnerVideo {
 
 export type VideoStage = 'read' | 'voice' | 'draw';
 
+const owesText = (s: Story) => (s.owes?.length ? `\n${s.owes.map((o) => `${o.label}: ${sum2(o.fils)}`).join('\n')}` : '');
+
 export async function dayPlan(day: string): Promise<VideoPlan> {
   const d = await loadDay(day);
-  const owners = d.r.moves.flatMap((x) => [x.e.id, ...(x.e.salary ? [x.e.salary.paymentId] : []), ...(x.e.credit ? [x.e.credit.expenseId] : [])]);
+  const owners = [...d.r.moves, ...d.r.credits].flatMap((x) => [x.e.id, ...(x.e.salary ? [x.e.salary.paymentId] : []), ...(x.e.credit ? [x.e.credit.expenseId] : [])]);
   const photos = await db.media.where('ownerId').anyOf(owners).primaryKeys();
   const c = d.r.cash;
   const { story } = await dayStory(day, d, { photos: false });
   return {
     mark: `day ${day} ${JSON.stringify(story)}${photos.sort().join()}`,
     filename: `Daily report ${formatDate(day).replace(/\//g, '-')}.mp4`,
-    caption: `🎬 *Daily report · ${formatDate(day)}*\nCash in +${sum2(c.inFils)} · out −${sum2(c.outFils)}${story.notes.length ? `\n${story.notes.join('\n').replace(/ {3}/g, ' · ').replace(/ {2}/g, ' ')}` : ''}\n*Left in cash: ${c.end < 0 ? '−' : ''}${sum2(c.end)}*`,
-    empty: !d.r.moves.some((x) => x.e.source !== 'closing'),
+    caption: `🎬 *Daily report · ${formatDate(day)}*\nCash in +${sum2(c.inFils)} · out −${sum2(c.outFils)}${story.notes.length ? `\n${story.notes.join('\n').replace(/ {3}/g, ' · ').replace(/ {2}/g, ' ')}` : ''}\n*Left in cash: ${c.end < 0 ? '−' : ''}${sum2(c.end)}*${owesText(story)}`,
+    empty: d.r.credits.every((x) => voucherAtOnce(x.e)) && !d.r.moves.some((x) => x.e.source !== 'closing'),
     story: () => dayStory(day, d),
   };
 }
@@ -58,10 +60,14 @@ export async function trailPlan(ref: { source: LedgerSource; id: string }, till 
   const d = await loadTrailData(ref, till);
   if (!d) return undefined;
   const { entry, outFils, leftFils, purse } = d.trail;
+  const w = words(d);
+  const credits = d.trail.credits.map(({ e, leftFils: owed, own }) => [e.id, e.date, e.amountFils, owed, own, e.category, e.vendor, e.owedTo, e.orderId, e.vehicleId, e.expenseNote, e.lines, w.title(e), w.who(e), d.onCredit.wholes.get(trailKey(e)), (d.onCredit.photos.get(trailKey(e)) ?? []).map((m) => m.id + (d.onCredit.edges.get(m.id) ?? ''))]);
+  const taken = d.trail.credits.reduce((n, x) => n + x.e.amountFils, 0);
+  const owed = d.trail.credits.reduce((n, x) => n + x.leftFils, 0);
   return {
-    mark: `trail ${till} ${trailMark(d)}${(await trailCars(d)).ids}`,
+    mark: `trail ${till} ${trailMark(d)}${(await trailCars(d)).ids}${JSON.stringify(credits)}`,
     filename: `Where the money went - ${sum2(entry.amountFils)} - ${formatDate(entry.date).replace(/\//g, '-')}.mp4`,
-    caption: `🎬 *Received ${sum2(entry.amountFils)} · ${formatDate(entry.date)}*\nPaid out by ${formatDate(till)}: ${sum2(outFils)}\n*${purse === 'cash' ? 'Left in cash' : 'Left of it'}: ${leftFils < 0 ? '−' : ''}${sum2(leftFils)}*`,
+    caption: `🎬 *Received ${sum2(entry.amountFils)} · ${formatDate(entry.date)}*\nPaid out by ${formatDate(till)}: ${sum2(outFils)}\n*${purse === 'cash' ? 'Left in cash' : 'Left of it'}: ${leftFils < 0 ? '−' : ''}${sum2(leftFils)}*${taken ? `\nTaken on credit: ${sum2(taken)} · not paid: ${sum2(owed)}` : ''}`,
     story: () => trailStory(d),
   };
 }

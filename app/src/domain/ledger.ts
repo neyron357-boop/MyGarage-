@@ -232,6 +232,9 @@ export function incomeEntry(i: Income): Omit<LedgerEntry, 'cashAfter' | 'cardAft
   };
 }
 
+/** The same, at once: no credit was ever taken (set off by a voucher days later — it was). */
+export const voucherAtOnce = (e: LedgerEntry) => !!e.vouchers && e.vouchers.reduce((s, v) => s + (v.date <= e.date ? v.fils : 0), 0) >= e.amountFils;
+
 /** Bought and paid whole from the shop's voucher (v1.127): nothing on credit about it. */
 export const fullyFromVoucher = (e: LedgerEntry) => !!e.vouchers && e.vouchers.reduce((s, v) => s + v.fils, 0) >= e.amountFils;
 

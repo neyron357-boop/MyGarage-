@@ -2,13 +2,14 @@ import 'fake-indexeddb/auto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { forgetLastNow } from '../domain/dates';
-import { fold, nameParts, partLines, spokenLines, type Story } from '../video/story';
+import { fold, nameParts, partLines, partTitle, spokenLines, type Story } from '../video/story';
 import { addDebtPayment, payCredit } from './debts';
 import { addItem } from './estimate';
 import { approveAll, leaveOnDebt } from './flow';
-import { dayStory, shopName, tidy } from './dayVideo';
+import { dayStory, shopName, stepOf, tidy } from './dayVideo';
 import { addCashMovement, addExpense, addPayment, closeCashDay, quickInvoice } from './money';
 import { addIncome } from './ledger';
+import { voucherAtOnce } from '../domain/ledger';
 import { addVoucher } from './vouchers';
 import { loadTrailData } from './moneyTrail';
 import { bundleAmountDue, checkIn, loadOrderBundle } from './orders';
@@ -194,6 +195,80 @@ describe('a line under a sum says what the money was', () => {
   });
 });
 
+describe('v1.171: what was taken on credit', () => {
+  it('the day: after the money, no money of it; paid the same day — said; a day of credits alone is a day too', async () => {
+    at('2027-03-02T10:00');
+    const a = await job('11111', 'Nissan', 'Patrol', 'Ahmed Saleh');
+    const parts = await cat('parts');
+    const one = await addExpense({ date: '2027-03-02', categoryId: parts, amountFils: 50_000, vatFils: 0, method: 'credit', vendor: 'Star Spares', orderId: a.id, lines: [{ name: 'Radiator', qty: 1 }] as never });
+    await addExpense({ date: '2027-03-02', categoryId: parts, amountFils: 20_000, vatFils: 0, method: 'credit', vendor: 'Moon Motors' });
+    const plan = await dayPlan('2027-03-02');
+    expect(plan.empty).toBe(false);
+    expect(plan.caption).toContain('Taken on credit: 700.00\nThe garage owes: 700.00');
+    at('2027-03-02T12:00');
+    await payCredit(one.id, { amountFils: 30_000, method: 'cash' });
+    const { story: s } = await dayStory('2027-03-02');
+    expect(s.steps.map((x) => [x.kind, x.fils, x.owed])).toEqual([['out', 30_000, undefined], ['credit', 50_000, 20_000], ['credit', 20_000, 20_000]]);
+    expect(s.steps[0].tag).toBe('Debt');
+    expect(s.steps[0].say).toBe('300 dirhams were paid to Star Spares for what was taken on credit for the Nissan Patrol.');
+    expect(s.steps[1].cashFils).toBeUndefined();
+    expect(s.steps[1].car?.plate?.number).toBe('11111');
+    adds(s);
+    const said = spokenLines(s);
+    expect(said[2]).toBe('Now, what was taken on credit. Taken on credit from Star Spares, parts for the Nissan Patrol: 500 dirhams. 200 dirhams of it are still to be paid.');
+    expect(said[3]).toContain('It is not paid yet.');
+    expect(said.at(-1)).toContain('On credit, 700 dirhams were taken. The garage owes 400 dirhams in all.');
+    // another day: what is owed in all is of today
+    at('2027-03-05T10:00');
+    expect((await dayStory('2027-03-02')).story.owes).toEqual([{ label: 'Taken on credit', fils: 70_000, tone: 'we' }]);
+  });
+  it('bought at one place, owed to a person — both named; paid from money kept at the shop — no credit', () => {
+    const e = { source: 'expense', id: 'x', kind: 'out', purse: 'credit', amountFils: 30_000, leftFils: 30_000, date: '2027-03-02', category: 'p', vendor: 'Omar Khan', owedTo: 'Omar Khan', shop: 'Moon Motors' } as never;
+    const s = stepOf({ e, docs: [] }, { orders: new Map(), vehicles: new Map(), customers: new Map(), cats: [{ id: 'p', code: 'parts' }] } as never, { car: () => '', label: () => 'Parts' } as never, new Map());
+    expect([s.who, s.say]).toEqual(['Moon Motors · owed to Omar Khan', 'Taken on credit from Moon Motors, parts: 300 dirhams, owed to Omar Khan.']);
+    const v = (date: string) => voucherAtOnce({ ...(e as object), vouchers: [{ date, fils: 30_000, of: 'v' }] } as never);
+    // a payment of it is named a debt among several too
+    expect(partTitle({ ...s, kind: 'out', tag: 'Debt · This car', named: 'Oil pump' })).toBe('Debt: oil pump');
+    expect([v('2027-03-02'), v('2027-03-05'), voucherAtOnce(e)]).toEqual([true, false, false]);
+  });
+  it('many of them — in five steps at most, each has its line, never in one sum with money', async () => {
+    const parts = await cat('parts');
+    for (let i = 0; i < 24; i++) {
+      at(`2027-03-02T10:${i + 10}`);
+      await addExpense({ date: '2027-03-02', categoryId: parts, amountFils: 1000 + i, vatFils: 0, method: i % 2 ? 'credit' : 'outside' });
+    }
+    const { story: s } = await dayStory('2027-03-02');
+    const credits = s.steps.filter((x) => x.kind === 'credit');
+    expect(credits).toHaveLength(5);
+    expect(s.steps.length).toBeLessThanOrEqual(20);
+    expect(credits.reduce((n, x) => n + x.fils, 0)).toBe(12 * 1000 + 144);
+    expect(credits.flatMap((x) => (x.many ? partLines(x).map((l) => l.kind) : [x.kind])).every((kind) => kind === 'credit')).toBe(true);
+    expect(s.steps.filter((x) => x.kind !== 'credit').flatMap((x) => x.many?.parts ?? [x]).some((x) => x.kind === 'credit')).toBe(false);
+  });
+  it('one money: what was taken since, as it stood on the last day; of before — only what this car still owes', async () => {
+    at('2027-03-01T10:00');
+    const a = await job('11111', 'Nissan', 'Patrol', 'Ahmed Saleh');
+    const parts = await cat('parts');
+    const buy = (amountFils: number, orderId?: string) => addExpense({ date: '2027-03-01', categoryId: parts, amountFils, vatFils: 0, method: 'credit', vendor: 'Star Spares', orderId });
+    await buy(1000, a.id);
+    await buy(2000);
+    at('2027-03-02T10:00');
+    const p = await addPayment(a.id, { amountFils: 300_000, method: 'cash', kind: 'prepayment' });
+    const x = await addExpense({ date: '2027-03-02', categoryId: parts, amountFils: 4000, vatFils: 0, method: 'credit', vendor: 'Moon Motors' });
+    const ref = { source: 'payment' as const, id: p.id };
+    const was = (await trailPlan(ref, '2027-03-02'))!;
+    expect(was.caption).toContain('Taken on credit: 50.00 · not paid: 50.00');
+    at('2027-03-04T10:00');
+    await payCredit(x.id, { amountFils: 4000, method: 'cash' });
+    const then = (await trailStory((await loadTrailData(ref, '2027-03-02'))!)).story;
+    expect(then.steps.filter((q) => q.kind === 'credit').map((q) => [q.fils, q.owed, q.tag])).toEqual([[1000, 1000, 'This car'], [4000, 4000, undefined]]);
+    const s = (await trailStory((await loadTrailData(ref, '2027-03-04'))!)).story;
+    expect(s.steps.filter((q) => q.kind === 'credit').map((q) => q.owed)).toEqual([1000, 0]);
+    expect(s.owes!.map((o) => o.fils)).toEqual([5000, 1000]);
+    adds(s);
+  });
+});
+
 describe('said as it is', () => {
   it('cash below zero', async () => {
     const parts = await cat('parts');
@@ -251,14 +326,15 @@ describe('one money that came in', () => {
   it('begins with the money itself, then where it went, the days said; this car’s is marked; still owed for it — at the end', async () => {
     const { p } = await garage();
     const { story: s } = await trailStory((await loadTrailData({ source: 'payment', id: p.id }))!);
-    expect(s.steps.map((x) => [x.kind, x.fils, x.cashFils])).toEqual([['in', 310_000, 410_000], ['out', 145_000, 265_000], ['out', 26_000, 239_000]]);
+    expect(s.steps.map((x) => [x.kind, x.fils, x.cashFils])).toEqual([['in', 310_000, 410_000], ['out', 145_000, 265_000], ['out', 26_000, 239_000], ['credit', 64_000, undefined]]);
     adds(s);
-    expect(s.steps.map((x) => x.when)).toEqual([undefined, undefined, 'Wednesday 3 March']);
+    expect(s.steps.map((x) => x.when)).toEqual([undefined, undefined, 'Wednesday 3 March', 'Now, what was taken on credit']);
     expect(s.steps[1].tag).toBe('This car');
     expect(s.steps[2].facts).toContain('OIL PUMP');
-    expect(s.notes).toEqual(['Still not paid for this car: 640.00']);
+    expect(s.notes).toEqual([]);
+    expect(s.owes!.map((o) => [o.label, o.fils])).toEqual([['Taken on credit', 64_000], ['Not paid, this car', 64_000]]);
     expect(s.intro).toContain('There were 1,000 dirhams in cash before it.');
-    expect(s.outro).toContain('640 dirhams are still to be paid');
+    expect(s.outro).toContain('On credit, 640 dirhams were taken, and nothing of it is paid yet. It is all for this car.');
     expect(s.date).toBe('2 – 3 March 2027');
   });
   it('a card’s money: counted from itself, never below zero, not called cash', async () => {
@@ -266,7 +342,7 @@ describe('one money that came in', () => {
     at('2027-03-04T12:00');
     await addExpense({ date: '2027-03-04', categoryId: parts, amountFils: 200_000, vatFils: 0, method: 'card', vendor: 'Star Spares' });
     const { story: s } = await trailStory((await loadTrailData({ source: 'payment', id: p.id }))!);
-    expect(s.steps.at(-1)).toMatchObject({ cashFils: 0, earlier: 61_000 });
+    expect(s.steps.filter((x) => x.kind !== 'credit').at(-1)).toMatchObject({ cashFils: 0, earlier: 61_000 });
     expect(s.outro).toContain('610 of that came from earlier money');
     adds(s);
     expect(spokenLines(s).join(' ')).not.toMatch(/in cash/);

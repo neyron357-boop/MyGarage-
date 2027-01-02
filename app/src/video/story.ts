@@ -15,6 +15,8 @@ interface Many {
   inFils: number;
   outFils: number;
   countFils: number;
+  /** Taken on credit: no money moved (never with money in one sum). */
+  creditFils: number;
   /** Each of them as it was: shown under their sum, a line each (the manager, 30/12/2026: a sum without its details «может вызывать вопросы»). */
   parts: StoryStep[];
 }
@@ -28,7 +30,9 @@ export interface StoryCar {
 
 export interface StoryStep {
   key: string;
-  kind: 'in' | 'out' | 'count';
+  /** `credit` — taken on credit: owed, no money moved; `owed` — how much of it is not paid. */
+  kind: 'in' | 'out' | 'count' | 'credit';
+  owed?: number;
   way: DayWay;
   icon: StoryIcon;
   fils: number;
@@ -101,6 +105,8 @@ export interface Story {
   /** What the end is made of, a line each — they add up to it. */
   sums: StorySum[];
   leftLabel: string;
+  /** Under it: what was taken on credit, what is owed and to whom — no money of the sum above. */
+  owes?: { label: string; fils: number; tone: 'we' | 'us' }[];
   /** Small lines under it: what came and went past the cash box, what is still not paid. */
   notes: string[];
   /** What the money that went out was for, the largest first. */
@@ -119,8 +125,15 @@ export const saidSum = (fils: number) => (fils && Math.abs(fils) < 100 ? `${Math
 /** What a count found: «10 short», «25 fils over». */
 export const saidDiff = (fils: number) => `${Math.abs(fils) < 100 ? `${Math.abs(fils)} fils` : spoken(fils)} ${fils < 0 ? 'short' : 'over'}`;
 
+/** How a purchase on credit stands: on the screen. */
+export const owedWord = (s: StoryStep): string => (!(s.owed ?? s.fils) ? 'Paid since' : (s.owed ?? s.fils) < s.fils ? `${sum2(s.owed!)} not paid` : 'Not paid yet');
+
 /** What is left, said after a step — the same thing in a few turns of speech. */
 export function leftWords(s: StoryStep, at: number, purse: Story['purse'] = 'cash'): string {
+  if (s.kind === 'credit') {
+    const owed = s.owed ?? s.fils;
+    return !owed ? 'It is paid already.' : owed < s.fils ? `${saidSum(owed)} of it ${saidSum(owed) === '1 dirham' ? 'is' : 'are'} still to be paid.` : 'It is not paid yet.';
+  }
   if (s.cashFils === undefined) return 'The cash stays the same.';
   if (s.kind === 'count') return '';
   if (s.earlier) {
@@ -154,7 +167,7 @@ export function fitWords(s: StoryStep, w: { title?: string; say?: string } | und
   const said = numbersIn(say);
   const sayOk = say.length > 0 && say.length <= 170 && said.filter((n) => own.has(n)).length === 1 && said.every((n) => own.has(n) || known.has(n));
   const titleOk = title.length > 0 && title.length <= 44 && numbersIn(title).every((n) => known.has(n));
-  return { ...s, title: titleOk ? title : s.title, say: sayOk ? (/[.!?]$/.test(say) ? say : `${say}.`) : s.say };
+  return { ...s, title: titleOk ? title : s.title, say: s.kind === 'credit' ? s.say : sayOk ? (/[.!?]$/.test(say) ? say : `${say}.`) : s.say };
 }
 
 /** Everything said, in the order it is said: the start, each step, the end. */
@@ -166,6 +179,8 @@ export function spokenLines(s: Story): string[] {
 
 /** So many steps are told one by one: about three minutes. */
 export const STEPS = 20;
+/** What was taken on credit — in no more steps than these, of the same twenty. */
+export const CREDITS = 5;
 /** So many lines under the sum of several; the rest of them — in the last one. */
 export const LINES = 13;
 
@@ -175,6 +190,7 @@ const partOf = (s: StoryStep): Many =>
     inFils: s.kind === 'in' ? s.fils : 0,
     outFils: s.kind === 'out' ? s.fils : 0,
     countFils: s.kind === 'count' ? (s.diffFils ?? 0) : 0,
+    creditFils: s.kind === 'credit' ? s.fils : 0,
     parts: [{ ...s, docs: [] }],
   };
 const outOf = (s: StoryStep) => partOf(s).outFils;
@@ -182,7 +198,7 @@ const lower = (w: string) => (/^[A-Z][a-z]/.test(w) ? w[0].toLowerCase() + w.sli
 const signed2 = (fils: number) => `${fils < 0 ? '−' : '+'}${sum2(fils)}`;
 
 /** Paid for something taken long ago, not bought now: said by its name too («Oil pump» alone would be one more purchase). */
-const oldDebt = (s: StoryStep, name: string) => /^Old debt/.test(s.tag ?? '') && !/debt/i.test(name);
+const oldDebt = (s: StoryStep, name: string) => /^(Old debt|Debt)\b/.test(s.tag ?? '') && !/debt/i.test(name);
 /** What one of several is called on the screen. */
 export function partTitle(s: StoryStep): string {
   if (s.kind === 'count') return 'Cash counted';
@@ -195,7 +211,7 @@ function partSaid(s: StoryStep): string {
 }
 
 /** The words of several told as one: how many, how much, on what — the largest first. */
-function manyWords({ n, inFils, outFils, countFils, parts }: Many): Pick<StoryStep, 'title' | 'sub' | 'say'> {
+function manyWords({ n, inFils, outFils, countFils, creditFils, parts }: Many): Pick<StoryStep, 'title' | 'sub' | 'say'> {
   const net = inFils - outFils + countFils;
   const group = (name: (p: StoryStep) => string) => {
     const by = new Map<string, number>();
@@ -211,6 +227,7 @@ function manyWords({ n, inFils, outFils, countFils, parts }: Many): Pick<StorySt
   const fit = said.length > 3 || said.join().length > 64 ? Math.min(said.length, said.slice(0, 3).join().length > 64 ? 2 : 3) : said.length;
   const heard = said.slice(0, fit);
   const list = said.length > fit ? `${heard.join(', ')} and more` : heard.length > 1 ? `${heard.slice(0, -1).join(', ')} and ${heard[heard.length - 1]}` : heard[0];
+  if (creditFils) return { title: `${n} on credit`, sub: few.join(', '), say: `${n} purchases on credit, ${saidSum(creditFils)} in all: ${list}.` };
   // A count's difference is said as what it is: found short or over, not one more payment.
   const count = countFils ? `${n ? 'The count was' : 'The cash was counted:'} ${saidDiff(countFils)}.` : n ? '' : 'The cash was counted.';
   const title = !n ? 'Cash counted' : countFils && came !== net > 0 ? `${n} ${n > 1 ? 'payments' : 'payment'} and a count` : mixed ? `${n} movements` : came ? `${n} ${n > 1 ? 'payments' : 'payment'} received` : `${n} ${n > 1 ? 'payments' : 'payment'}`;
@@ -239,15 +256,16 @@ export function nameParts(s: StoryStep, wordsOf: (p: StoryStep) => { title?: str
 
 function joined(a: StoryStep, b: StoryStep): StoryStep {
   const [p, q] = [partOf(a), partOf(b)];
-  const many: Many = { n: p.n + q.n, inFils: p.inFils + q.inFils, outFils: p.outFils + q.outFils, countFils: p.countFils + q.countFils, parts: [...p.parts, ...q.parts] };
+  const many: Many = { n: p.n + q.n, inFils: p.inFils + q.inFils, outFils: p.outFils + q.outFils, countFils: p.countFils + q.countFils, creditFils: p.creditFils + q.creditFils, parts: [...p.parts, ...q.parts] };
   const net = many.inFils - many.outFils + many.countFils;
   const earlier = (a.earlier ?? 0) + (b.earlier ?? 0);
   return {
     key: a.key,
-    kind: net > 0 ? 'in' : 'out',
+    kind: many.creditFils ? 'credit' : net > 0 ? 'in' : 'out',
+    ...(many.creditFils ? { owed: (a.owed ?? a.fils) + (b.owed ?? b.fils) } : {}),
     way: a.way === b.way ? a.way : 'cash',
     icon: 'receipt',
-    fils: Math.abs(net),
+    fils: many.creditFils || Math.abs(net),
     cashFils: b.cashFils ?? a.cashFils,
     ...(earlier ? { earlier } : {}),
     ...manyWords(many),
@@ -271,6 +289,7 @@ export function fold(steps: StoryStep[], max = STEPS, fixed = 0): StoryStep[] {
       const [a, b] = [out[i], out[i + 1]];
       // (past the cash box and through it — not one sum: what is left would not follow from it)
       if ((a.cashFils === undefined) !== (b.cashFils === undefined)) continue;
+      if ((a.kind === 'credit') !== (b.kind === 'credit')) continue;
       // (a count that found nothing is no movement)
       if ([a, b].some((s) => s.kind === 'count' && !s.diffFils)) continue;
       const [p, q] = [partOf(a), partOf(b)];
@@ -278,7 +297,7 @@ export function fold(steps: StoryStep[], max = STEPS, fixed = 0): StoryStep[] {
       const outs = p.outFils + q.outFils;
       // (more of them than can be read at a glance — rather others; more than have a line each — only when there is no other way)
       const n = p.parts.length + q.parts.length;
-      const cost = (n > LINES ? 1e6 * n : n > 6 ? n - 5 : 1) * (ins + outs + Math.abs(p.countFils) + Math.abs(q.countFils) + 1) * (ins && outs ? 3 : 1) * (a.days?.[0] === b.days?.[1] ? 1 : 2) * (a.keep || b.keep ? 6 : 1);
+      const cost = (n > LINES ? 1e6 * n : n > 6 ? n - 5 : 1) * (ins + outs + p.creditFils + q.creditFils + Math.abs(p.countFils) + Math.abs(q.countFils) + 1) * (ins && outs ? 3 : 1) * (a.days?.[0] === b.days?.[1] ? 1 : 2) * (a.keep || b.keep ? 6 : 1);
       if (cost < least) {
         least = cost;
         best = i;
@@ -318,16 +337,17 @@ export function few<T extends { label: string; fils: number }>(list: T[], max: n
 export interface PartLine {
   step?: StoryStep;
   title: string;
-  kind: 'in' | 'out';
+  kind: 'in' | 'out' | 'credit';
   fils: number;
 }
 export function partLines(s: StoryStep): PartLine[] {
   const all = (s.many?.parts ?? []).map((p): PartLine => (p.kind === 'count' ? { step: p, title: partTitle(p), kind: (p.diffFils ?? 0) > 0 ? 'in' : 'out', fils: Math.abs(p.diffFils ?? 0) } : { step: p, title: partTitle(p), kind: p.kind, fils: p.fils }));
   if (all.length <= LINES) return all;
   const rest = all.slice(LINES - 1);
+  const credit = s.kind === 'credit';
   const net = rest.reduce((n, l) => n + (l.kind === 'in' ? l.fils : -l.fils), 0);
   const names = [...new Set(rest.map((l) => l.step?.what ?? l.title))].join(', ');
-  return [...all.slice(0, LINES - 1), { title: `${rest.length} more: ${names}`, kind: net > 0 ? 'in' : 'out', fils: Math.abs(net) }];
+  return [...all.slice(0, LINES - 1), { title: `${rest.length} more: ${names}`, kind: credit ? 'credit' : net > 0 ? 'in' : 'out', fils: Math.abs(net) }];
 }
 
 /** The cars that are drawn: the steps' own, those of the lines under a sum. */
