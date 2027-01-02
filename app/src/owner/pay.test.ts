@@ -83,7 +83,7 @@ describe('a customer paid the owner (v1.168)', () => {
       const order = (await db.orders.get(o.id))!;
       const [p] = await db.payments.toArray();
       const [e] = (await loadLedger()).entries.filter((x) => x.source === 'payment');
-      const ev = (await db.events.where('orderId').equals(o.id).toArray()).filter((x) => x.type === 'payment' || (x.type === 'stage' && x.payload?.to === 'closed')).map((x) => x.type);
+      const ev = (await db.events.where('orderId').equals(o.id).toArray()).filter((x) => x.type === 'payment' || (x.type === 'stage' && x.payload?.to === 'closed')).sort((a, b) => a.at.localeCompare(b.at)).map((x) => x.type);
       return {
         stage: order.stage, closed: !!order.closedAt, due: await dueOf(o.id), debts: (await db.debts.toArray()).map((d) => d.status), debtors: (await loadDebtors()).length,
         pay: [p.kind, p.method, p.amountFils, p.receivedAt.slice(0, 16), p.customerId === order.customerId], line: [e.purse, e.method, e.amountFils, e.category],
