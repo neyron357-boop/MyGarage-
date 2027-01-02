@@ -5,5 +5,6 @@
  */
 export { boxNow, hashOf, invoiceKept, invoicePaper, isOwnerSlot, ownerFeed, OWNER_TABLES } from './feed';
 export { dayMessage, factsOf, messagesOf, wasOf, whatIsNew } from './tell';
+export { gotBefore, gotRecord, ownerGot, ownerSettled, ownerUngot } from './pay';
 export { wordsOf } from './words';
 export { dubaiDate, dubaiTime } from '../domain/dates';

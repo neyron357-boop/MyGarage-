@@ -205,7 +205,7 @@ function VisitBlock({
                 }
                 title={e.vendor ? `${label(e)} · ${e.vendor}` : label(e)}
                 titleClamp={2}
-                subtitle={[formatDate(e.date), wayLabel(t, (e.method ?? 'cash') as ExpenseMethod, e.kind), to].filter(Boolean).join(' · ')}
+                subtitle={[formatDate(e.date), wayLabel(t, (e.method ?? 'cash') as ExpenseMethod, e.kind, e.ownerWay), to].filter(Boolean).join(' · ')}
                 below={
                   what ? (
                     <Text size="xs" c="dimmed" lineClamp={2} data-job-money-what>

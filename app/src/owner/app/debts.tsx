@@ -95,10 +95,11 @@ export function Client({ id, who }: { id?: string; who: string }) {
   const rest = mine.filter((i) => !said.has(i.id));
   const s = invoiceSums(rest);
   const toPay = invoiceSums(mine).due;
+  const can = d && !!head.can?.got;
   return (
     <>
       <Bar title={name} />
-      <Scroll>
+      <Scroll className={can ? 'docked' : ''}>
         {d ? (
           <Hero pic={<Avatar name={name} className="big" />} f={d.f} name={t.owes}>
             <Term d={d} />
@@ -159,6 +160,13 @@ export function Client({ id, who }: { id?: string; who: string }) {
           </Card>
         )}
       </Scroll>
+      {can && (
+        <div className="dock">
+          <button className="main" onClick={() => nav.open({ p: 'got', c: d.id })} data-got>
+            {t.got}
+          </button>
+        </div>
+      )}
     </>
   );
 }

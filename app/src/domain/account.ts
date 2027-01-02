@@ -1,5 +1,5 @@
 import { monthKey } from './dates';
-import type { ExpenseMethod } from './types';
+import type { ByOwner, ExpenseMethod } from './types';
 
 /*
  * An account — a customer's with the garage, or the garage's with one it owes (v0.62.2, the user: «после оплаты долга,
@@ -44,6 +44,8 @@ export interface AccountPayment {
   /** The whole sum (a refund — less than nothing). */
   amountFils: number;
   method: ExpenseMethod;
+  /** v1.168: paid to the owner straight, by his own word — how (domain/ledger.ts `ownerWayOf`). */
+  ownerWay?: ByOwner['way'];
   /** From the shop's voucher (v1.127): the money went before. */
   voucher?: true;
   /** Its receipt («RC-2026-00012»). */

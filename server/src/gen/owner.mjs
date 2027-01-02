@@ -2,6 +2,13 @@
 
 // src/domain/dates.ts
 var TZ = "Asia/Dubai";
+var clockOffsetMs = 0;
+var lastNow = 0;
+function nowIso() {
+  if (clockOffsetMs !== 0) return new Date(Date.now() + clockOffsetMs).toISOString();
+  lastNow = Math.max(Date.now(), lastNow + 1);
+  return new Date(lastNow).toISOString();
+}
 var dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
 var partsFmt = new Intl.DateTimeFormat("en-GB", {
   timeZone: TZ,
@@ -93,6 +100,12 @@ function amountsBeforeOff(item) {
   }
   return fromNet(signed(roundFils(item.qty * item.unitPriceFils)), item.vatRateBp);
 }
+function isAwaitingDisassembly(item) {
+  return item.approvalState === "pending" && item.block === "B" && !!item.bChoice && item.bNeeded === void 0;
+}
+function isAwaitingClient(item) {
+  return item.approvalState === "pending" && !isAwaitingDisassembly(item);
+}
 
 // src/domain/lineDetail.ts
 function detailCaps(detail) {
@@ -137,6 +150,12 @@ function invoicePaidAt(inv, invoices, payments, order) {
   if (amountDue(0, invoices, payments) > 0) return void 0;
   return payments.filter((p) => p.kind !== "refund").map((p) => p.receivedAt).sort().at(-1) ?? inv.issuedAt;
 }
+function reissueDue(invoices) {
+  return !activeInvoice(invoices) && (!!amendingInvoice(invoices) || invoices.some((i) => i.type === "credit_note" && i.status === "issued"));
+}
+function amendingInvoice(invoices) {
+  return invoices.find((i) => i.type !== "credit_note" && i.status === "issued" && !!i.amending);
+}
 var invoiceSince = (inv) => inv.edits?.at(-1)?.at ?? inv.issuedAt;
 function activeInvoice(invoices) {
   return invoices.filter((i) => i.type !== "credit_note" && i.status === "issued" && !i.amending).sort((a, b) => b.issuedAt.localeCompare(a.issuedAt))[0];
@@ -145,6 +164,9 @@ function amountDue(approvedGross, invoices, payments) {
   const inv = activeInvoice(invoices);
   const base = inv ? inv.totalFils : approvedGross;
   return base - paidNet(payments);
+}
+function formatDocNumber(prefix, year, value) {
+  return `${prefix}-${year}-${String(value).padStart(5, "0")}`;
 }
 
 // src/domain/discount.ts
@@ -163,8 +185,8 @@ function discountGross(spec, baseGross) {
 }
 var isOldDiscount = (off) => off.some((i) => i.approvalState !== off[0].approvalState || i.approvalState !== "draft" && !i.discountOf);
 function ownLines(items) {
-  const of = discountLines(items).find((i) => i.discountPctBp && i.discountOf)?.discountOf;
-  return (line) => !of || of.includes(line.id);
+  const of2 = discountLines(items).find((i) => i.discountPctBp && i.discountOf)?.discountOf;
+  return (line) => !of2 || of2.includes(line.id);
 }
 function discountOn(items, lines2) {
   const off = discountLines(items);
@@ -233,8 +255,8 @@ function maybeOneSeller(a, b) {
   if (sellerKey(a) === sellerKey(b)) return true;
   const words = (s) => s.toLowerCase().split(/[^a-z0-9؀-ۿЀ-ӿ]+/).filter((w) => w.length >= 2 && !LEGAL.has(w) && !TRADE.has(w));
   if (/[؀-ۿ]/.test(a) !== /[؀-ۿ]/.test(b)) return true;
-  const of = new Set(words(a));
-  return words(b).some((w) => of.has(w));
+  const of2 = new Set(words(a));
+  return words(b).some((w) => of2.has(w));
 }
 
 // src/domain/debts.ts
@@ -307,6 +329,13 @@ function historyMonths(dues) {
   }
   return [...by.values()].sort((a, b) => a.month.localeCompare(b.month));
 }
+var historyKey = (invoiceId) => `h:${invoiceId}`;
+var historyKeyOf = (key2) => key2.startsWith("h:") ? key2.slice(2) : void 0;
+var historySince = (date) => `${date}T00:00:00.000Z`;
+var debtQueue = (jobs, history) => [
+  ...jobs.map((j) => ({ key: j.order.id, dueFils: j.dueFils, since: j.since })),
+  ...history.map((h) => ({ key: historyKey(h.invoiceId), dueFils: h.dueFils, since: historySince(h.date) }))
+];
 function debtMonths(jobs, history) {
   const months = /* @__PURE__ */ new Map();
   const at = (month) => months.get(month) ?? months.set(month, { month, dueFils: 0, jobs: [], history: [] }).get(month);
@@ -356,6 +385,20 @@ function groupDebts(jobs, history = []) {
     );
   }
   return out.sort((a, b) => b.totalFils - a.totalFils || name(a.customer).localeCompare(name(b.customer)));
+}
+function spread(amountFils, debts, first) {
+  const firsts = new Set(typeof first === "string" ? [first] : first ?? []);
+  const queue = [...debts].sort((a, b) => Number(firsts.has(b.key)) - Number(firsts.has(a.key)) || a.since.localeCompare(b.since) || a.key.localeCompare(b.key));
+  let left = Math.max(0, Math.round(amountFils));
+  const parts3 = [];
+  for (const d of queue) {
+    if (left <= 0) break;
+    const take = Math.min(left, Math.max(0, d.dueFils));
+    if (take <= 0) continue;
+    parts3.push({ key: d.key, amountFils: take });
+    left -= take;
+  }
+  return { parts: parts3, restFils: left };
 }
 function owedIndex(suppliers, lenders = []) {
   const byKey = /* @__PURE__ */ new Map();
@@ -535,6 +578,7 @@ function expenseEntry(e) {
     ...e.wayAsk ? { wayAsk: true } : {}
   };
 }
+var ownerWayOf = (r) => r.byOwner && r.method === "outside" ? { ownerWay: r.byOwner.way } : {};
 function incomeEntry(i) {
   return {
     id: i.id,
@@ -550,7 +594,8 @@ function incomeEntry(i) {
     orderId: i.orderId,
     vehicleId: i.vehicleId,
     customerId: i.customerId,
-    ...i.arrived !== void 0 ? { arrived: i.arrived } : {}
+    ...i.arrived !== void 0 ? { arrived: i.arrived } : {},
+    ...ownerWayOf(i)
   };
 }
 function noteBesides(e) {
@@ -629,7 +674,8 @@ function buildLedger(input) {
       category: p.kind === "refund" ? "refund" : p.kind === "prepayment" ? "prepayment" : "order",
       note: p.reference,
       ...linkOf(p.orderId, void 0, p.customerId),
-      ...p.arrived !== void 0 ? { arrived: p.arrived } : {}
+      ...p.arrived !== void 0 ? { arrived: p.arrived } : {},
+      ...ownerWayOf(p)
     });
   }
   for (const i of input.incomes) {
@@ -924,6 +970,17 @@ function financeOps(entries, ctx, tookByOwner = []) {
   );
 }
 
+// src/domain/flow.ts
+var billable = (i) => i.kind !== "discount";
+var isToSend = (i) => i.approvalState === "draft" && !i.unconfirmed;
+function liveLines(items) {
+  const live = items.filter((i) => isToSend(i) || i.approvalState === "pending" || i.approvalState === "approved");
+  return live.some(billable) ? live.filter((i) => billable(i) || itemAmounts(i).gross !== 0) : [];
+}
+function nothingToBill(items) {
+  return !liveLines(items).some((i) => billable(i) && itemAmounts(i).gross !== 0);
+}
+
 // src/domain/lineGroups.ts
 var adviceGroup = (order) => order.lineGroups?.find((g) => g.advice);
 function adviceLines(order, items) {
@@ -989,8 +1046,8 @@ function invoicePageOf({ invoice: inv, original, invoices, payments, customer, v
     docFooterAr: settings.docFooterAr,
     ...settings.logoDataUrl ? { logoDataUrl: settings.logoDataUrl } : {}
   };
-  const spread = discountInTotals(inv.lines);
-  const rows = spread.lines.map(({ line: l, discount, vat, gross }) => ({
+  const spread2 = discountInTotals(inv.lines);
+  const rows = spread2.lines.map(({ line: l, discount, vat, gross }) => ({
     description: lineName(l.description, l.kind) + (l.customerSupplied ? " (customer supplied part)" : ""),
     detail: l.detail,
     price: l.unitPriceFils,
@@ -2382,8 +2439,9 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     ownerTookOf(r.orders)
   );
   const incomes = new Map(r.incomes.map((i) => [i.id, i]));
+  const paymentById = new Map(r.payments.map((p) => [p.id, p]));
   const expenses = new Map(r.expenses.map((e) => [e.id, e]));
-  const spread = groupBy(
+  const spread2 = groupBy(
     r.payments.filter((p) => p.incomeId),
     (p) => p.incomeId
   );
@@ -2393,7 +2451,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
   );
   const visitsOf = groupBy(r.orders, (o) => o.vehicleId);
   const photos = new Map([...covers].map(([id, list2]) => [id, photosByVisit(list2, visitsOf.get(id) ?? [])]));
-  const carOf2 = (vehicleId) => {
+  const carOf3 = (vehicleId) => {
     const v = vehicleId ? vehicles.get(vehicleId) : void 0;
     if (!v) return {};
     const car = [v.make, v.model].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
@@ -2411,9 +2469,9 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     const o = orderId ? orders.get(orderId) : void 0;
     if (o) {
       const who = nameOf(customerTitle(customers.get(o.customerId)));
-      return { n: o.number, ...carOf2(o.vehicleId), ...who ? { who } : {}, ...customers.has(o.customerId) ? { c: o.customerId } : {}, ...looksOf(o.vehicleId, o) };
+      return { n: o.number, ...carOf3(o.vehicleId), ...who ? { who } : {}, ...customers.has(o.customerId) ? { c: o.customerId } : {}, ...looksOf(o.vehicleId, o) };
     }
-    const car = carOf2(vehicleId);
+    const car = carOf3(vehicleId);
     return car.car || car.plate ? { n: 0, ...car, ...looksOf(vehicleId) } : void 0;
   };
   const dueOf = (o) => orderDue(o, itemsOf.get(o.id) ?? [], invoicesOf.get(o.id) ?? [], paymentsOf.get(o.id) ?? []);
@@ -2467,15 +2525,17 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     if (pics.length) out.pics = pics;
     const sign = papers.find((m2) => m2.slot === "signature") ?? (e?.salary ? media.get(e.salary.paymentId)?.find((m2) => m2.slot === "signature") : void 0);
     if (sign) out.sign = sign.id;
+    const his = e?.source === "payment" ? paymentById.get(e.id) : e?.source === "income" ? incomes.get(e.id) : void 0;
+    if (his?.byOwner && his.method === "outside") out.got = his.byOwner.way;
     if (o.holder === "cash_box" && e) out.after = e.cashAfter;
     if (kind === "credit_buy") out.left = e?.leftFils ?? o.amountFils;
     if (e?.splitId) out.split = e.splitId;
     if (e?.salary) out.pay = { kind: e.salary.kind, month: e.salary.month };
     if (o.type === "customer_deposit") out.pre = 1;
     if (e?.source === "income" && e.category === "debt") {
-      const jobs = (spread.get(e.id) ?? []).flatMap((p) => {
+      const jobs = (spread2.get(e.id) ?? []).flatMap((p) => {
         const j = orders.get(p.orderId);
-        return j ? [{ n: j.number, ...carOf2(j.vehicleId).car ? { car: carOf2(j.vehicleId).car } : {}, f: p.kind === "refund" ? -p.amountFils : p.amountFils }] : [];
+        return j ? [{ n: j.number, ...carOf3(j.vehicleId).car ? { car: carOf3(j.vehicleId).car } : {}, f: p.kind === "refund" ? -p.amountFils : p.amountFils }] : [];
       });
       const old = (incomes.get(e.id)?.historyParts ?? []).reduce((s, h) => s + h.amountFils, 0);
       if (jobs.length || old) out.paid = { jobs: jobs.sort((a, b) => a.n - b.n), ...old ? { old } : {} };
@@ -2563,7 +2623,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
         at: i.issuedAt,
         ...who ? { who } : {},
         ...c ? { c: c.id } : {},
-        ...carOf2(o.vehicleId),
+        ...carOf3(o.vehicleId),
         ...looksOf(o.vehicleId, o),
         f: i.totalFils,
         vat: i.vatFils,
@@ -2582,7 +2642,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
   for (const l of Object.values(inv)) l.sort((a, b) => a.at.localeCompare(b.at) || a.j - b.j);
   const counted2 = (l) => l.filter((i) => i.st !== "off");
   const sumOf = (l, f) => l.reduce((s, i) => s + f(i), 0);
-  const list = debtors.map((d) => debtorRow(d, today, carOf2)).sort((a, b) => (b.late ?? 0) - (a.late ?? 0) || b.f - a.f);
+  const list = debtors.map((d) => debtorRow(d, today, carOf3)).sort((a, b) => (b.late ?? 0) - (a.late ?? 0) || b.f - a.f);
   const head = {
     v: 1,
     garage: calmName(settings.name ?? ""),
@@ -2592,6 +2652,7 @@ function ownerFeed(r, now = (/* @__PURE__ */ new Date()).toISOString(), wasOf2) 
     months: [...months.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([m, s]) => ({ m, ...s, h: hashOf(JSON.stringify(byMonth[m])) })),
     cats,
     inv: Object.entries(inv).sort((a, b) => b[0].localeCompare(a[0])).map(([m, l]) => ({ m, n: counted2(l).length, f: sumOf(counted2(l), (i) => i.f), due: sumOf(l, (i) => i.due), h: hashOf(JSON.stringify(l)) })),
+    can: { got: 1 },
     debts: { toUs: { f: list.reduce((s, d) => s + d.f, 0), list }, weOwe: { f: owedTo.reduce((s, c) => s + c.f, 0), list: owedTo } }
   };
   return { head, ops: byMonth, inv };
@@ -2633,9 +2694,9 @@ function invoiceKept(r, id, pdfs) {
   const customer = r.customers.find((c) => c.id === order.customerId);
   return givenAsIssued(inv, invoices, payments, order, customer) ? pdfs.find((m) => keptPdfHolds(inv, m))?.id : void 0;
 }
-function debtorRow(d, today, carOf2) {
+function debtorRow(d, today, carOf3) {
   const late = debtorLateDays(d, today);
-  const jobRow = (j) => ({ n: j.order.number, ...carOf2(j.vehicle.id), d: dubaiDate(j.since), f: j.dueFils });
+  const jobRow = (j) => ({ n: j.order.number, ...carOf3(j.vehicle.id), d: dubaiDate(j.since), f: j.dueFils });
   const old = (h) => ({ ...h.plate ? { plate: h.plate } : {}, d: h.date, f: h.dueFils });
   const account = billingOf(d.customer) === "month";
   const months = d.months.map((m) => ({ m: m.month, due: accountDue(m.month, payDayOf(d.customer)), f: m.dueFils, jobs: [...m.history.map(old), ...m.jobs.map(jobRow)] }));
@@ -2740,7 +2801,7 @@ function whatIsNew(feed, told, waiting, now) {
   const news = { fresh: [], changed: [], gone: [] };
   let next;
   const live = /* @__PURE__ */ new Set();
-  const settled = (k, draft) => {
+  const settled2 = (k, draft) => {
     const w = waiting.get(k);
     if (!w || w.draft !== draft) waiting.set(k, { draft, since: w?.since ?? now, at: now });
     const x = waiting.get(k);
@@ -2754,13 +2815,13 @@ function whatIsNew(feed, told, waiting, now) {
       live.add(op.k);
       const t = told.get(op.k);
       if (t && t.facts === factsOf(op)) waiting.delete(op.k);
-      else if (settled(op.k, draftOf(op))) {
+      else if (settled2(op.k, draftOf(op))) {
         if (t) news.changed.push({ op, was: t.op });
         else news.fresh.push(op);
       }
     }
   }
-  for (const t of told.values()) if (!live.has(t.k) && settled(t.k, "gone")) news.gone.push(t.op);
+  for (const t of told.values()) if (!live.has(t.k) && settled2(t.k, "gone")) news.gone.push(t.op);
   const waits = [...waiting].filter(([k]) => live.has(k) && !told.has(k) && !news.fresh.some((o) => o.k === k));
   if (waits.length && news.fresh.length + waits.length > MANY && news.fresh.some((o) => (waiting.get(o.k)?.since ?? now) + MOST_MS > now)) news.fresh = [];
   for (const k of [...waiting.keys()]) if (!live.has(k) && !told.has(k)) waiting.delete(k);
@@ -2825,15 +2886,15 @@ var moneyOf = (g) => {
 var own = (o) => o.kind === "from_you" || o.kind === "to_you" || o.kind === "move" || o.kind === "fix" || o.kind === "count";
 var signOf = (g, cats) => EMOJI[moneyOf(g)[0].kind === "credit_buy" ? "credit" : lookOf(moneyOf(g)[0], cats).sign];
 function figure(g) {
-  const of = moneyOf(g);
-  const plus = cameIn(of[0]) || of[0].kind === "fix" && of[0].dir === "in";
-  const minus = wentOut(of[0]) || of[0].kind === "fix" && of[0].dir === "out";
-  return `${plus ? "+" : minus ? "−" : ""}${sum(total(of))} AED`;
+  const of2 = moneyOf(g);
+  const plus = cameIn(of2[0]) || of2[0].kind === "fix" && of2[0].dir === "in";
+  const minus = wentOut(of2[0]) || of2[0].kind === "fix" && of2[0].dir === "out";
+  return `${plus ? "+" : minus ? "−" : ""}${sum(total(of2))} AED`;
 }
 function way(g, lang) {
-  const of = moneyOf(g);
-  if (own(of[0])) return kindWord(of[0], lang);
-  return of.every((o) => o.way === of[0].way) ? wayWord(of[0], lang) : void 0;
+  const of2 = moneyOf(g);
+  if (own(of2[0])) return kindWord(of2[0], lang);
+  return of2.every((o) => o.way === of2[0].way) ? wayWord(of2[0], lang) : void 0;
 }
 var headline = (g, cats, lang) => `${signOf(g, cats)} ${g[0].count ? dot(countWord(g[0].count, lang), kindWord(g[0], lang)) : dot(figure(g), way(g, lang))}`;
 var carOf = (o) => o.job?.car ?? o.job?.plate;
@@ -2968,6 +3029,277 @@ function dayMessage(feed, day, lang, since) {
     open: `day:${day}`
   };
 }
+
+// src/domain/jobDay.ts
+function jobMoment(j, now = nowIso()) {
+  if (!j.order.backdated) return now;
+  let last = j.order.arrivedAt ?? j.order.createdAt;
+  for (const i of j.invoices) if (i.issuedAt > last) last = i.issuedAt;
+  for (const p of j.payments) if (p.receivedAt > last) last = p.receivedAt;
+  return last < now ? last : now;
+}
+
+// src/domain/stages.ts
+var STAGES = [
+  "booked",
+  "intake",
+  "diagnostics",
+  "awaiting_approval",
+  "awaiting_parts",
+  "in_progress",
+  "quality_check",
+  "ready",
+  "delivered",
+  "closed"
+];
+var FORWARD = {
+  booked: ["intake", "cancelled"],
+  intake: ["diagnostics", "ready", "closed"],
+  diagnostics: ["awaiting_approval", "ready", "closed"],
+  awaiting_approval: ["awaiting_parts", "in_progress", "ready", "closed"],
+  awaiting_parts: ["in_progress", "ready", "closed"],
+  in_progress: ["awaiting_parts", "quality_check", "ready", "closed"],
+  quality_check: ["ready", "closed"],
+  ready: ["delivered", "closed"],
+  delivered: ["closed"],
+  closed: [],
+  cancelled: []
+};
+function stageIndex(s) {
+  return STAGES.indexOf(s);
+}
+function isBackward(from, to) {
+  const fi = stageIndex(from);
+  const ti = stageIndex(to);
+  return fi > ti && ti >= stageIndex("diagnostics") && fi <= stageIndex("ready") && from !== "cancelled" && to !== "cancelled";
+}
+function approvedParts(items) {
+  return items.filter((i) => i.kind === "part" && i.approvalState === "approved" && !i.customerSupplied);
+}
+function partsReady(items) {
+  return !approvedParts(items).some((i) => i.procurementStatus === "ordered" || i.procurementStatus === "in_transit");
+}
+function checkTransition(from, to, ctx) {
+  if (from === to) return { ok: false, reason: "stageErr.same" };
+  if (isBackward(from, to)) return { ok: true };
+  if (!FORWARD[from].includes(to)) return { ok: false, reason: "stageErr.notAllowed" };
+  const approved = ctx.items.filter((i) => i.approvalState === "approved");
+  switch (to) {
+    case "cancelled":
+      return { ok: true };
+    case "intake":
+      return { ok: true };
+    case "diagnostics":
+      return { ok: true };
+    case "awaiting_approval":
+      return ctx.sentVersions > 0 ? { ok: true } : { ok: false, reason: "stageErr.noVersionSent" };
+    case "awaiting_parts":
+      return approved.length > 0 ? { ok: true } : { ok: false, reason: "stageErr.nothingApproved" };
+    case "in_progress":
+      if (approved.length === 0) return { ok: false, reason: "stageErr.nothingApproved" };
+      return partsReady(ctx.items) ? { ok: true } : { ok: false, reason: "stageErr.partsMissing" };
+    case "quality_check":
+      if (ctx.items.some(isAwaitingClient)) return { ok: false, reason: "stageErr.awaitingClient" };
+      return approved.every((i) => i.done) ? { ok: true } : { ok: false, reason: "stageErr.workNotDone" };
+    case "ready":
+      if (ctx.invoiced) return { ok: true };
+      if (from === "awaiting_approval") {
+        return ctx.order.outcome === "repair_declined" ? { ok: true } : { ok: false, reason: "stageErr.notAllowed" };
+      }
+      return ctx.qcComplete ? { ok: true } : { ok: false, reason: "stageErr.qcIncomplete" };
+    case "delivered":
+      return ctx.amountDueFils <= 0 || ctx.debtSigned ? { ok: true } : { ok: false, reason: "stageErr.unpaid" };
+    case "closed":
+      if (ctx.order.waived) return { ok: true };
+      if (ctx.reissue && !nothingToBill(ctx.items)) return { ok: false, reason: "stageErr.noInvoice" };
+      if (from === "delivered") return ctx.amountDueFils <= 0 ? { ok: true } : { ok: false, reason: "stageErr.unpaid" };
+      if (!ctx.invoiced) return nothingToBill(ctx.items) ? { ok: true } : { ok: false, reason: "stageErr.noInvoice" };
+      return ctx.amountDueFils <= 0 || ctx.debtSigned ? { ok: true } : { ok: false, reason: "stageErr.unpaid" };
+    default:
+      return { ok: false, reason: "stageErr.notAllowed" };
+  }
+}
+
+// src/owner/pay.ts
+var GOT_WAYS = ["cash", "transfer", "cheque"];
+var ID = /^[A-Za-z0-9_-]{8,40}$/;
+var DAY = /^\d{4}-\d{2}-\d{2}$/;
+var BACK_DAYS = 366;
+var gotId = (id) => `own-${id}`;
+var realDay = (d) => DAY.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && (/* @__PURE__ */ new Date(`${d}T00:00:00Z`)).toISOString().slice(0, 10) === d;
+function gotBefore(r, id) {
+  if (!ID.test(String(id))) return void 0;
+  const at = gotId(id);
+  return r.payments.some((p) => p.id === at) ? `payment:${at}` : r.incomes.some((i) => i.id === at) ? `income:${at}` : void 0;
+}
+var of = (list, orderId) => list.filter((x) => x.orderId === orderId);
+var event = (id, orderId, at, type, payload) => ({ t: "events", k: id, d: { id, orderId, at, type, payload } });
+var later = (iso, ms) => new Date(Date.parse(iso) + ms).toISOString();
+function logged(table, rec, act, at) {
+  const fields = table === "payments" ? ["orderId", "kind", "method", "amountFils", "receivedAt"] : ["date", "category", "method", "amountFils", "customerId"];
+  const said = Object.fromEntries(fields.flatMap((f) => rec[f] === void 0 ? [] : [[f, rec[f]]]));
+  const id = `${rec.id}-${act}`;
+  return { t: "moneyLog", k: id, d: { id, at, rec: `${table}:${rec.id}`, table, recId: rec.id, act, ...act === "add" ? { now: said } : { was: said } } };
+}
+var carOf2 = (r, order) => {
+  const v = order && r.vehicles.find((x) => x.id === order.vehicleId);
+  return v ? [[v.make, v.model].filter(Boolean).join(" "), hasPlate(v.plate) ? formatPlate(v.plate, "en") : ""].filter(Boolean).join(" ") : "";
+};
+var WAYS = { ru: { cash: "наличными", transfer: "переводом", cheque: "чеком" }, en: { cash: "in cash", transfer: "by transfer", cheque: "by cheque" } };
+var SAYS = { ru: { got: "👤 Владелец получил {sum} AED {way}", off: "❌ Владелец отменил свою оплату {sum} AED" }, en: { got: "👤 The owner got {sum} AED {way}", off: "❌ The owner cancelled his payment of {sum} AED" } };
+function newsOf(r, rec, at, lang, orders, off = false) {
+  const one = orders.length === 1 ? orders[0] : void 0;
+  const c = r.customers.find((x) => x.id === rec.customerId);
+  return {
+    id: `owner:${rec.id}`,
+    kind: off ? "ownerOff" : "ownerPaid",
+    title: fill(SAYS[lang][off ? "off" : "got"], { sum: sum(rec.amountFils), way: WAYS[lang][rec.byOwner.way] }),
+    body: [customerTitle(c), carOf2(r, one), orders.map((o) => `№${o.number}`).slice(0, 4).join(", ") + (orders.length > 4 ? "…" : "")].filter(Boolean).join(" · "),
+    ...orders[0] ? { orderId: orders[0].id } : {},
+    at
+  };
+}
+function settled(r, order, payments, at, id) {
+  const items = of(r.items, order.id);
+  const invoices = of(r.invoices, order.id);
+  const due = orderDue(order, items, asGiven(invoices), payments);
+  if (due > 0) return [];
+  const out = openDebts(r, order.id).map((d) => ({ t: "debts", k: d.id, d: { ...d, status: "paid" } }));
+  const may = checkTransition(order.stage, "closed", { order, items, intakeDone: true, sentVersions: 0, amountDueFils: due, debtSigned: false, qcComplete: true, invoiced: !!activeInvoice(invoices), reissue: reissueDue(invoices) });
+  if (order.stage !== "delivered" || !may.ok) return out;
+  const moment = jobMoment({ order, invoices, payments }, at);
+  out.push({ t: "orders", k: order.id, d: { ...order, stage: "closed", stageChangedAt: moment, updatedAt: at, closedAt: order.closedAt ?? moment } });
+  if (id) out.push(event(`${id}-closed`, order.id, later(at, 1), "stage", { from: "delivered", to: "closed", backward: false }));
+  return out;
+}
+var openDebts = (r, orderId) => of(r.debts, orderId).filter((d) => d.status === "open");
+function ownerSettled(r, now) {
+  const jobs = new Set(r.payments.filter((p) => p.byOwner && p.method === "outside").map((p) => p.orderId));
+  return r.orders.filter((o) => o.stage === "delivered" && jobs.has(o.id)).flatMap((o) => settled(r, o, of(r.payments, o.id), now));
+}
+function ownerGot(r, ask, now, counter, lang = "ru") {
+  const today = dubaiDate(now);
+  const d = ask.d ?? today;
+  const bad = { no: "bad" };
+  if (!ID.test(String(ask.id)) || !Number.isSafeInteger(ask.f) || ask.f <= 0 || !GOT_WAYS.includes(ask.way) || typeof d !== "string" || !realDay(d)) return bad;
+  if (d > today || Date.parse(today) - Date.parse(d) > BACK_DAYS * 864e5) return bad;
+  if (!ask.inv === !ask.c) return bad;
+  const id = gotId(ask.id);
+  const byOwner = { way: ask.way, at: now };
+  const receivedAt = d === today ? now : `${d}T08:00:00.000Z`;
+  const year = Number(today.slice(0, 4));
+  const name = `receipt-owner-${year}`;
+  let n = counter(name)?.value ?? 0;
+  const payment = (pid, order, f, more = {}) => ({
+    id: pid,
+    orderId: order.id,
+    customerId: order.customerId,
+    kind: "payment",
+    method: "outside",
+    amountFils: f,
+    receiptNumber: formatDocNumber("RCO", year, ++n),
+    receivedAt,
+    typedAt: now,
+    byOwner,
+    ...more
+  });
+  const paidOn = (made, order, more = {}) => {
+    const settles = settled(r, order, [...of(r.payments, order.id), made], now, made.id);
+    const debts = settles.flatMap((c) => c.t === "debts" ? [c.k] : []);
+    const p = debts.length ? { ...made, byOwner: { ...byOwner, debts } } : made;
+    return [
+      { t: "payments", k: p.id, d: p },
+      event(`${p.id}-paid`, order.id, now, "payment", { kind: p.kind, method: p.method, amount: p.amountFils, receipt: p.receiptNumber, byOwner: ask.way, ...more }),
+      logged("payments", p, "add", now),
+      ...settles
+    ];
+  };
+  if (ask.inv) {
+    const invoice = r.invoices.find((i) => i.id === ask.inv);
+    const order = invoice && r.orders.find((o) => o.id === invoice.orderId);
+    if (!invoice || !order) return { no: "none" };
+    const given = asGiven(of(r.invoices, order.id));
+    if (activeInvoice(given)?.id !== invoice.id) return { no: "none" };
+    const due2 = Math.min(invoice.totalFils, orderDue(order, of(r.items, order.id), given, of(r.payments, order.id)));
+    if (due2 <= 0) return { no: "none" };
+    if (ask.f > due2) return { no: "over", due: due2 };
+    const p = payment(id, order, ask.f);
+    const changes2 = paidOn(p, order);
+    return { k: `payment:${id}`, changes: [...changes2, { t: "counters", k: name, d: { name, value: n } }], news: newsOf(r, p, now, lang, [order]) };
+  }
+  const customer = r.customers.find((c) => c.id === ask.c);
+  if (!customer) return { no: "none" };
+  const orders = r.orders.filter((o) => o.customerId === customer.id);
+  const by = (list) => new Map(orders.map((o) => [o.id, of(list, o.id)]));
+  const jobs = withPeople(jobsOwing({ orders, invoices: by(asGiven(r.invoices)), payments: by(r.payments), items: by(r.items), debts: by(r.debts) }), /* @__PURE__ */ new Map([[customer.id, customer]]), new Map(r.vehicles.map((v) => [v.id, v])));
+  const old = historyDues(
+    r.historyInvoices.filter((h) => h.customerId === customer.id),
+    r.incomes.filter((i) => i.customerId === customer.id)
+  );
+  const queue = debtQueue(jobs, old);
+  const due = queue.reduce((s, x) => s + x.dueFils, 0);
+  if (due <= 0) return { no: "none" };
+  if (ask.f > due) return { no: "over", due };
+  const { parts: parts3 } = spread(ask.f, queue);
+  const historyParts = parts3.flatMap((p) => {
+    const invoiceId = historyKeyOf(p.key);
+    return invoiceId ? [{ invoiceId, amountFils: p.amountFils }] : [];
+  });
+  const income = { id, date: d, category: "debt", amountFils: ask.f, method: "outside", customerId: customer.id, createdAt: now, ...historyParts.length ? { historyParts } : {}, byOwner };
+  const changes = [{ t: "incomes", k: id, d: income }, logged("incomes", income, "add", now)];
+  const paid = [];
+  for (const part of parts3) {
+    const order = historyKeyOf(part.key) ? void 0 : orders.find((o) => o.id === part.key);
+    if (!order) continue;
+    paid.push(order);
+    changes.push(...paidOn(payment(`${id}-${paid.length}`, order, part.amountFils, { incomeId: id }), order, { debt: true }));
+  }
+  if (paid.length) changes.push({ t: "counters", k: name, d: { name, value: n } });
+  return { k: `income:${id}`, changes, news: newsOf(r, income, now, lang, paid) };
+}
+function gotRecord(r, k) {
+  const [source, id] = [k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1)];
+  const rec = source === "payment" ? r.payments.find((p) => p.id === id && !p.incomeId) : source === "income" ? r.incomes.find((i) => i.id === id && !i.voidedAt) : void 0;
+  return rec?.byOwner && rec.method === "outside" ? rec : void 0;
+}
+function ownerUngot(r, k, now, lang = "ru") {
+  const rec = gotRecord(r, k);
+  if (!rec) return { no: "none" };
+  const mine = "orderId" in rec && "receiptNumber" in rec ? [rec] : r.payments.filter((p) => p.incomeId === rec.id);
+  const out = [];
+  if (!mine.includes(rec)) out.push({ t: "incomes", k: rec.id, d: null }, logged("incomes", rec, "delete", now));
+  for (const p of mine) out.push({ t: "payments", k: p.id, d: null }, logged("payments", p, "delete", now));
+  const gone = new Set(mine.map((p) => p.id));
+  const orders = [];
+  for (const orderId of new Set(mine.map((p) => p.orderId))) {
+    const order = r.orders.find((o) => o.id === orderId);
+    if (!order) continue;
+    orders.push(order);
+    const payments = of(r.payments, orderId).filter((p) => !gone.has(p.id));
+    if (paidNet(payments) < 0) return { no: "moved" };
+    const items = of(r.items, orderId);
+    const invoices = asGiven(of(r.invoices, orderId));
+    if (order.waived) {
+      const fils = Math.max(0, orderDue({ imported: order.imported }, items, invoices, payments));
+      if (fils !== order.waived.fils) out.push({ t: "orders", k: orderId, d: { ...order, waived: { ...order.waived, fils } } });
+      continue;
+    }
+    const due = orderDue(order, items, invoices, payments);
+    const signed = new Set(mine.flatMap((p) => p.orderId === orderId ? p.byOwner?.debts ?? [] : []));
+    const again = due > 0 ? of(r.debts, orderId).filter((d) => d.status === "paid" && signed.has(d.id)) : [];
+    for (const d of again) out.push({ t: "debts", k: d.id, d: { ...d, status: "open" } });
+    if (!isCustomerDebt(order, due)) continue;
+    if (order.stage === "closed") {
+      out.push({ t: "orders", k: orderId, d: { ...order, stage: "delivered", stageChangedAt: now, updatedAt: now } });
+      out.push(event(`${rec.id}-back-${order.number}`, orderId, now, "stage", { from: "closed", to: "delivered", reason: "payment" }));
+    }
+    const debts = of(r.debts, orderId);
+    if (again.length || debts.some((d) => d.status === "open")) continue;
+    const paid = debts.filter((d) => d.status === "paid").sort((a, b) => b.signedAt.localeCompare(a.signedAt))[0];
+    if (paid) out.push({ t: "debts", k: paid.id, d: { ...paid, status: "open" } });
+  }
+  return { k, changes: out, news: newsOf(r, rec, now, lang, orders, true) };
+}
 export {
   OWNER_TABLES,
   boxNow,
@@ -2975,12 +3307,17 @@ export {
   dubaiDate,
   dubaiTime,
   factsOf,
+  gotBefore,
+  gotRecord,
   hashOf,
   invoiceKept,
   invoicePaper,
   isOwnerSlot,
   messagesOf,
   ownerFeed,
+  ownerGot,
+  ownerSettled,
+  ownerUngot,
   wasOf,
   whatIsNew,
   wordsOf

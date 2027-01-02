@@ -89,7 +89,7 @@ const BookLine = memo(function BookLine({ e, book, label, onOpen }: LineProps) {
   const { t } = useTranslation();
   const v = e.vehicleId ? book.vehicles.get(e.vehicleId) : undefined;
   const o = e.orderId ? book.orders.get(e.orderId) : undefined;
-  const sub = [e.method ? (fullyFromVoucher(e) ? t('voucher.from') : wayLabel(t, e.method, e.kind) + (e.wayAsk ? '?' : '')) : '', o ? `№${o.number}` : '', whoOf(e, book)]
+  const sub = [e.method ? (fullyFromVoucher(e) ? t('voucher.from') : wayLabel(t, e.method, e.kind, e.ownerWay) + (e.wayAsk ? '?' : '')) : '', o ? `№${o.number}` : '', whoOf(e, book)]
     .filter(Boolean)
     // («·» goes with what follows it: a cut line ended «Наличные ·…»; «AED» stands once a row, at the sum — v1.123)
     .join(` ·${NBSP}`);
@@ -341,8 +341,14 @@ export function LedgerTab() {
       cell: (e) => (
         <>
         <span className="dt-clip">
-          {fullyFromVoucher(e) ? t('voucher.from') : e.method ? wayLabel(t, e.method, e.kind) + (e.wayAsk ? '?' : '') : e.purse === 'outside' ? wayLabel(t, 'outside', e.kind) : t(`payment.method.${e.purse === 'credit' ? 'credit' : e.purse === 'cash' ? 'cash' : 'card'}`)}
+          {fullyFromVoucher(e) ? t('voucher.from') : e.ownerWay ? t(`payment.method.${e.ownerWay}`) : e.method ? wayLabel(t, e.method, e.kind) + (e.wayAsk ? '?' : '') : e.purse === 'outside' ? wayLabel(t, 'outside', e.kind) : t(`payment.method.${e.purse === 'credit' ? 'credit' : e.purse === 'cash' ? 'cash' : 'card'}`)}
         </span>
+        {/* (v1.168: paid to the owner, by his own word — «Перевод» and under it «Мимо кассы»: on one line it was cut) */}
+        {e.ownerWay && (
+          <span className="dt-sub dt-clip" data-owner-way>
+            {t('ledger.outside')}
+          </span>
+        )}
         {e.purse === 'credit' && (
           <span className="dt-sub dt-clip" style={{ color: e.leftFils ? 'var(--mantine-color-orange-7)' : undefined }}>
             {afterOf(e, t, true)}

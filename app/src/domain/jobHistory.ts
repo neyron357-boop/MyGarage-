@@ -1,6 +1,7 @@
 import { itemAmounts, lineName } from './items';
+import { ownerWayOf } from './ledger';
 import { shownQuote } from './wholeQuote';
-import type { Debt, EstimateVersion, Invoice, ItemDecision, MessageLog, Order, OrderEvent, OrderItem, Payment, ProcurementStatus, Stage } from './types';
+import type { ByOwner, Debt, EstimateVersion, Invoice, ItemDecision, MessageLog, Order, OrderEvent, OrderItem, Payment, ProcurementStatus, Stage } from './types';
 
 /**
  * The job's history (v1.35, the owner: «заменить заметки в заказах на значения истории — там по времени расписано каждое
@@ -152,6 +153,8 @@ export interface HistoryEntry {
   fils?: number;
   /** A word that goes with it: a stage, a way of paying, a status of a part, a message's template, a field… */
   word?: string;
+  /** v1.168: paid to the owner straight, by his own word — how. */
+  ownerWay?: ByOwner['way'];
   /** A number or day that goes with it: an invoice's number, a quote's, the job's copy, a due day… */
   ref?: string;
   /** Before and after (a new price, a number). */
@@ -490,7 +493,7 @@ export function buildHistory(input: HistoryInput): HistoryEntry[] {
     put({ id: inv.id, at: first?.issuedAt ?? inv.issuedAt, what: inv.type === 'credit_note' ? 'credit' : 'invoice', ref: inv.number, fils: first?.totalFils ?? inv.totalFils });
     (inv.edits ?? []).forEach((e, k, all) => put({ id: `${inv.id}:e${k + 1}`, at: e.at, what: 'invoiceChanged', ref: inv.number, from: e.was.totalFils, to: all[k + 1]?.was.totalFils ?? inv.totalFils }));
   }
-  for (const p of payments) put({ id: p.id, at: p.receivedAt, what: p.kind, fils: p.amountFils, word: p.method });
+  for (const p of payments) put({ id: p.id, at: p.receivedAt, what: p.kind, fils: p.amountFils, word: p.method, ...ownerWayOf(p) });
   for (const d of debts) put({ id: d.id, at: d.signedAt, what: 'debt', fils: d.amountFils, ref: d.dueDate });
   // What went to the customer. A quote's message is its quote's entry (sent with it).
   const quoteTimes = out.filter((e) => e.what === 'quote' || e.what === 'options').map((e) => e.at);

@@ -1,6 +1,6 @@
 import { Button, Group, Modal, SegmentedControl, Stack, Switch, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconAlarm, IconBell, IconBellCheck, IconBellOff, IconBox, IconStethoscope, IconCash, IconCheck, IconDeviceMobile, IconMessageCheck, IconPlus, IconServer, IconSparkles, IconTag, type Icon } from '@tabler/icons-react';
+import { IconAlarm, IconBell, IconBellCheck, IconBellOff, IconBox, IconStethoscope, IconCash, IconCheck, IconDeviceMobile, IconMessageCheck, IconPlus, IconServer, IconSparkles, IconTag, IconUserDollar, type Icon } from '@tabler/icons-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -31,6 +31,8 @@ const NEWS_META: Record<NewsKind, { icon: Icon; color: string }> = {
   scan: { icon: IconStethoscope, color: 'red' },
   // v1.136: the garage's server was away and is back
   server: { icon: IconServer, color: 'gray' },
+  // v1.168: a customer paid the owner, he wrote it down himself
+  ownerPaid: { icon: IconUserDollar, color: 'teal' },
 };
 
 /** Sunday is 0; the week is shown from Monday. */

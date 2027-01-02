@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { randomCode } from './client.mjs';
-import { dayMessage, dubaiDate, dubaiTime, factsOf, invoiceKept, invoicePaper, messagesOf, OWNER_TABLES, ownerFeed, wasOf, whatIsNew, wordsOf } from './gen/owner.mjs';
+import { dayMessage, dubaiDate, dubaiTime, factsOf, gotBefore, gotRecord, invoiceKept, invoicePaper, messagesOf, OWNER_TABLES, ownerFeed, ownerGot, ownerSettled, ownerUngot, wasOf, whatIsNew, wordsOf } from './gen/owner.mjs';
 import { keyHash } from './relay.mjs';
 import { httpError } from './store.mjs';
 
@@ -21,7 +21,10 @@ import { httpError } from './store.mjs';
  * nothing is said twice, a sum put right is said as corrected, one taken back as cancelled; made the day the link is made, nothing
  * from before it is told. Not taken by the push service (no internet) — tried again for two days.
  *
- * He reads money and nothing else: no way from this key to the garage's other data, its chats or its writing; the files — only the
+ * v1.168 (the manager: «чтобы владелец мог провести оплату… без меня»): the one thing he writes — a customer paid him straight
+ * (`do: 'got'`, `'ungot'`: app/src/owner/pay.ts). Written here, as a device would: the manager's devices take it, his phone says it.
+ *
+ * Else he reads money and nothing more: no way from this key to the garage's other data, its chats or its writing; the files — only the
  * photos and signatures the feed names; v1.112 — the invoices given to customers, each opened as the paper it is (`do: 'invoice'`). The manager makes the link, sees the phones it is on, turns it off (`/api/owner`).
  */
 
@@ -57,7 +60,7 @@ export function phoneName(agent) {
   return 'Browser';
 }
 
-export function createOwner({ store, push, relay, log = () => {}, page = PAGE, now = () => Date.now(), wait = WAIT, every = 30_000 }) {
+export function createOwner({ store, push, relay, events, log = () => {}, page = PAGE, now = () => Date.now(), wait = WAIT, every = 30_000 }) {
   const read = (k, def) => {
     try {
       const v = store.metaGet(k);
@@ -205,7 +208,12 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
   function look() {
     if (!live()) return;
     try {
-      const f = make();
+      let f = make();
+      const again = ownerSettled(Object.fromEntries(tables), new Date(now()).toISOString());
+      if (again.length) {
+        events?.changed?.(store.push(null, again, { server: true }), null);
+        f = make();
+      }
       const { news, next } = whatIsNew(f, told, waiting, now());
       const put = [];
       for (const op of news.fresh) put.push({ k: op.k, facts: factsOf(op), op });
@@ -233,6 +241,41 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
       log(`owner: ${e?.stack || e}`);
     }
   }
+
+  /* ---------- What he writes: a customer paid him straight (v1.168) ---------- */
+
+  /** The words of the manager's phones, as their plan of notifications has them. */
+  const managerLang = () => (/[a-z]/i.test((push.plan?.()?.away ?? '').replace('MyGarage', '')) ? 'en' : 'ru');
+  const refuse = (x) => {
+    throw x.no === 'bad' ? httpError(400, 'bad payment') : Object.assign(httpError(409, x.no), { body: { ok: false, no: x.no, ...(x.due !== undefined ? { due: x.due } : {}) } });
+  };
+  /** Written down for all the garage's devices; he knows of his own — no notification of it to him; the manager is told. */
+  function writeHis(r, off) {
+    const prefs = store.record('settings', 'main')?.notify;
+    const says = prefs?.news?.ownerPaid !== false;
+    const rev = store.push(null, [...r.changes, ...(says ? [{ t: 'news', k: r.news.id, d: r.news }] : [])], { server: true });
+    events?.changed?.(rev, null);
+    try {
+      const op = opOf(r.k);
+      waiting.delete(r.k);
+      if (op && !off) {
+        const t = { k: op.k, facts: factsOf(op), op };
+        told.set(op.k, t);
+        store.toldPut([t]);
+      } else if (off) {
+        told.delete(r.k);
+        store.toldPut([], [r.k]);
+      }
+    } catch (e) {
+      // (it is written: the rest is only what is said of it)
+      log(`owner: ${e?.stack || e}`);
+    }
+    if (!says || prefs?.on === false) return;
+    const url = r.news.orderId ? `#/orders/${r.news.orderId}` : '#/money';
+    void Promise.resolve(push.news('', { key: `${r.news.id}${off ? ':off' : ''}`, tag: r.news.id, title: r.news.title, body: r.news.body, url })).catch(() => undefined);
+  }
+  /** What is written, as his phone shows it: the operation of the feed. */
+  const opOf = (k) => Object.values(make().ops).flatMap((l) => l).find((o) => o.k === k);
 
   let queue = read(QUEUE, []);
   const saveQueue = () => write(QUEUE, queue);
@@ -454,6 +497,32 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
           const file = store.file(f, size) ?? (size === 'thumb' ? store.file(f, 'card') : undefined) ?? store.file(f, 'blob') ?? store.file(f, 'card');
           if (!file) throw httpError(404, 'no such file');
           return { file };
+        }
+        // A customer paid him straight (v1.168): an invoice, or what a customer owes. Asked again with the same `id` — written once.
+        case 'got': {
+          make();
+          const r = Object.fromEntries(tables);
+          const before = gotBefore(r, b.id);
+          if (before) return { ok: true, op: opOf(before) };
+          // Taken back since (by him, by the manager): a request that was long on its way does not bring it again.
+          if (['payments', 'incomes'].some((t) => store.known(t, `own-${b.id}`))) refuse({ no: 'gone' });
+          const x = ownerGot(r, { id: b.id, inv: b.inv, c: b.c, f: b.f, way: b.way, d: b.d }, new Date(now()).toISOString(), (name) => store.record('counters', name), managerLang());
+          if (x.no) refuse(x);
+          writeHis(x, false);
+          log(`owner: wrote down a payment made to him (${b.way})`);
+          return { ok: true, op: opOf(x.k) };
+        }
+        // His own, taken back. Gone already — as he wanted.
+        case 'ungot': {
+          make();
+          const r = Object.fromEntries(tables);
+          const k = String(b.op ?? '');
+          if (!gotRecord(r, k) && !opOf(k)) return { ok: true };
+          const x = ownerUngot(r, k, new Date(now()).toISOString(), managerLang());
+          if (x.no) refuse(x);
+          writeHis(x, true);
+          log('owner: took back a payment made to him');
+          return { ok: true };
         }
         case 'sub': {
           const s = b.sub;

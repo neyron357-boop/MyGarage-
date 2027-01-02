@@ -227,6 +227,7 @@ export function ownerFeed(r: OwnerRecords, now: string = new Date().toISOString(
     ownerTookOf(r.orders),
   );
   const incomes = new Map(r.incomes.map((i) => [i.id, i]));
+  const paymentById = new Map(r.payments.map((p) => [p.id, p]));
   const expenses = new Map(r.expenses.map((e) => [e.id, e]));
   const spread = groupBy(
     r.payments.filter((p) => p.incomeId),
@@ -321,6 +322,9 @@ export function ownerFeed(r: OwnerRecords, now: string = new Date().toISOString(
     if (pics.length) out.pics = pics;
     const sign = papers.find((m) => m.slot === 'signature') ?? (e?.salary ? media.get(e.salary.paymentId)?.find((m) => m.slot === 'signature') : undefined);
     if (sign) out.sign = sign.id;
+    // (v1.168: written down by him — how he was paid, and that it is his to take back)
+    const his = e?.source === 'payment' ? paymentById.get(e.id) : e?.source === 'income' ? incomes.get(e.id) : undefined;
+    if (his?.byOwner && his.method === 'outside') out.got = his.byOwner.way;
     if (o.holder === 'cash_box' && e) out.after = e.cashAfter;
     if (kind === 'credit_buy') out.left = e?.leftFils ?? o.amountFils;
     if (e?.splitId) out.split = e.splitId;
@@ -461,6 +465,7 @@ export function ownerFeed(r: OwnerRecords, now: string = new Date().toISOString(
     inv: Object.entries(inv)
       .sort((a, b) => b[0].localeCompare(a[0]))
       .map(([m, l]) => ({ m, n: counted(l).length, f: sumOf(counted(l), (i) => i.f), due: sumOf(l, (i) => i.due), h: hashOf(JSON.stringify(l)) })),
+    can: { got: 1 },
     debts: { toUs: { f: list.reduce((s, d) => s + d.f, 0), list }, weOwe: { f: owedTo.reduce((s, c) => s + c.f, 0), list: owedTo } },
   };
   return { head, ops: byMonth, inv };
@@ -478,7 +483,7 @@ function invoicesShown(all: readonly Invoice[]): Invoice[] {
 }
 
 /** The invoices as the customers have them: one the manager has open for changes is what it was till he saves them. */
-const asGiven = (all: readonly Invoice[]): Invoice[] => all.map((i) => (i.amending ? { ...i, amending: undefined } : i));
+export const asGiven = (all: readonly Invoice[]): Invoice[] => all.map((i) => (i.amending ? { ...i, amending: undefined } : i));
 
 /** An invoice as the paper the customer was given: its page as it is drawn now (PAID on it, once it is), the recommendations after it. */
 export interface InvoicePaper {

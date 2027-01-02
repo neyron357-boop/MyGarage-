@@ -34,6 +34,16 @@ export class NoAnswer extends Error {
   }
 }
 
+/** v1.168: what he wrote down is not taken: nothing is owed any more, more than is owed (`due` — what is), `gone` — taken back before, `moved` — changed since. */
+export class Refused extends Error {
+  constructor(
+    readonly no: string,
+    readonly due?: number,
+  ) {
+    super(no);
+  }
+}
+
 /** The garage answered: it has no such file. */
 export class NoFile extends Error {}
 
@@ -57,6 +67,10 @@ async function post(url: string, body: object, ms: number, signal?: AbortSignal)
     if (!res.ok && !res.headers.get('content-type')?.includes('json')) throw new Error(String(res.status));
     if (res.status === 410) throw new NoAnswer('off');
     if (res.status === 404) throw /^(file|invoice)$/.test((body as { do?: string }).do ?? '') ? new NoFile() : new NoAnswer('unknown');
+    if (res.status === 409) {
+      const x = (await res.json()) as { no?: string; due?: number };
+      throw new Refused(x.no ?? 'none', x.due);
+    }
     if (!res.ok) throw new Error(String(res.status));
     // (its body too within the time: a connection may break half-way)
     return new Response(await res.blob(), { status: res.status, headers: res.headers });
@@ -97,12 +111,16 @@ export async function ask(key: string, body: object, { ms = 15_000, signal }: { 
       if (!at()) throw new Error('no address');
       return await post(at(), q, ms, signal);
     } catch (e) {
-      if (e instanceof NoAnswer || e instanceof NoFile) throw e;
+      if (e instanceof NoAnswer || e instanceof NoFile || e instanceof Refused) throw e;
       if (signal?.aborted || again || !(await findServer(key))) throw new NoAnswer('net');
     }
   }
 }
 export const answer = async (key: string, body: object, opts?: { ms?: number; signal?: AbortSignal }) => (await (await ask(key, body, opts)).json()) as Answer;
+
+/** v1.168: a customer paid him straight — written down in the garage; `id` is this payment's: asked again with it, it is written once. */
+export const writeGot = async (key: string, q: { id: string; inv?: string; c?: string; f: number; way: string; d?: string }) => ((await (await ask(key, { do: 'got', ...q }, { ms: 20_000 })).json()) as { op?: FeedOp }).op;
+export const takeBack = async (key: string, op: string) => void (await ask(key, { do: 'ungot', op }, { ms: 20_000 }));
 
 /** An invoice as the paper the customer has (v1.112): what it is drawn from (paper.tsx). */
 export const invoicePaper = async (key: string, id: string) => ((await (await ask(key, { do: 'invoice', id }, { ms: 20_000 })).json()) as { paper: InvoicePaper }).paper;

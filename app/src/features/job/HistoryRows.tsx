@@ -133,6 +133,9 @@ const TONE: Partial<Record<HistoryWhat, 'green' | 'red'>> = { payment: 'green', 
 
 const MAX_NAMES = 6;
 
+/** How a payment came; the owner's own word of it (v1.168) — past the cash box, by that way. */
+const wayOf = (t: TFunction, e: HistoryEntry): string | undefined => (e.ownerWay ? t(`ledger.ownerWay.${e.ownerWay}`) : e.word ? t(`payment.method.${e.word}`, { defaultValue: '' }) || undefined : undefined);
+
 function namesOf(e: HistoryEntry, t: TFunction): string {
   const list = e.names ?? [];
   if (list.length <= MAX_NAMES) return list.join(', ');
@@ -241,7 +244,7 @@ export function historyWords(e: HistoryEntry, t: TFunction, lang: Lang, supplier
     case 'payment':
     case 'prepayment':
     case 'refund':
-      return { main: t(`jobHistory.${e.what}`, { sum: aed(e.fils) }), more: e.word ? t(`payment.method.${e.word}`, { defaultValue: '' }) || undefined : undefined };
+      return { main: t(`jobHistory.${e.what}`, { sum: aed(e.fils) }), more: wayOf(t, e) };
     case 'debt':
       return { main: t('jobHistory.debt', { sum: aed(e.fils) }), more: e.ref ? t('jobHistory.until', { day: formatDate(e.ref) }) : undefined };
     case 'sent':
@@ -352,7 +355,7 @@ export function feedWords(e: HistoryEntry, t: TFunction, lang: Lang, suppliers?:
       return { main: t('jobHistory.credit', { ref: e.ref }), fils: -(e.fils ?? 0) };
     case 'payment':
     case 'prepayment':
-      return { main: t(`payment.kind.${e.what}`), more: e.word ? t(`payment.method.${e.word}`, { defaultValue: '' }) || undefined : undefined, fils: e.fils, signed: true };
+      return { main: t(`payment.kind.${e.what}`), more: wayOf(t, e), fils: e.fils, signed: true };
     case 'refund':
       return { main: t('payment.kind.refund'), more: e.word ? t(`payment.method.${e.word}`, { defaultValue: '' }) || undefined : undefined, fils: -Math.abs(e.fils ?? 0) };
     case 'debt':

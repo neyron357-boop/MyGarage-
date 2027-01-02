@@ -90,7 +90,7 @@ export function useShareEntry(entry: LedgerEntry, label: string): { ready: boole
     const head = [
       [label, entry.vendor].filter(Boolean).join(' · '),
       `${sign}${formatAed(entry.amountFils, lang)}`,
-      [wayLabel(t, entry.method ?? (entry.purse === 'credit' ? 'credit' : 'cash'), entry.kind), formatDate(entry.date)].join(' · '),
+      [wayLabel(t, entry.method ?? (entry.purse === 'credit' ? 'credit' : 'cash'), entry.kind, entry.ownerWay), formatDate(entry.date)].join(' · '),
       [about?.order ? `№${about.order.number}` : '', car, who].filter(Boolean).join(' · '),
       // Owed to him (on credit), or paid to him (a debt given back — v1.61, a payment of a credit too).
       entry.owedTo ? t(entry.purse === 'credit' ? 'ledger.shareOwed' : 'ledger.sharePaidTo', { name: entry.owedTo }) : '',

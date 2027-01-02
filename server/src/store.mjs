@@ -570,6 +570,9 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   const pdfsOf = (ownerId) => pdfRows.all(ownerId).map((r) => ({ ...JSON.parse(r.data), id: r.id }));
   const rowsOf = (tbl, { papers = false } = {}) => (papers ? slotRows.all() : liveRows.all(tbl)).map((r) => ({ ...JSON.parse(r.data), id: r.id }));
 
+  /** Was there ever such a record — deleted since, too (v1.168: what the owner wrote and took back is not written again). */
+  const known = (t, k) => !!getRecord.get(t, String(k));
+
   /** What the garage's owner was told of (v1.109, owner.mjs): each operation once. */
   const toldAll = () => db.prepare('SELECT k, data FROM owner_told').all().map((r) => ({ ...JSON.parse(r.data), k: r.k }));
   function toldPut(put, gone = [], { clear = false } = {}) {
@@ -684,7 +687,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   }
   const claimCount = () => Number(db.prepare('SELECT COUNT(*) AS n FROM claims').get().n);
 
-  return { dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, checkBase, metaGet, metaSet, pageGet, pagePut, pageOff, rowsOf, pdfsOf, toldAll, toldPut, onWrite: (fn) => (watchers.add(fn), () => watchers.delete(fn)), aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
+  return { dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, known, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, checkBase, metaGet, metaSet, pageGet, pagePut, pageOff, rowsOf, pdfsOf, toldAll, toldPut, onWrite: (fn) => (watchers.add(fn), () => watchers.delete(fn)), aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
 }
 
 export function httpError(status, message) {

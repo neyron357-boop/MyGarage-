@@ -827,9 +827,9 @@ export interface MoneyLogRow {
  * customer's quoted message goes into the notification only. Let go after a few days (`tidyNews`).
  */
 export interface NewsRow {
-  /** What it is about, once (`answer:<msg>`, `prices:<msg>`…) — two devices that saw it write the same record. */
+  /** What it is about, once (`answer:<msg>`, `prices:<msg>`…; v1.168 `owner:<payment>` — paid to him, taken back) — two devices that saw it write the same record. */
   id: string;
-  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'quote' | 'booking' | 'server';
+  kind: 'answer' | 'prices' | 'payment' | 'request' | 'stock' | 'scan' | 'quote' | 'booking' | 'server' | 'ownerPaid' | 'ownerOff';
   title: string;
   body?: string;
   orderId?: string;
@@ -2025,6 +2025,19 @@ export interface ToldBoss {
   v?: number;
 }
 
+/**
+ * v1.168 (the manager: «чтобы он мог провести без меня и у меня отображалось, типа мимо кассы, способ такой то»): written down by the
+ * garage's owner in his own app (src/owner/pay.ts, by the garage's server) — the customer paid him straight. Its `method` is 'outside', as
+ * «Забрал владелец» always was: in no cash and no card total; `way` — how he was paid. Meant only while the method is still 'outside'.
+ */
+export interface ByOwner {
+  way: 'cash' | 'transfer' | 'cheque';
+  /** When he wrote it down. */
+  at: string;
+  /** The signed debts of the job this payment paid off: taken back — they are open again (services/entries.ts `undoPaid`). */
+  debts?: string[];
+}
+
 export interface Payment {
   id: string;
   orderId: string;
@@ -2054,6 +2067,7 @@ export interface Payment {
   toBoss?: ToldBoss;
   /** v1.163: a transfer — has it come to the account (domain/arrival.ts)? Older ones, other ways, a debt payment's parts — not asked. */
   arrived?: Arrived;
+  byOwner?: ByOwner;
 }
 
 export type InvoiceType = 'tax_invoice' | 'simplified_tax_invoice' | 'credit_note';
@@ -2211,6 +2225,7 @@ export interface Income {
   toBoss?: ToldBoss;
   /** v1.163: a transfer — has it come to the account (domain/arrival.ts)? */
   arrived?: Arrived;
+  byOwner?: ByOwner;
 }
 
 export interface CashClosing {

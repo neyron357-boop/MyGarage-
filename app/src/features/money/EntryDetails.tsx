@@ -288,7 +288,7 @@ export function EntryDetails({
       : method === 'transfer' && entry.arrived
         ? t('ledger.arrived')
         : method === 'outside'
-          ? t(entry.kind === 'in' ? 'moneyTrail.atOwner' : 'ledger.ownSub')
+          ? t(entry.ownerWay ? 'ledger.ownerSaid' : entry.kind === 'in' ? 'moneyTrail.atOwner' : 'ledger.ownSub')
           : undefined;
   const wayNode = wayable && (
     <div data-way-block={wayOpen ? 'open' : 'shut'}>
@@ -296,7 +296,7 @@ export function EntryDetails({
         <EntryLine
           icon={entry.wayAsk ? <IconCash size={20} stroke={2} aria-hidden /> : <WayIcon size={20} stroke={2} aria-hidden />}
           on={!entry.wayAsk}
-          title={entry.wayAsk ? t('ledger.howPaid') : byVoucher ? t('voucher.from') : wayShort(t, method, entry.kind)}
+          title={entry.wayAsk ? t('ledger.howPaid') : byVoucher ? t('voucher.from') : wayShort(t, method, entry.kind, entry.ownerWay)}
           sub={wayOpen ? undefined : waySub}
           warn={!!entry.wayAsk || asks}
           right={asks && !wayOpen ? <></> : undefined}

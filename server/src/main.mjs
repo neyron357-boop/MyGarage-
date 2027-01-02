@@ -72,8 +72,9 @@ try {
 // Notifications on the phones (v0.74): the plan the app leaves here, sent through the browsers' push services.
 const push = createPush({ store, log, contact: config.pushContact });
 push.start();
-// The owner's money app (v1.109): his feed made here from the garage's records, a notification of every operation.
-owner = createOwner({ store, push, relay, log });
+// The owner's money app (v1.109): his feed made here from the garage's records, a notification of every operation; v1.168 — what he was
+// paid straight is written here, so the devices are told.
+owner = createOwner({ store, push, relay, events, log });
 owner.start();
 // The garage's WhatsApp (v0.78): this computer as a linked device of it — a bridge of its own beside the server,
 // started when it was linked (server/whatsapp, whatsapp.mjs).

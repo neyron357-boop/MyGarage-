@@ -51,7 +51,8 @@ const push = createPush({ store, now, fetchImpl: async (url, init) => (service =
 const left = [];
 let owner;
 const relay = createRelay({ store, base: 'http://127.0.0.1:9/relay', fetchImpl: async (url) => (left.push(url), new Response('{}')), extra: () => owner?.relayHash() ?? [] });
-owner = createOwner({ store, push, relay, now, wait: 1500, every: 3_600_000 });
+const changed = [];
+owner = createOwner({ store, push, relay, now, wait: 1500, every: 3_600_000, events: { changed: (rev, by) => changed.push([rev, by]) } });
 
 let base = '';
 let server;
@@ -247,6 +248,81 @@ describe('the owner’s money app (v1.109)', () => {
     const [x] = said();
     assert.equal(x.notification.title, '❌ Cancelled · −80.00 AED');
     assert.equal(x.app_badge, 1);
+  });
+
+  it('v1.168: a customer paid him straight — written for the garage once, he is not told of his own, the manager is; taken back', async () => {
+    const line = { description: 'RADIATOR', kind: 'part', qty: 1, unit: 'pcs', unitPriceFils: 50_000, net: 50_000, vatRateBp: 500, vat: 2_500, gross: 52_500 };
+    const job = { id: 'or2', number: 413, customerId: 'cu2', vehicleId: 'v2', stage: 'delivered', createdAt: iso('09:00'), arrivedAt: iso('09:00'), deliveredAt: iso('09:40'), complaint: 'kept as it was' };
+    put('customers', { id: 'cu2', name: 'OMAR HADDAD', type: 'person' });
+    put('vehicles', { id: 'v2', make: 'Toyota', model: 'Camry', plate: { emirate: 'DXB', code: 'A', number: '11111' } });
+    put('orders', job);
+    put('invoices', { id: 'in2', number: 'INV-2027-413', type: 'tax_invoice', orderId: 'or2', issuedAt: iso('09:30'), status: 'issued', currency: 'AED', seller: { name: 'Test Garage' }, buyer: { name: 'OMAR HADDAD' }, lines: [line], subtotalFils: 50_000, vatFils: 2_500, totalFils: 52_500 });
+    await later(1_000);
+    await later(600_000);
+    said();
+    const f = await ask({ k: key, v: V, do: 'feed', on: 1 });
+    assert.deepEqual(f.body.head.can, { got: 1 });
+    assert.equal(f.body.head.debts.toUs.f, 52_500);
+    const q = { k: key, v: V, do: 'got', id: 'asked-once-1', inv: 'in2', f: 52_500, way: 'transfer' };
+    // A stranger — no; more than is due — what is due is said; a broken question — nothing.
+    assert.equal((await ask({ ...q, k: 'C'.repeat(22) })).status, 404);
+    const over = await ask({ ...q, f: 60_000 });
+    assert.deepEqual([over.status, over.body], [409, { ok: false, no: 'over', due: 52_500 }]);
+    assert.equal((await ask({ ...q, f: 1.5 })).status, 400);
+    assert.equal(store.record('payments', 'own-asked-once-1'), undefined);
+    const waits = ask({ k: key, v: V, do: 'feed', ver: f.body.ver, wait: 1 });
+    const from = store.lastRev();
+    changed.length = 0;
+    const r = await ask(q);
+    assert.equal(r.status, 200);
+    assert.deepEqual([r.body.op.k, r.body.op.f, r.body.op.way, r.body.op.got], ['payment:own-asked-once-1', 52_500, 'you', 'transfer']);
+    // The answer was lost, he taps again — the same payment, whatever the sum says now.
+    assert.deepEqual((await ask({ ...q, f: 100 })).body.op, r.body.op);
+    // His open page has it at once, and every device of the garage.
+    assert.equal((await waits).body.head.debts.toUs.f, 0);
+    assert.equal(changed.length, 1);
+    assert.equal(changed[0][1], null);
+    const sent = store.pull('dev', from, 100).changes;
+    assert.deepEqual([...new Set(sent.map((c) => c.t))].sort(), ['counters', 'events', 'moneyLog', 'news', 'orders', 'payments']);
+    const p = store.record('payments', 'own-asked-once-1');
+    assert.deepEqual([p.method, p.byOwner.way, p.receiptNumber, p.orderId, p.customerId], ['outside', 'transfer', 'RCO-2027-00001', 'or2', 'cu2']);
+    assert.equal(store.record('counters', 'receipt-owner-2027').value, 1);
+    assert.deepEqual([store.record('orders', 'or2').stage, store.record('orders', 'or2').complaint], ['closed', 'kept as it was']);
+    assert.match(store.record('news', 'owner:own-asked-once-1').title, /Владелец получил 525\.00 AED переводом/);
+    await later(1_000);
+    await later(600_000);
+    assert.deepEqual(said(), [], 'he is not told of what he did himself');
+    // A phone that had not heard of it sends its own copy of the job: closed once more, its words kept.
+    put('orders', { ...job, complaint: 'typed on the phone' });
+    await later(6_000);
+    assert.deepEqual([store.record('orders', 'or2').stage, store.record('orders', 'or2').complaint], ['closed', 'typed on the phone']);
+    // The manager puts the sum right: that he is told.
+    put('payments', { ...p, amountFils: 50_000 });
+    await later(1_000);
+    await later(31_000);
+    assert.match(said()[0].notification.title, /Corrected · \+500\.00 AED/);
+    // Taken back — once, twice; not what the manager wrote.
+    const back = await ask({ k: key, v: V, do: 'ungot', op: 'payment:own-asked-once-1' });
+    assert.equal(back.status, 200);
+    assert.equal((await ask({ k: key, v: V, do: 'ungot', op: 'payment:own-asked-once-1' })).status, 200);
+    assert.equal(store.record('payments', 'own-asked-once-1'), undefined);
+    assert.equal(store.record('orders', 'or2').stage, 'delivered');
+    assert.match(store.record('news', 'owner:own-asked-once-1').title, /отменил/);
+    // The first request was long on its way: what he took back does not come again.
+    const late = await ask(q);
+    assert.deepEqual([late.status, late.body.no], [409, 'gone']);
+    assert.equal(store.record('payments', 'own-asked-once-1'), undefined);
+    put('payments', { ...p, id: 'managers', byOwner: undefined });
+    assert.equal((await ask({ k: key, v: V, do: 'ungot', op: 'payment:managers' })).status, 409);
+    assert.ok(store.record('payments', 'managers'));
+    await later(1_000);
+    await later(600_000);
+    assert.equal(said().length, 1, 'of the manager’s own he is told as before');
+    for (const [t, k] of [['payments', 'managers'], ['invoices', 'in2'], ['orders', 'or2'], ['vehicles', 'v2'], ['customers', 'cu2']]) del(t, k);
+    await later(1_000);
+    await later(600_000);
+    said();
+    await ask({ k: key, v: V, do: 'feed', on: 1 });
   });
 
   it('no internet — said when it is back, in order; the server started again says nothing twice', async () => {

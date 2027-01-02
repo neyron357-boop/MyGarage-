@@ -244,3 +244,15 @@ export const lateOf = (d: FeedDebtor, today: string) => total(d.rows.filter((r) 
 
 /** What was bought, as it is shown: the garage's capitals as words. */
 export const bought = (o: FeedOp) => (o.lines ?? []).map(([name, qty, unit]) => ({ name: calm(name), qty, unit }));
+
+/** The digits of an Arabic keyboard are digits. */
+export const plainDigits = (text: string) => text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 15)).replace(/\u066b/g, '.').replace(/\u066c/g, ',');
+
+/**
+ * A sum he types, in fils: «1240», «1,240.50», «1.240,50», «1240,5» — the point of a Russian keyboard is a comma —, «500,» (not typed to its
+ * end). Three digits after a sign are thousands. Not a sum — nothing: never another sum instead.
+ */
+export function filsOf(text: string): number | undefined {
+  const m = /^(\d{1,3}(?:[.,]\d{3})+|\d{1,9})(?:[.,](\d{0,2}))?$/.exec(plainDigits(text).replace(/[\s\u00a0]/g, ''));
+  return m ? Number(m[1].replace(/[.,]/g, '')) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : undefined;
+}

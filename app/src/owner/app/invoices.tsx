@@ -347,9 +347,20 @@ export function InvoicePage({ id }: { id: string }) {
       </Scroll>
       <div className="dock">
         {again && state !== 'ready' && <p>{state === 'failed' ? t.paperFailed : t.paperMaking}</p>}
-        <button className="main" onClick={() => nav.open({ p: 'paper', id }, { rise: true })} data-open-pdf>
-          {Sign.doc} {t.openPdf}
-        </button>
+        {head.can?.got && i.due > 0 ? (
+          <>
+            <button className="main" onClick={() => nav.open({ p: 'got', inv: id })} data-got>
+              {t.got}
+            </button>
+            <button className="ic" aria-label={t.openPdf} onClick={() => nav.open({ p: 'paper', id }, { rise: true })} data-open-pdf>
+              <span>{Sign.doc}</span>
+            </button>
+          </>
+        ) : (
+          <button className="main" onClick={() => nav.open({ p: 'paper', id }, { rise: true })} data-open-pdf>
+            {Sign.doc} {t.openPdf}
+          </button>
+        )}
         <button className="ic" aria-label={t.share} onClick={() => void share()} data-share={state}>
           <span>{Sign.share}</span>
         </button>

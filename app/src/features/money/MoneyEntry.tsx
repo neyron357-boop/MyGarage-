@@ -34,7 +34,7 @@ import { guessCat, OTHER_CODE, saysSomething, expenseCatName } from '../../domai
 import { incomeCategoryName, KEPT_INCOME, renamedIn } from '../../domain/incomeCategories';
 import { isPerson, pickKey, type OwedPick } from '../../domain/lenders';
 import { formatAed } from '../../domain/money';
-import type { ExpenseMethod, IncomeCategory, PaperLine, PayMethod } from '../../domain/types';
+import type { ByOwner, ExpenseMethod, IncomeCategory, PaperLine, PayMethod } from '../../domain/types';
 import { netFromGross, vatOf } from '../../domain/vat';
 import { openCreditors, owedToPick, payDebtTo, undoDebtPaid } from '../../services/debtPay';
 import { buyFromVoucher, holderKeyOf, loadVouchers } from '../../services/vouchers';
@@ -186,13 +186,15 @@ export function useCompany(customerId?: string): boolean {
 }
 
 /** How a way is said: money out past the cash box is «Не из кассы», money in — «Забрал владелец» (v1.163; «Владельцу» until then: it read as sending him something). */
-export function wayLabel(t: TFunction, m: ExpenseMethod, kind: 'in' | 'out'): string {
+export function wayLabel(t: TFunction, m: ExpenseMethod, kind: 'in' | 'out', ownerWay?: ByOwner['way']): string {
+  // v1.168 (the manager: «типа мимо кассы, способ такой то»): written down by the owner himself.
+  if (m === 'outside' && ownerWay) return t(`ledger.ownerWay.${ownerWay}`);
   if (m === 'outside') return kind === 'out' ? t('ledger.outsideOut') : t('payment.method.outside');
   return t(`payment.method.${m}`);
 }
 
 /** The same in a row of an entry's sheet: one's own money — «Свои» («не из кассы» under it). */
-export const wayShort = (t: TFunction, m: ExpenseMethod, kind: 'in' | 'out'): string => (m === 'outside' && kind === 'out' ? t('ledger.own') : wayLabel(t, m, kind));
+export const wayShort = (t: TFunction, m: ExpenseMethod, kind: 'in' | 'out', ownerWay?: ByOwner['way']): string => (m === 'outside' && kind === 'out' ? t('ledger.own') : wayLabel(t, m, kind, ownerWay));
 
 /**
  * How money went: a way a chip. A new expense may be paid in parts (v0.58): «Частями» — and the chips pick several

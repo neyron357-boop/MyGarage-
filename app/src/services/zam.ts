@@ -133,10 +133,11 @@ export function storiesOf(day: Day, people: ZamPeople, now: string): { tasks: Ta
     ...people,
     now,
   };
+  // (v1.168: what the owner was paid mostly closes the job it is about — said all the same)
   const stories = zamStories({
     ...same,
     tasks,
-    news: day.news.filter((n) => !off.has(`news:${n.id}`) && (!n.orderId || day.byOrder.has(n.orderId))).map(asNews),
+    news: day.news.filter((n) => !off.has(`news:${n.id}`) && (!n.orderId || day.byOrder.has(n.orderId) || n.kind === 'ownerPaid' || n.kind === 'ownerOff')).map(asNews),
     weight: (print) => wordsKept().get(wordsKey(print, now, lang))?.weight,
   });
   // «Все дела» (v1.108) has these too: put off for a while, of another day, what can wait and has no day of its own.

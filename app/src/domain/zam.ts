@@ -26,7 +26,7 @@ const FEW = 3;
 /** What happened (services/news.ts), kept until seen: its own words, the job it is about. */
 export interface ZamNews {
   key: string;
-  kind: NewsKind | 'quote' | 'booking';
+  kind: NewsKind | 'quote' | 'booking' | 'ownerOff';
   title: string;
   body?: string;
   orderId?: string;
@@ -34,7 +34,7 @@ export interface ZamNews {
 }
 
 /** What a story is mostly about — its main button and its own words follow it (the heaviest thing in it). */
-export type ZamLead = Task['kind'] | NewsKind | 'quote' | 'booking';
+export type ZamLead = Task['kind'] | NewsKind | 'quote' | 'booking' | 'ownerOff';
 
 export interface ZamStory {
   /** The same as long as it is about the same: `o:` a job, `w:` a chat, `t:` a thing typed, `r:` a reminder, `n:` a piece of news; `debts`, `calls`, `statements`. */
@@ -126,7 +126,7 @@ export function weightOf(task: Task, now: string, todo?: Todo): number {
 }
 
 function newsWeight(n: ZamNews, now: string): number {
-  const base = { answer: 86, payment: 78, request: 72, quote: 80, booking: 58, prices: 60, stock: 38, scan: 55, server: 62 }[n.kind] ?? 40;
+  const base = { answer: 86, payment: 78, request: 72, quote: 80, booking: 58, prices: 60, stock: 38, scan: 55, server: 62, ownerPaid: 70, ownerOff: 74 }[n.kind] ?? 40;
   return hoursBetween(n.at, now) > 24 ? base - 22 : base;
 }
 

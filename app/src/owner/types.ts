@@ -74,6 +74,8 @@ export interface FeedOp {
   split?: string;
   /** Money to an employee: which kind, for which month. */
   pay?: { kind: string; month: string };
+  /** v1.168: paid to him straight, and written down by himself (pay.ts): how — and he may take it back. */
+  got?: 'cash' | 'transfer' | 'cheque';
   /** A prepayment, before the invoice. */
   pre?: 1;
   /** A customer's debt paid: the jobs it went to, and the invoices from before the app. */
@@ -203,6 +205,8 @@ export interface FeedHead {
   cats: Record<string, { en: string; ru: string }>;
   /** v1.112: the invoices' months, newest first; none — a garage's server from before. */
   inv?: FeedInvoiceMonth[];
+  /** v1.168: what this garage's server takes of him: `got` — «a customer paid me»; none — a server from before. */
+  can?: { got?: 1 };
   debts: { toUs: { f: number; list: FeedDebtor[] }; weOwe: { f: number; list: FeedCreditor[] } };
 }
 

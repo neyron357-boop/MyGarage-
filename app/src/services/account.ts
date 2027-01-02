@@ -5,7 +5,7 @@ import { historyKey, historyKeyOf, owedIndex, owedSupplierIds, owedToOf, shopBes
 import { activeInvoice } from '../domain/invoice';
 import { agreedGross } from '../domain/discount';
 import { numberAndNote, ofPeriod } from '../domain/owePaper';
-import { buildLedger, type LedgerEntry } from '../domain/ledger';
+import { buildLedger, ownerWayOf, type LedgerEntry } from '../domain/ledger';
 import { lockedMonthOf } from '../domain/monthLock';
 import { formatPlate } from '../domain/plates';
 import type { CreditPayment, Customer, Expense, Income, Invoice, Order, OrderItem, Payment } from '../domain/types';
@@ -109,6 +109,7 @@ export async function customerAccount(customerId: string, opts: { issued?: boole
       at: momentOf(date, p.receivedAt),
       amountFils: signed(p),
       method: p.method,
+      ...ownerWayOf(p),
       ref: p.receiptNumber,
       parts: [{ key: p.orderId, amountFils: signed(p) }],
       // Paid after its car left: a debt paid (paid at the hand-over — not).
@@ -126,6 +127,7 @@ export async function customerAccount(customerId: string, opts: { issued?: boole
       at: momentOf(i.date, i.createdAt),
       amountFils: i.amountFils,
       method: i.method,
+      ...ownerWayOf(i),
       ref: (within.get(i.id) ?? [])[0]?.receiptNumber,
       parts: [...[...jobsPaid].map(([key, amountFils]) => ({ key, amountFils })), ...(i.historyParts ?? []).map((h) => ({ key: historyKey(h.invoiceId), amountFils: h.amountFils }))],
       debt: true,

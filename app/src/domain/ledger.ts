@@ -3,7 +3,7 @@ import { dubaiDate, inRange } from './dates';
 import { owedToOf, type OwedIndex, shopBeside } from './debts';
 import { expenseNoteLine, paperOf } from './paperLines';
 import { machineNote } from './payroll';
-import type { CashClosing, CashMovement, ClosingMove, CreditPayment, Expense, ExpenseMethod, Income, Order, PaperLine, Payment, SalaryPayment } from './types';
+import type { ByOwner, CashClosing, CashMovement, ClosingMove, CreditPayment, Expense, ExpenseMethod, Income, Order, PaperLine, Payment, SalaryPayment } from './types';
 
 /*
  * The money book, kept the way the garage keeps its money sheet:
@@ -38,6 +38,8 @@ export interface LedgerEntry {
   purse: Purse;
   /** How it was paid; "credit" — an expense taken on credit (purse "credit": no money moved). */
   method?: ExpenseMethod;
+  /** v1.168: paid to the owner straight and written down by himself (`byOwner`) — how he was paid. */
+  ownerWay?: ByOwner['way'];
   /** Positive; a refund to a customer is an "out" of its purse. */
   amountFils: number;
   /** "order", "refund", income category, expense category id, "credit_payment", or a cash reason ("collection"…). */
@@ -206,6 +208,9 @@ export function expenseEntry(e: Expense): Omit<LedgerEntry, 'cashAfter' | 'cardA
   };
 }
 
+/** How the owner was paid, by his own word (v1.168) — while the money is still past the cash box. */
+export const ownerWayOf = (r: Pick<Payment, 'method' | 'byOwner'>): { ownerWay?: ByOwner['way'] } => (r.byOwner && r.method === 'outside' ? { ownerWay: r.byOwner.way } : {});
+
 /** An income as a line of the book (without the balances after it). */
 export function incomeEntry(i: Income): Omit<LedgerEntry, 'cashAfter' | 'cardAfter'> {
   return {
@@ -223,6 +228,7 @@ export function incomeEntry(i: Income): Omit<LedgerEntry, 'cashAfter' | 'cardAft
     vehicleId: i.vehicleId,
     customerId: i.customerId,
     ...(i.arrived !== undefined ? { arrived: i.arrived } : {}),
+    ...ownerWayOf(i),
   };
 }
 
@@ -338,6 +344,7 @@ export function buildLedger(input: LedgerInput): LedgerResult {
       note: p.reference,
       ...linkOf(p.orderId, undefined, p.customerId),
       ...(p.arrived !== undefined ? { arrived: p.arrived } : {}),
+      ...ownerWayOf(p),
     });
   }
   for (const i of input.incomes) {

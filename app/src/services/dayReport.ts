@@ -330,7 +330,7 @@ function moveRow(x: DayEntry, d: DayData, k: Words, album: Album, opts: { cash?:
   return {
     time,
     way: wk,
-    wayLabel: k.way(wk),
+    wayLabel: [k.way(wk), e.ownerWay && k.way(e.ownerWay).toLowerCase()].filter(Boolean).join(' · '),
     title,
     sub: sub.slice(0, 3),
     // A signature under an employee's money is its picture; one missing is the manager's to get before he sends (`dayChecks`).

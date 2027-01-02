@@ -5,6 +5,7 @@ import type { FeedOp } from '../types';
 import { calm, countWord, dayHead, dayText, fill, isNumber, jobText, kindWord, sum, titleOf, wayWord, wordsOf } from '../words';
 import { useLive } from './live';
 import { Avatar, Bar, Card, CarPic, Cell, Days, Head, Hero, monthName, nOps, Nothing, Photo, Pic, Pill, Plate, Scroll, Seg, SIDE_NAME, SideTiles, signOf, Sign, Sum, Tile, toneOf, useMoney, useOpen, wasText, wayPic, whenText, type Route } from './parts';
+import { TakeBack } from './got';
 import { useNav } from './stack';
 import type { Text } from './text';
 
@@ -17,7 +18,10 @@ export function OpPage({ k }: { k: string }) {
   const { head, all, bills, lang, t } = useMoney();
   const nav = useNav<Route>();
   const open = useOpen();
-  const o = useMemo(() => all.find((x) => x.k === k), [all, k]);
+  const found = useMemo(() => all.find((x) => x.k === k), [all, k]);
+  // (he is taking it back: gone from his money before the answer came, it is not «cancelled by the garage»)
+  const [taking, setTaking] = useState<FeedOp>();
+  const o = found ?? taking;
   const others = useMemo(() => (o?.split ? all.filter((x) => x.split === o.split && x.k !== o.k) : []), [all, o]);
   const online = useLive((s) => s.online);
   const lost = useLive((s) => s.lostAt !== undefined);
@@ -110,7 +114,7 @@ export function OpPage({ k }: { k: string }) {
     !bill && o.inv && <Cell key="inv" pic={<Tile n="paper" />} k={t.invoice} sub={o.inv.due ? <span className="wait">{fill(t.left, { sum: sum(o.inv.due) })}</span> : <span className="ok">{t.paid}</span>} v={<Sum f={o.inv.total} />} />,
     o.who && o.who !== title && <Cell key="who" pic={<Avatar name={o.who} />} k={o.who} sub={whoIs} open={who(o.who)} data-who />,
     o.owe && <Cell key="owe" pic={<Avatar name={o.owe} />} k={o.owe} sub={t.owedTo} open={open(o.owe, { who: o.owe })} data-owe />,
-    side !== 'credit' && <Cell key="way" pic={<Tile n={wayPic(o.way)} />} k={wayWord(o, lang)} sub={o.after !== undefined ? fill(t.cashAfterIt, { sum: sum(o.after) }) : undefined} open={o.after !== undefined ? () => nav.open({ p: 'day', d: o.d }) : undefined} data-way />,
+    side !== 'credit' && <Cell key="way" pic={<Tile n={wayPic(o.way)} />} k={wayWord(o, lang)} sub={o.after !== undefined ? fill(t.cashAfterIt, { sum: sum(o.after) }) : o.got && w.way[o.got]} open={o.after !== undefined ? () => nav.open({ p: 'day', d: o.d }) : undefined} data-way />,
     side === 'credit' && !!o.left && <Cell key="left" pic={<Tile n="credit" />} k={t.leftToGive} v={<Sum f={o.left} />} />,
     cat !== undefined && cat !== 'debt_paid' && cat !== 'refund' && (
       <Cell key="cat" pic={<Tile look={lookOfPurpose(cat, head.cats)} />} k={purposeName(cat, head.cats, lang)} sub={monthName(m, lang, head.today)} v={<Sum f={total(pick(all, { m, side: 'out', cat }))} tone="quiet" />} open={open(monthName(m, lang, head.today), { m, side: 'out', cat }, purposeName(cat, head.cats, lang))} data-cat />
@@ -183,6 +187,7 @@ export function OpPage({ k }: { k: string }) {
             </Card>
           </>
         )}
+        {o.got && head.can?.got && <TakeBack k={o.k} onGoing={(on) => setTaking(on ? o : undefined)} />}
       </Scroll>
     </>
   );

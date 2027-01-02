@@ -111,7 +111,8 @@ export function opView(o: FinOp, n: number, data: FinanceData, r: FinanceReport,
     what: what.trim(),
     type: kindWord(t, o),
     // A method nobody recorded is not said («Method: Not recorded» read as something missing).
-    method: o.method === 'not_recorded' ? '' : t(`fin.method.${o.method}`),
+    // (v1.168: the owner said himself how he was paid)
+    method: o.method === 'not_recorded' ? (e?.ownerWay ? t(`fin.method.${e.ownerWay}`) : '') : t(`fin.method.${o.method}`),
     holder: t(`fin.holder.${o.holder}`),
     source,
     who: o.counterparty ?? '',

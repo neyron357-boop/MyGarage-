@@ -8,6 +8,7 @@ import { setLang, start, useLive, live } from './live';
 import { Cash, DayPage } from './cash';
 import { Client, Debts, Owed } from './debts';
 import { History } from './history';
+import { Got } from './got';
 import { Home } from './home';
 import { InvoicePage, Invoices } from './invoices';
 import { MonthPage, Receipts } from './month';
@@ -25,7 +26,7 @@ import './owner.css';
 /*
  * The owner's money app (v1.109, the manager: «ссылка для владельца для отслеживания финансов… открывает в браузере, устанавливает на
  * главный экран как приложение… приходит оповещение по каждой операции… четко, чисто, качественно, профессионально, быстро»).
- * It only shows: nothing here writes the garage's data. v1.112 — made anew («куча текстов… какой-то документ открыл»), with the invoices
+ * It shows; the one thing written from here (v1.168) — a customer paid him straight (got.tsx). v1.112 — made anew («куча текстов… какой-то документ открыл»), with the invoices
  * given to customers (docs/design/DESIGN.md, «Приложение владельца»).
  */
 
@@ -57,6 +58,8 @@ const page = (r: Route) => {
       return <InvoicePage id={r.id} />;
     case 'paper':
       return <PaperView id={r.id} />;
+    case 'got':
+      return <Got inv={r.inv} c={r.c} />;
     case 'receipts':
       return <Receipts m={r.m} />;
     case 'settings':

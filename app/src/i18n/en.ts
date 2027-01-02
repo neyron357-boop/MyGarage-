@@ -2535,6 +2535,8 @@ export const en: typeof ru = {
     cashShort: 'in cash',
     outside: 'Outside the till',
     outsideOut: 'Not from the till',
+    ownerWay: { cash: 'Cash · outside the till', transfer: 'Transfer · outside the till', cheque: 'Cheque · outside the till' },
+    ownerSaid: 'the owner recorded it',
     entry: 'New entry',
     savedIn: 'Income recorded',
     savedOut: 'Expense recorded',
@@ -3599,7 +3601,7 @@ export const en: typeof ru = {
     boardHow: 'How to turn on',
     news: {
       title: 'At once — what happened',
-      kind: { answer: 'A customer answered the quote', prices: 'A supplier gave prices', payment: 'A customer sent a payment', request: 'A request in WhatsApp', stock: 'A part is in stock', scan: 'A scanner diagnostic', server: 'Connection to the server' },
+      kind: { answer: 'A customer answered the quote', prices: 'A supplier gave prices', payment: 'A customer sent a payment', request: 'A request in WhatsApp', stock: 'A part is in stock', scan: 'A scanner diagnostic', server: 'Connection to the server', ownerPaid: 'The owner was paid' },
       stock: '📦 In stock · #{{no}} · {{car}}',
       stockBody: '{{parts}} — no need to order, take it from stock',
       answerAll: '✅ {{who}} agrees · {{car}}',
@@ -3796,6 +3798,8 @@ export const en: typeof ru = {
         booking: 'Check the day and time.',
         scan: 'Look at the codes and add the work to the job.',
         server: 'Check what came in the meantime.',
+        ownerPaid: 'Recorded already, outside the till.',
+        ownerOff: 'Not paid again.',
       },
       reply: '{{who}} waits for an answer',
       replySay: 'Their last message: “{{text}}”.',
@@ -5282,7 +5286,7 @@ export const en: typeof ru = {
   // v1.109: the owner's money app — its link, his phones
   ownerApp: {
     title: 'Owner’s app',
-    what: 'The garage’s money on the owner’s phone: every operation with a notification, the cash box, debts, receipts. To look at only — nothing can be changed there.',
+    what: 'The garage’s money on the owner’s phone: every operation with a notification, the cash box, debts, receipts. The one thing they record is a payment made to them directly.',
     make: 'Make the link',
     send: 'Send to the owner',
     where: 'Where it is open',

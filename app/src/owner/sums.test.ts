@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FeedOp } from './types';
-import { byPurpose, byWay, byWho, cameIn, cashNow, cashOf, daysOf, newestFirst, pick, sideOf, splitText, total, wentOut } from './sums';
+import { byPurpose, byWay, byWho, cameIn, cashNow, cashOf, daysOf, filsOf, newestFirst, pick, sideOf, splitText, total, wentOut } from './sums';
 
 const cats = { p: { en: 'Spare parts', ru: 'Запчасти' }, r: { en: 'Rent', ru: 'Аренда' } };
 let box = 0;
@@ -92,5 +92,14 @@ describe('the owner’s sums (v1.109)', () => {
     for (const part of byPurpose(all.filter(wentOut), cats, 'en')) expect(total(pick(all, { side: 'out', cat: part.key }))).toBe(part.f);
     for (const part of byWay(all.filter(cameIn), 'en')) expect(total(pick(all, { side: 'in', way: part.key as 'cash' }))).toBe(part.f);
     for (const r of cashNow(all, { cash: { f: now } }).rows) expect(pick(all, r.pick)).toEqual(r.ops);
+  });
+});
+
+describe('a sum he types (v1.168)', () => {
+  it('as people and keyboards write it', () => {
+    for (const [t, f] of [['1240', 124_000], ['1,240.50', 124_050], ['1.240,50', 124_050], ['1240,5', 124_050], ['1 240.5', 124_050], ['500,', 50_000], ['500.', 50_000], ['1,732,500.25', 173_250_025], ['1.500', 150_000], ['٥٠٠', 50_000], ['0', 0]] as const) expect(filsOf(t), t).toBe(f);
+  });
+  it('what is no sum is nothing', () => {
+    for (const t of ['', '.', ',5', '5,0,0', '500..', '1240,500', '12.3456', '-5', '1e3', 'AED']) expect(filsOf(t), t).toBeUndefined();
   });
 });

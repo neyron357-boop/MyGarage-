@@ -102,10 +102,10 @@ export function LinkedMoney({ link, by }: { link: Links; by: 'orderId' | 'vehicl
                             {e.note}
                           </Text>
                         )}
-                        {`${formatDate(e.date)} · ${wayLabel(t, (e.method ?? 'cash') as ExpenseMethod, e.kind)}`}
+                        {`${formatDate(e.date)} · ${wayLabel(t, (e.method ?? 'cash') as ExpenseMethod, e.kind, e.ownerWay)}`}
                       </>
                     ) : (
-                      `${formatDate(e.date)} · ${wayLabel(t, (e.method ?? 'cash') as ExpenseMethod, e.kind)}${job !== undefined ? ` · №${job}` : ''}`
+                      `${formatDate(e.date)} · ${wayLabel(t, (e.method ?? 'cash') as ExpenseMethod, e.kind, e.ownerWay)}${job !== undefined ? ` · №${job}` : ''}`
                     )
                   }
                   right={

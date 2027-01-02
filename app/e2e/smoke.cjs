@@ -2044,7 +2044,8 @@ async function launchBrowser() {
       const today = dubaiDate(new Date().toISOString());
       const now = (d) => d >= today.slice(0, 8) + '01' && d <= today;
       const mine = (await db.settings.toArray()).flatMap((s) => s.owner?.categories ?? []);
-      const pays = (await db.payments.toArray()).filter((p) => p.kind !== 'refund' && p.method !== 'outside' && now(dubaiDate(p.receivedAt)));
+      // (a debt paid in one sum is its income; its shares on the jobs are the same money)
+      const pays = (await db.payments.toArray()).filter((p) => p.kind !== 'refund' && p.method !== 'outside' && !p.incomeId && now(dubaiDate(p.receivedAt)));
       const incomes = (await db.incomes.toArray()).filter((i) => i.method !== 'outside' && !mine.includes(i.category) && now(i.date));
       return [...pays, ...incomes].reduce((s, x) => s + x.amountFils, 0);
     });
@@ -3926,7 +3927,7 @@ async function launchBrowser() {
     // v0.97 («99 % не замечаю»): a customer who has not answered — a line of the plan of the day, not a notification of
     // its own; the news (a customer's answer, a supplier's prices, a payment, a request; v1.24.1 — a part in stock; v1.102 — a
     // scanner diagnostic; v1.136 — the server is back) — at once.
-    if ((await front('[data-news]').count()) !== 7) throw new Error('seven kinds of news are to be told at once');
+    if ((await front('[data-news]').count()) !== 8) throw new Error('eight kinds of news are to be told at once (v1.168: the owner was paid)');
     const answer = front('.list-row').filter({ has: page.locator('[data-rule="answer"]') }).first();
     if (!(await front('[data-notify-when="plan"] [data-rule="answer"]').count())) throw new Error('«Клиент не ответил» must be in the plan of the day by default (v0.97)');
     // v1.49: and a customer's question nobody answered (once a message, as news is)

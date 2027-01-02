@@ -35,6 +35,7 @@ export type Route =
   | { p: 'invoices'; m?: string }
   | { p: 'invoice'; id: string }
   | { p: 'paper'; id: string }
+  | { p: 'got'; inv?: string; c?: string }
   | { p: 'receipts'; m?: string }
   | { p: 'settings' }
   | { p: 'begin' }
