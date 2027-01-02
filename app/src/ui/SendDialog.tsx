@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { formatPhone } from '../domain/phone';
 import type { Channel, Customer, Lang } from '../domain/types';
 import { notifications } from '@mantine/notifications';
-import { fitsCaption, type DocWay } from '../domain/docMessage';
+import { fitsCaption, soloWords, type DocWay } from '../domain/docMessage';
 import { downloadBlob } from '../services/backup';
 import { copyText } from './clipboard';
 import { haptic } from './haptics';
@@ -27,6 +27,8 @@ import { SimpleGrid } from './SimpleGrid';
 
 export interface SendRequest {
   text: string;
+  /** v1.170 (note №18): the same words without the file («Текст» alone does not say «во вложении»). */
+  plain?: string;
   template: string;
   lang: Lang;
   orderId?: string;
@@ -50,7 +52,7 @@ export interface SendRequest {
    * What the message says, chosen here (v1.56.1 — the invoice: «машина готова» or only the invoice): a chip each over the words;
    * the chosen one's words and template. The first is the request's own.
    */
-  variants?: { key: string; text: string; template: string }[];
+  variants?: { key: string; text: string; plain?: string; template: string }[];
 }
 
 /** The photos as files, ready before the tap (iOS shares only straight from a tap). */
@@ -91,6 +93,8 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
   const { t } = useTranslation();
   const errorText = useErrorText();
   const [text, setText] = useState('');
+  // typed under «Текст» (v1.170)
+  const [alone, setAlone] = useState<string | undefined>(undefined);
   // v1.56.1: the variant chosen (its template is what the journal keeps)
   const [variant, setVariant] = useState<string | undefined>(undefined);
   const [channel, setChannel] = useState<Channel>(customer.preferredChannel === 'telegram' ? 'telegram' : 'whatsapp');
@@ -119,6 +123,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
   useEffect(() => {
     if (live) {
       setText(live.text);
+      setAlone(undefined);
       setVariant(live.variants?.[0]?.key);
       setOpened(false);
       setCopied(false);
@@ -131,7 +136,11 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
   const phone = customer.whatsapp || customer.phone;
   const withPdf = !!request.pdf && way !== 'text';
   const withText = !request.pdf || way !== 'file';
-  const url = channel === 'whatsapp' ? whatsappUrl(phone, text) : telegramUrl(text);
+  const made = request.variants?.find((v) => v.key === variant) ?? request;
+  const solo = request.pdf && way === 'text' && made.plain !== undefined ? { full: made.text, plain: made.plain, said: alone } : undefined;
+  // What is said, as it is picked: with the file, or alone.
+  const said = soloWords(text, solo);
+  const url = channel === 'whatsapp' ? whatsappUrl(phone, said) : telegramUrl(said);
   // The chat it was opened from (Е3): its number, when it is a person's chat.
   const chatTo = request.chat;
   const chatPhone = chatTo && /@(c\.us|s\.whatsapp\.net)$/.test(chatTo) ? chatTo.split('@')[0] : '';
@@ -139,16 +148,16 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
 
   const direct = channel === 'whatsapp' && prefs.direct && waLinked && (!!chatTo || !!phone);
 
-  const confirm = async (said = 'send.logged') => {
+  const confirm = async (done = 'send.logged') => {
     try {
       await request.onConfirm?.();
     } catch (e) {
       notifications.show({ color: 'red', message: errorText(e) });
       return;
     }
-    await logMessage({ orderId: request.orderId, customerId: customer.id, channel, template: request.variants?.find((v) => v.key === variant)?.template ?? request.template, language: request.lang, text: withText ? text : '' });
+    await logMessage({ orderId: request.orderId, customerId: customer.id, channel, template: request.variants?.find((v) => v.key === variant)?.template ?? request.template, language: request.lang, text: withText ? said : '' });
     haptic('light');
-    notifications.show({ color: 'green', message: t(said), icon: <IconCheck size={18} stroke={2.6} /> });
+    notifications.show({ color: 'green', message: t(done), icon: <IconCheck size={18} stroke={2.6} /> });
     onSent?.();
     onClose();
   };
@@ -171,7 +180,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
     try {
       const to = chatTo ? { ok: true, chat: chatTo } : await numberOnWa(phone);
       if (!to.ok) throw new AppError('wa.notOnWa');
-      await sendParts(to.chat, text, request.pdf);
+      await sendParts(to.chat, said, request.pdf);
       if (withPhotos && withText) for (const f of files) await sendWaFile(to.chat, f, { name: f.name });
       await confirm('wa.sentDirect');
     } catch (e) {
@@ -188,7 +197,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
     try {
       const lang = boss.lang;
       const who = customer.name || formatPhone(phone);
-      await sendParts(to.chat, `${tFor(lang)('msg.forCustomer', { name: who, phone: phone ? ` (${formatPhone(phone)})` : '' }).trim()}\n\n${text}`, request.bossPdf ?? request.pdf);
+      await sendParts(to.chat, `${tFor(lang)('msg.forCustomer', { name: who, phone: phone ? ` (${formatPhone(phone)})` : '' }).trim()}\n\n${said}`, request.bossPdf ?? request.pdf);
       setBossDone(true);
       haptic('success');
       notifications.show({ color: 'green', message: t('wa.sentToBoss'), icon: <IconCheck size={18} stroke={2.6} /> });
@@ -220,7 +229,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
     const nav = navigator as Navigator & { canShare?: (d: ShareData) => boolean };
     try {
       if (!nav.canShare?.({ files: [file] })) throw new Error('share unavailable');
-      await navigator.share(withText ? { files: [file], text } : { files: [file] });
+      await navigator.share(withText ? { files: [file], text: said } : { files: [file] });
       setOpened(true);
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return;
@@ -231,7 +240,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
   /** The text with the photos, through the phone's share sheet (WhatsApp takes both). */
   const sharePhotos = () => {
     navigator
-      .share({ files, text })
+      .share({ files, text: said })
       .then(() => setOpened(true))
       .catch(() => undefined);
   };
@@ -297,6 +306,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
                 onClick={() => {
                   setVariant(v.key);
                   setText(v.text);
+                  setAlone(undefined);
                 }}
               >
                 {t(`send.variant.${v.key}`)}
@@ -313,7 +323,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
               <Text size="sm">PDF</Text>
             </button>
           )}
-          {withText && <Textarea value={text} onChange={(e) => setText(e.currentTarget.value)} autosize minRows={5} maxRows={14} variant="unstyled" styles={{ input: { fontSize: 14, lineHeight: 1.45 } }} data-send-words />}
+          {withText && <Textarea value={said} onChange={(e) => (solo ? setAlone : setText)(e.currentTarget.value)} autosize minRows={5} maxRows={14} variant="unstyled" styles={{ input: { fontSize: 14, lineHeight: 1.45 } }} data-send-words />}
         </Box>
         {withPdf && withText && !fitsCaption(text) && (
           <Text size="sm" c="dimmed" data-send-long>
@@ -368,7 +378,7 @@ function SendSheet({ customer, request: live, onClose, onSent, shown }: SendProp
               variant="default"
               leftSection={copied ? <IconCheck size={18} /> : <IconCopy size={18} />}
               onClick={async () => {
-                const ok = await copyText(text);
+                const ok = await copyText(said);
                 setCopied(ok);
                 if (ok) {
                   haptic('selection');

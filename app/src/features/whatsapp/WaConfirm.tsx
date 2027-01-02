@@ -1,18 +1,19 @@
-import { Button, Group, Modal, Stack, Text, Textarea } from '@mantine/core';
+import { Button, Group, Loader, Modal, Stack, Text, Textarea } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { dubaiDate, dubaiTime, formatDate } from '../../domain/dates';
 import { formatPhone } from '../../domain/phone';
-import { IconBolt, IconBrandWhatsapp, IconClock, IconFileTypePdf, IconX } from '@tabler/icons-react';
+import { IconBolt, IconBrandWhatsapp, IconCheck, IconClock, IconFileTypePdf, IconX } from '@tabler/icons-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { fitsCaption, hasDocWays, isPdfPart, type DocWay } from '../../domain/docMessage';
+import { fitsCaption, hasDocWays, isPdfPart, soloWords, type DocWay } from '../../domain/docMessage';
 import { waAutoOf } from '../../domain/waAuto';
 import { mayGoSelf, modeOf, opOfKey } from '../../domain/waSelf';
 import { onOrdersStopped } from '../../services/buyOk';
 import { askToSend, editAsk, forgetAsks, setAskWay, useWaAsks, type WaAsk } from '../../services/waConfirm';
 import { sendAsked, sendAskedAt, setSelfMode, unsendAsked } from '../../services/waAuto';
 import type { OutItem, OutPart } from '../../services/waOutbox';
-import { remakeParts } from '../../services/waRemake';
+import { reminderNow } from '../../services/debtRemind';
+import { makeAhead, remakeParts } from '../../services/waRemake';
 import { MediaImage, undoToast } from '../../ui/components';
 import { showPdf } from '../../ui/PdfViewer';
 import { haptic } from '../../ui/haptics';
@@ -74,9 +75,11 @@ export function WaConfirm() {
 
   const send = (list: WaAsk[]) =>
     run(async () => {
-      await sendAsked(list);
+      // (taken off while its file was being made — nothing went, v1.170)
+      if (!(await sendAsked(list)).length) return;
       haptic('success');
-    }, 'wa.confirm.sent');
+      notifications.show({ color: 'green', message: t('wa.confirm.sent'), icon: <IconCheck size={18} stroke={2.6} /> });
+    });
 
   // «Дальше — авто» (v1.122): this one goes now, the next ones of its operation — by themselves (their rules in «Автоматизация»).
   const settings = useSettings();
@@ -103,8 +106,9 @@ export function WaConfirm() {
   };
   const sendAt = (list: WaAsk[], at: number) =>
     run(async () => {
-      await sendAskedAt(list, at);
+      const sent = await sendAskedAt(list, at);
       setLaterOpen(false);
+      if (!sent.length) return;
       haptic('success');
       const time = dubaiTime(new Date(at).toISOString());
       const when = dubaiDate(new Date(at)) === dubaiDate(new Date()) ? t('wa.confirm.at', { time }) : t('wa.confirm.atTomorrow', { time });
@@ -188,6 +192,24 @@ const isPdf = (p: OutPart) => /pdf/i.test(p.mime ?? '') || PDF_EXT.test(p.name ?
 /** The file of a part (base64) as it will go. */
 const pdfOf = (p: OutPart) => ({ blob: new Blob([Uint8Array.from(atob(p.data ?? ''), (c) => c.charCodeAt(0))], { type: 'application/pdf' }), filename: p.name || 'document.pdf' });
 
+/** A file being made while its card is read (v1.170, note №17): a turning mark, then the PDF's. */
+function PdfMark({ part }: { part: OutPart }) {
+  const { data, remake } = part;
+  const [making, setMaking] = useState(false);
+  useEffect(() => {
+    if (data || remake?.kind !== 'statement') return setMaking(false);
+    let alive = true;
+    setMaking(true);
+    const done = () => alive && setMaking(false);
+    makeAhead(part).then(done, done);
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!data, remake]);
+  return making ? <Loader size={18} color="gray" data-wa-ask-making /> : <IconFileTypePdf size={20} />;
+}
+
 /** To whom a message goes, said: a number, or «группа». */
 function whomOf(item: OutItem, group: string): string {
   if (item.phone) return formatPhone(item.phone.startsWith('+') ? item.phone : `+${item.phone.replace(/\D/g, '')}`);
@@ -204,9 +226,25 @@ function Ask({ ask, busy, small, onSend, onLater, onDrop, onSelf }: { /** Its op
     const parts = item.parts.map((p, k) => (k === i ? { ...p, ...patch } : p));
     editAsk(ask.id, { ...item, parts } satisfies OutItem);
   };
+  // v1.170: a reminder that waited while a payment came — the sum and the statement as they are now.
+  useEffect(() => {
+    const i = item.parts.findIndex((p) => p.solo);
+    if (i < 0) return;
+    let alive = true;
+    const was = item.parts[i];
+    reminderNow(was).then((patch) => alive && patch && setPart(i, patch), () => undefined);
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ask.id]);
   // v1.107: a PDF and its words — both (the words as its caption), or one of them.
   const ways = hasDocWays(item.parts);
   const way: DocWay = ways ? (ask.way ?? 'both') : 'both';
+  // v1.170 (note №18): the words alone do not speak of the file; typed there — kept apart from those that go with it.
+  const filed = item.parts.findIndex((p) => isPdfPart(p) && p.solo);
+  const solo = way === 'text' ? item.parts[filed]?.solo : undefined;
+  const words = (i: number, said: string, patch: Partial<OutPart>) => setPart(...((solo ? [filed, { solo: { ...solo, said } }] : [i, patch]) as [number, Partial<OutPart>]));
   const shown = (p: OutPart) => way === 'both' || (way === 'file' ? isPdfPart(p) : true);
   return (
     <div className="wa-ask" data-wa-ask={item.key}>
@@ -258,17 +296,17 @@ function Ask({ ask, busy, small, onSend, onLater, onDrop, onSelf }: { /** Its op
             <div key={i}>
             {!(way === 'text' && isPdf(p)) && (
             <button type="button" className="wa-ask-file" data-wa-ask-file onClick={() => isPdf(p) && showPdf(p.data ? pdfOf(p) : remakeParts([p]).then(([q]) => (q?.data ? pdfOf(q) : undefined)), p.name?.replace(PDF_EXT, ''))} disabled={!isPdf(p)}>
-              <IconFileTypePdf size={20} />
+              <PdfMark part={p} />
               <Text size="sm" truncate>
                 {p.name || t('wa.confirm.file')}
               </Text>
             </button>
             )}
             {/* Its words — under the file, in one message with it (v1.107). */}
-            {way !== 'file' && p.caption !== undefined && <Textarea mt={way === 'text' ? 0 : 6} autosize minRows={2} maxRows={12} value={p.caption} onChange={(e) => setPart(i, { caption: e.currentTarget.value })} error={way === 'both' && !fitsCaption(p.caption) ? t('send.way.long') : undefined} data-wa-ask-caption />}
+            {way !== 'file' && p.caption !== undefined && <Textarea mt={way === 'text' ? 0 : 6} autosize minRows={2} maxRows={12} value={soloWords(p.caption, solo)} onChange={(e) => words(i, e.currentTarget.value, { caption: e.currentTarget.value })} error={way === 'both' && !fitsCaption(p.caption) ? t('send.way.long') : undefined} data-wa-ask-caption />}
             </div>
           ) : p.text !== undefined ? (
-            <Textarea key={i} autosize minRows={2} maxRows={12} value={p.text} onChange={(e) => setPart(i, { text: e.currentTarget.value })} />
+            <Textarea key={i} autosize minRows={2} maxRows={12} value={soloWords(p.text, solo)} onChange={(e) => words(i, e.currentTarget.value, { text: e.currentTarget.value })} />
           ) : null,
         )}
       </Stack>

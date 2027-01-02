@@ -10,7 +10,7 @@ import type { DamageView } from '../../domain/types';
 import { closeClaim, createWarrantyOrder, openClaim } from '../../services/claims';
 import { inspectionPdf, openPdf } from '../../services/documents';
 import { mediaUrl } from '../../services/media';
-import { simpleMessage } from '../../services/messages';
+import { plainMessage, simpleMessage } from '../../services/messages';
 import { Field, MediaImage, NotFound, PageHeader, PageSkeleton, PlateText, ScrollTabs, Section } from '../../ui/components';
 import { DamageDiagram } from '../../ui/DamageDiagram';
 import { useAction, useOrderBundle } from '../../ui/hooks';
@@ -146,7 +146,7 @@ export function ClaimPage() {
                       <Button size="compact-md" variant="default" leftSection={<IconFileTypePdf size={16} />} onClick={() => run(async () => openPdf(await inspectionPdf(insp.id)))}>
                         PDF
                       </Button>
-                      <Button size="compact-md" variant="light" leftSection={<IconSend size={16} />} onClick={() => setSend({ text: simpleMessage('documents', ctx, b.order.docLanguage), template: 'evidence', lang: b.order.docLanguage, orderId: b.order.id, pdf: () => inspectionPdf(insp.id) })}>
+                      <Button size="compact-md" variant="light" leftSection={<IconSend size={16} />} onClick={() => setSend({ text: simpleMessage('documents', ctx, b.order.docLanguage), plain: plainMessage('documents', ctx, b.order.docLanguage), template: 'evidence', lang: b.order.docLanguage, orderId: b.order.id, pdf: () => inspectionPdf(insp.id) })}>
                         {t('claim.sendEvidence')}
                       </Button>
                     </Group>

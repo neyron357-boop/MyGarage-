@@ -19,6 +19,41 @@ interface Part {
   caption?: string;
   name?: string;
   mime?: string;
+  solo?: Solo;
+}
+
+/**
+ * v1.170 (note №18: «когда выбираю текст, там написано что прикреплён файл тоже»): the words of a document as they were made (`full` — they
+ * speak of the file), the same without it (`plain`), and what was typed over them under «Текст» (`said`).
+ */
+export interface Solo {
+  full: string;
+  plain: string;
+  said?: string;
+}
+
+const sentences = (text: string): string[] => text.replace(/([.!?…])\s+/g, '$1\n').split('\n').map((x) => x.trim()).filter(Boolean);
+
+/** The words as they go without the file: as typed there; untouched — `plain`; put right by hand — theirs, the sentence about the file out of them. */
+export function soloWords(text: string, solo?: Solo): string {
+  if (!solo) return text;
+  if (solo.said !== undefined) return solo.said;
+  if (text.trim() === solo.full.trim()) return solo.plain;
+  const plain = sentences(solo.plain);
+  const full = sentences(solo.full);
+  // what speaks of the file, and what is said in its place
+  const gone = full.filter((x) => !plain.includes(x));
+  const instead = plain.filter((x) => !full.includes(x)).join(' ');
+  if (instead && gone.some((x) => !text.includes(x))) return text;
+  return gone
+    .reduce((a, x, n) => {
+      const at = a.indexOf(x);
+      if (at < 0) return a;
+      const now = n === 0 ? instead : '';
+      const rest = a.slice(at + x.length);
+      return a.slice(0, at) + now + (now ? rest : rest.replace(/^[ \t]+/, ''));
+    }, text)
+    .trim();
 }
 /** A PDF of the message (its bytes here, or made again when it goes). */
 export const isPdfPart = (p: Part): boolean => !p.media && p.text === undefined && (/pdf/i.test(p.mime ?? '') || /\.pdf$/i.test(p.name ?? ''));
@@ -38,5 +73,7 @@ export const hasDocWays = (parts: Part[]): boolean => parts.some(isPdfPart) && p
 export function partsOfWay<T extends Part>(parts: T[], way: DocWay = 'both'): T[] {
   if (way === 'both' || !hasDocWays(parts)) return parts;
   if (way === 'file') return parts.filter(isPdfPart).map((p) => ({ ...p, caption: undefined }));
-  return parts.flatMap((p) => (!isPdfPart(p) ? [p] : p.caption?.trim() ? [{ text: p.caption } as T] : []));
+  // (too long for a caption — the words are a part of their own)
+  const solo = parts.find((p) => isPdfPart(p) && p.solo)?.solo;
+  return parts.flatMap((p) => (!isPdfPart(p) ? [p.text !== undefined ? { ...p, text: soloWords(p.text, solo) } : p] : p.caption?.trim() && soloWords(p.caption, solo).trim() ? [{ text: soloWords(p.caption, solo) } as T] : []));
 }

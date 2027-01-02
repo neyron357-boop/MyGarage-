@@ -40,12 +40,18 @@ export interface StatementOpts extends StatementPick {
  * чтобы было в долг»): any customer, the invoices just issued too, and the invoices themselves after it — one file.
  */
 export async function statementPdf(customerId: string, period?: { from: string; to: string }, opts: StatementOpts = {}): Promise<PdfFile> {
+  const { from, to, filename } = await statementFile(customerId, period);
+  const { renderStatement } = await import('../pdf/statement');
+  const blob = await renderStatement(customerId, from, to, { invoices: true, ...opts });
+  return { blob, filename };
+}
+
+/** Its days and its file's name, known before it is drawn (v1.170). */
+export async function statementFile(customerId: string, period?: { from: string; to: string }): Promise<{ from: string; to: string; filename: string }> {
   const name = await debtorName(customerId);
   const today = dubaiDate();
   const { from, to } = period ?? (await statementChoice(customerId))?.period ?? { from: `${today.slice(0, 7)}-01`, to: today };
-  const { renderStatement } = await import('../pdf/statement');
-  const blob = await renderStatement(customerId, from, to, { invoices: true, ...opts });
-  return { blob, filename: `Statement - ${name} - ${from === to ? from : `${from} - ${to}`}.pdf` };
+  return { from, to, filename: `Statement - ${name} - ${from === to ? from : `${from} - ${to}`}.pdf` };
 }
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';

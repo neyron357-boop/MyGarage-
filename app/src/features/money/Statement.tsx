@@ -176,8 +176,8 @@ export function StatementSheet({ customerId, opened, onClose, orderId, day, peri
     if (!customer) return;
     const lang = customer.docLanguage ?? 'en';
     const name = customer.name || customer.companyName || '';
-    const text = tidy(tFor(lang)(balance > 0 ? 'msg.statement' : 'msg.statementPaid', { name, amount: formatAed(Math.max(0, balance), lang) })).replace(/^, /, '');
-    setSend({ text, template: 'statement', lang, orderId, pdf: make, ...(chat ? { chat } : {}) });
+    const say = (key: 'statement' | 'statementPaid' | 'statementText' | 'statementPaidText') => tidy(tFor(lang)(`msg.${key}`, { name, amount: formatAed(Math.max(0, balance), lang) })).replace(/^, /, '');
+    setSend({ text: say(balance > 0 ? 'statement' : 'statementPaid'), plain: say(balance > 0 ? 'statementText' : 'statementPaidText'), template: 'statement', lang, orderId, pdf: make, ...(chat ? { chat } : {}) });
   };
 
   return (

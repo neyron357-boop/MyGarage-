@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { db, GarageDB, setDb, uid } from '../db/db';
 import { dubaiDate, forgetLastNow } from '../domain/dates';
-import { accountDue, debtTerms, debtorLateDays, dueByNow, loudDebts } from '../domain/debts';
+import { accountDue, debtTerms, debtorLateDays, loudDebts } from '../domain/debts';
 import { liveLines } from '../domain/flow';
 import { itemAmounts } from '../domain/items';
 import { jobStatus } from '../domain/jobStatus';
@@ -12,7 +12,9 @@ import { statementTasks } from '../domain/today';
 import type { OrderItem, PartAsk } from '../domain/types';
 import { accountantSheets } from './accountantCsv';
 import { loadDay } from './day';
-import { remindDebtors } from './debtRemind';
+import { partsOfWay } from '../domain/docMessage';
+import { remindDebtors, reminderNow } from './debtRemind';
+import { remakeParts } from './waRemake';
 import { loadDebtors } from './debts';
 import { setDiscount } from './discount';
 import { addItem } from './estimate';
@@ -30,8 +32,9 @@ import type { OutItem } from './waOutbox';
  * v1.136 — the audit of 30/12/2026, package 1 «Верные деньги»: the same money said the same everywhere. Invented customers and sums.
  */
 const sent: OutItem[][] = [];
+const made: string[] = [];
 vi.mock('./waConfirm', async (real) => ({ ...(await real<object>()), askToSend: (items: OutItem[]) => void sent.push(items) }));
-vi.mock('./debtDocs', async (real) => ({ ...(await real<object>()), statementPdf: async () => ({ blob: new Blob(['pdf']), filename: 'Statement.pdf' }) }));
+vi.mock('./debtDocs', async (real) => ({ ...(await real<object>()), statementPdf: async () => (made.push('statement'), { blob: new Blob(['pdf']), filename: 'Statement.pdf' }) }));
 
 const at = (day: string, hhmm = '10:00') => vi.setSystemTime(new Date(`${day}T${hhmm}:00+04:00`));
 const signature = () => new Blob(['sig'], { type: 'image/png' });
@@ -88,9 +91,8 @@ describe('№9: the debts of the day are those of «Долги»', () => {
       ['2026-06', 40_000, 1, true, '2026-07-15'],
       ['2027-01', 130_000, 2, true, '2027-02-15'],
     ]);
-    // February is not due till 15 March: in the total, not in what is overdue
     const [d] = await loadDebtors();
-    expect([d.totalFils, dueByNow(d, dubaiDate()), debtorLateDays(d, dubaiDate())]).toEqual([200_000, 170_000, 220]);
+    expect([d.totalFils, debtorLateDays(d, dubaiDate())]).toEqual([200_000, 220]);
     // the month of old invoices has no job: still named
     expect(debts[0].orderId).toBeUndefined();
     expect(day.past.customers.get(a.customerId)?.companyName).toBe('TEST FLEET LLC');
@@ -127,16 +129,30 @@ describe('№9: the debts of the day are those of «Долги»', () => {
   });
 });
 
-describe('№10: the reminder asks for what is due', () => {
-  it('the months past their term — not the one still running; nothing due yet — all of it, as before', async () => {
+describe('v1.170 (notes №17–№18): the reminder asks for all that is owed', () => {
+  it('every month of it, the one still running too; the card is there before the statement is made, the words without the file do not speak of it', async () => {
     const a = await onDebt(1000, '2027-01-05', { company: true });
     await onDebt(300, '2027-02-03', { customerId: a.customerId });
     at('2027-02-20');
     expect(await remindDebtors([a.customerId])).toBe(1);
-    expect(sent[0][0].parts[0].text).toContain('1,000.00 AED is now due');
-    at('2027-02-10');
-    await remindDebtors([a.customerId]);
-    expect(sent[1][0].parts[0].text).toContain('1,300.00 AED is due.');
+    const { parts } = sent[0][0];
+    expect(parts).toHaveLength(1);
+    expect(parts[0]).toMatchObject({ caption: 'Test Person, a reminder: your total balance due is 1,300.00 AED. The statement is attached. Thank you!', remake: { kind: 'statement', id: a.customerId } });
+    expect(parts[0].data).toBeUndefined();
+    expect(parts[0].name).toMatch(/^Statement - .+\.pdf$/);
+    expect(partsOfWay(parts, 'text')).toEqual([{ text: 'Test Person, a reminder: your total balance due is 1,300.00 AED. Thank you!' }]);
+    // made once: ahead, and the same one when it goes
+    made.length = 0;
+    expect((await remakeParts(partsOfWay(parts, 'both')))[0]).toMatchObject({ data: 'cGRm', name: parts[0].name });
+    expect(made.length).toBeLessThanOrEqual(1);
+    // it waited and more is owed: the words and the statement as they are now; words put right by hand are left
+    expect(await reminderNow(parts[0])).toBeUndefined();
+    await onDebt(200, '2027-02-19', { customerId: a.customerId });
+    at('2027-02-20');
+    const now = await reminderNow(parts[0]);
+    expect(now?.caption).toContain('1,500.00 AED');
+    expect(now?.remake).not.toBe(parts[0].remake);
+    expect(await reminderNow({ ...parts[0], caption: 'Mine' })).toBeUndefined();
   });
 });
 
@@ -150,12 +166,6 @@ describe('after the review: what the same change must not break', () => {
     expect(sameReceipt(r('2026', '2026-10-05'), r('2026 0145', '2026-12-20'))).toBe(false);
     const read = (invoiceNo: string) => receiptExpense({ invoiceNo, total: 52.5, date: '2026-12-20', vendor: 'TEST AUTO PARTS' } as never).note;
     expect(read('TAX/INV/2026/12/00011')).not.toBe(read('TAX/INV/2026/12/00012'));
-  });
-
-  it('a person’s debt with no day agreed is asked for together with the one due now', () => {
-    const d = { customer: { id: 'c', type: 'individual' }, totalFils: 130_000, months: [], cars: [{ vehicle: { id: 'v' }, jobs: [{ order: { id: 'a' }, since: '2026-10-01T08:00:00Z', dueFils: 100_000 }, { order: { id: 'b' }, since: '2026-12-01T08:00:00Z', dueFils: 30_000, dueDate: '2026-12-29' }] }] } as never;
-    expect(dueByNow(d, '2026-12-28')).toBe(100_000);
-    expect(dueByNow(d, '2026-12-30')).toBe(130_000);
   });
 });
 

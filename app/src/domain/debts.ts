@@ -80,9 +80,6 @@ export function debtTerms(d: Pick<Debtor, 'customer' | 'months' | 'cars'>): Debt
   );
 }
 
-/** Of a customer's debt, what is to be paid by `today`: all but what has its day still ahead (with no day agreed — to be paid, though never «overdue»). */
-export const dueByNow = (d: Pick<Debtor, 'customer' | 'months' | 'cars' | 'totalFils'>, today: string): number => debtTerms(d).reduce((a, x) => a - (x.due > today ? x.dueFils : 0), d.totalFils);
-
 /**
  * Days past the furthest term among a customer's debts (0 — none overdue): on account — its months' terms, else the days signed
  * (v1.53). One rule for «Долги» and the customer's line (v1.54).

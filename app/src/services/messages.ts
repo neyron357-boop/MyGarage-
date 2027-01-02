@@ -96,6 +96,13 @@ function base(ctx: MsgContext, lang: Lang) {
   };
 }
 
+/** The templates that speak of their file, and the same words without it (v1.170, note №18: «Текст» alone). */
+const PLAIN = { invoice: 'invoiceText', documents: 'documentsText' } as const;
+/** The words of a template as they go without the file; undefined — it does not speak of one. */
+export function plainMessage(tpl: SimpleTemplate, ctx: MsgContext, lang: Lang, vars: Record<string, string | number> = {}): string | undefined {
+  return tpl === 'invoice' || tpl === 'documents' ? tidy(tFor(lang)(`msg.${PLAIN[tpl]}`, { ...base(ctx, lang), ...vars })) : undefined;
+}
+
 export type SimpleTemplate =
   | 'booked'
   | 'carReceived'
@@ -137,18 +144,19 @@ export function invoiceTemplate(stage: Order['stage'], dueFils: number): SimpleT
  * amount (`invoice`), chosen in the send sheet; otherwise the one message of `invoiceTemplate`.
  * v1.135 (note №160): a company is named as the invoice itself names it (`invoiceGreets`).
  */
-export function invoiceSend(stage: Order['stage'], dueFils: number, job: MsgContext, lang: Lang, inv: Pick<Invoice, 'number' | 'buyer'>, amount: string): { text: string; template: SimpleTemplate; variants?: { key: string; text: string; template: SimpleTemplate }[] } {
+export function invoiceSend(stage: Order['stage'], dueFils: number, job: MsgContext, lang: Lang, inv: Pick<Invoice, 'number' | 'buyer'>, amount: string): { text: string; plain?: string; template: SimpleTemplate; variants?: { key: string; text: string; plain?: string; template: SimpleTemplate }[] } {
   const tpl = invoiceTemplate(stage, dueFils);
   const ctx: MsgContext = { ...job, customer: { ...job.customer, name: invoiceGreets(inv.buyer, job.customer) } };
   const vars = { amount, invoice: inv.number };
   const text = simpleMessage(tpl, ctx, lang, vars);
-  if (tpl !== 'carReady') return { text, template: tpl };
+  const plain = plainMessage(tpl, ctx, lang, vars);
+  if (tpl !== 'carReady') return { text, template: tpl, ...(plain ? { plain } : {}) };
   return {
     text,
     template: tpl,
     variants: [
       { key: 'carReady', text, template: 'carReady' },
-      { key: 'invoice', text: simpleMessage('invoice', ctx, lang, vars), template: 'invoice' },
+      { key: 'invoice', text: simpleMessage('invoice', ctx, lang, vars), plain: plainMessage('invoice', ctx, lang, vars), template: 'invoice' },
     ],
   };
 }

@@ -25,7 +25,7 @@ const QUEUE = /^\*?(?:work queue|очередь работ)\*?$/i;
 const JOB_NO = /^\*?(?:job no|№ заказа): \d+\*?$/i;
 const ABOUT_JOB = /(?:\bjob no\. |заказу? №)\d+/i;
 const APP_WORDS = /\b(?:quotation|invoice \S+|checked in at|expecting your|a prepayment of|is due|options for your|documents for|as agreed by phone)\b|смет[аые] |инвойс \S+|принят в|ждём ваш|нужна предоплата|об оплате|варианты по|документы по|договорились по телефону/i;
-const APP_LETTER = /^(?:[Jj]ob no\. \d+ — (?:done|in progress)|[Зз]аказ №\d+ (?:готов|в работе) )|\bis ready! Amount due: |готов! К оплате: |\bis (?:now )?due(?: for payment)?\. The (?:full )?statement is attached|(?:Выписка|выписка)[^.]* — во вложении|attached the statement of account/;
+const APP_LETTER = /^(?:[Jj]ob no\. \d+ — (?:done|in progress)|[Зз]аказ №\d+ (?:готов|в работе) )|\bis ready! Amount due: |готов! К оплате: |\bis (?:now )?due(?: for payment)?\. The (?:full )?statement is attached|(?:Выписка|выписка)[^.]* — во вложении|attached the statement of account|(?:^|, )[Aa] reminder: your total balance due is |(?:^|, )[Нн]апоминаем: всего к оплате |(?:^|, )[Yy]our balance due is \S+ \S+\. Thank you!$|(?:^|, )[Пп]о счёту (?:к оплате: |всё оплачено, спасибо)|(?:^|, )[Yy]our account is settled — everything is paid/;
 
 /** A text the app writes itself, word for word: a report to a group, a quote, an invoice, a reminder to a customer (v1.140, №34). */
 export function copyOfApp(text: string | undefined): boolean {

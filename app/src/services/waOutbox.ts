@@ -1,3 +1,4 @@
+import type { Solo } from '../domain/docMessage';
 import { useEffect } from 'react';
 import type { BuyPay } from '../domain/buyOk';
 import type { SelfOp } from '../domain/waSelf';
@@ -38,6 +39,8 @@ export interface OutPart {
   remake?: { kind: 'invoice' | 'version' | 'quote' | 'statement' | 'expense' | 'day' | 'book' | 'owner'; id: string };
   /** v1.18.7 (Е14): its bytes were not kept and cannot be made again — said on the card, not sent without it. */
   lost?: boolean;
+  /** v1.170 (note №18): a file's words when they go without it (domain/docMessage.ts `soloWords`). */
+  solo?: Solo;
 }
 
 /** What a job's message was (v0.85): kept on the job once it really went (`rememberSent`), never sent to the server. */
@@ -147,7 +150,7 @@ export async function queueWa(raw: OutItem[], { confirmed = false, auto = false,
     askToSend(raw, { auto });
     return raw.map((it) => ({ key: it.key, state: 'confirm' as const }));
   }
-  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ownerBuy: _ownerBuy, ownerCheck: _ownerCheck, still: _still, told: _told, day: _day, self: _self, ...item }) => item);
+  const items = raw.map(({ note: _note, ask: _ask, buy: _buy, today: _today, boss: _boss, ownerBuy: _ownerBuy, ownerCheck: _ownerCheck, still: _still, told: _told, day: _day, self: _self, ...item }) => ({ ...item, parts: item.parts.map(({ solo: _solo, ...p }) => p) }));
   try {
     // One of these keys taken back with no connection: that copy off the server first — else this one is taken off instead (v1.122).
     const stop = readStop().filter((k) => items.some((it) => it.key === k));

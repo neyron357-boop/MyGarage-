@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAPTION_MAX, hasDocWays, partsOfWay, withWords } from './docMessage';
+import { CAPTION_MAX, hasDocWays, partsOfWay, soloWords, withWords } from './docMessage';
 
 const pdf = { data: 'JVBERi0=', name: 'Invoice INV-1.pdf', mime: 'application/pdf', doc: true };
 const xls = { data: 'UEs=', name: 'Money.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', doc: true };
@@ -24,6 +24,24 @@ describe('a document with its words (v1.107)', () => {
     }
     // the car's photos stay with the words, a file made again when it goes is a PDF too
     expect(partsOfWay([{ media: 'p1', caption: 'Work' }, { name: 'q.pdf', remake: {} } as never], 'text')).toEqual([{ media: 'p1', caption: 'Work' }]);
+  });
+  it('v1.170 (note №18): the words alone do not speak of the file', () => {
+    const full = 'Mr. Test, a reminder: your total balance due is 1,300.00 AED. The statement is attached. Thank you!';
+    const solo = { full, plain: 'Mr. Test, a reminder: your total balance due is 1,300.00 AED. Thank you!' };
+    expect(soloWords(full, solo)).toBe(solo.plain);
+    // put right by hand: theirs stays, only the sentence about the file goes
+    expect(soloWords('Mr. Test, please pay 900.00 AED today. The statement is attached. Thank you!', solo)).toBe('Mr. Test, please pay 900.00 AED today. Thank you!');
+    // the file is in the main sentence: that one is said otherwise, what was added stays; changed itself — as typed
+    const st = { full: 'Test, please find attached the statement. Balance due: 900.00 AED. Thank you!', plain: 'Test, your balance due is 900.00 AED. Thank you!' };
+    expect(soloWords(`${st.full}\nCall me.`, st)).toBe(`${st.plain}\nCall me.`);
+    expect(soloWords(st.full.replace('900', '800'), st)).toBe(st.full.replace('900', '800'));
+    expect(partsOfWay([{ ...pdf, caption: full, solo: { ...solo, said: ' ' } }], 'text')).toEqual([]);
+    expect(soloWords(full, { ...solo, said: 'Hi' })).toBe('Hi');
+    expect(soloWords(full)).toBe(full);
+    const item = { ...pdf, solo };
+    expect(partsOfWay(withWords(full, [item]), 'text')).toEqual([{ text: solo.plain }]);
+    expect(partsOfWay([item, { text: full }], 'text')).toEqual([{ text: solo.plain }]);
+    expect(partsOfWay(withWords(full, [item]))[0]).toMatchObject({ caption: full });
   });
   it('nothing to pick without a PDF or without words', () => {
     expect(hasDocWays([pdf])).toBe(false);

@@ -165,9 +165,12 @@ async function remember(orderId: string, entry: NonNullable<Order['waSent']>[num
   await db.orders.update(orderId, { waSent: [...(order.waSent ?? []), entry].slice(-40) });
 }
 
+const changed = (a: WaAsk, now?: WaAsk) => !!now && (now.way !== a.way || now.item.parts !== a.item.parts);
+
 /** «Отправить» tapped on what was prepared (v0.85, WaConfirm): handed to the server, off the list, kept on its jobs. */
 export async function sendAsked(asks: WaAsk[]): Promise<{ key: string; state: string }[]> {
   if (!asks.length) return [];
+  const known = new Set(waAsks().map((a) => a.id));
   // An order to a shop (v1.111, №128) is looked at again: the customer or the owner may have taken his yes back since it was prepared, the
   // parts been ordered another way — here or on another device. It does not stand — nothing goes, it leaves the list, its parts are named.
   for (const a of asks) {
@@ -180,7 +183,18 @@ export async function sendAsked(asks: WaAsk[]): Promise<{ key: string; state: st
     }
   }
   // A file kept without its bytes — made again; one that cannot be — the message waits (Е14).
-  const items = await Promise.all(asks.map(async (a) => ({ ...a.item, parts: await remakeParts(partsOfWay(a.item.parts, a.way)) })));
+  const made = (list: WaAsk[]) => Promise.all(list.map(async (a) => ({ ...a.item, parts: await remakeParts(partsOfWay(a.item.parts, a.way)) })));
+  let items = await made(asks);
+  // v1.170: a file took its time — a card taken off meanwhile does not go, one changed meanwhile goes as it is now.
+  const was = asks;
+  const now = new Map(waAsks().map((a) => [a.id, a]));
+  asks = known.size ? was.filter((a) => !known.has(a.id) || now.has(a.id)) : was;
+  if (!asks.length) return [];
+  if (asks.length < was.length || asks.some((a) => changed(a, now.get(a.id)))) {
+    asks = asks.map((a) => (changed(a, now.get(a.id)) ? { ...a, way: now.get(a.id)!.way, item: { ...a.item, parts: now.get(a.id)!.item.parts } } : a));
+    items = await made(asks);
+  }
+  if (items.some((it) => !it.parts.length)) throw new AppError('wa.err.noWords');
   if (items.some((it) => it.parts.some((p) => p.lost))) throw new AppError('wa.err.fileLost');
   const states = await queueWa(items, { confirmed: true });
   forgetAsks(asks.map((a) => a.id));

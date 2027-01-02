@@ -31,8 +31,15 @@ describe('v1.140 (№34): what the app writes itself, in both languages', () => 
   it('the letters to a customer', () => {
     const vars = { name: 'Ahmed', car: 'Toyota Camry', plate: 'Dubai A 12345', number: 412, garage: 'Test Garage', amount: '150.00 AED', invoice: 'INV-1', date: '20/12/2026', time: '10:00' };
     for (const lang of ['ru', 'en'] as const)
-      for (const k of ['estimateHeader', 'updatedHeader', 'quoteReminder', 'invoice', 'documents', 'paymentReminder', 'debtReminder', 'debtReminderDue', 'statement', 'statementPaid', 'carReady', 'carReceived', 'booked', 'prepayment', 'quoteOptionsHeader', 'verbalHeader', 'reportHeader', 'reportWorking'] as const)
+      for (const k of ['estimateHeader', 'updatedHeader', 'quoteReminder', 'invoice', 'documents', 'paymentReminder', 'debtReminder', 'debtReminderText', 'statement', 'statementPaid', 'statementText', 'statementPaidText', 'invoiceText', 'documentsText', 'carReady', 'carReceived', 'booked', 'prepayment', 'quoteOptionsHeader', 'verbalHeader', 'reportHeader', 'reportWorking'] as const)
         expect([lang, k, copyOfApp(String(tFor(lang)(`msg.${k}`, vars)))]).toEqual([lang, k, true]);
+  });
+  it('v1.170: a reminder and a statement to a customer with no name', () => {
+    for (const lang of ['ru', 'en'] as const)
+      for (const k of ['debtReminder', 'debtReminderText', 'statementText', 'statementPaidText'] as const) {
+        const text = String(tFor(lang)(`msg.${k}`, { name: '', amount: '150.00 AED' })).replace(/^, /, '');
+        for (const t of [text, text[0].toUpperCase() + text.slice(1)]) expect([t, copyOfApp(t)]).toEqual([t, true]);
+      }
   });
   it('a person’s own words are not', () => {
     for (const t of ['Job is ready', 'Job 412 ready, come', 'Ahmed, your car is ready', 'Смету по заказу 412 согласовали', 'Клиент просит смету', 'Заказ готов, забирайте', 'Bring the invoice please', 'Statement sent?', '']) expect([t, copyOfApp(t)]).toEqual([t, false]);
