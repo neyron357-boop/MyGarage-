@@ -212,7 +212,9 @@ export function createPairing() {
   };
 }
 
-export function createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages, owner, mechanics }) {
+export function createApi({ store, config, pairing, log, onSeen, events, cards, relay, ai, push, wa, clientPages, owner, mechanics, hideErrors = false }) {
+  /** What went wrong, for the asker: `hideErrors` — a fault of the server's own is said without its words (a path, a base's error). */
+  const sayOf = (e) => (hideErrors && !e.status ? { ok: false, code: 'error', error: 'error' } : undefined);
   // v1.60 («Ответ как я»): the reply the manager would send, written in his manner (myReply.mjs) — read, asked, never sent here.
   // The garage's LAUNCH scanner (v1.102, scanner.mjs): its diagnostics, written as records every device syncs.
   const scanner = createScanner({ store, log, events });
@@ -289,7 +291,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
     } catch (e) {
       const status = e.status || 500;
       if (status >= 500 && status !== 503) log(`error ${req.method} ${url.pathname.replace(/\/c\/[^/]+/, '/c/…')}: ${e.stack || e.message}`);
-      if (!res.headersSent) send(res, status, e.body ?? { ok: false, error: e.message }, open);
+      if (!res.headersSent) send(res, status, e.body ?? sayOf(e) ?? { ok: false, error: e.message }, open);
       else res.destroy();
     }
   }
@@ -775,7 +777,7 @@ export function createApi({ store, config, pairing, log, onSeen, events, cards, 
     } catch (e) {
       const status = e.status || 500;
       if (status >= 500) log(`error ${req.method} ${url.pathname}: ${e.stack || e.message}`);
-      if (!res.headersSent) send(res, status, e.body?.code ? { ...e.body, error: e.message } : { ok: false, error: e.message });
+      if (!res.headersSent) send(res, status, e.body?.code ? { ...e.body, error: e.message } : sayOf(e) ?? { ok: false, error: e.message });
       else res.destroy();
     }
   };

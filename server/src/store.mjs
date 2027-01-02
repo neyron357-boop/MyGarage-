@@ -113,7 +113,10 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   `);
   // v0.41.2: the app's own install number on each device (the same app connected again is the same device).
   if (!db.prepare('PRAGMA table_info(devices)').all().some((c) => c.name === 'install')) db.exec('ALTER TABLE devices ADD COLUMN install TEXT');
-  let rev = Number(db.prepare('SELECT COALESCE(MAX(rev), 0) AS r FROM records').get().r);
+  // (`floor` — cloud/garages.mjs: a base brought back from a copy counts on past the numbers its devices already have)
+  let floor = 0;
+  const topRev = () => Math.max(floor, Number(db.prepare('SELECT COALESCE(MAX(rev), 0) AS r FROM records').get().r));
+  let rev = topRev();
   const now = () => new Date().toISOString();
   // v1.133: the parts' journal (partsStore.mjs) — tables of its own.
   const parts = createPartsStore(db);
@@ -154,6 +157,8 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
     const row = getRecord.get(tbl, id);
     return row && !row.deleted ? JSON.parse(row.data) : undefined;
   }
+  /** A record was here and was deleted (a limited view of the store does not bring it back). */
+  const wasDeleted = (tbl, id) => !!getRecord.get(tbl, id)?.deleted;
 
   /** The next free job number (≥ 350, past every number kept for a device): the counter moves to it, every device is told. */
   function nextJobNumber(at) {
@@ -245,7 +250,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
       db.exec('COMMIT');
     } catch (e) {
       db.exec('ROLLBACK');
-      rev = Number(db.prepare('SELECT COALESCE(MAX(rev), 0) AS r FROM records').get().r);
+      rev = topRev();
       throw e;
     }
     if (changes.length) wrote(new Set(changes.map((c) => String(c.t))));
@@ -293,7 +298,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
       return mine;
     } catch (e) {
       db.exec('ROLLBACK');
-      rev = Number(db.prepare('SELECT COALESCE(MAX(rev), 0) AS r FROM records').get().r);
+      rev = topRev();
       throw e;
     }
   }
@@ -326,7 +331,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
       db.exec('COMMIT');
     } catch (e) {
       db.exec('ROLLBACK');
-      rev = Number(db.prepare('SELECT COALESCE(MAX(rev), 0) AS r FROM records').get().r);
+      rev = topRev();
       throw e;
     }
     if (removed) wrote(null);
@@ -434,10 +439,13 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
        sha256 = excluded.sha256, at = excluded.at`,
   );
 
+  /** The month's folder by a record's own date — a device's word: only a month of it ever becomes a part of a path. */
+  const monthOf = (at) => (/^\d{4}-\d{2}/.test(String(at ?? '')) ? String(at) : now()).slice(0, 7);
+
   /** Where a file of a photo (or PDF…) lives in the folder. */
   function placeFor(id, variant, type) {
     const media = record('media', id);
-    const month = (media?.createdAt || now()).slice(0, 7);
+    const month = monthOf(media?.createdAt);
     const ext = extOf(type || media?.mime);
     if (variant !== 'blob') return path.join(DIRS.previews, `${id}.${variant}.${ext === 'bin' ? 'jpg' : ext}`);
     if (ext === 'pdf' || media?.kind === 'pdf') return path.join(DIRS.files, `${id}.pdf`);
@@ -524,7 +532,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
     if (!media || !f || (media.kind !== 'pdf' && extOf(f.type) !== 'pdf')) return;
     if (getFile.get(id, 'doc')) return;
     const folder = DOC_FOLDERS[media.ownerType] || 'Прочее';
-    const month = (media.createdAt || now()).slice(0, 7);
+    const month = monthOf(media.createdAt);
     const base = safeName((media.name || `${id}.pdf`).replace(/\.pdf$/i, ''));
     let rel = path.join(DIRS.docs, folder, month, `${base}.pdf`);
     for (let n = 2; fs.existsSync(path.join(dataDir, rel)); n++) rel = path.join(DIRS.docs, folder, month, `${base} (${n}).pdf`);
@@ -601,6 +609,11 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
     }
   }
 
+  /** The changes' numbers go on from here at least. */
+  const raiseRev = (n) => {
+    floor = Math.max(floor, Number(n) || 0);
+    rev = Math.max(rev, floor);
+  };
   const metaGet = (k) => db.prepare('SELECT value FROM meta WHERE key = ?').get(k)?.value;
   const metaSet = (k, v) => db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(k, v);
 
@@ -698,7 +711,7 @@ export function openStore(dataDir, { keepBackups = 30, log = () => {} } = {}) {
   }
   const claimCount = () => Number(db.prepare('SELECT COUNT(*) AS n FROM claims').get().n);
 
-  return { parts, dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, record, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, checkBase, metaGet, metaSet, pageGet, pagePut, pageOff, rowsOf, pdfsOf, toldAll, toldPut, onWrite: (fn) => (watchers.add(fn), () => watchers.delete(fn)), aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
+  return { parts, dataDir, push, pull, replace, reserveNumbers, renumber, mainDevice, photosWithoutCard, mediaKey, mediaDevice, counts, lastRev: () => rev, raiseRev, record, wasDeleted, addDevice, deviceOf, devices, relayDevices, revoke, keepFile, file, backup, snapshot, checkBase, metaGet, metaSet, pageGet, pagePut, pageOff, rowsOf, pdfsOf, toldAll, toldPut, onWrite: (fn) => (watchers.add(fn), () => watchers.delete(fn)), aiCacheGet, aiCachePut, aiCachePrune, aiCacheCount, aiCacheDropDead, claim, claimRelease, claimCount, close: () => db.close() };
 }
 
 export function httpError(status, message) {

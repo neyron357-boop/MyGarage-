@@ -9,6 +9,8 @@
   },
   "scripts": {
     "start": "node --disable-warning=ExperimentalWarning src/main.mjs",
+    "start:cloud": "node --disable-warning=ExperimentalWarning src/cloud/main.mjs",
+    "cloud": "node --disable-warning=ExperimentalWarning src/cloud/cli.mjs",
     "test": "node --disable-warning=ExperimentalWarning --test",
     "ai:eval": "node --disable-warning=ExperimentalWarning ai-eval/run.mjs"
   }

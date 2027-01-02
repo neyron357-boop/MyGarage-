@@ -45,6 +45,8 @@ const EVENING = 22 * 60;
 const NOON = 12 * 60;
 /** A notification not taken is tried again at the latest after this: the net is back, and he waits. */
 const AGAIN = 2 * 60_000;
+/** `lazy`: the page closed for so long — nothing of the feed is held. */
+const IDLE = 2 * 60_000;
 
 /** What the copy runs on, as its browser says: «iPhone», «Android»… */
 export function phoneName(agent) {
@@ -57,7 +59,12 @@ export function phoneName(agent) {
   return 'Browser';
 }
 
-export function createOwner({ store, push, relay, log = () => {}, page = PAGE, now = () => Date.now(), wait = WAIT, every = 30_000 }) {
+/**
+ * `lazy` (cloud/garages.mjs — hundreds of garages in one process): the feed is held only while the page is open or a phone takes every
+ * notification; what changed meanwhile is looked at when it is wanted again, and told to nobody. `turn` — when the making of it that
+ * nobody waits for is run.
+ */
+export function createOwner({ store, push, relay, log = () => {}, page = PAGE, now = () => Date.now(), wait = WAIT, every = 30_000, lazy = false, turn = (fn) => fn() }) {
   const read = (k, def) => {
     try {
       const v = store.metaGet(k);
@@ -171,6 +178,46 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
       signal?.addEventListener('abort', end);
     });
 
+  /* ---------- Held or not (`lazy`) ---------- */
+
+  let awake = false;
+  let usedAt = 0;
+  const keptTold = () => new Map(store.toldAll().map((t) => [t.k, t]));
+  const everyOne = () => Object.values(copies).some((c) => c.sub && c.mode === 'all');
+  function wake() {
+    if (awake) return false;
+    awake = true;
+    told = keptTold();
+    return true;
+  }
+  /** It is wanted now: taken up again — before whoever asks is among those who are told. */
+  function use() {
+    usedAt = now();
+    if (!lazy || !live() || !wake()) return;
+    if (store.metaGet(TOLD) !== TOLD_V) baseline();
+    else {
+      // (seen for the first time, then as if its quiet time were over: what was written while nobody waited is not news any more)
+      look(0);
+      look(86_400_000);
+    }
+  }
+  /** Nobody has wanted it for a while: let go. */
+  function rest() {
+    if (!awake || waiters.size || everyOne() || now() - usedAt < IDLE) return;
+    sleep();
+  }
+  function sleep() {
+    awake = false;
+    clearTimeout(looking);
+    looking = null;
+    tables.clear();
+    for (const t of OWNER_TABLES) stale.add(t);
+    feed = null;
+    files = new Set();
+    told = new Map();
+    waiting = new Map();
+  }
+
   /* ---------- What he is told ---------- */
 
   let looking = null;
@@ -183,7 +230,7 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
     lookAt = at;
     looking = setTimeout(() => {
       looking = null;
-      look();
+      turn(() => look());
     }, ms);
     looking.unref?.();
   };
@@ -202,11 +249,13 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
     write(DAY, { d: dubaiDate(new Date(now() - 86_400_000).toISOString()), at: new Date(now()).toISOString() });
   }
 
-  function look() {
-    if (!live()) return;
+  /** `silent` — as if so many ms from now: what is due then counts as told, no word of it. */
+  function look(silent) {
+    const quiet = silent !== undefined;
+    if (!live() || (lazy && !awake)) return;
     try {
       const f = make();
-      const { news, next } = whatIsNew(f, told, waiting, now());
+      const { news, next } = whatIsNew(f, told, waiting, now() + (silent ?? 0));
       const put = [];
       for (const op of news.fresh) put.push({ k: op.k, facts: factsOf(op), op });
       for (const { op, was } of news.changed) {
@@ -215,7 +264,7 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
       }
       const gone = news.gone.map((o) => o.k);
       if (put.length || gone.length) {
-        const subscribed = Object.entries(copies).filter(([, c]) => c.sub && c.mode === 'all');
+        const subscribed = quiet ? [] : Object.entries(copies).filter(([, c]) => c.sub && c.mode === 'all');
         for (const [id, c] of subscribed) for (const m of messagesOf(news, f.head, c.lang)) enqueue(id, m);
         for (const t of put) told.set(t.k, t);
         for (const k of gone) told.delete(k);
@@ -228,7 +277,7 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
         log(`owner: told ${news.fresh.length} new, ${news.changed.length} corrected, ${gone.length} cancelled (${subscribed.length} phones)`);
         void pump();
       }
-      if (next !== undefined) lookIn(next + 50);
+      if (next !== undefined && !quiet) lookIn(next + 50);
     } catch (e) {
       log(`owner: ${e?.stack || e}`);
     }
@@ -316,6 +365,7 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
     const min = h * 60 + m;
     const day = min >= EVENING && last.d !== today ? today : min < NOON && last.d && last.d < before ? before : undefined;
     if (!day) return;
+    if (Object.values(copies).some((c) => c.sub && c.mode === 'day')) use();
     write(DAY, { d: day, at: iso });
     for (const [id, c] of Object.entries(copies)) {
       const msg = c.sub && c.mode === 'day' ? dayMessage(make(), day, c.lang, last.at) : undefined;
@@ -332,14 +382,18 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
     }
     // A moment later: one action of the manager is a few writes. Nobody has the page open — there is no hurry (the whole feed is made anew:
     // a tenth of a second of the garage's server), a notification waits for quiet anyway.
-    if (mine && live()) lookIn(waiters.size ? 400 : 5000);
+    if (mine && live() && (!lazy || awake)) lookIn(waiters.size ? 400 : 5000);
   });
 
   let timer = null;
   function tick() {
     if (!live()) return;
     try {
-      make();
+      if (!lazy) make();
+      else {
+        rest();
+        if (awake && (stale.size || feed?.head.today !== dubaiDate(new Date(now()).toISOString()))) lookIn(0);
+      }
       evening();
     } catch (e) {
       log(`owner: ${e?.stack || e}`);
@@ -349,6 +403,10 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
 
   function newLink() {
     // (the records that cannot be made into his feed: said to the manager, and no link is left half made)
+    if (lazy) {
+      usedAt = now();
+      wake();
+    }
     for (const t of OWNER_TABLES) stale.add(t);
     make();
     if (link) write(OLD, [...read(OLD, []), keyHash(link.key)].slice(-50));
@@ -387,7 +445,11 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
         if (on === !!link.off) {
           link = { ...link, off: !on };
           write(LINK, link);
-          if (on) baseline();
+          if (on) {
+            usedAt = now();
+            if (lazy) wake();
+            baseline();
+          }
           else for (const w of [...waiters]) w();
           log(`owner: the link is ${on ? 'on again' : 'off'}`);
         }
@@ -407,6 +469,7 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
     async ask(b, { who = '', agent = '', signal } = {}) {
       if (!b || typeof b !== 'object') throw httpError(400, 'bad question');
       check(b.k, who);
+      use();
       const { id, c } = copyOf(b, agent);
       switch (b.do) {
         case 'feed': {
@@ -496,8 +559,17 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
       timer = setInterval(tick, every);
       timer.unref?.();
       if (!live()) return;
+      if (lazy) {
+        // (a phone waits for every notification; what was written while the server was off is told to it)
+        if (everyOne()) {
+          wake();
+          usedAt = now();
+          lookIn(1000);
+        }
+        return;
+      }
       try {
-        told = new Map(store.toldAll().map((t) => [t.k, t]));
+        told = keptTold();
         // Other rules than what is kept was told by: from now on by the new ones, nothing said again.
         if (store.metaGet(TOLD) !== TOLD_V) baseline();
       } catch (e) {
@@ -513,9 +585,16 @@ export function createOwner({ store, push, relay, log = () => {}, page = PAGE, n
       looking = null;
       timer = null;
       for (const w of [...waiters]) w();
+      if (lazy) sleep();
     },
+    /** Whoever waits is answered now (the server is being stopped). */
+    hush() {
+      for (const w of [...waiters]) w();
+    },
+    /** Is the feed held now (`lazy`). */
+    held: () => !!feed,
     /** For the tests: what waits to be said, looked at now. */
-    look,
+    look: () => look(),
     pump,
     tick,
   };
