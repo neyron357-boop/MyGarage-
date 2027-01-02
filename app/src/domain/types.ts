@@ -116,6 +116,24 @@ export interface Settings {
   waChatAi?: Record<string, 'customer' | 'supplier' | 'other'>;
 }
 
+/** Who brings customers to the garage (v1.172): a person by name — on the staff or not. */
+export interface Marketer {
+  id: string;
+  name: string;
+  createdAt: string;
+  /** No longer offered for new customers; theirs stay theirs. */
+  hiddenAt?: string;
+}
+
+/** From this moment on the customer's jobs are this marketer's (`from: ''` — every job); no `id` — the garage's own again. */
+export interface MarketerStep {
+  id?: string;
+  from: string;
+}
+
+/** Where a customer heard of the garage. */
+export type CustomerSource = 'instagram' | 'tiktok' | 'facebook' | 'google_maps' | 'referral' | 'signage' | 'social' | 'repeat' | 'other';
+
 export interface Customer {
   id: string;
   name: string;
@@ -129,7 +147,9 @@ export interface Customer {
   trn?: string;
   address?: string;
   email?: string;
-  source?: 'referral' | 'google_maps' | 'social' | 'signage' | 'repeat' | 'other';
+  source?: CustomerSource;
+  /** Who brought them (v1.172, domain/marketers.ts) — none: the garage's own. Written only by services/marketers.ts. */
+  marketer?: MarketerStep[];
   notes?: string;
   /**
    * Months of its account closed for changes (v0.69, the user: «замок на месяцы, которые нельзя редактировать»): YYYY-MM.

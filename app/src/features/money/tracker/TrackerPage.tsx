@@ -1,5 +1,5 @@
 import { ActionIcon, Box, Button, Group, Select, Stack, Text } from '@mantine/core';
-import { IconChevronDown, IconCircleCheck, IconDeviceMobile, IconFileExport, IconPlus, IconReceiptOff } from '@tabler/icons-react';
+import { IconChevronDown, IconCircleCheck, IconDeviceMobile, IconFileExport, IconPlus, IconReceiptOff, IconSpeakerphone } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -171,6 +171,11 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
       subtitle={v && !phone ? v.periodLine : undefined}
       right={
         alone ? undefined : <Group gap={8} wrap="nowrap">
+          {!phone && (
+            <Button variant="default" radius="xl" size="compact-md" h={40} leftSection={<IconSpeakerphone size={18} />} onClick={() => navigate('/money/marketers')} data-route="/money/marketers" data-fin-marketers>
+              {t('marketer.title')}
+            </Button>
+          )}
           {ownerAppOn() && <OwnerAppButton onClick={() => setAppOpen(true)} />}
           <Button variant="default" radius="xl" size="compact-md" h={40} leftSection={<IconFileExport size={18} />} onClick={() => setExporting(true)} disabled={!v} aria-label={t('fin.ui.export')} data-fin-export-open>
             {t('fin.ui.export')}
@@ -380,6 +385,8 @@ function Overview({
             {REST.map((x) => (
               <GoRow key={x} label={t(`fin.tab.${x}`)} count={x === 'count' ? toCheck : undefined} onClick={() => onTab(x)} data-fin-rest-row={x} />
             ))}
+            {/* v1.172: what each marketer's customers brought — pages of their own */}
+            <GoRow label={t('marketer.title')} onClick={() => navigate('/money/marketers')} data-fin-rest-row="marketers" />
           </div>
         )}
       </div>

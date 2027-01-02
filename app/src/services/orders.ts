@@ -11,9 +11,11 @@ import { byPosition } from '../domain/items';
 import { flagged } from '../domain/lineGroups';
 import { copiesAfter, leftWithOriginal } from '../domain/jobCopy';
 import { keepParts } from '../domain/keepSame';
+import { carriedTo, marketerAt, marketerNow, stepsMoved, withMarketer } from '../domain/marketers';
 import { lockedMonthOf } from '../domain/monthLock';
 import { checkTransition, isBackward, type StageContext } from '../domain/stages';
 import type {
+  CustomerSource,
   Addendum,
   Claim,
   Customer,
@@ -43,6 +45,7 @@ import type {
 import { createCustomer, createVehicle, findCustomerByPhone, isNobody, settleLinks, updateCustomer, updateVehicle } from './customers';
 import { restoreEntry, takeJobPayments, type EntryBack } from './entries';
 import { AppError } from './errors';
+import { jobBeganAt } from './marketers';
 import { assertDayOpen, assertJobOpen } from './monthLock';
 import { jobMadeHere } from './sync/numbers';
 import { getSettings } from './settings';
@@ -137,6 +140,9 @@ export interface CheckInInput {
   newCustomer?: boolean;
   name: string;
   phone: string;
+  /** Who brought a new customer, and from where (v1.172) — one already written down keeps theirs. */
+  marketerId?: string;
+  source?: CustomerSource;
   docLanguage: Lang;
   complaint: string;
   arrivedNow: boolean;
@@ -156,10 +162,11 @@ export async function checkIn(input: CheckInInput): Promise<Order> {
   return db.transaction('rw', [db.customers, db.vehicles, db.ownerships, db.orders, db.counters, db.events, db.drivers], async () => {
     let vehicle = input.vehicleId ? await db.vehicles.get(input.vehicleId) : undefined;
     let customer: Customer | undefined;
+    const brought = { source: input.source, marketer: withMarketer(undefined, input.marketerId, 'always') };
     if (vehicle) {
       customer = input.newCustomer ? undefined : await db.customers.get(vehicle.customerId);
       if (!customer && input.newCustomer)
-        customer = await createCustomer({ name: input.name, phone: input.phone, preferredChannel: 'whatsapp', docLanguage: input.docLanguage, type: 'individual' });
+        customer = await createCustomer({ name: input.name, phone: input.phone, preferredChannel: 'whatsapp', docLanguage: input.docLanguage, type: 'individual', ...brought });
       const patch: { make?: string; model?: string; vin?: string; year?: number } = {};
       if (!vehicle.make && input.make.trim()) patch.make = input.make.trim();
       if (!vehicle.model && input.model.trim()) patch.model = input.model.trim();
@@ -170,10 +177,12 @@ export async function checkIn(input: CheckInInput): Promise<Order> {
       if (input.customerId) customer = await db.customers.get(input.customerId);
       if (!customer && input.phone.trim() && !input.newCustomer) customer = await findCustomerByPhone(input.phone);
       if (!customer)
-        customer = await createCustomer({ name: input.name, phone: input.phone, preferredChannel: 'whatsapp', docLanguage: input.docLanguage, type: 'individual' });
+        customer = await createCustomer({ name: input.name, phone: input.phone, preferredChannel: 'whatsapp', docLanguage: input.docLanguage, type: 'individual', ...brought });
       vehicle = await createVehicle(customer.id, { plate: input.plate, make: input.make.trim(), model: input.model.trim(), vin: input.vin?.trim().toUpperCase() || undefined, year: input.year || undefined });
     }
     if (!customer) throw new AppError('err.notFound');
+    // (the car known, its customer not written down till now)
+    if (isNobody(customer) && !marketerNow(customer) && brought.marketer) await db.customers.update(customer.id, { marketer: brought.marketer, source: customer.source ?? brought.source });
     const fill: { name?: string; phone?: string } = {};
     if (!customer.name && input.name.trim()) fill.name = input.name;
     if (!customer.phone && input.phone.trim()) fill.phone = input.phone;
@@ -216,6 +225,11 @@ export async function setJobCustomer(orderId: string, customerId: string): Promi
     await db.claims.where('orderId').equals(orderId).modify({ customerId });
     const prev = await db.customers.get(prevId);
     if (prev && isNobody(prev)) {
+      // v1.172: who brought this car was marked before its customer was written down — from this job on theirs, unless they have one.
+      const began = await jobBeganAt(order);
+      const by = marketerAt(prev.marketer, began);
+      if (by) await db.customers.update(customerId, { marketer: carriedTo(next.marketer, by, began) });
+      if (!next.source && prev.source) await db.customers.update(customerId, { source: prev.source });
       const still = await Promise.all([
         db.orders.where('customerId').equals(prevId).count(),
         db.vehicles.where('customerId').equals(prevId).count(),
@@ -698,7 +712,7 @@ export async function setJobDay(orderId: string, day: string): Promise<void> {
   await assertUnlocked(orderId);
   const job = await db.orders.get(orderId);
   if (job) assertDayOpen(await db.customers.get(job.customerId), day);
-  await db.transaction('rw', [db.orders, db.invoices, db.payments, db.events], async () => {
+  await db.transaction('rw', [db.orders, db.invoices, db.payments, db.events, db.customers], async () => {
     const order = await db.orders.get(orderId);
     if (!order) throw new AppError('err.notFound');
     const [invoices, payments] = await Promise.all([db.invoices.where('orderId').equals(orderId).toArray(), db.payments.where('orderId').equals(orderId).toArray()]);
@@ -712,6 +726,9 @@ export async function setJobDay(orderId: string, day: string): Promise<void> {
     // Not stamped yet with anything of its own: the step it is on starts that day too.
     if (order.stageChangedAt < patch.createdAt! || dubaiDate(order.stageChangedAt) === dubaiDate(order.createdAt)) patch.stageChangedAt = patch.createdAt;
     await db.orders.update(orderId, patch);
+    // v1.172: the customer is a marketer's from this very job on — from its new day then.
+    const steps = stepsMoved((await db.customers.get(order.customerId))?.marketer, order.createdAt, patch.createdAt!);
+    if (steps) await db.customers.update(order.customerId, { marketer: steps });
     await logEvent(orderId, 'updated', { fields: ['day'], day });
   });
 }

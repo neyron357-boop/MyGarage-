@@ -1,12 +1,13 @@
 import { usePhone, useScreenLiveQuery } from '../../ui/hooks';
 import { DeskSplit } from '../../ui/desk';
 import { ActionIcon, Alert, Box, Button, Group, Text } from '@mantine/core';
-import { IconCar, IconNote, IconPencil, IconPlus, IconUsersGroup } from '@tabler/icons-react';
+import { IconCar, IconNote, IconPencil, IconPlus, IconSpeakerphone, IconUsersGroup } from '@tabler/icons-react';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { formatPhone } from '../../domain/phone';
 import { customerFace } from '../../domain/customerName';
+import { marketerNow } from '../../domain/marketers';
 import { formatPlate } from '../../domain/plates';
 import type { Customer } from '../../domain/types';
 import { loadCustomerCard, type CustomerCard } from '../../services/customerCard';
@@ -16,6 +17,7 @@ import { CustomerDrivers } from '../job/Driver';
 import { CustomerHistory, CustomerStatement } from './HistoryInvoices';
 import { CustomerTop, platesTell, VisitRow } from './CustomerNow';
 import { CustomerModal, VehicleModal } from './forms';
+import { MarketerSheet, useMarketers } from '../marketers/Marketer';
 import { ChatPicker } from '../whatsapp/ChatPicker';
 import { setCustomerGroup } from '../../services/waAuto';
 import { waReady } from '../../services/whatsapp';
@@ -144,6 +146,9 @@ function FactsPart({ c, onEdit }: { c: Customer; onEdit: () => void }) {
   // Its WhatsApp group (v0.79): picked among the garage's WhatsApp groups.
   const waLinked = useWaSel(waReady);
   const [groupPick, setGroupPick] = useState(false);
+  const [bringing, setBringing] = useState(false);
+  const byId = marketerNow(c);
+  const by = useMarketers()?.find((m) => m.id === byId);
   const { run } = useAction();
   return (
     <Box className="surface" p="md">
@@ -182,6 +187,17 @@ function FactsPart({ c, onEdit }: { c: Customer; onEdit: () => void }) {
         <Field label={t('customer.source')}>{c.source ? t(`source.${c.source}`) : '—'}</Field>
         <Field label="TRN">{c.trn || '—'}</Field>
       </SimpleGrid>
+      {/* v1.172: who brought them — every job of theirs counts to that one (domain/marketers.ts) */}
+      <button type="button" className="wa-group-row tap" onClick={() => setBringing(true)} data-customer-marketer>
+        <span className="row-icon" style={{ background: 'var(--mantine-color-blue-6)' }} aria-hidden>
+          <IconSpeakerphone size={17} stroke={2} />
+        </span>
+        <span className="wa-group-label">{t('marketer.who')}</span>
+        <span className="wa-group-name" data-set={by ? true : undefined}>
+          {by?.name ?? t('marketer.garage')}
+        </span>
+      </button>
+      <MarketerSheet opened={bringing} onClose={() => setBringing(false)} customer={c} />
       {/* Labelled as the fields beside it (К6: the address alone, no label). */}
       {c.address && (
         <Box mt="md">

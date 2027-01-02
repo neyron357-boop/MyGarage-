@@ -11,8 +11,10 @@ import { carOf, exactYear } from '../../domain/scanDiag';
 import { formatPhone } from '../../domain/phone';
 import { checkDigitOk, isVin, vinChars } from '../../domain/vin';
 import type { VinCar } from '../../domain/vinDecode';
-import type { Customer, Lang, Order, Plate, Vehicle } from '../../domain/types';
-import { checkInCarOf, findCustomerByPhone, findVehicleForCheckIn, findVehiclesByNumber, findVehiclesByVin, plateHabits, popularMakes, popularModels, suggestCustomers, type CheckInCar } from '../../services/customers';
+import { marketerNow } from '../../domain/marketers';
+import { BroughtChips } from '../marketers/Marketer';
+import type { Customer, CustomerSource, Lang, Order, Plate, Vehicle } from '../../domain/types';
+import { checkInCarOf, findCustomerByPhone, findVehicleForCheckIn, findVehiclesByNumber, findVehiclesByVin, isNobody, plateHabits, popularMakes, popularModels, suggestCustomers, type CheckInCar } from '../../services/customers';
 import type { PlateHabits } from '../../domain/plateHabits';
 import { parseKm } from '../../domain/odometer';
 import { setJobMileage } from '../../services/mileage';
@@ -337,6 +339,7 @@ export function NewOrderPage() {
   );
   const [picked, setPicked] = useState<{ vehicle: Vehicle; owner?: Customer; activeOrder?: Order }>();
   const [pickedCustomer, setPickedCustomer] = useState<Customer>();
+  const [brought, setBrought] = useState<{ id?: string; source?: CustomerSource }>({});
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
   // Who brought the car (v0.43): asked for a company's car — picked from its drivers in one tap, or typed.
@@ -510,6 +513,8 @@ export function NewOrderPage() {
   const owner = otherCustomer ? undefined : known?.owner ?? pickedCustomer;
   // The phone typed is a customer's of the base: said, with «Это …» and «Другой клиент» — it was taken silently.
   const phoneOwner = useLiveQuery(async () => (!owner && !otherCustomer && phone.replace(/\D/g, '').length >= 7 ? ((await findCustomerByPhone(phone)) ?? null) : null), [phone, !!owner, otherCustomer]);
+  // (a new one's only: a customer of the base is whose he is)
+  const askBrought = isNobody(owner) && !marketerNow(owner) && !phoneOwner;
   const nameDiffers = !!phoneOwner && !!name.trim() && name.trim().toLowerCase() !== (phoneOwner.name ?? '').trim().toLowerCase();
 
   // The photo asked about the car only once the plate is looked up and the car is not in the base (a car the garage
@@ -611,6 +616,7 @@ export function NewOrderPage() {
         vin: isVin(vin) && vinState !== 'check' && vinState !== 'reading' ? vin : undefined,
         year,
         customerId: otherCustomer ? undefined : (car?.owner ?? pickedCustomer)?.id,
+        ...(askBrought && brought.id ? { marketerId: brought.id, source: brought.source } : {}),
         newCustomer: otherCustomer || undefined,
         name,
         phone,
@@ -1041,6 +1047,8 @@ export function NewOrderPage() {
                       {t('newOrder.newCustomerHere')}
                     </Text>
                   )}
+                  {/* v1.172: who brought a new customer — one tap, nobody by itself */}
+                  {askBrought && <BroughtChips id={brought.id} source={brought.source} onChange={setBrought} />}
                   {suggestions.length > 0 && (
                     <Stack gap={8} mt={10}>
                       {suggestions.map((c) => (

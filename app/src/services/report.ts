@@ -4,7 +4,7 @@ import { costCategories } from '../domain/profit';
 import { profitBook, reportOf, unpaidCars, type ProfitBook, type Report, type ReportInput } from '../domain/reports';
 import type { Expense, ExpenseCategory, Order } from '../domain/types';
 import { getSettings } from './settings';
-import { wholeTable } from './tableCache';
+import { keptRead, wholeTable } from './tableCache';
 
 /*
  * The net profit of any days (domain/reports.ts) from what the app has: read once, counted for as many periods as are asked — the
@@ -83,6 +83,9 @@ function bookOf(records: ReportRecords): ProfitBook {
   if (!b) books.set(records, (b = profitBook(records)));
   return b;
 }
+
+/** The book of now, read once until the money changes (v1.172 — the marketers' screens, one after another). */
+export const bookFor = (): Promise<ProfitBook> => keptRead('profit book', REPORT_TABLES, async () => bookOf(await loadReportRecords()));
 
 export const reportFor = (records: ReportRecords, from: string, to: string): Report => reportOf(bookOf(records), from, to);
 

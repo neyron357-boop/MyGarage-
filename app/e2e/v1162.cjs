@@ -187,7 +187,7 @@ async function screen(browser, S) {
     }, !!S.desk);
     check(order[0] < order[1] && order[1] < order[2], 'the two sums, the days, what is to know — in this order', order);
     check((await top('[data-fin-money="out"]').getAttribute('aria-expanded')) === 'false', '«Ушло» — folded');
-    check((await page.locator('.fin .scroll-tabs:not([data-segmented]):visible').count()) === (S.desk ? 1 : 0) && (await top('[data-fin-rest-row]').count()) === (S.desk ? 0 : 5), S.desk ? 'a PC keeps its tabs' : 'the tabs are rows at the end');
+    check((await page.locator('.fin .scroll-tabs:not([data-segmented]):visible').count()) === (S.desk ? 1 : 0) && (await top('[data-fin-rest-row]').count()) === (S.desk ? 0 : 6), S.desk ? 'a PC keeps its tabs' : 'the tabs are rows at the end');
     check(S.desk || (await page.locator('.screen[data-role="top"] .nav-heading').count()) === 0, 'the dates are said once');
     await fits('the month');
     await shot('1-month');

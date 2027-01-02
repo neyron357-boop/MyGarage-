@@ -589,7 +589,16 @@ export const en: typeof ru = {
     thisCar: 'Brought this car',
     inBase: 'Already on file',
   },
-  source: { referral: 'Referral', google_maps: 'Google Maps', social: 'Social media', signage: 'Signboard', repeat: 'Returning', other: 'Other' },
+  marketer: {
+    title: 'Marketers', one: 'Marketer', who: 'Brought by', garage: 'Garage', now: 'Now', add: 'Add a marketer',
+    was: 'Now: {{name}}', fromNew: 'New jobs only', all: 'All jobs',
+    hide: 'Stop offering', show: 'Offer again', hidden: '{{name}} is no longer offered', off: 'Not offered',
+    none: 'No marketers yet', nameNeeded: 'Enter a name', nameTaken: 'This name is already there',
+    span: { month: 'Month', all: 'All time' }, waits: 'to come', clients: 'Customers', mark: 'Mark customers', pin: 'Assign', empty: 'Nothing in these days', allMarked: 'Every customer is assigned', isNew: 'new',
+    fresh_one: '{{count}} new', fresh_few: '{{count}} new', fresh_many: '{{count}} new', fresh_other: '{{count}} new',
+    jobs_one: '{{count}} job', jobs_few: '{{count}} jobs', jobs_many: '{{count}} jobs', jobs_other: '{{count}} jobs',
+  },
+  source: { instagram: 'Instagram', tiktok: 'TikTok', facebook: 'Facebook', referral: 'Referral', google_maps: 'Google Maps', social: 'Social media', signage: 'Signboard', repeat: 'Returning', other: 'Other' },
   vehicle: {
     card: 'Car',
     owner: 'Owner',
@@ -3516,7 +3525,7 @@ export const en: typeof ru = {
     reset: 'Reset',
     device: 'This device',
     garageSub: 'Name, phone, TRN',
-    tab: { business: 'Workshop', rules: 'Rules', texts: 'Texts', staff: 'Staff', prices: 'Templates', labour: 'Labour', lists: 'Lists', services: 'Services', categories: 'Categories', data: 'Data' },
+    tab: { business: 'Workshop', rules: 'Rules', texts: 'Texts', staff: 'Staff', marketers: 'Marketers', prices: 'Templates', labour: 'Labour', lists: 'Lists', services: 'Services', categories: 'Categories', data: 'Data' },
     name: 'Name',
     maps: 'Google Maps link (for reviews)',
     place: {

@@ -8,6 +8,7 @@ import {
   IconChevronDown,
   IconChevronRight,
   IconMessage2,
+  IconSpeakerphone,
   IconPhone,
   IconSteeringWheel,
   IconStethoscope,
@@ -25,8 +26,12 @@ import { dubaiDate, dueShort, formatDate, nowIso, shiftDay } from '../../domain/
 import { visitsBefore } from '../../domain/jobCopy';
 import { expiryState } from '../../domain/mulkiya';
 import type { Employee, Lang } from '../../domain/types';
+import { marketerAt } from '../../domain/marketers';
+import { LazySheet } from '../../ui/lazy';
+import { MarketerSheet, useMarketers } from '../marketers/Marketer';
 import { formatPhone } from '../../domain/phone';
 import { db } from '../../db/db';
+import { jobBeganAt } from '../../services/marketers';
 import { carPaint } from '../../services/carPhoto';
 import { whatsappUrl } from '../../services/messages';
 import type { OrderBundle } from '../../services/orders';
@@ -272,8 +277,15 @@ export function CarTab({
   const who = customerName(c);
   const due = order.promisedReadyAt;
   const named = !!(c.name || (c.type === 'company' && c.companyName));
+  const marketers = useMarketers();
+  // (a copy counts with its original's visit, as in the money — not known yet: nothing is said)
+  const copyBegan = useScreenLiveQuery(() => (order.copyOf ? jobBeganAt(order) : undefined), [order.id, order.copyOf?.id, order.createdAt]);
+  const began = order.copyOf ? copyBegan : order.createdAt;
+  const by = began && marketerAt(c.marketer, began);
+  const [bringing, setBringing] = useState(false);
   return (
     <div className="car-tab" data-car-tab>
+      <LazySheet opened={bringing}>{(o) => <MarketerSheet opened={o} onClose={() => setBringing(false)} customer={c} />}</LazySheet>
       <CarGroup b={b} open={open} made={made} scan={scan} acts={acts} />
 
       <Group title={t('job.carTab.customer')}>
@@ -296,6 +308,8 @@ export function CarTab({
             <CustomerLineOf customerId={c.id} max={2} />
           </div>
         )}
+        {/* v1.172: whose customer this job counts to — while the garage has marketers */}
+        {!!marketers?.length && <CarRow icon={IconSpeakerphone} color="blue" label={t('marketer.who')} value={began && (marketers.find((m) => m.id === by)?.name ?? t('marketer.garage'))} onClick={() => setBringing(true)} data="marketer" />}
         {order.driver ? (
           <PersonRow
             face={

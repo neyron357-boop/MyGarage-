@@ -11,6 +11,7 @@ import type {
   StockPart,
   StockMove,
   StaffPosition,
+  Marketer,
   SupplierPaper,
   CashClosing,
   CashMovement,
@@ -268,6 +269,10 @@ export const SCHEMA_STEPS: readonly Record<string, string>[] = [
   {
     partChecks: 'id, orderId, _t',
   },
+  // v26 (v1.172): who brings customers to the garage — a new table only (whose a customer is stands on the customer).
+  {
+    marketers: 'id, _t',
+  },
 ];
 /** The schema now: every table with its indexes as the last step that named it left them. */
 export const SCHEMA_NOW: Record<string, string> = Object.assign({}, ...SCHEMA_STEPS);
@@ -328,6 +333,8 @@ export class GarageDB extends Dexie {
   stockMoves!: Table<StockMove, string>;
   /** v1.25: the staff positions of the garage's own, and the app's renamed or taken out (services/payroll.ts). */
   positions!: Table<StaffPosition, string>;
+  /** v1.172: who brings customers (services/marketers.ts). */
+  marketers!: Table<Marketer, string>;
   clientLinks!: Table<ClientLink, string>;
   /** v1.64: the day's things to do — the AI's from WhatsApp's messages and the manager's own (services/todos.ts). */
   todos!: Table<Todo, string>;

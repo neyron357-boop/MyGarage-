@@ -3,10 +3,13 @@ import { IconChevronDown } from '@tabler/icons-react';
 import { formatPhone, phoneNear } from '../../domain/phone';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { Customer, Plate, Vehicle, VehicleType } from '../../domain/types';
+import type { Customer, CustomerSource, Plate, Vehicle, VehicleType } from '../../domain/types';
 import { VEHICLE_TYPES, vehicleTypeOf } from '../../domain/vehicleType';
 import { createCustomer, createVehicle, suggestCustomers, updateCustomer, updateVehicle, type CustomerInput, type VehicleInput } from '../../services/customers';
+import { setMarketer } from '../../services/marketers';
 import { setJobCustomer } from '../../services/orders';
+import { marketerNow, withMarketer } from '../../domain/marketers';
+import { BroughtChips } from '../marketers/Marketer';
 import { FormRow, PersonAvatar } from '../../ui/components';
 import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
@@ -169,7 +172,7 @@ function CustomerExtra({ value, onChange }: { value: CustomerInput; onChange: (v
         clearable
         value={value.source ?? null}
         onChange={(v) => set('source', (v ?? undefined) as CustomerInput['source'])}
-        data={['referral', 'google_maps', 'social', 'signage', 'repeat', 'other'].map((s) => ({ value: s, label: t(`source.${s}`) }))}
+        data={['instagram', 'tiktok', 'facebook', 'google_maps', 'referral', 'signage', 'social', 'repeat', 'other'].map((s) => ({ value: s, label: t(`source.${s}`) }))}
       />
       <Textarea label={t('common.notes')} placeholder={t('customer.notesHint')} autosize minRows={2} value={value.notes ?? ''} onChange={(e) => set('notes', e.currentTarget.value)} />
     </Stack>
@@ -242,7 +245,13 @@ export function CustomerModal({
   // Its phone or name takes the keyboard as it opens (ui/keyboard.ts, v1.40.5).
   useKeyboardOnOpen(opened);
   const [v, setV] = useState<CustomerInput>(EMPTY_CUSTOMER);
+  // v1.172: who brought them — asked of one nobody is written down for (a customer in the base is changed on his card, by its own sheet).
+  // Its source apart from the card's own: what is picked for a new customer is not the old one's, and the other way round.
+  const [brought, setBrought] = useState<{ id?: string; source?: CustomerSource }>({});
+  const by = brought.id;
+  const unmarked = !marketerNow(customer);
   useEffect(() => {
+    if (opened) setBrought({});
     // The phone shown as the header shows it, «+971 50 123 4567» (Л3: «+971501234567» in the field); saving makes it E.164 again.
     if (opened) setV(customer ? { ...customer, phone: customer.phone ? formatPhone(customer.phone) : '' } : { ...EMPTY_CUSTOMER, ...initial });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -284,9 +293,11 @@ export function CustomerModal({
   const save = () =>
     run(async () => {
       if (customer) {
-        await updateCustomer(customer.id, v);
-        onSaved?.({ ...customer, ...v });
-      } else onSaved?.(await createCustomer(v));
+        const full = unmarked && by && brought.source ? { ...v, source: brought.source } : v;
+        await updateCustomer(customer.id, full);
+        if (unmarked && by) await setMarketer([customer.id], by, 'first');
+        onSaved?.({ ...customer, ...full });
+      } else onSaved?.(await createCustomer({ ...v, source: brought.source ?? v.source, marketer: withMarketer(undefined, by, 'always') }));
       onClose();
     }, 'common.saved');
   // v0.99 (audit П3): the number typed is someone's in the base — he is the main button; a second customer with the same
@@ -300,7 +311,7 @@ export function CustomerModal({
   const fixFirst = another && (phoneNear(customer!.phone, typedPhone) || customer!.type === 'company');
   const saveAsNew = () =>
     run(async () => {
-      const c = await createCustomer({ ...EMPTY_CUSTOMER, name: v.name, phone: v.phone });
+      const c = await createCustomer({ ...EMPTY_CUSTOMER, name: v.name, phone: v.phone, ...(by ? { source: brought.source, marketer: withMarketer(undefined, by, 'always') } : {}) });
       await setJobCustomer(orderId!, c.id);
       haptic('success');
       onSaved?.(c);
@@ -382,6 +393,8 @@ export function CustomerModal({
             )}
           </>
         )}
+        {/* (one who is somebody's: for the new customer only — he himself is changed on his card) */}
+        {(unmarked || (another && !fixFirst)) && !samePhone && <BroughtChips id={by} source={brought.source} onChange={setBrought} />}
         <More label={t('customer.more')}>
           <CustomerMore value={v} onChange={setV} />
         </More>

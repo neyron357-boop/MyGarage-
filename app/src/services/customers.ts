@@ -11,6 +11,7 @@ import { AppError } from './errors';
 import { aiTrust } from './aiTrust';
 import { syncConfig, syncState } from './sync/config';
 
+/** (`marketer` — only a new customer's: after that whose they are is changed by services/marketers.ts) */
 export type CustomerInput = Omit<Customer, 'id' | 'createdAt' | 'archivedAt'>;
 export type VehicleInput = Omit<Vehicle, 'id' | 'createdAt' | 'archivedAt' | 'plateSearch' | 'customerId'>;
 
@@ -41,7 +42,8 @@ export async function createCustomer(input: CustomerInput): Promise<Customer> {
 }
 
 export async function updateCustomer(id: string, patch: Partial<CustomerInput>): Promise<void> {
-  await db.customers.update(id, cleanCustomer(patch));
+  const { marketer: _, ...rest } = cleanCustomer(patch);
+  await db.customers.update(id, rest);
 }
 
 async function assertPlateFree(v: Pick<Vehicle, 'plate'>, exceptId?: string) {

@@ -1,0 +1,111 @@
+/* «Маркетологи» (v1.172): the days, a marketer's sum, the customers with their jobs. */
+html.desk .mk {
+  max-width: 820px;
+}
+.mk-span {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.mk-right {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 16px;
+  white-space: nowrap;
+}
+.mk-sub {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--app-label-2);
+}
+.mk-sub[data-tone='warn'] {
+  color: var(--mantine-color-orange-7);
+}
+.mk-total {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 0 16px;
+}
+.mk-big {
+  font-size: 34px;
+  line-height: 1.15;
+}
+.mk-list {
+  margin-top: 10px;
+}
+.mk-customer {
+  border-top: 0.5px solid var(--app-hairline);
+}
+.mk-customer:first-child {
+  border-top: 0;
+}
+.mk-row,
+.mk-job {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 9px 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.mk-what {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mk-name {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.mk-chev {
+  flex: none;
+  color: var(--app-label-2);
+  transition: transform 160ms var(--app-ease, ease-out);
+}
+.mk-customer[data-open] .mk-chev {
+  transform: rotate(180deg);
+}
+.mk-jobs {
+  padding: 0 0 10px 14px;
+}
+.mk-job .mk-right {
+  font-size: 15px;
+}
+.mk-card {
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-cobalt-7);
+  font: inherit;
+  font-size: 15px;
+}
+.mk-tick {
+  display: block;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  border: 1.5px solid var(--app-label-2);
+  border-radius: 50%;
+}
+.mk-tick[data-on] {
+  border: 7.5px solid var(--mantine-color-text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mk-chev {
+    transition: none;
+  }
+}

@@ -603,7 +603,17 @@ export const ru = {
     thisCar: 'Возил эту машину',
     inBase: 'Уже в базе',
   },
-  source: { referral: 'По рекомендации', google_maps: 'Google Maps', social: 'Соцсети', signage: 'Вывеска', repeat: 'Повторный', other: 'Другое' },
+  // v1.172: «если этого клиента я привел, он должен закрепиться за мной» — чей клиент и сколько принёс.
+  marketer: {
+    title: 'Маркетологи', one: 'Маркетолог', who: 'Кто привёл', garage: 'Гараж', now: 'Сейчас', add: 'Добавить маркетолога',
+    was: 'Сейчас: {{name}}', fromNew: 'Только новые заказы', all: 'Все заказы',
+    hide: 'Больше не предлагать', show: 'Снова предлагать', hidden: '{{name}} — больше не предлагается', off: 'Не предлагается',
+    none: 'Маркетологов пока нет', nameNeeded: 'Введите имя', nameTaken: 'Такое имя уже есть',
+    span: { month: 'Месяц', all: 'Всё время' }, waits: 'ждём', clients: 'Клиенты', mark: 'Отметить клиентов', pin: 'Закрепить', empty: 'За эти дни ничего', allMarked: 'Все клиенты уже закреплены', isNew: 'новый',
+    fresh_one: '{{count}} новый', fresh_few: '{{count}} новых', fresh_many: '{{count}} новых', fresh_other: '{{count}} новых',
+    jobs_one: '{{count}} заказ', jobs_few: '{{count}} заказа', jobs_many: '{{count}} заказов', jobs_other: '{{count}} заказа',
+  },
+  source: { instagram: 'Instagram', tiktok: 'TikTok', facebook: 'Facebook', referral: 'По рекомендации', google_maps: 'Google Maps', social: 'Соцсети', signage: 'Вывеска', repeat: 'Повторный', other: 'Другое' },
   vehicle: {
     card: 'Машина',
     owner: 'Владелец',
@@ -3591,7 +3601,7 @@ export const ru = {
     reset: 'Сброс',
     device: 'Это устройство',
     garageSub: 'Название, телефон, TRN',
-    tab: { business: 'Мастерская', rules: 'Правила', texts: 'Тексты', staff: 'Сотрудники', prices: 'Шаблоны', labour: 'Оплата труда', lists: 'Списки', services: 'Услуги', categories: 'Категории', data: 'Данные' },
+    tab: { business: 'Мастерская', rules: 'Правила', texts: 'Тексты', staff: 'Сотрудники', marketers: 'Маркетологи', prices: 'Шаблоны', labour: 'Оплата труда', lists: 'Списки', services: 'Услуги', categories: 'Категории', data: 'Данные' },
     name: 'Название',
     maps: 'Ссылка Google Maps (для отзывов)',
     place: {

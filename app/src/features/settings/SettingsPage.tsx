@@ -27,7 +27,6 @@ import {
   IconDots,
   IconDroplet,
   IconPackage,
-  IconSpeakerphone,
   IconTruck,
   IconArrowDownLeft,
   IconBuildingStore,
@@ -47,6 +46,7 @@ import {
   IconTrash,
   IconUpload,
   IconUsers,
+  IconSpeakerphone,
   IconHammer,
   type Icon,
 } from '@tabler/icons-react';
@@ -83,6 +83,7 @@ import { hasUnsaved, useMarkUnsaved } from '../../ui/unsaved';
 import { LazySheet, SheetFor } from '../../ui/lazy';
 import { SimpleGrid } from '../../ui/SimpleGrid';
 import { useTabScroll } from '../../ui/tabScroll';
+import { MarketersTab } from '../marketers/Marketer';
 import { ListsTab } from './ListsTab';
 import { ServicesTab } from './ServicesTab';
 import { LabourTab } from './LabourTab';
@@ -765,6 +766,7 @@ const TABS: { key: string; icon: Icon; color: string }[] = [
   { key: 'rules', icon: IconSettings, color: 'gray' },
   { key: 'texts', icon: IconFileText, color: 'teal' },
   { key: 'staff', icon: IconUsers, color: 'orange' },
+  { key: 'marketers', icon: IconSpeakerphone, color: 'blue' },
   { key: 'prices', icon: IconList, color: 'green' },
   { key: 'labour', icon: IconHammer, color: 'violet' },
   { key: 'lists', icon: IconListCheck, color: 'grape' },
@@ -846,6 +848,7 @@ export function SettingsPage() {
       {tab === 'rules' && <RulesTab s={s} />}
       {tab === 'texts' && <TextsTab s={s} />}
       {tab === 'staff' && <StaffTab />}
+      {tab === 'marketers' && <MarketersTab />}
       {tab === 'prices' && <PricesTab />}
       {tab === 'labour' && <LabourTab s={s} />}
       {tab === 'lists' && <ListsTab s={s} onOpenPrices={() => openTab('prices')} />}
