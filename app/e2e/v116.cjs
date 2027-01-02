@@ -149,14 +149,18 @@ async function seed(page) {
     await calls.waitFor({ timeout: 15000 });
     await page.waitForTimeout(500);
     check(/Sand Dune Transport/.test(await calls.locator('.subtitle').first().innerText()), `«Все дела»: who is to be written to, before it is unfolded («${(await calls.innerText()).replace(/\s+/g, ' ')}»)`);
-    await calls.locator('.title').first().click();
-    // (its service: near a month's end the company has its statement among them too)
-    const note = page.locator('[data-day-thing="service"]', { hasText: 'Sand Dune Transport' });
-    await note.waitFor({ timeout: 15000 });
-    check(/2\sмашин/.test(await note.innerText()), `«Сегодня»: one line for the company's vans («${(await note.innerText()).replace(/\s+/g, ' ')}»)`);
-    await note.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(400);
-    await shot('phone-06-today');
+    // (v1.169: «Как машина?» is a row of its own — the company may be alone in this one: a tap opens its plan at once)
+    const alone = !(await calls.locator('[data-day-count]').count());
+    const note = alone ? calls.locator('.title').first() : page.locator('[data-day-thing="service"]', { hasText: 'Sand Dune Transport' });
+    if (!alone) {
+      await calls.locator('.title').first().click();
+      // (its service: near a month's end the company has its statement among them too)
+      await note.waitFor({ timeout: 15000 });
+      check(/2\sмашин/.test(await note.innerText()), `«Сегодня»: one line for the company's vans («${(await note.innerText()).replace(/\s+/g, ' ')}»)`);
+      await note.scrollIntoViewIfNeeded();
+      await page.waitForTimeout(400);
+      await shot('phone-06-today');
+    }
     await note.click();
     await top().locator(`[data-service-customer="${g.fleet}"]`).waitFor({ timeout: 10000 });
     check(true, '«Сегодня»: the line opens the company’s plan');

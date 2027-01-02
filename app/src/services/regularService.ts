@@ -71,13 +71,13 @@ export async function loadServicePlan(opts: { customerId?: string; vehicleId?: s
     if (words) lines.set(i.orderId, [...(lines.get(i.orderId) ?? []), words]);
   }
   // Each car's visits (its jobs and old invoices) and mileage.
-  const visits = new Map<string, Visit[]>();
+  const visits = new Map<string, (Visit & { booked?: boolean })[]>();
   const points = new Map<string, KmPoint[]>();
   const jobsOf = new Map<string, Order[]>();
   for (const o of live) {
     const at = o.arrivedAt || o.createdAt;
     const km = mileageOfJob(o);
-    visits.set(o.vehicleId, [...(visits.get(o.vehicleId) ?? []), { at, ...(km ? { km } : {}), lines: lines.get(o.id) ?? [] }]);
+    visits.set(o.vehicleId, [...(visits.get(o.vehicleId) ?? []), { at, ...(km ? { km } : {}), lines: lines.get(o.id) ?? [], booked: o.stage === 'booked' }]);
     if (km) points.set(o.vehicleId, [...(points.get(o.vehicleId) ?? []), { at, km }]);
     jobsOf.set(o.vehicleId, [...(jobsOf.get(o.vehicleId) ?? []), o]);
   }
@@ -95,9 +95,15 @@ export async function loadServicePlan(opts: { customerId?: string; vehicleId?: s
     const customer = customerBy.get(v.customerId);
     if (!customer) continue;
     const perDay = kmPerDay(points.get(v.id) ?? []);
-    const plan = carPlan(done.get(v.id)!, { now, perDay, company: companyOf.get(v.customerId) });
+    // (looked at only, or refused every time — not a customer's car to call in; else — from its last visit, whatever it was)
+    const came = (visits.get(v.id) ?? []).filter((x) => !x.booked).sort((a, b) => a.at.localeCompare(b.at));
+    const visit = came.some((x) => x.lines.length) ? came.at(-1) : undefined;
+    const plan = carPlan(done.get(v.id)!, { now, perDay, company: companyOf.get(v.customerId), ...(visit ? { visit } : {}) });
     if (!plan.length) continue;
     const jobs = (jobsOf.get(v.id) ?? []).sort((a, b) => (b.arrivedAt || b.createdAt).localeCompare(a.arrivedAt || a.createdAt));
+    // v1.169: a service of its own due — the check-up is not said beside it (and so never goes with what «Авто» sends)
+    const now7 = dueNow(plan);
+    const own = now7.filter((d) => d.key !== 'check');
     const here = jobs.find((o) => !OPEN_DONE.has(o.stage) && o.stage !== 'booked');
     // the old «Пора на ТО» (before v1.16): said of the oil after its last job
     const told = { ...(v.serviceRemindedAt ? { oil: v.serviceRemindedAt } : {}), ...v.serviceTold };
@@ -109,7 +115,7 @@ export async function loadServicePlan(opts: { customerId?: string; vehicleId?: s
       ...(jobs.find((o) => o.driver?.name)?.driver?.name ? { driver: jobs.find((o) => o.driver?.name)!.driver!.name } : {}),
       ...(perDay ? { perDay } : {}),
       plan,
-      due: dueNow(plan).map((d) => ({ ...d, told: toldOf(d, told) })),
+      due: (own.length ? own : now7).map((d) => ({ ...d, told: toldOf(d, told) })),
     });
   }
   // The cars with something due first — the most past first; then the rest by their next.
@@ -156,7 +162,7 @@ export function serviceNoticeText(customer: Pick<Customer, 'name' | 'companyName
 /** v1.19: a service as the customer reads it — its name and when it was last done here, with the mileage then. */
 export function serviceSaid(d: { key: ServiceKey; lastAt?: string; lastKm?: number }, lang: Lang): string {
   const t = tFor(lang);
-  const when = d.lastAt ? t('service.msg.last', { date: formatDate(dubaiDate(d.lastAt)) }) : '';
+  const when = d.lastAt ? t(d.key === 'check' ? 'service.msg.visit' : 'service.msg.last', { date: formatDate(dubaiDate(d.lastAt)) }) : '';
   const km = d.lastKm ? `${d.lastKm.toLocaleString(lang === 'ru' ? 'ru-RU' : 'en-US')} ${t('unit.km')}` : '';
   return [serviceName(d.key, lang), [when, km].filter(Boolean).join(', ')].filter(Boolean).join(' — ');
 }

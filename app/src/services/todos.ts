@@ -56,6 +56,11 @@ export async function updateTodo(id: string, patch: { text?: string } & { due?: 
   const text = patch.text === undefined ? cur.text : cleanTodoText(patch.text);
   if (!text) throw new AppError('err.titleRequired');
   const next: Todo = { ...cur, text, updatedAt: nowIso() };
+  // v1.169 (№11): written anew by hand — as typed, in every language
+  if (text !== cur.text) {
+    next.typed = true;
+    delete next.other;
+  }
   if (patch.due) {
     delete next.day;
     delete next.at;

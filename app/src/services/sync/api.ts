@@ -31,11 +31,12 @@ export function addressAllowed(url: string): boolean {
 }
 
 /** A call to the server's `path` (where and how it goes — route.ts), given up after `ms`. */
-async function timed(cfg: Pick<SyncConfig, 'url' | 'token'>, path: string, init: RequestInit & { headers?: Record<string, string> }, ms: number): Promise<Response> {
+async function timed(cfg: Pick<SyncConfig, 'url' | 'token'>, path: string, init: RequestInit & { headers?: Record<string, string> }, ms: number, far = false, stop?: AbortSignal): Promise<Response> {
   const ctl = new AbortController();
+  stop?.addEventListener('abort', () => ctl.abort(), { once: true });
   const t = setTimeout(() => ctl.abort(), ms);
   try {
-    return await serverFetch(cfg, path, { ...init, signal: ctl.signal, cache: 'no-store' });
+    return await serverFetch(cfg, path, { ...init, signal: ctl.signal, cache: 'no-store' }, far);
   } catch (e) {
     throw new SyncError(0, (e as Error)?.name === 'AbortError' ? 'timeout' : 'offline');
   } finally {
@@ -53,7 +54,7 @@ async function failure(res: Response): Promise<SyncError> {
   return new SyncError(res.status, msg);
 }
 
-export async function callJson<T>(cfg: Pick<SyncConfig, 'url' | 'token'>, path: string, init: { method?: string; body?: unknown; timeout?: number } = {}): Promise<T> {
+export async function callJson<T>(cfg: Pick<SyncConfig, 'url' | 'token'>, path: string, init: { method?: string; body?: unknown; timeout?: number; /** v1.169: by the tunnel, not this computer's own address. */ far?: boolean; stop?: AbortSignal } = {}): Promise<T> {
   const res = await timed(
     cfg,
     path,
@@ -64,6 +65,8 @@ export async function callJson<T>(cfg: Pick<SyncConfig, 'url' | 'token'>, path: 
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
     },
     init.timeout ?? 30_000,
+    init.far,
+    init.stop,
   );
   if (!res.ok) throw await failure(res);
   return (await res.json()) as T;

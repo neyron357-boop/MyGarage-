@@ -212,7 +212,7 @@ export interface Vehicle {
    * v1.16: its regular services told the customer (or not needed) — when, by service (domain/regularService.ts): not said again
    * until the service is done again.
    */
-  serviceTold?: Partial<Record<'oil' | 'atf' | 'brakes' | 'brakeFluid' | 'coolant' | 'ac' | 'cabin' | 'air' | 'plugs' | 'battery' | 'tyres' | 'align', string>>;
+  serviceTold?: Partial<Record<'oil' | 'atf' | 'brakes' | 'brakeFluid' | 'coolant' | 'ac' | 'cabin' | 'air' | 'plugs' | 'battery' | 'tyres' | 'align' | 'check', string>>;
   /** Audit 27/11: the Mulkiya's expiry (YYYY-MM-DD) — read off its front on the phone (`read`), or set by hand (`hand`). */
   regExpires?: string;
   regFrom?: 'read' | 'hand';
@@ -749,6 +749,13 @@ export interface Todo {
   id: string;
   /** What to do, one short line beginning with the verb («Отправить Ахмеду инвойс за Camry»). */
   text: string;
+  /**
+   * v1.169 (№11): the same words in the other language of the interface, for a device set to it; `of` — the words they say (`text` put
+   * right by hand: not its any more). Shown by domain/todos.ts `todoSays`.
+   */
+  other?: Partial<Record<Lang, { text: string; of: string }>>;
+  /** v1.169: the AI's line written anew by hand — the person's words, not put into another language. */
+  typed?: true;
   /** Its day (YYYY-MM-DD, Dubai) when one is said; none — today's, until done. */
   day?: string;
   /** Its time (ISO) when one is said — the phone is told then. */
@@ -916,7 +923,8 @@ export interface JobNote {
    * point for the job (`brief`), all of it in the manager's language when it was said in another (`translated`); `long` — longer
    * than the AI takes at once (not written down). A recording with no words in it is not kept (the note is taken off, «Отменить»).
    */
-  heardText?: { text?: string; brief?: string; translated?: string; from?: string; long?: true; at: string };
+  // (v1.169, №12: `other` — its point in the other language, `of` — the words it says)
+  heardText?: { text?: string; brief?: string; translated?: string; from?: string; long?: true; at: string; other?: { lang: Lang; text: string; of: string } };
   /**
    * v1.59: a round video's title — the work it shows (the owner: «слева видео кружочки, а справа заголовок работы… быстро снимал,
    * а заголовки потом добавлял»): set later in the notes (domain/circleTitle.ts). A line of the job picked — `titleLine` its id

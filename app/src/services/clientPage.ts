@@ -433,7 +433,8 @@ export async function pageInput(link: ClientLink): Promise<Parameters<typeof bui
   const next = await loadServicePlan({ vehicleId: vehicle.id })
     .then((cars) =>
       (cars[0]?.plan ?? [])
-        .filter((d) => d.daysLeft <= 200)
+        // (v1.169: a check-up is the garage's own invitation, not a service of the car)
+        .filter((d) => d.daysLeft <= 200 && d.key !== 'check')
         .sort((a, b) => a.dueAt.localeCompare(b.dueAt))
         .slice(0, 4)
         .map((d) => ({ name: t(`service.kind.${d.key}`), at: d.dueAt, state: d.state, lastAt: d.lastAt })),

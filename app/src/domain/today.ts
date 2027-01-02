@@ -83,7 +83,7 @@ export function todoTask(x: Todo, now: string): Task {
 }
 
 export interface OpenJob {
-  order: Pick<Order, 'id' | 'vehicleId' | 'customerId' | 'promisedReadyAt' | 'stageChangedAt' | 'bookedFor'> & Partial<Pick<Order, 'bookingRemindedAt' | 'bookingRemindedFor' | 'stage'>>;
+  order: Pick<Order, 'id' | 'vehicleId' | 'customerId' | 'promisedReadyAt' | 'stageChangedAt' | 'bookedFor'> & Partial<Pick<Order, 'bookingRemindedAt' | 'bookingRemindedFor' | 'stage' | 'copyOf'>>;
   phase: Phase;
   /** The customer can be written to (a booking reminded the evening before). */
   hasPhone?: boolean;
@@ -234,9 +234,12 @@ export function todayTasks(input: TodayInput): Task[] {
   const today = dubaiDate(now);
   const tasks: Task[] = [];
   const openVehicles = new Set<string>();
+  const hereAgain = new Set<string>();
   for (const j of input.open) {
     const o = j.order;
     openVehicles.add(o.vehicleId);
+    // (gone already, a copy's car gone with the first paper too — `carLeft` — not here)
+    if (!j.carLeft && o.stage !== 'delivered') hereAgain.add(o.vehicleId);
     const base = { orderId: o.id, vehicleId: o.vehicleId, customerId: o.customerId };
     const since = (at: string) => hoursBetween(at, now);
     // A booking tomorrow (audit 27/11): the customer reminded the day before — a message ready, from 17:00 Dubai.
@@ -300,8 +303,22 @@ export function todayTasks(input: TodayInput): Task[] {
 
   // "How is the car?" a few days after it left (the app's own jobs, repaired, with a phone to write to).
   const daysAgo = (iso: string) => hoursBetween(iso, now) / 24;
+  const last = new Map<string, PastJob>();
+  const lastDone = new Map<string, PastJob>();
+  const asked = new Map<string, string>();
   for (const p of input.past) {
     const o = p.order;
+    const prev = last.get(o.vehicleId);
+    if (o.closedAt && (!prev || (prev.order.closedAt ?? '') < o.closedAt)) last.set(o.vehicleId, p);
+    // (v1.169: the last repaired — the same visit's refused work, on a paper of its own, is not it)
+    if (o.closedAt && o.outcome === 'completed' && (lastDone.get(o.vehicleId)?.order.closedAt ?? '') < o.closedAt) lastDone.set(o.vehicleId, p);
+    if (o.followedUpAt && (asked.get(o.vehicleId) ?? '') < o.followedUpAt) asked.set(o.vehicleId, o.followedUpAt);
+  }
+  // v1.169 (№15): once a car — about its last visit, not while it is here again or on its way; asked after it left (a job's copy, the
+  // same visit) — not again.
+  for (const p of input.past) {
+    const o = p.order;
+    if (hereAgain.has(o.vehicleId) || lastDone.get(o.vehicleId) !== p || (asked.get(o.vehicleId) ?? '') > (o.closedAt ?? '')) continue;
     if (!o.closedAt || o.imported || o.followedUpAt || o.outcome !== 'completed' || !p.hasPhone) continue;
     const d = daysAgo(o.closedAt);
     if (d < FOLLOW_UP_DAYS || d > FOLLOW_UP_UNTIL) continue;
@@ -309,11 +326,6 @@ export function todayTasks(input: TodayInput): Task[] {
   }
 
   // Time for the next oil service: the car's last job was one, about half a year ago, and it is not here now.
-  const last = new Map<string, PastJob>();
-  for (const p of input.past) {
-    const prev = last.get(p.order.vehicleId);
-    if (p.order.closedAt && (!prev || (prev.order.closedAt ?? '') < p.order.closedAt)) last.set(p.order.vehicleId, p);
-  }
   if (input.service) tasks.push(...serviceTasks(input.service, openVehicles));
   else for (const [vehicleId, p] of last) {
     const o = p.order;

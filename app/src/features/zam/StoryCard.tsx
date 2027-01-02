@@ -6,7 +6,7 @@ import { keepDots, keepNumbers, keepTogether, NBSP } from '../../domain/nbsp';
 import type { Task } from '../../domain/today';
 import type { Lang } from '../../domain/types';
 import type { ZamStory, ZamWords } from '../../domain/zam';
-import { customerOf, vehicleOf, whoName, type Day } from '../../services/day';
+import { carName, customerOf, vehicleOf, whoName, type Day } from '../../services/day';
 import { taskText } from '../../services/taskText';
 import { waStore } from '../../services/whatsapp';
 import { Money, PersonAvatar, PlateText } from '../../ui/components';
@@ -41,6 +41,8 @@ export function rowsOf(s: ZamStory, day: Day, t: ReturnType<typeof useTranslatio
     }
     return [...by.values()].sort((a, b) => (b.fils ?? 0) - (a.fils ?? 0));
   }
+  // v1.169 (№15): the cars that left — which car, whose
+  if (s.key === 'after') return s.tasks.map((x) => ({ key: x.key, task: x, all: [x], text: [carName(vehicleOf(day, x)), whoName(customerOf(day, x))].filter(Boolean).map(keepTogether).join(` ·${NBSP}`) || t('zam.own.car') }));
   if (s.key === 'calls' || s.key === 'statements') return s.tasks.map((x) => ({ key: x.key, task: x, all: [x], text: [whoName(customerOf(day, x)), x.kind === 'statement' ? '' : taskText(x, day, t, lang)].filter(Boolean).map(keepTogether).join(` ·${NBSP}`) }));
   if (s.tasks.length + s.news.length < 2) return [];
   return s.tasks.map((x) => ({ key: x.key, task: x, all: [x], text: taskText(x, day, t, lang), late: x.late }));
@@ -72,8 +74,8 @@ const StoryRow = memo(function StoryRow({ row, act }: { row: StoryThing; act: Da
       <span className="zam-row-text">{keepDots(keepNumbers(row.text))}</span>
       {row.fils !== undefined ? (
         <Money fils={row.fils} fw={600} bare />
-      ) : x.kind === 'reply' ? (
-        <button type="button" className="zam-row-x" aria-label={t('today.notNeeded')} onClick={(e) => (e.stopPropagation(), act.notNeeded(x))} data-reply-not-needed>
+      ) : x.kind === 'reply' || x.kind === 'followUp' ? (
+        <button type="button" className="zam-row-x" aria-label={t('today.notNeeded')} onClick={(e) => (e.stopPropagation(), act.notNeeded(x))} {...(x.kind === 'reply' ? { 'data-reply-not-needed': true } : { 'data-ask-not-needed': true })}>
           <IconX size={16} aria-hidden />
         </button>
       ) : timeOf(x) ? (

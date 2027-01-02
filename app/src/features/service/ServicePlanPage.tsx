@@ -1,10 +1,10 @@
 import { Button, Group, Stack } from '@mantine/core';
 import { IconBrandWhatsapp, IconCalendarCheck, IconTool } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { dubaiDate, formatDate } from '../../domain/dates';
-import type { ServiceDue } from '../../domain/regularService';
+import { nextByCustomer, type ServiceDue } from '../../domain/regularService';
 import type { Customer } from '../../domain/types';
 import { askAllServiceNotices, askServiceNotice, loadServicePlan, markServiceTold, noticeTo, serviceNoticeText, type CarService } from '../../services/regularService';
 import { getSettings } from '../../services/settings';
@@ -28,7 +28,10 @@ import { SendDialog, type SendRequest } from '../../ui/SendDialog';
 export function useDueWords() {
   const { t } = useTranslation();
   return (d: ServiceDue) =>
-    d.daysLeft < 0
+    // (a check-up is never «overdue»: nobody promised it)
+    d.key === 'check' && d.daysLeft <= 0
+      ? t('service.invite')
+      : d.daysLeft < 0
       ? t('service.overdue', { count: -d.daysLeft })
       : d.daysLeft === 0
         ? t('service.today')
@@ -57,25 +60,35 @@ export function ServiceChip({ d, bare }: { d: ServiceDue & { told?: boolean }; b
   const when = useDueWords();
   const every = useEveryWords();
   return (
-    <span className="service-chip" data-state={d.state} data-told={d.told || undefined} data-service={d.key} title={every(d)}>
+    <span className="service-chip" data-state={d.key === 'check' && d.state === 'due' ? 'soon' : d.state} data-told={d.told || undefined} data-service={d.key} title={every(d)}>
       {bare ? when(d) : `${t(`service.kind.${d.key}`)} · ${when(d)}`}
     </span>
   );
 }
 
+/** «Дальше» shows this many; the rest — behind one line. */
+const NEXT_ROWS = 15;
+
 export function ServicePlanPage() {
   const { t } = useTranslation();
+  const when = useDueWords();
   const phone = usePhone();
   const navigate = useNavigate();
   const { run } = useAction();
   const [params] = useSearchParams();
   const only = params.get('customer') ?? '';
-  const [mode, setMode] = useState<'due' | 'all'>('due');
+  const all = !!params.get('all');
+  const [mode, setMode] = useState<'due' | 'all'>(all ? 'all' : 'due');
+  // (a customer's cars opened from «Дальше»: the same page, another address)
+  useEffect(() => setMode(all ? 'all' : 'due'), [all, only]);
+  const [allNext, setAllNext] = useState(false);
   const cars = useScreenLiveQuery(() => loadServicePlan(only ? { customerId: only } : {}), [only]);
   const [send, setSend] = useState<{ customer: Customer; request: SendRequest; ids: string[] } | null>(null);
   if (!cars) return <PageSkeleton />;
   const due = cars.filter((c) => !c.hereJob && c.due.length);
   const shown = mode === 'due' ? due : cars;
+  // v1.169 (№14): everybody else, by the nearest day
+  const next = mode === 'due' && !only ? nextByCustomer(cars) : [];
   const groups = new Map<string, CarService[]>();
   for (const c of shown) groups.set(c.customer.id, [...(groups.get(c.customer.id) ?? []), c]);
   // The customers with the most cars due first (a company's fleet), then by the earliest due.
@@ -182,6 +195,32 @@ export function ServicePlanPage() {
             </div>
           );
         })}
+        {next.length > 0 && (
+          <div data-service-next>
+            <div className="group-title">
+              {t('service.next')} <span className="count">{next.length}</span>
+            </div>
+            <List>
+              {(allNext ? next : next.slice(0, NEXT_ROWS)).map(({ car: c, next: d, cars: n }) => {
+                const to = n > 1 ? `/service?customer=${c.customer.id}&all=1` : `/vehicles/${c.vehicle.id}`;
+                return (
+                  <ListRow
+                    key={c.customer.id}
+                    data-route={to}
+                    onClick={() => navigate(to)}
+                    title={nameOf(c.customer)}
+                    subtitle={[n > 1 ? t('service.cars', { count: n }) : [c.vehicle.make, c.vehicle.model].filter(Boolean).join(' '), t(`service.kind.${d.key}`)].filter(Boolean).join(' · ')}
+                    right={<span className="tnum">{when(d)}</span>}
+                    chevron
+                  />
+                );
+              })}
+              {!allNext && next.length > NEXT_ROWS && (
+                <ListRow title={t('service.nextMore', { count: next.length - NEXT_ROWS })} onClick={() => setAllNext(true)} />
+              )}
+            </List>
+          </div>
+        )}
       </Stack>
       {send && (
         <SendDialog

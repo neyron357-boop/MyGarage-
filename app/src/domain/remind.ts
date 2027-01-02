@@ -44,10 +44,13 @@ export interface RemindFacts {
   made?: string;
 }
 
-/** The cars of a service task with something that came due since it was put on «Авто» — each by its own day. */
+/**
+ * The cars of a service task with something that came due since it was put on «Авто» — each by its own day. A check-up (v1.169) is
+ * nobody's service: an invitation, the person's to send.
+ */
 export function freshCars(task: Pick<Task, 'dues'>, since: string, now: number): string[] {
   const from = Math.max(Date.parse(since) || Infinity, now - FRESH['remind.service']);
-  return [...new Set((task.dues ?? []).filter((d) => { const at = Date.parse(d.dueAt) - SOON_DAYS * DAY; return at >= from && at <= now; }).map((d) => d.vehicleId))];
+  return [...new Set((task.dues ?? []).filter((d) => { if (d.key === 'check') return false; const at = Date.parse(d.dueAt) - SOON_DAYS * DAY; return at >= from && at <= now; }).map((d) => d.vehicleId))];
 }
 
 /** Is it the app's to write: put on «Авто», come due after that and not long ago, and nothing speaks against it. */

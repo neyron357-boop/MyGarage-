@@ -10,7 +10,9 @@
  * UAE), and when it is due next. Nothing is stored here: the plan is read from the jobs each time (services/regularService.ts).
  */
 
-export type ServiceKey = 'oil' | 'atf' | 'brakes' | 'brakeFluid' | 'coolant' | 'ac' | 'cabin' | 'air' | 'plugs' | 'battery' | 'tyres' | 'align';
+export type ServiceKey = 'oil' | 'atf' | 'brakes' | 'brakeFluid' | 'coolant' | 'ac' | 'cabin' | 'air' | 'plugs' | 'battery' | 'tyres' | 'align' | 'check';
+/** v1.169: a car whose oil was never changed here — asked in to be looked over this long after its last visit. */
+export const CHECK_DAYS = 180;
 
 export interface RegularService {
   key: ServiceKey;
@@ -141,7 +143,7 @@ export interface ServiceDue {
  * company's way. A service past its day longer than its own interval (and half a year) is left out: the car is serviced
  * somewhere else now, or not on the road — nobody is reminded of it for ever.
  */
-export function carPlan(done: Map<ServiceKey, Done[]>, opts: { now: string; perDay?: number; company?: Partial<Record<ServiceKey, number>> }): ServiceDue[] {
+export function carPlan(done: Map<ServiceKey, Done[]>, opts: { now: string; perDay?: number; company?: Partial<Record<ServiceKey, number>>; /** Its last visit with work done. */ visit?: Done }): ServiceDue[] {
   const now = Date.parse(opts.now);
   const out: ServiceDue[] = [];
   for (const s of REGULAR) {
@@ -171,7 +173,33 @@ export function carPlan(done: Map<ServiceKey, Done[]>, opts: { now: string; perD
       state: daysLeft < 0 ? 'due' : daysLeft <= SOON_DAYS ? 'soon' : 'ok',
     });
   }
+  // v1.169 (№14, the owner: «почему тут напоминание сервиса только для одной компании, нужны все клиенты»): a customer whose car was
+  // repaired here but never had its oil changed had no plan at all, or only new tyres in three years. Half a year after the visit — a
+  // check-up, when nothing else of the car comes before it.
+  if (opts.visit && !done.has('oil')) {
+    const due = new Date(Date.parse(opts.visit.at) + CHECK_DAYS * DAY).toISOString();
+    const daysLeft = Math.floor((Date.parse(due) - now) / DAY);
+    if (-daysLeft <= CHECK_DAYS && !out.some((d) => d.dueAt <= due))
+      out.push({ key: 'check', lastAt: opts.visit.at, ...(opts.visit.km ? { lastKm: opts.visit.km } : {}), every: CHECK_DAYS, by: 'usual', dueAt: due, daysLeft, state: daysLeft < 0 ? 'due' : daysLeft <= SOON_DAYS ? 'soon' : 'ok' });
+  }
   return out.sort((a, b) => a.dueAt.localeCompare(b.dueAt));
+}
+
+/**
+ * v1.169 (№14): who is next, nobody due yet — a customer a line, by the nearest day of their cars: one company with many cars does not
+ * hide the others.
+ */
+export function nextByCustomer<T extends { customer: { id: string }; hereJob?: string; plan: ServiceDue[]; due: unknown[] }>(cars: T[]): { car: T; next: ServiceDue; cars: number }[] {
+  const busy = new Set(cars.filter((c) => !c.hereJob && c.due.length).map((c) => c.customer.id));
+  const by = new Map<string, { car: T; next: ServiceDue; cars: number }>();
+  for (const c of cars) {
+    const next = c.plan.find((d) => d.state === 'ok');
+    if (c.hereJob || !next || busy.has(c.customer.id)) continue;
+    const was = by.get(c.customer.id);
+    if (!was) by.set(c.customer.id, { car: c, next, cars: 1 });
+    else by.set(c.customer.id, next.dueAt < was.next.dueAt ? { car: c, next, cars: was.cars + 1 } : { ...was, cars: was.cars + 1 });
+  }
+  return [...by.values()].sort((a, b) => a.next.dueAt.localeCompare(b.next.dueAt));
 }
 
 /** The services due now or within the week. */

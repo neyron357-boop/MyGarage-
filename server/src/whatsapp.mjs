@@ -632,7 +632,17 @@ export function createWhatsApp({ config, store, log = () => {}, events, ai = nul
     if (req.method === 'POST' && what === 'send') {
       const body = await readJson(req, 256 * 1024);
       // `key` (v0.84): the app's own key of this send — sent again under it, it is not sent twice (whatsapp/once.mjs).
-      send(res, 200, await call('/send', { method: 'POST', body: { chat: body.chat, text: body.text, quote: body.quote, key: body.key, mentions: body.mentions }, timeout: 70_000 }));
+      // v1.169 (№13): a slow one is written down — how long the bridge took, no words of it
+      const began = Date.now();
+      const slow = (end) => Date.now() - began > 5000 && log(`wa: a message ${end} in ${Math.round((Date.now() - began) / 1000)} s`);
+      const sent = await call('/send', { method: 'POST', body: { chat: body.chat, text: body.text, quote: body.quote, key: body.key, mentions: body.mentions, ...(body.again === true ? { again: true } : {}) }, timeout: 70_000 }).then(
+        (r) => (slow('sent'), r),
+        (e) => {
+          slow('not sent');
+          throw e;
+        },
+      );
+      send(res, 200, sent);
       return true;
     }
     if (req.method === 'POST' && what === 'phrases') {

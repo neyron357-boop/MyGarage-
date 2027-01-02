@@ -1280,7 +1280,7 @@ const mentionsOf = (list) => (Array.isArray(list) ? list.map(String).filter((x) 
 
 /** Sent by the server itself (v1.120): the library marks a chat read with every send — the manager has not read it, it stays unread. */
 const unseenOpt = (on) => (on ? { sendSeen: false } : {});
-const sendText = (body) => once(body?.key, () => sendTextNow(body));
+const sendText = (body) => once(body?.key, () => sendTextNow(body), { again: body?.again === true });
 async function sendTextNow(body) {
   const c = need();
   const chat = chatParam(body.chat);

@@ -5,6 +5,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { dubaiDate, dubaiTime, nowIso } from '../../domain/dates';
+import { todoSays } from '../../domain/todos';
 import type { Todo } from '../../domain/types';
 import { oldTodos, sessionDeck, wholeList, type ZamStory } from '../../domain/zam';
 import { aiOn } from '../../services/ai';
@@ -16,7 +17,7 @@ import { EmptyState, List, ListRow, PageHeader, undoToast } from '../../ui/compo
 import { DeskMenu, useDesk, type DeskMenuItem } from '../../ui/desk';
 import { Fold } from '../../ui/Fold';
 import { haptic } from '../../ui/haptics';
-import { useAction, useScreenLiveQuery } from '../../ui/hooks';
+import { useAction, useLang, useScreenLiveQuery } from '../../ui/hooks';
 import { backAt } from '../../ui/todaySnooze';
 import { FocusMenu } from '../whatsapp/FocusMenu';
 import { canFinish, dropOld, useDayActions } from '../zam/actions';
@@ -30,16 +31,17 @@ const NONE: Todo[] = [];
 /** One done today: a filled tick (a tap — back to do), its words, when. */
 const DoneRow = memo(function DoneRow({ x, onBack }: { x: Todo; onBack: (x: Todo) => void }) {
   const { t } = useTranslation();
+  const text = todoSays(x, useLang());
   return (
     <ListRow
       left={
         <span className="day-pic" data-tick>
-          <button type="button" className="day-tick" data-done aria-label={`${t('todo.undone')}: ${x.text}`} onClick={() => onBack(x)} data-todo-tick>
+          <button type="button" className="day-tick" data-done aria-label={`${t('todo.undone')}: ${text}`} onClick={() => onBack(x)} data-todo-tick>
             <IconCircleCheckFilled size={26} aria-hidden />
           </button>
         </span>
       }
-      title={x.text}
+      title={text}
       titleClamp={2}
       subtitle={[x.from?.who || x.from?.name, x.doneBy === 'ai' ? t('todo.doneByAi') : ''].filter(Boolean).join(' · ') || undefined}
       right={

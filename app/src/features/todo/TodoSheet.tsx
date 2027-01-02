@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { dayShort, dubaiDate, dubaiTime, formatDate, nowIso, shiftDay } from '../../domain/dates';
-import { cleanTodoText, prioOf, saidOf, timesSaid, type TodoPrio } from '../../domain/todos';
+import { cleanTodoText, prioOf, saidOf, timesSaid, todoSays, type TodoPrio } from '../../domain/todos';
 import type { Todo } from '../../domain/types';
 import { chatPath } from '../../domain/whatsapp';
 import { addTodo, doneTodo, dropTodo, restoreTodo, setTodoPrio, undoneTodo, updateTodo, type TodoDue } from '../../services/todos';
@@ -54,12 +54,16 @@ export function TodoSheet({ opened, onClose, todo }: { opened: boolean; onClose:
   const [due, setDue] = useState<TodoDue>({});
   const [picking, setPicking] = useState(false);
   const [prio, setPrio] = useState<TodoPrio>('normal');
+  // v1.169 (№11): its words as this device shows them; left as they are — the record's own stay
+  const shown = todo ? todoSays(todo, lang) : '';
   // Each opening starts afresh (a sheet is kept between openings)
   const [was, setWas] = useState(false);
+  const [opening, setOpening] = useState('');
   if (opened !== was) {
     setWas(opened);
     if (opened) {
-      setText(todo?.text ?? '');
+      setOpening(shown);
+      setText(shown);
       setDue(todo ? { ...(todo.day ? { day: todo.day } : {}), ...(todo.at ? { at: todo.at } : {}) } : {});
       setPicking(false);
       setPrio(todo ? prioOf(todo) : 'normal');
@@ -68,7 +72,8 @@ export function TodoSheet({ opened, onClose, todo }: { opened: boolean; onClose:
   const now = nowIso();
   const today = dubaiDate(now);
   const when = whenOf(due, now);
-  const wordsChanged = !todo || cleanTodoText(text) !== todo.text || (due.day ?? '') !== (todo.day ?? '') || (due.at ?? '') !== (todo.at ?? '');
+  const retold = !!todo && cleanTodoText(text) !== cleanTodoText(opening);
+  const wordsChanged = !todo || retold || (due.day ?? '') !== (todo.day ?? '') || (due.at ?? '') !== (todo.at ?? '');
   const prioChanged = !!todo && prio !== prioOf(todo);
   const changed = wordsChanged || prioChanged;
   const ok = !!cleanTodoText(text);
@@ -79,7 +84,7 @@ export function TodoSheet({ opened, onClose, todo }: { opened: boolean; onClose:
     run(
       async () => {
         if (todo) {
-          if (wordsChanged) await updateTodo(todo.id, { text, due });
+          if (wordsChanged) await updateTodo(todo.id, { ...(retold ? { text } : {}), due });
           if (prioChanged) await setTodoPrio(todo.id, prio);
         } else await addTodo(text, due, prio);
         haptic('success');

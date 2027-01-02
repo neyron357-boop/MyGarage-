@@ -85,7 +85,7 @@ const doable = (x: Task) => x.kind === 'todo' || x.kind === 'reminder' || (x.kin
 const newsKey = (id: string) => `news:${id}`;
 
 /** A story with something to tick off in it: a thing to do, a reminder, an answer not needed, news read. */
-export const canFinish = (s: ZamStory) => !['debts', 'calls', 'statements'].includes(s.key) && (s.news.length > 0 || s.tasks.some(doable));
+export const canFinish = (s: ZamStory) => !['debts', 'after', 'calls', 'statements'].includes(s.key) && (s.news.length > 0 || s.tasks.some(doable));
 
 export function useDayActions(day: Day | undefined): DayActions {
   const { t } = useTranslation();
@@ -279,6 +279,12 @@ export function useDayActions(day: Day | undefined): DayActions {
             if (!n) notifications.show({ color: 'orange', message: t('common.error') });
           }),
       };
+    }
+    // v1.169 (№15): «Как машина?» — one: its message; several: all of them in «Проверить и отправить»
+    if (s.key === 'after') {
+      const n = messagesOf(s.tasks).length;
+      if (n > 1) return { label: t('zam.act.askAll', { n }), run: () => writeAll(s.tasks) };
+      return { label: t('zam.act.ask'), run: () => open(s.tasks[0]) };
     }
     if (s.key === 'calls') {
       const n = messagesOf(s.tasks).length + fleetsOf(s.tasks).length;

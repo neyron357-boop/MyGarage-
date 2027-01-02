@@ -1,7 +1,7 @@
 import { justAcks } from './clientNotes';
 import { dubaiAt, dubaiDate, dubaiTime, formatDate, shiftDay } from './dates';
 import { isSignatureLine } from './signature';
-import type { Todo, TodoSaid } from './types';
+import type { Lang, Todo, TodoSaid } from './types';
 import { kindOf, type WaMessage } from './whatsapp';
 
 /*
@@ -319,6 +319,31 @@ function higher(a: Todo['prio'], b: Todo['prio']): Todo['prio'] {
 }
 
 /** A thing's words as kept: one line, no quotes around it, the first letter big, not too long. */
+/* ---------- v1.169 (№11): a thing to do in the language of the device that shows it ---------- */
+
+/**
+ * The AI's line is not in this language: an English one has no Russian letters; a Russian one begins with a Russian word (the verb) —
+ * names, cars and parts in it may be Latin. What was typed by hand stays as typed.
+ */
+export function todoForeign(x: Pick<Todo, 'kind' | 'text' | 'typed'>, lang: Lang): boolean {
+  if (x.kind === 'hand' || x.typed) return false;
+  return lang === 'en' ? /[а-яё]/i.test(x.text) : !/^[^\p{L}]*[а-яё]/iu.test(x.text);
+}
+/** Its words as a device of this language shows them: put into it, when they were; else as they are. */
+export function todoSays(x: Pick<Todo, 'text' | 'other'>, lang: Lang): string {
+  const o = x.other?.[lang];
+  return o && o.of === x.text ? o.text : x.text;
+}
+/** To be put into this language: not in it, and not done yet. */
+export const todoToSay = (x: Todo, lang: Lang): boolean => todoForeign(x, lang) && x.other?.[lang]?.of !== x.text;
+/** A translation taken only whole: in the language asked for, every number of the line kept and none added. */
+export function todoTranslated(x: Pick<Todo, 'kind' | 'text'>, said: string | undefined, lang: Lang): string | undefined {
+  const text = cleanTodoText(String(said ?? '').split('\n')[0]);
+  if (!text || todoForeign({ kind: x.kind, text }, lang)) return undefined;
+  const nums = (s: string) => (s.match(/\d+/g) ?? []).sort().join(' ');
+  return nums(text) === nums(x.text) ? text : undefined;
+}
+
 export function cleanTodoText(s: string): string {
   let t = String(s ?? '')
     .replace(/\s+/g, ' ')

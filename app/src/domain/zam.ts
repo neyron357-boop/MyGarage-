@@ -37,7 +37,7 @@ export interface ZamNews {
 export type ZamLead = Task['kind'] | NewsKind | 'quote' | 'booking' | 'ownerOff';
 
 export interface ZamStory {
-  /** The same as long as it is about the same: `o:` a job, `w:` a chat, `t:` a thing typed, `r:` a reminder, `n:` a piece of news; `debts`, `calls`, `statements`. */
+  /** The same as long as it is about the same: `o:` a job, `w:` a chat, `t:` a thing typed, `r:` a reminder, `n:` a piece of news; `debts`, `after`, `calls`, `statements`. */
   key: string;
   lead: ZamLead;
   tasks: Task[];
@@ -77,7 +77,7 @@ export interface ZamInput {
   now: string;
 }
 
-const CALLS: Task['kind'][] = ['followUp', 'service', 'declined', 'bookedTomorrow', 'mulkiya'];
+const CALLS: Task['kind'][] = ['service', 'declined', 'bookedTomorrow', 'mulkiya'];
 const minutesTo = (iso: string, now: string) => (Date.parse(iso) - Date.parse(now)) / 60_000;
 
 /** When a thing to do was last spoken of (its message, or the day it was typed). */
@@ -120,6 +120,9 @@ export function weightOf(task: Task, now: string, todo?: Todo): number {
     }
     case 'statement':
       return 38;
+    // v1.169 (№15): the cars that left, to be asked about — worth saying by themselves (a story of their own, `after`)
+    case 'followUp':
+      return 38;
     default:
       return 25;
   }
@@ -157,6 +160,7 @@ export function zamStories(input: ZamInput): ZamStory[] {
   const keyOf = (x: Task): string => {
     if (x.kind === 'debt') return 'debts';
     if (x.kind === 'statement') return 'statements';
+    if (x.kind === 'followUp') return 'after';
     if (CALLS.includes(x.kind)) return 'calls';
     if ((x.kind === 'todo' || x.kind === 'reply') && x.chat) return chatKey(x.chat);
     if (x.kind === 'todo') return `t:${x.todoId}`;
@@ -180,7 +184,8 @@ export function zamStories(input: ZamInput): ZamStory[] {
     const news = weighed.flatMap((x) => (x.news ? [x.news] : []));
     const sum = key === 'debts' ? tasks.reduce((n, x) => n + (x.amountFils ?? 0), 0) : 0;
     // several things of one person weigh a little more than the heaviest of them; big money — more
-    let score = top.w + Math.min(6, (weighed.filter((x) => x.w >= WORTH).length - 1) * 2);
+    // (none of them heavy — nothing is taken off: a story of light things weighed less than one of them, v1.169)
+    let score = top.w + Math.min(6, Math.max(0, weighed.filter((x) => x.w >= WORTH).length - 1) * 2);
     if (sum >= 20_000_00) score += 8;
     const chat = tasks.find((x) => x.chat)?.chat;
     if (chat && chat === input.boss) score += 12;
@@ -220,11 +225,15 @@ export function zamStories(input: ZamInput): ZamStory[] {
 /**
  * The few that are said now: the heaviest, five at most; a light one only when there is little else. Debts past their term always
  * have their place (the owner: «напоминает об долгах»): a busy day of chats pushed them out of the five — they take the last one.
+ * v1.169 (№15, the owner: «раньше зам напоминал мне об автомобилях клиента которым завершили работу, чтобы спросить клиентов как
+ * машина»): so have the cars that left and nobody asked about.
  */
 export function deckOf(stories: ZamStory[]): ZamStory[] {
   const out = stories.filter((s) => s.score >= WORTH).slice(0, DECK_MAX);
-  const debts = stories.find((s) => s.key === 'debts' && s.late);
-  if (debts && !out.includes(debts)) out.splice(Math.min(out.length, DECK_MAX - 1), 1, debts);
+  const always = stories.filter((s) => (s.key === 'debts' && s.late) || s.key === 'after');
+  const missing = always.filter((s) => !out.includes(s));
+  for (let i = out.length - 1; i >= 0 && out.length + missing.length > DECK_MAX; i--) if (!always.includes(out[i])) out.splice(i, 1);
+  out.push(...missing);
   for (const s of stories) {
     if (out.length >= FEW) break;
     if (s.score < WORTH && s.score >= LIGHT) out.push(s);
@@ -275,7 +284,7 @@ export function sessionDeck(before: string[] | undefined, stories: ZamStory[], c
 
 /** Put into words by the AI: a story of several things, or a customer's own words to answer; one thing — the app's own words. */
 export function wantsWords(s: ZamStory): boolean {
-  if (['debts', 'calls', 'statements'].includes(s.key)) return false;
+  if (['debts', 'after', 'calls', 'statements'].includes(s.key)) return false;
   return s.tasks.length + s.news.length > 1 || (s.lead === 'reply' && !!s.tasks[0]?.text);
 }
 

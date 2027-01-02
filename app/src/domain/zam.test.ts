@@ -51,9 +51,10 @@ describe('v1.82: the day put together into stories', () => {
         task('statement', 'st2', { customerId: 'c4' }),
       ],
     });
-    expect(keys(list)).toEqual(['debts', 'statements', 'calls']);
+    // (v1.169: the cars to ask about — a story of their own, not among the messages to customers)
+    expect(keys(list)).toEqual(['debts', 'statements', 'after', 'calls']);
     expect(list[0].sumFils).toBe(1500_00);
-    expect([list[1].tasks.length, list[2].tasks.length]).toEqual([2, 2]);
+    expect(list.slice(1).map((s) => s.tasks.length)).toEqual([2, 1, 1]);
   });
 
   it('its print holds while the same is said, and changes with what is said — not with the time', () => {
@@ -92,6 +93,24 @@ describe('v1.82: the few that are said', () => {
     expect(keys(deckOf(stories({ tasks: [...busy, { ...debt, late: false }] })))).not.toContain('debts');
     expect(wholeList(stories({ tasks: [...busy, debt] }), [], keys(deck)).wait).toHaveLength(4);
   });
+  it('v1.169, №15: the cars that left and nobody asked about are said on the busiest day too — beside the debts, after the heaviest', () => {
+    const busy = Array.from({ length: 8 }, (_, i) => reminder(i));
+    const left = ['a', 'b'].map((k) => task('followUp', `f${k}`, { orderId: k, vehicleId: `v${k}`, customerId: `c${k}` }));
+    const debt = task('debt', 'debt:1', { amountFils: 100_00, late: true, customerId: 'c1' });
+    const deck = deckOf(stories({ tasks: [...busy, ...left, debt] }));
+    expect(deck).toHaveLength(DECK_MAX);
+    expect(keys(deck).slice(3)).toEqual(['debts', 'after']);
+    expect(deck.at(-1)!.tasks).toHaveLength(2);
+    expect(wantsWords(deck.at(-1)!)).toBe(false);
+    expect(keys(deckOf(stories({ tasks: left })))).toEqual(['after']);
+  });
+
+  it('v1.169: several light things weigh no less than one of them (the messages to customers were never said)', () => {
+    const one = stories({ tasks: [task('service', 's1')] })[0].score;
+    expect(stories({ tasks: [task('service', 's1'), task('service', 's2'), task('mulkiya', 'm1')] })[0].score).toBe(one);
+    expect(keys(deckOf(stories({ tasks: [task('service', 's1'), task('service', 's2')] })))).toEqual(['calls']);
+  });
+
   it('a quiet day: a light one is said when there is little else — nothing heavy, three at most', () => {
     const light = Array.from({ length: 5 }, (_, i) => task('outsource', `x${i}`, { orderId: `o${i}`, late: false }));
     expect(deckOf(stories({ tasks: light })).length).toBe(5);

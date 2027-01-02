@@ -106,8 +106,8 @@ const WhenWord = ({ when }: { when: When }) => (
   </span>
 );
 
-/** The day's own piles — the debts, the messages to customers, the statements: a row each, their customers in it. */
-const PILES = ['debts', 'calls', 'statements'];
+/** The day's own piles — the debts, the cars to ask about, the messages to customers, the statements: a row each, their customers in it. */
+const PILES = ['debts', 'after', 'calls', 'statements'];
 interface OneThing {
   key: string;
   x: Task;

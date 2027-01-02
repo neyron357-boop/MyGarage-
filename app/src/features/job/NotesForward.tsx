@@ -1,8 +1,9 @@
 import { Loader, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
-import { IconBrandWhatsapp, IconCar, IconShare } from '@tabler/icons-react';
+import { IconBrandWhatsapp, IconCar, IconShare, IconTextCaption } from '@tabler/icons-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { gistOf } from '../../domain/heardGist';
 import { formatPlate } from '../../domain/plates';
 import type { JobNote } from '../../domain/types';
 import { findJobs } from '../../services/chatJobs';
@@ -23,7 +24,7 @@ import { StatusTag } from './phase';
  * once, each note as it is: services/noteForward.ts `forwardNotes`), into a job's notes (moved, with «Отменить»), or by the phone's own
  * «Поделиться» (any app; a video over 64 MB goes only so).
  */
-export function NotesForwardSheet({ opened, onClose, notes, from, onDone }: { opened: boolean; onClose: () => void; notes: JobNote[]; from: string; onDone: () => void }) {
+export function NotesForwardSheet({ opened, onClose, notes, from, onDone, onGist }: { opened: boolean; onClose: () => void; notes: JobNote[]; from: string; onDone: () => void; /** v1.169 (№12): a recorded talk — its point as words instead of the sound. */ onGist?: (n: JobNote) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const phone = usePhone();
@@ -96,6 +97,9 @@ export function NotesForwardSheet({ opened, onClose, notes, from, onDone }: { op
       <Modal opened={opened} onClose={onClose} title={t('notes.forwardN', { n })}>
         {!jobsOpen ? (
           <List>
+            {onGist && notes.length === 1 && notes[0].heardText && gistOf(notes[0].heardText) && (
+              <ListRow title={t('notes.gist')} left={<IconTextCaption size={22} stroke={1.8} color="var(--mantine-color-cobalt-6)" />} onClick={() => (onClose(), onGist(notes[0]))} />
+            )}
             {waCan() && (
               <ListRow
                 title={t('notes.toWa')}

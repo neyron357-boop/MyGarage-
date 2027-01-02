@@ -172,6 +172,14 @@ export const needsReceipt = (o: FinOp) => (o.type === 'operating_expense' || o.t
 
 /* ---------------- The cash box, day by day ---------------- */
 
+/**
+ * v1.169 (№16, the owner: «это откуда взялось непонятно»): what the cash was put right by in a period, by day — each count that found a
+ * difference and each correction by hand. Together — `adjustFils` + `countDiffFils` of the summary.
+ */
+export function cashFixes(flow: { days: DayFlow[] }): { op: FinOp; date: string; fils: number }[] {
+  return flow.days.flatMap((d) => d.ops.filter((x) => x.op.cash && ['adjust', 'count'].includes(x.op.line ?? (x.op.count ? 'count' : 'adjust'))).map((x) => ({ op: x.op, date: d.date, fils: x.op.cash })));
+}
+
 export type CountStatus = 'reconciled' | 'shortage' | 'surplus' | 'explain' | 'not_counted';
 
 export interface CountRow {

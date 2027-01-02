@@ -24,6 +24,8 @@ import { titleLines } from '../../domain/circleTitle';
 import type { JobNote, Lang, OrderItem } from '../../domain/types';
 import { AiMark } from '../ai/Ai';
 import { inLanguage } from '../../domain/foreignText';
+import { gistIn, gistOf } from '../../domain/heardGist';
+import { gistFor } from '../../services/heardGist';
 import { aiOn } from '../../services/ai';
 import { toHear } from '../../services/heardNotes';
 import { flatPeaks } from '../../domain/waveform';
@@ -46,6 +48,7 @@ import { AppError } from '../../services/errors';
 import { useScreen } from '../../ui/stack';
 import { useSwipeReply } from '../../ui/swipeReply';
 import { LazySheet } from '../../ui/lazy';
+import { HeardTextSheet } from './HeardTextSheet';
 import { NotesForwardSheet } from './NotesForward';
 import { CircleTitleSheet } from './CircleTitle';
 import { holdKeyboard } from '../../ui/keyboard';
@@ -250,12 +253,17 @@ function usePlayer(list: JobNote[]) {
  * first, the words under «Весь текст» (in the manager's language when it was said in another; «Как сказано» — the words as said).
  * Not written yet — a quiet «ИИ слушает…» while it may still come; too long — said so.
  */
-export function HeardWords({ n, consumeClick }: { n: JobNote; consumeClick: () => boolean }) {
+export function HeardWords({ n, consumeClick, onGist }: { n: JobNote; consumeClick: () => boolean; /** v1.169 (№12): its point as words to copy or send. */ onGist?: (n: JobNote) => void }) {
   const { t } = useTranslation();
   const lang = useLang();
   const [full, setFull] = useState(false);
   const [asSaid, setAsSaid] = useState(false);
   const h = n.heardText;
+  // v1.169 (№12: «во-первых, на русском»): its point — in this device's language, put into it once
+  const away = !!h?.brief && !gistIn(h, lang);
+  useEffect(() => {
+    if (away) void gistFor(n, lang, true);
+  }, [away, n.id, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!h) {
     return toHear(n) && aiOn() ? (
       <span className="note-heard-wait" data-note-heard-wait>
@@ -274,19 +282,25 @@ export function HeardWords({ n, consumeClick }: { n: JobNote; consumeClick: () =
   const foreign = !!h.translated && !!h.text && !inLanguage(h.text, lang);
   const words = foreign && !asSaid ? h.translated : h.text;
   const showWords = !!words && (!h.brief || full);
+  const brief = h.brief && (gistIn(h, lang) ?? h.brief);
   const tap = (f: () => void) => () => {
     if (!consumeClick()) f();
   };
   return (
     <span className="note-heard" data-note-heard-text>
-      {h.brief && (
+      {brief && (
         <span className="note-heard-brief" data-note-heard-brief>
-          {h.brief.split('\n').map((l, i) => l.trim() && <span key={i}>{l.trim()}</span>)}
+          {brief.split('\n').map((l, i) => l.trim() && <span key={i}>{l.trim()}</span>)}
         </span>
       )}
       {showWords && <span className="note-heard-words">{words}</span>}
-      {(h.brief && h.text) || (showWords && foreign) ? (
+      {(h.brief && h.text) || (showWords && foreign) || (onGist && gistOf(h)) ? (
         <span className="note-heard-tools">
+          {onGist && gistOf(h) && (
+            <button type="button" className="note-heard-link" onClick={tap(() => onGist(n))} data-note-heard-gist>
+              {t('notes.gistSend')}
+            </button>
+          )}
           {h.brief && h.text && (
             <button type="button" className="note-heard-link" onClick={tap(() => setFull(!full))} data-note-heard-full>
               {t(full ? 'notes.heardShort' : 'notes.heardFull')}
@@ -936,6 +950,9 @@ export function useNotesKit({
   const [picked, setPicked] = useState<Set<string> | null>(null);
   // v1.19.3: the picked notes passed on — to a WhatsApp chat, into a job, by «Поделиться»
   const [forward, setForward] = useState<JobNote[] | null>(null);
+  // v1.169 (№12): a recorded talk's point as words
+  const [gist, setGist] = useState<JobNote | null>(null);
+  const lang = useLang();
   const field = useRef<HTMLTextAreaElement>(null);
   const sorted = useMemo(() => [...notes].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [notes]);
   const byId = useMemo(() => new Map(sorted.map((n) => [n.id, n])), [sorted]);
@@ -1007,7 +1024,8 @@ export function useNotesKit({
   const chosen = sorted.filter((n) => picked?.has(n.id));
   const words = chosen
     // v1.78: a recording's words as the AI wrote them down
-    .map((n) => n.text?.trim() || n.heardText?.text?.trim())
+    // (v1.169, №12: the point of it, not the whole talk)
+    .map((n) => n.text?.trim() || (n.heardText && (gistIn(n.heardText, lang) ?? gistOf(n.heardText))))
     .filter(Boolean)
     .join('\n');
   const remove = (list: JobNote[]) =>
@@ -1095,11 +1113,12 @@ export function useNotesKit({
           {(o) => <CircleTitleSheet opened={o} id={titling} notes={sorted} lines={lines} lang={docLang} onId={setTitling} onClose={() => setTitling(null)} />}
         </LazySheet>
       )}
-      <LazySheet opened={!!forward}>{(o) => <NotesForwardSheet opened={o} onClose={() => setForward(null)} notes={forward ?? []} from={orderId} onDone={() => setPicked(null)} />}</LazySheet>
+      <LazySheet opened={!!forward}>{(o) => <NotesForwardSheet opened={o} onClose={() => setForward(null)} notes={forward ?? []} from={orderId} onDone={() => setPicked(null)} onGist={setGist} />}</LazySheet>
+      <LazySheet opened={!!gist}>{(o) => <HeardTextSheet opened={o} onClose={() => setGist(null)} note={gist} onDone={() => setPicked(null)} />}</LazySheet>
       {film && <VideoPlayer video={film.el} round={film.round} file={filmFile} onClose={() => setFilm(null)} />}
     </>
   );
-  return { sorted, byId, player, picked, picking, waiting, onHold, onPick, onReply, onQuote, onTitle: titlesOn ? onTitle : undefined, openFilm, remove, bar, layers };
+  return { sorted, byId, player, picked, picking, waiting, onHold, onPick, onReply, onQuote, onTitle: titlesOn ? onTitle : undefined, onGist: setGist, openFilm, remove, bar, layers };
 }
 
 /**

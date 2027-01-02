@@ -1,12 +1,12 @@
 import type { TFunction } from 'i18next';
 import { db } from '../db/db';
 import { onTables } from '../db/onTables';
-import { dayLong, dubaiDate, dubaiTime, formatDate, monthSpan, nowIso, whenParts } from '../domain/dates';
+import { addDays, dayLong, dubaiDate, dubaiTime, formatDate, monthSpan, nowIso, whenParts } from '../domain/dates';
 import { itemTitle } from '../domain/items';
 import { shortAed } from '../domain/money';
 import type { StatusKind } from '../domain/jobStatus';
-import { todoTask, type Task } from '../domain/today';
-import { saidOf, timesSaid } from '../domain/todos';
+import { FOLLOW_UP_DAYS, todoTask, type Task } from '../domain/today';
+import { saidOf, timesSaid, todoSays } from '../domain/todos';
 import type { Lang, NewsRow } from '../domain/types';
 import { waAutoOf } from '../domain/waAuto';
 import { deckOf, wantsWords, zamStories, zamWordsOf, type ZamNews, type ZamStory, type ZamWords } from '../domain/zam';
@@ -20,6 +20,7 @@ import { newLines } from '../domain/flow';
 import { tidyNews } from './news';
 import { bundleAmountDue } from './orders';
 import { getSettings } from './settings';
+import { sayTodos } from './todoSays';
 import { leftToApp } from './remindSelf';
 import { tasksFor } from './today';
 import { knownPeople, waStore } from './whatsapp';
@@ -169,6 +170,8 @@ export function refreshZam(): Promise<void> {
       const told = toldNow();
       set({ ready: true, now, day, tasks, stories, later, deck, fresh: deck.filter((s) => !told[toldKey(s)]).length });
     } while (again);
+    // (№11: the things to do not in this device's language — put into it, once each)
+    if (state.day && document.visibilityState === 'visible') void sayTodos(state.day.todos, langNow());
   })()
     .catch(() => undefined)
     .finally(() => (making = undefined));
@@ -367,6 +370,9 @@ export function factsOf(s: ZamStory, day: Day, now = nowIso()): string {
 /** The words without the sign a notification begins with. */
 const plain = (title: string) => title.replace(/^[^\p{L}\p{N}«“"]+/u, '').trim();
 
+/** The day a car to be asked about left (its task is due a few days after). */
+const leftOn = (x: Task) => day2(addDays(x.at, -FOLLOW_UP_DAYS));
+
 /** What is said of a story with no AI: its heaviest thing — large, then what it means and what to do. */
 export function ownWords(s: ZamStory, day: Day, t: TFunction, lang: Lang, now = nowIso()): ZamWords {
   const x = s.tasks[0];
@@ -388,6 +394,12 @@ export function ownWords(s: ZamStory, day: Day, t: TFunction, lang: Lang, now = 
     const top = [...by].sort((a, b) => b[1] - a[1]);
     const said = top.slice(0, 2).map(([n, f]) => `${n} — ${shortAed(f)}`).join(', ');
     return { head: t(s.late ? 'zam.own.debts' : 'zam.own.debtsToday', { sum: shortAed(s.sumFils ?? 0) }), say: top.length > 2 ? t('zam.own.debtsTop', { count: top.length, list: said }) : t('zam.own.debtsFew', { list: said }) };
+  }
+  // v1.169 (№15): the cars that left and nobody asked about
+  if (s.key === 'after') {
+    const cars = s.tasks.map((y) => carName(vehicleOf(day, y)) || t('zam.own.car'));
+    if (cars.length === 1) return { head: t('zam.own.after', { count: 1, car: cars[0] }), say: t('zam.own.afterSay', { who, date: leftOn(x) }) };
+    return { head: t('zam.own.afterAll', { count: new Set(s.tasks.map((y) => y.customerId)).size }), say: t('zam.own.afterAllSay', { list: cars.slice(0, 2).join(', ') + (cars.length > 2 ? ` +${cars.length - 2}` : '') }) };
   }
   if (s.key === 'calls') return { head: t('zam.own.calls', { count: s.tasks.length }), say: t('zam.own.callsSay') };
   if (s.key === 'statements') {
@@ -427,7 +439,7 @@ export function ownWords(s: ZamStory, day: Day, t: TFunction, lang: Lang, now = 
             ? t('zam.own.todoSelf')
             : t('zam.own.todoAsk', { who: from.who || from.name || who });
       const when = x.timed ? ` ${t(x.late ? 'zam.own.todoWasAt' : 'zam.own.todoAt', { when: at(x.at) })}` : x.late ? ` ${t('zam.own.todoLate')}` : '';
-      return { head: x.text ?? '', say: base + when + and };
+      return { head: todo ? todoSays(todo, lang) : (x.text ?? ''), say: base + when + and };
     }
     default:
       return { head: whoName(c) || car, say: t('zam.own.look') };
@@ -445,7 +457,7 @@ export function upNext(day: Day, deck: ZamStory[], t: TFunction, lang: Lang, now
     if (b.order.promisedReadyAt && !['ready', 'delivered'].includes(b.order.stage) && !said.has(`promised:${b.order.id}`)) list.push({ what: `${car} · ${t('zam.next.promised')}`, at: b.order.promisedReadyAt });
   }
   for (const r of day.reminders) if (!said.has(`reminder:${r.id}`)) list.push({ what: r.text, at: r.at });
-  for (const x of day.todos) if (x.at && !said.has(`todo:${x.id}`)) list.push({ what: x.text, at: x.at });
+  for (const x of day.todos) if (x.at && !said.has(`todo:${x.id}`)) list.push({ what: todoSays(x, lang), at: x.at });
   const next = list.filter((x) => x.at > now && Date.parse(x.at) - Date.parse(now) < 2 * 86_400_000).sort((a, b) => a.at.localeCompare(b.at))[0];
   if (!next) return undefined;
   const w = whenParts(next.at, lang, now);

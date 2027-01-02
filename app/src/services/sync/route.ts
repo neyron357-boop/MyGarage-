@@ -66,8 +66,9 @@ export function addressed(base: string, path: string, headers: Record<string, st
  * A call to the server (`path` — /api/…): to its address and by the way it takes; what it said of itself noted. Throws
  * as `fetch` does (no network, stopped) — this computer's server that does not answer is let go for the tunnel.
  */
-export async function serverFetch(cfg: Pick<SyncConfig, 'url' | 'token'>, path: string, init: RequestInit & { headers?: Record<string, string> } = {}): Promise<Response> {
-  const base = serverBase(cfg);
+export async function serverFetch(cfg: Pick<SyncConfig, 'url' | 'token'>, path: string, init: RequestInit & { headers?: Record<string, string> } = {}, far = false): Promise<Response> {
+  // (`far`, v1.169: by the tunnel even on the server's own computer — sync/hedge.ts)
+  const base = far ? cfg.url : serverBase(cfg);
   const to = addressed(base, path, init.headers ?? {});
   let res: Response;
   try {

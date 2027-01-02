@@ -4,7 +4,7 @@ import { db, GarageDB, setDb, uid } from '../db/db';
 import { moneyLogSettled } from '../db/moneyLog';
 import { forgetLastNow } from '../domain/dates';
 import { opKey } from '../domain/finance';
-import { countStatusOf, unlinkedFils } from '../domain/financeReport';
+import { cashFixes, countStatusOf, unlinkedFils } from '../domain/financeReport';
 import { payCredit } from './debts';
 import { removeEntry, restoreEntry, updateEntry } from './entries';
 import { addOwnerFunds, changesFor, explainCount, linkFunds, loadFinance, reportOf, saveOwner, setOpType } from './finance';
@@ -248,6 +248,9 @@ describe('the cash box day by day', () => {
     expect(r.flow.rows.map((x) => (x.kind === 'quiet' ? `quiet ${x.from}…${x.to}` : x.day.date))).toEqual(['quiet 2027-02-06…2027-02-06', '2027-02-07', 'quiet 2027-02-08…2027-02-09', '2027-02-10']);
     expect(r.flow.days.find((d) => d.date === '2027-02-10')!.status).toBe('surplus');
     expect(r.summary.countDiffFils).toBe(5);
+    // v1.169 (№16): each count and correction by itself — together the sum on the cash card
+    expect(cashFixes(r.flow).map((x) => [x.date, x.fils])).toEqual([['2027-02-07', -35], ['2027-02-10', 40]]);
+    expect(cashFixes(r.flow).reduce((n, x) => n + x.fils, 0)).toBe(r.summary.adjustFils + r.summary.countDiffFils);
     expect(r.summary.countedAtEnd).toBe(true);
     expect(r.summary.negative).toEqual([{ date: '2027-02-07', lowFils: -14_000 }]);
     // Every day: opening + in − out + corrections = closing, and the next day opens with it.

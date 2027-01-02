@@ -4,7 +4,8 @@ import { loudDebts } from '../domain/debts';
 import { formatAed } from '../domain/money';
 import { buildPlan, notifyOf, type NotifySettings, type PlanWords, type PushPlan } from '../domain/notify';
 import { CUSTOMER_KINDS, type Task, type TaskKind } from '../domain/today';
-import type { Customer, Lang, Vehicle } from '../domain/types';
+import { todoSays } from '../domain/todos';
+import type { Customer, Lang, Todo, Vehicle } from '../domain/types';
 import i18n, { tFor } from '../i18n';
 import { loadDay, type Day } from './day';
 import type { OrderBundle } from './orders';
@@ -48,7 +49,7 @@ export async function makePlan(at?: string, lang: Lang = i18n.language === 'en' 
       // (v1.124: what the app writes to a customer itself is not a line of the manager's day)
       const own = leftToApp(day, all, when);
       return own.size ? all.filter((x) => !own.has(x.key)) : all;
-    }, words: wordsFor(lang, byOrder, past.vehicles, past.customers) });
+    }, words: wordsFor(lang, byOrder, past.vehicles, past.customers, todos) });
   if (plan.digest) {
     const says = await digestSays({ ...day, bundles: loud, past: heard }, s, now, lang);
     if (Object.keys(says).length) plan.digest.says = says;
@@ -71,8 +72,13 @@ async function digestSays(day: Day, s: NotifySettings, now: string, lang: Lang):
   return out;
 }
 
-function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<string, Vehicle>, customers: Map<string, Customer> = new Map()): PlanWords {
+function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<string, Vehicle>, customers: Map<string, Customer> = new Map(), todos: Todo[] = []): PlanWords {
   const t = tFor(lang);
+  // (v1.169, №11: a thing to do — in this device's language)
+  const wordsOf = (task: Task) => {
+    const x = task.todoId ? todos.find((y) => y.id === task.todoId) : undefined;
+    return x ? todoSays(x, lang) : task.text;
+  };
   const vehicleOf = (task: Task) => byOrder.get(task.orderId ?? '')?.vehicle ?? vehicles.get(task.vehicleId);
   // (of a debt — its customer, though the job is off the board: v1.136)
   const customerOf = (task: Task) => byOrder.get(task.orderId ?? '')?.customer ?? (task.kind === 'debt' ? customers.get(task.customerId) : undefined);
@@ -81,7 +87,10 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
     title: (kind: TaskKind) => t(`notify.push.${kind}`),
     // v1.64: a thing to do at its time — «⏰ Позвонить Ахмеду»
     // v1.74: an important one — «❗»
-    soloTitle: (task) => (task.text?.trim() ? `${task.kind === 'todo' ? (task.important ? '❗' : '⏰') : '🔔'} ${task.text.trim()}` : ''),
+    soloTitle: (task) => {
+      const text = wordsOf(task);
+      return text?.trim() ? `${task.kind === 'todo' ? (task.important ? '❗' : '⏰') : '🔔'} ${text.trim()}` : '';
+    },
     label: (task) => {
       const name = [car(vehicleOf(task)), who(customerOf(task))].filter(Boolean).join(' · ');
       switch (task.kind) {
@@ -90,7 +99,7 @@ function wordsFor(lang: Lang, byOrder: Map<string, OrderBundle>, vehicles: Map<s
           return name;
         case 'todo':
           // v1.64: alone — who it is for («WhatsApp · Ahmed»); a line of the plan — its words
-          return task.timed ? [task.who ? `WhatsApp · ${task.who}` : '', dubaiTime(task.at)].filter(Boolean).join(' · ') : `${task.important ? '❗ ' : ''}${task.text ?? ''}`;
+          return task.timed ? [task.who ? `WhatsApp · ${task.who}` : '', dubaiTime(task.at)].filter(Boolean).join(' · ') : `${task.important ? '❗ ' : ''}${wordsOf(task) ?? ''}`;
         case 'promised':
         case 'booked':
           return [name, dubaiTime(task.at)].filter(Boolean).join(' · ');

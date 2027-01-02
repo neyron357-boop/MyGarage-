@@ -163,6 +163,26 @@ describe('v1.16: the regular services of a company’s cars', () => {
     expect((await db.vehicles.get(e))!.serviceTold?.oil).toBeTruthy();
   });
 
+  it('v1.169: the check-up — from the last visit, whatever it was; never beside a service of its own due', async () => {
+    const one = await customer({ name: 'Sara', phone: '+971502223344' });
+    const due = async (id: string) => (await loadServicePlan({ vehicleId: id })).flatMap((c) => c.due.map((d) => d.key));
+    // repaired long ago — invited; came again since and refused the work — not yet
+    const a = await car(one.id, '51111');
+    await visit(one.id, a, 190, ['SUSPENSION ARM']);
+    expect(await due(a)).toEqual(['check']);
+    await visit(one.id, a, 3, [], { outcome: 'repair_declined' });
+    expect(await due(a)).toEqual([]);
+    // a service due on its own day: said alone (what «Авто» sends is made of what is due)
+    const b = await car(one.id, '52222');
+    await visit(one.id, b, 366, ['AC GAS']);
+    await visit(one.id, b, 186, ['SUSPENSION ARM']);
+    expect(await due(b)).toEqual(['ac']);
+    // never repaired here — nobody to invite
+    const c = await car(one.id, '53333');
+    await visit(one.id, c, 190, []);
+    expect(await due(c)).toEqual([]);
+  });
+
   it('in the customer’s language', () => {
     const cars = [{ vehicle: { make: 'Kia', model: 'Rio', plate: { emirate: 'DXB', code: 'A', number: '1' } }, due: [{ key: 'oil', daysLeft: -3, dueAt: ago(3), lastAt: '2026-06-14T08:00:00.000Z', lastKm: 85000 }] }] as never;
     expect(serviceNoticeText({ name: 'Иван', type: 'individual' }, cars, 'ru', 'Мастерская').replace(/ /g, ' ')).toBe(

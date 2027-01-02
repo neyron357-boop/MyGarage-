@@ -198,6 +198,8 @@ interface NoteRowProps {
   onPick: (n: JobNote) => void;
   onQuote: (id: string) => void;
   onTitle?: (n: JobNote) => void;
+  /** v1.169 (№12): a recorded talk's point as words to copy or send. */
+  onGist?: (n: JobNote) => void;
 }
 
 /** Whose words they are: its sign, and what the second line says of it. */
@@ -219,7 +221,7 @@ const TilePick = ({ on }: { on: boolean }) => (
   </span>
 );
 
-const NoteRow = memo(function NoteRow({ n, shots, voice, rate, quote, picked, title, waiting, onPlay, onSeek, onRate, onPhoto, onFilm, onHold, onPick, onQuote, onTitle }: NoteRowProps) {
+const NoteRow = memo(function NoteRow({ n, shots, voice, rate, quote, picked, title, waiting, onPlay, onSeek, onRate, onPhoto, onFilm, onHold, onPick, onQuote, onTitle, onGist }: NoteRowProps) {
   const { t } = useTranslation();
   const press = useLongPress(() => onHold(n, shots));
   const [open, setOpen] = useState(false);
@@ -274,7 +276,7 @@ const NoteRow = memo(function NoteRow({ n, shots, voice, rate, quote, picked, ti
             <>
               <VoiceNote n={n} voice={voice} rate={rate} onPlay={onPlay} onSeek={onSeek} onRate={onRate} consumeClick={press.consumeClick} held={press.held} time={null} />
               {/* v1.78: the talk recorded while lines were added — as the garage's AI wrote it down */}
-              {n.heard && <HeardWords n={n} consumeClick={press.consumeClick} />}
+              {n.heard && <HeardWords n={n} consumeClick={press.consumeClick} onGist={onGist} />}
             </>
           )}
           {!!text && (
@@ -430,6 +432,7 @@ export function HistoryFeed({ b, editable, history, suppliers }: { b: OrderBundl
         onPick={kit.onPick}
         onQuote={kit.onQuote}
         onTitle={n.round ? kit.onTitle : undefined}
+        onGist={n.heardText ? kit.onGist : undefined}
       />
     );
   };

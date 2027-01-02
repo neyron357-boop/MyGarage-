@@ -489,6 +489,62 @@ button.fin-flow-row {
   font-size: 15px;
   font-weight: 600;
 }
+/* (v1.169: the card holds two taps — its days, and where the difference comes from) */
+.fin-cash {
+  padding: 0;
+  background: none;
+}
+.fin-cash-from,
+.fin-cash-fix {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.fin-cash-from {
+  gap: 4px;
+  margin: 6px 0 -8px;
+  color: var(--mantine-color-cobalt-7);
+  font-weight: 600;
+}
+.fin-cash-from svg {
+  transition: transform 0.2s;
+}
+.fin-cash-from[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.fin-cash-fix {
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 0.5px solid var(--app-hairline);
+}
+.fin-cash-fix:first-child {
+  margin-top: 8px;
+}
+.fin-cash-fix-day {
+  flex: none;
+  color: var(--app-label-2);
+}
+.fin-cash-fix-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.fin-cash-label[data-none] {
+  color: var(--mantine-color-orange-7);
+}
+[data-mantine-color-scheme='dark'] .fin-cash-label[data-none] {
+  color: var(--mantine-color-orange-4);
+}
 
 /* (Brought into sight by a tap above: under the bar that stands over the list, not behind it.) */
 .fin-lists .fin-card {

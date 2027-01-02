@@ -2,6 +2,7 @@ import type { TFunction } from 'i18next';
 import { dubaiTime, formatDate, hoursBetween, monthSpan, monthWord, shortDuration, whenParts } from '../domain/dates';
 import { itemTitle } from '../domain/items';
 import { formatKm } from '../domain/odometer';
+import { todoSays } from '../domain/todos';
 import type { Task } from '../domain/today';
 import type { Lang } from '../domain/types';
 import { customerOf, itemOf, whoName, type Day } from './day';
@@ -57,7 +58,10 @@ export function taskText(task: Task, day: Day, t: TFunction, lang: Lang): string
       return t('today.reply', { who: task.who || t('today.someone'), time: shortDuration(hoursBetween(task.at), lang) });
     case 'statement':
       return t('today.statement', { month: monthSpan(task.from, task.month ?? '', lang), n: task.count ?? 0 });
-    case 'todo':
-      return task.text ?? '';
+    case 'todo': {
+      // v1.169 (№11): in the device's language
+      const x = day.todos.find((y) => y.id === task.todoId);
+      return x ? todoSays(x, lang) : (task.text ?? '');
+    }
   }
 }

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { isAdvance, mayBeAdvance, type FinOp } from '../../../domain/finance';
-import { expenseTotal, isExpenseOp, needsReceipt, type DayFlow } from '../../../domain/financeReport';
+import { cashFixes, expenseTotal, isExpenseOp, needsReceipt, type DayFlow } from '../../../domain/financeReport';
 import { dubaiDate, monthLong } from '../../../domain/dates';
 import { groupOf, IN_GROUPS, moneyOf, moneySteps, OUT_GROUPS, stepBy, toReturn, type CarCategories, type MoneyGroup } from '../../../domain/monthMoney';
 import { costCategories } from '../../../domain/profit';
@@ -385,7 +385,7 @@ function Overview({
       </div>
       {!phone && (
         <div className="fin-col">
-          <CashCard v={v} onTab={onTab} />
+          <CashCard v={v} onTab={onTab} onOp={onOp} />
           <OwingTiles v={v} onTab={onTab} />
           <StatusLine v={v} checksOnly />
         </div>
@@ -410,39 +410,66 @@ function monthWithin(month: string, asked: { from: string; to: string }, today: 
 }
 
 /** The cash of the period in one card (v1.116; eight tiles and a line of arithmetic before): what there is, what came, what went. */
-function CashCard({ v, onTab }: { v: ReportViewModel; onTab: (t: Tab) => void }) {
+function CashCard({ v, onTab, onOp }: { v: ReportViewModel; onTab: (t: Tab) => void; onOp: (key: string) => void }) {
   const { t } = useTranslation();
+  const [from, setFrom] = useState(false);
   const s = v.r.summary;
   const cash = cashStatus(v);
   const why = countReason(v);
+  const fixes = cashFixes(v.r.flow);
   const fix = s.adjustFils + s.countDiffFils;
   const cells: { key: string; label: string; text: string; tone?: FinTone }[] = [
     { key: 'was', label: t('fin.ui.cashWas'), text: plain(s.openingFils) },
     { key: 'in', label: t('fin.ui.cashIn'), text: signedPlain(s.ownerCashFils + s.customerCashFils + s.otherCashFils), tone: 'in' },
     { key: 'out', label: t('fin.ui.cashOut'), text: signedPlain(-(s.spentFils + s.returnedFils + s.toBankFils)), tone: 'out' },
-    ...(fix ? [{ key: 'fix', label: t('fin.ui.cashFix'), text: signedPlain(fix), tone: 'warn' as FinTone }] : []),
+    ...(fix ? [{ key: 'fix', label: t(fixes.every((x) => x.op.count) ? 'fin.ui.cashCounts' : 'fin.ui.cashFix'), text: signedPlain(fix), tone: 'warn' as FinTone }] : []),
   ];
   return (
-    <button type="button" className="fin-card fin-cash" onClick={() => onTab('days')} data-fin-cash={s.closingFils}>
-      <span className="fin-cash-head">
-        <span className="fin-card-title">{t('fin.ui.cashTitle')}</span>
-        <FinChip tone={cash.tone}>{cash.text}</FinChip>
-      </span>
-      <span className="fin-cash-sum tnum" data-tone={s.closingFils < 0 ? 'bad' : undefined}>
-        {plain(s.closingFils)} <small>AED</small>
-      </span>
-      <span className="fin-cash-cells">
-        {cells.map((c) => (
-          <span key={c.key} className="fin-cash-cell" data-fin-cash-cell={c.key}>
-            <span className="fin-cash-label">{c.label}</span>
-            <span className="fin-cash-fils tnum" data-tone={c.tone}>
-              {c.text}
+    <div className="fin-card" data-fin-cash-card>
+      <button type="button" className="fin-cash" onClick={() => onTab('days')} data-fin-cash={s.closingFils}>
+        <span className="fin-cash-head">
+          <span className="fin-card-title">{t('fin.ui.cashTitle')}</span>
+          <FinChip tone={cash.tone}>{cash.text}</FinChip>
+        </span>
+        <span className="fin-cash-sum tnum" data-tone={s.closingFils < 0 ? 'bad' : undefined}>
+          {plain(s.closingFils)} <small>AED</small>
+        </span>
+        <span className="fin-cash-cells">
+          {cells.map((c) => (
+            <span key={c.key} className="fin-cash-cell" data-fin-cash-cell={c.key}>
+              <span className="fin-cash-label">{c.label}</span>
+              <span className="fin-cash-fils tnum" data-tone={c.tone}>
+                {c.text}
+              </span>
             </span>
-          </span>
-        ))}
-      </span>
-      {why ? <span className="fin-cash-why">{why}</span> : null}
-    </button>
+          ))}
+        </span>
+        {why ? <span className="fin-cash-why">{why}</span> : null}
+      </button>
+      {/* v1.169 (№16, the owner: «это откуда взялось непонятно»): each difference found at a count and each correction, by its day */}
+      {fixes.length > 0 && (
+        <>
+          <button type="button" className="fin-cash-from" onClick={() => setFrom((x) => !x)} aria-expanded={from} data-fin-cash-from>
+            {fix ? t('fin.ui.cashFrom', { amount: signedPlain(fix) }) : t('fin.ui.cashCounts')}
+            <IconChevronDown size={16} stroke={2.2} aria-hidden />
+          </button>
+          <Fold open={from}>
+            {fixes.map(({ op, date, fils }) => (
+              <button key={op.key} type="button" className="fin-cash-fix" onClick={() => onOp(op.key)} data-fin-cash-fix={fils}>
+                <span className="fin-cash-fix-day tnum">{dmy(date).slice(0, 5)}</span>
+                <span className="fin-cash-fix-body">
+                  <span>{op.count ? t('fin.ui.cashCounted', { book: plain(op.count.expectedFils), real: plain(op.count.actualFils) }) : v.ops.get(op.key)?.what || t('fin.ui.cashFix')}</span>
+                  {op.count ? <span className="fin-cash-label" data-none={!op.count.why?.trim() || undefined}>{op.count.why?.trim() || t('fin.ui.cashNoWhy')}</span> : null}
+                </span>
+                <span className="fin-cash-fils tnum" data-tone={fils < 0 ? 'out' : 'in'}>
+                  {signedPlain(fils)}
+                </span>
+              </button>
+            ))}
+          </Fold>
+        </>
+      )}
+    </div>
   );
 }
 

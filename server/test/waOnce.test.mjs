@@ -30,6 +30,23 @@ describe('whatsapp: one message for one key (v0.84)', () => {
     assert.deepEqual(await once('p:fail01', async () => ({ id: `ok${++n}` })), { id: 'ok2' });
   });
 
+  it('v1.169: the second road come after a failure — the same failure, nothing sent anew; a person’s «Повторить» sends', async () => {
+    let t = 0;
+    const once = createOnce({ now: () => t });
+    let n = 0;
+    const bad = async () => {
+      n++;
+      throw new Error('page gone');
+    };
+    await assert.rejects(once('p:road01', bad));
+    await assert.rejects(once('p:road01', bad, { again: true }), /page gone/);
+    assert.equal(n, 1);
+    // the first never came (its road is stuck): the second sends
+    assert.equal(await once('p:road02', async () => 'ok', { again: true }), 'ok');
+    assert.equal(await once('p:road01', async () => 'sent'), 'sent');
+    assert.equal(await once('p:road01', bad, { again: true }), 'sent');
+  });
+
   it('no key or a bad one — every time, as before', async () => {
     const once = createOnce();
     let n = 0;

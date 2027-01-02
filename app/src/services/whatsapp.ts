@@ -37,7 +37,8 @@ import { getSettings, saveSettings } from './settings';
 import { callJson, SyncError } from './sync/api';
 import { lineFault, partLost, partSize, sendParts } from './sync/parts';
 import { syncConfig } from './sync/config';
-import { addressed, serverBase, serverFetch } from './sync/route';
+import { hedged } from './sync/hedge';
+import { addressed, nearLost, serverBase, serverFetch } from './sync/route';
 import { filesBase, onServerSaid, onStreamBack } from './sync/engine';
 import { aiTrust } from './aiTrust';
 
@@ -992,7 +993,12 @@ function stoppable(o: Outgoing, ms: number): Promise<void> {
 
 async function attemptOf(o: Outgoing): Promise<WaMessage> {
   if (o.kind === 'text') {
-    const r = await call<{ msg: WaMessage }>('send', { method: 'POST', body: { chat: o.chat, text: o.text, quote: o.quote, key: o.id, mentions: o.mentions?.length ? o.mentions : undefined }, timeout: 80_000 });
+    const init = { method: 'POST' as const, body: { chat: o.chat, text: o.text, quote: o.quote, key: o.id, mentions: o.mentions?.length ? o.mentions : undefined }, timeout: 80_000 };
+    const cfg = syncConfig();
+    // (one road only — a phone's — is not asked twice: the second ask could come after a first that failed half-way, and send anew)
+    if (transport || !cfg || serverBase(cfg) === cfg.url) return (await call<{ msg: WaMessage }>('send', init)).msg;
+    // v1.169 (№13): no answer in a few seconds — asked by the other road too, under the same key (one message: whatsapp/once.mjs)
+    const r = await hedged((again, stop) => callJson<{ msg: WaMessage }>(cfg, '/api/wa/send', { ...init, body: { ...init.body, ...(again ? { again: true } : {}) }, far: again, stop }), { stuck: nearLost, absent: (e) => e instanceof SyncError && e.message === 'offline' });
     return r.msg;
   }
   const query: Record<string, string> = { chat: o.chat, name: o.name || 'file', key: o.id };
