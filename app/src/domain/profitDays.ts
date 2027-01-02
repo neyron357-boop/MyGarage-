@@ -1,13 +1,13 @@
 import { shiftDay } from './dates';
 import { shiftMonth } from './payroll';
-import type { ProfitStep, Report } from './reports';
+import type { MoneyStep } from './monthMoney';
 
 /*
  * The days (or months) under the net profit of the Money Tracker (v1.162, the owner: №36 вариант 1 «Сначала дни»): the columns of its
- * bars, which of them a finger is on, which a tap meant. The sums are `profitSteps` of domain/reports.ts — nothing is counted here.
+ * bars, which of them a finger is on, which a tap meant. The sums are `moneySteps` of domain/monthMoney.ts — nothing is counted here.
  */
 
-export interface ProfitSlot extends ProfitStep {
+export interface ProfitSlot extends MoneyStep {
   /** Nothing came and nothing went. */
   blank: boolean;
 }
@@ -20,14 +20,14 @@ export function wholeOf(kind: 'day' | 'week' | 'month' | 'custom', p: { from: st
 }
 
 /** A column each day from `from` to `until`; months begin with the first that has anything («всё время» is not a dozen empty years). */
-export function slotsOf(steps: readonly ProfitStep[], by: 'day' | 'month', from: string, until: string): ProfitSlot[] {
-  if (!steps.some((s) => s.net || s.general)) return [];
+export function slotsOf(steps: readonly MoneyStep[], by: 'day' | 'month', from: string, until: string): ProfitSlot[] {
+  if (!steps.some((s) => s.in || s.out)) return [];
   const known = new Map(steps.map((s) => [s.at, s]));
   const out: ProfitSlot[] = [];
   const end = by === 'day' ? until : until.slice(0, 7);
   for (let at = by === 'day' ? from : steps[0].at; at <= end; at = by === 'day' ? shiftDay(at, 1) : shiftMonth(at, 1)) {
     const s = known.get(at);
-    out.push({ at, net: s?.net ?? 0, general: s?.general ?? 0, blank: !s || (!s.net && !s.general) });
+    out.push({ at, in: s?.in ?? 0, out: s?.out ?? 0, blank: !s || (!s.in && !s.out) });
   }
   return out;
 }
@@ -60,11 +60,4 @@ export function slotTapped(slots: readonly ProfitSlot[], x: number, width: numbe
     if (far <= way && (best === here || far < way)) [best, way] = [i, far];
   }
   return best;
-}
-
-/** What makes the profit unsure: cars paid for with parts of no purchase price, parts receipts on no job. */
-export function unsureOf(r: Pick<Report, 'jobs' | 'loose'>): { noCost: number; loose: number; total: number } {
-  const noCost = r.jobs.filter((j) => j.noCost > 0).length;
-  const loose = r.loose.ids.length;
-  return { noCost, loose, total: noCost + loose };
 }

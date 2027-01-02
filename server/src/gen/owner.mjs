@@ -645,7 +645,7 @@ function buildLedger(input) {
   };
   for (const c of input.creditPayments ?? []) if (!c.voidedAt) paid.set(c.expenseId, (paid.get(c.expenseId) ?? 0) + c.amountFils);
   const taken = /* @__PURE__ */ new Map();
-  for (const c of input.creditPayments ?? []) if (c.voucherId && !c.voidedAt) taken.set(c.expenseId, [...taken.get(c.expenseId) ?? [], { date: c.date, fils: c.amountFils }]);
+  for (const c of input.creditPayments ?? []) if (c.voucherId && !c.voidedAt) taken.set(c.expenseId, [...taken.get(c.expenseId) ?? [], { date: c.date, fils: c.amountFils, of: c.voucherId }]);
   const salaries = new Map((input.salaries ?? []).filter((p) => p.expenseId).map((p) => [p.expenseId, p]));
   for (const e of input.expenses) {
     if (e.voidedAt) continue;

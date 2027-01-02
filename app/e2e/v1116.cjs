@@ -235,11 +235,9 @@ async function seed(page) {
       await page.goto(BASE + hash);
       await page.locator('[data-fin-profit]').locator('visible=true').first().waitFor();
       await page.waitForTimeout(700);
-      // v1.162: what the profit is made of and what makes it unsure — folded on a phone.
-      for (const fold of ['[data-fin-why-open][aria-expanded="false"]', '[data-fin-unsure][aria-expanded="false"]']) {
-        const f = page.locator(fold).locator('visible=true').first();
-        if (await f.count()) await f.click();
-      }
+      // (v1.167: what it went on — folded.)
+      const f = page.locator('[data-fin-money="out"][aria-expanded="false"]').locator('visible=true').first();
+      if (await f.count()) await f.click();
       await page.waitForTimeout(400);
     };
     const shot = async (n, full) => {
@@ -283,7 +281,8 @@ async function seed(page) {
     const card = () =>
       page.evaluate(() => {
         const c = [...document.querySelectorAll('[data-fin-profit]')].find((e) => e.offsetParent && !e.closest('.screen[data-role="under"]'));
-        return { net: Number(c.dataset.finProfit), result: Number(c.dataset.finResult), sum: c.querySelector('.fin-profit-sum').textContent, rows: Object.fromEntries([...c.querySelectorAll('[data-fin-profit-row]')].map((r) => [r.dataset.finProfitRow, Number(r.dataset.fils)])), checks: [...c.querySelectorAll('[data-fin-profit-check]')].map((x) => x.dataset.finProfitCheck) };
+        const flow = (k) => Number(c.querySelector(`[data-fin-money="${k}"]`).dataset.fils);
+        return { net: Number(c.dataset.finProfit), in: flow('in'), out: flow('out'), back: Number(c.querySelector('[data-fin-back]')?.dataset.finBack ?? 0), sum: c.querySelector('.fin-profit-sum').textContent, rows: Object.fromEntries([...c.querySelectorAll('[data-fin-day-rows] [data-fin-profit-row], [data-fin-out-rows] [data-fin-profit-row]')].filter((r) => !r.closest('[inert]')).map((r) => [r.dataset.finProfitRow, Number(r.dataset.fils)])), loose: c.querySelectorAll('[data-fin-loose-open]').length };
       });
     const total = async () => Math.round(Number((await page.locator('[data-fin-expenses] .fin-total b').innerText()).replace(/[^\d.]/g, '')) * 100);
     const row = (key) => page.locator(`[data-fin-profit-row="${key}"]`).locator('visible=true').first();
@@ -292,23 +291,21 @@ async function seed(page) {
       /* ---------- a day ---------- */
       await go(`#/money/tracker?p=day&d=${TODAY}`);
       const d = await card();
-      // 1,470 paid (630 more invoiced — nobody paid it); the water pump 210; 120 of other money; 400 of the garage's own; 2,940 for the Patrol — off nothing.
-      check(d.rows.invoices === 147_000 && d.rows.costs === -21_000, `${name}: what was paid and what that very car cost (a part of the day before too); the invoice not paid is not in it`, d);
-      check(d.rows.fromInvoices === 126_000 && d.rows.other === 12_000 && d.net === 138_000, `${name}: the net profit — the paid invoices' and the other money in; the owner's 2,000 is not earned`, d);
-      check(d.rows.prepaid === 50_000, `${name}: a prepayment waits for its invoice`, d);
-      check(d.rows.general === -40_000 && d.result === 98_000 && d.rows.result === 98_000, `${name}: the garage's own expenses, the day's result`, d);
-      check(d.rows.cars === 294_000, `${name}: the Patrol's gearbox — said, taken off nothing`, d);
+      // 1,470 and a prepayment of 500 paid (630 more invoiced — nobody paid it), 120 of other money; the Patrol's gearbox 2,940, 400 of the garage's own; the owner's 2,000 is not earned.
+      check(d.in === 209_000 && d.out === 334_000 && d.net === -125_000, `${name}: what came less what was paid that day`, d);
+      check(d.rows.parts === -294_000 && d.rows.rest === -40_000, `${name}: what it went on`, d);
+      check(d.back === 244_000, `${name}: the gearbox over the prepayment — to come back`, d);
       await shot('1-day');
       check((await spills()).length === 0, `${name}: a day — nothing past the edge`, await spills());
-      await row('cars').click();
+      await row('parts').click();
       await page.locator('[data-fin-expenses]').waitFor();
       await page.waitForTimeout(500);
-      check((await total()) === 294_000, `${name}: «Расходы на другие машины» — its list, the same sum`, await total());
+      check((await total()) === 294_000, `${name}: «Детали на машины» — its list, the same sum`, await total());
       await go(`#/money/tracker?p=day&d=${TODAY}`);
-      await row('general').click();
+      await row('rest').click();
       await page.locator('[data-fin-expenses]').waitFor();
       await page.waitForTimeout(500);
-      check((await total()) === 40_000, `${name}: «Общие расходы» — their list, the same sum`, await total());
+      check((await total()) === 40_000, `${name}: «Остальное» — its list, the same sum`, await total());
       await page.locator('[data-fin-method="all"]').click();
       await page.waitForTimeout(300);
       check((await total()) === 334_000, `${name}: «Все» — all money out of the day`, await total());
@@ -318,26 +315,27 @@ async function seed(page) {
       const m = await card();
       await shot('2-month', 4);
       check((await spills()).length === 0, `${name}: the month — nothing past the edge`, await spills());
-      const days = await page.evaluate(async () => {
+      // (Added up by hand from the seed: VAT 5 % on the invoices.)
+      check(m.in === 1_550_550 && m.out === 1_270_950 && m.net === 279_600, `${name}: the month — what came less what was paid`, m);
+      check(m.rows.parts === -836_450 && m.rows.outside === -10_500 && m.rows.staff === -150_000 && m.rows.rent === -220_000 && m.rows.rest === -54_000, `${name}: what it went on`, m);
+      check(m.back === 427_500 && m.loose === 1, `${name}: still to come back — the Sunny, the Lexus in part, the Patrol; a receipt with no car`, m);
+      const days = await page.locator('[data-fin-bar]').locator('visible=true').evaluateAll((l) => l.map((e) => e.getAttribute('aria-label').match(/−?[\d,]+\.\d\d/g).map((x) => Math.round(Number(x.replace('−', '-').replace(/,/g, '')) * 100))).reduce((s, x) => s.map((y, i) => y + x[i]), [0, 0, 0]));
+      check(days.join() === [m.in, m.out, m.net].join(), `${name}: the days add up to the month`, [days, m]);
+      const report = await page.evaluate(async () => {
         const { loadReportRecords, reportFor } = await import('/src/services/report.ts');
-        const rec = await loadReportRecords();
-        const all = Array.from({ length: 23 }, (_, i) => `2027-03-${String(i + 1).padStart(2, '0')}`).map((x) => reportFor(rec, x, x));
-        return { net: all.reduce((s, x) => s + x.net, 0), result: all.reduce((s, x) => s + x.result, 0) };
+        const r = reportFor(await loadReportRecords(), '2027-03-01', '2027-03-23');
+        return { fromInvoices: r.jobs.reduce((s, j) => s + j.profit, 0), received: r.jobs.reduce((s, j) => s + j.received, 0), spent: r.jobs.reduce((s, j) => s + j.spent, 0), prepaid: r.prepaid.gross, other: r.otherIncome, cars: r.otherCars.gross };
       });
-      check(days.net === m.net && days.result === m.result, `${name}: the days add up to the month`, [days, m]);
-      check(m.rows.old === 90_000 && m.net === m.rows.fromInvoices + 90_000 + m.rows.other && m.checks.join() === 'noCost,loose', `${name}: an old invoice paid — money in, on its own line; what makes it unsure`, m);
-      // Every fils customers paid: in the profit, or waiting for an invoice.
+      // Every fils customers paid: on «Инвойсы», or waiting for an invoice, or for an old one.
       const paid = await page.evaluate(async () => (await (await import('/src/db/db.ts')).db.payments.toArray()).reduce((s, p) => s + p.amountFils, 0));
-      check(paid === m.rows.invoices + m.rows.prepaid, `${name}: all that customers paid, and nothing they did not`, [paid, m.rows]);
-      const words = await page.locator('[data-fin-profit]').locator('visible=true').first().innerText();
-      check(!/не оплачен|unpaid/i.test(words), `${name}: not a word of what is not paid`, words);
+      check(paid === report.received + report.prepaid && m.in === paid + 90_000 + report.other, `${name}: all that customers paid, and nothing they did not`, [paid, report]);
       // The bars: a tap — the day, right there (v1.162), the month stays.
       const bar = page.locator('[data-fin-bar="2027-03-13"]').locator('visible=true');
       await bar.scrollIntoViewIfNeeded();
       await bar.click();
       const says = page.locator('[data-fin-day-rows]').locator('visible=true');
       await says.waitFor();
-      check(/13\/03/.test(await page.locator('.fin-top-label').locator('visible=true').innerText()) && Number(await says.getAttribute('data-fin-result')) === -182_500 && /1,825\.00/.test(await says.innerText()), `${name}: a tap on a day — its figures`, await says.innerText());
+      check(/13\/03/.test(await page.locator('.fin-top-label').locator('visible=true').innerText()) && Number(await page.locator('[data-fin-top-sum]').locator('visible=true').getAttribute('data-fin-top-sum')) === -182_500 && /1,500\.00/.test(await says.innerText()), `${name}: a tap on a day — its figures`, await says.innerText());
       check(/m=2027-03/.test(page.url()) && /on=2027-03-13/.test(page.url()), `${name}: …the month stays`, page.url());
       await shot('3-bars');
       await page.waitForTimeout(500);
@@ -362,10 +360,10 @@ async function seed(page) {
       /* ---------- the invoices ---------- */
       await go('#/money/tracker?p=month&m=2027-03');
       check((await page.locator('[data-fin-profit-report]').count()) === 0, `${name}: no «Подробно» on the card`);
-      await row('costs').click();
+      await page.goto(BASE + '#/money/tracker/list?p=month&m=2027-03&tab=invoices');
       await page.locator('[data-fin-invoices]').waitFor();
       await page.waitForTimeout(900);
-      check(/tab=invoices/.test(page.url()) && /m=2027-03/.test(page.url()), `${name}: «Расходы на эти машины» — «Инвойсы», the same days`, page.url());
+      check(/tab=invoices/.test(page.url()) && /m=2027-03/.test(page.url()), `${name}: «Инвойсы» — the same days`, page.url());
       await shot('5-invoices', 4);
       check((await spills()).length === 0, `${name}: «Инвойсы» — nothing past the edge`, await spills());
       check((await page.locator('.scroll-tabs [data-tab="overview"]').locator('visible=true').count()) === 0, `${name}: a figure's list — a screen of its own, without the row of tabs`);
@@ -387,8 +385,8 @@ async function seed(page) {
       const jobs = await page.evaluate(() => [...document.querySelectorAll('[data-fin-job]')].map((r) => [r.dataset.finJob, Number(r.dataset.fils)]));
       const listed = Number(await page.locator('[data-fin-invoices-sum]').getAttribute('data-fin-invoices-sum'));
       const how = await page.locator('[data-fin-invoices] .fin-jobs-how').innerText();
-      check(how.split(' − ').map((x) => Math.round(Number(x.replace(/,/g, '')) * 100)).join() === [m.rows.invoices, -m.rows.costs].join(), `${name}: what was paid and what the cars cost — the card's own figures`, [how, m.rows]);
-      check(jobs.length === 10 && ![ids.Sunny, ids.Hiace, ids.kia].some((x) => jobs.some(([id]) => id === x)) && listed === m.rows.fromInvoices && jobs.reduce((s, [, f]) => s + f, 0) === listed, `${name}: each invoice with its profit — they add up`, [jobs.length, jobs.reduce((s, [, f]) => s + f, 0)]);
+      check(how.split(' − ').map((x) => Math.round(Number(x.replace(/,/g, '')) * 100)).join() === [report.received, report.spent].join(), `${name}: what was paid and what the cars cost`, [how, report]);
+      check(jobs.length === 10 && ![ids.Sunny, ids.Hiace, ids.kia].some((x) => jobs.some(([id]) => id === x)) && listed === report.fromInvoices && jobs.reduce((s, [, f]) => s + f, 0) === listed, `${name}: each invoice with its profit — they add up`, [jobs.length, jobs.reduce((s, [, f]) => s + f, 0)]);
       const same = await page.evaluate(async (jobs) => {
         const { jobProfit } = await import('/src/domain/profit.ts');
         const { loadOrderBundle } = await import('/src/services/orders.ts');
@@ -425,14 +423,8 @@ async function seed(page) {
       if (phone) await page.locator('.screen[data-role="top"] .nav-back').click();
       else await page.locator('.scroll-tabs [data-tab="overview"]').locator('visible=true').click();
       await page.waitForTimeout(900);
-      const unfold = async () => {
-        const f = page.locator('[data-fin-unsure][aria-expanded="false"]').locator('visible=true').first();
-        if (await f.count()) await f.click();
-        await page.waitForTimeout(400);
-      };
-      await unfold();
       check(!/only=/.test(page.url()), `${name}: another tab — the choice forgotten`, page.url());
-      await page.locator('[data-fin-profit-check="loose"]').locator('visible=true').first().click();
+      await page.locator('[data-fin-loose-open]').locator('visible=true').first().click();
       await page.locator('.mantine-Modal-content .list-row').first().waitFor();
       await page.waitForTimeout(400);
       check((await page.locator('.mantine-Modal-content .list-row').count()) === 1, `${name}: receipts with no car — their list`, await page.locator('.mantine-Modal-content .list-row').count());
@@ -452,8 +444,7 @@ async function seed(page) {
       await page.locator('[data-fin-open]').locator('visible=true').first().click();
       await page.locator('[data-fin-profit]').locator('visible=true').first().waitFor();
       await page.waitForTimeout(900);
-      await unfold();
-      await page.locator('[data-fin-profit-check="loose"]').locator('visible=true').first().click();
+      await page.locator('[data-fin-loose-open]').locator('visible=true').first().click();
       await page.locator('.mantine-Modal-content .list-row').first().click();
       await page.locator('[data-entry-more]').last().click(); // v1.163: in the sheet's «…»
       await page.locator('[data-fin-from-entry]').first().click();
@@ -490,10 +481,11 @@ async function seed(page) {
       await page.waitForTimeout(600);
       // The prepayment, the other money in: their own lists, in sight, the same sums.
       for (const [key, more] of [['prepaid', `[data-fin-car="${ids.patrol}"]`], ['other', '.fin-profit-row']]) {
-        await go('#/money/tracker?p=month&m=2027-03');
-        await row(key).click();
+        await page.goto(BASE + '#/money/tracker/list?p=month&m=2027-03&tab=invoices');
         await page.locator(`[data-fin-${key}] ${more}`).first().waitFor();
-        await page.waitForTimeout(1300);
+        await page.waitForTimeout(900);
+        await page.locator(`[data-fin-${key}] .fin-card-title`).evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        await page.waitForTimeout(400);
         await shot(`6-${key}`);
         check((await spills()).length === 0, `${name}: ${key} — nothing past the edge`, await spills());
         const own = await page.evaluate((key) => {
@@ -502,7 +494,7 @@ async function seed(page) {
           const e = document.elementFromPoint(t.left + 20, t.top + t.height / 2);
           return { sum: Math.round(Number(c.querySelector('.fin-card-title .tnum').textContent.replace(/[^\d.]/g, '')) * 100), seen: !!e && c.contains(e) };
         }, key);
-        check(own.sum === m.rows[key] && own.seen, `${name}: ${key} — its own list in sight, the same sum`, [own, m.rows[key]]);
+        check(own.sum === report[key] && own.seen, `${name}: ${key} — its own list, the same sum`, [own, report[key]]);
       }
       // What the job itself says: its profit is still to come.
       await page.goto(`${BASE}#/orders/${ids.Sunny}`);
@@ -513,8 +505,8 @@ async function seed(page) {
       check(/когда оплатят|when it is paid/.test(await own.innerText()), `${name}: the job's own profit — when it is paid`, await own.innerText());
       await shot('6-job');
       // The money for invoices from before the app: its payments, on those days.
-      await go('#/money/tracker?p=month&m=2027-03');
-      await row('old').click();
+      await page.goto(BASE + '#/money/tracker/list?p=month&m=2027-03&tab=invoices');
+      await page.locator('[data-fin-old]').locator('visible=true').click();
       await page.waitForTimeout(1200);
       const paidOld = await page.locator(phone ? '.screen[data-role="top"]' : 'body').innerText();
       check(/900\.00/.test(paidOld) && /16\/03|16 марта|16 March|March 16/.test(paidOld), `${name}: «Оплачены старые инвойсы» — the payment itself`, paidOld.slice(0, 300));
@@ -522,7 +514,7 @@ async function seed(page) {
       await shot('6-old-paid');
       // A tap on the invoices: their list, its title in sight under the bar — and once: the address does not ask again.
       await go('#/money/tracker?p=month&m=2027-03');
-      await row('invoices').click();
+      await page.locator(phone ? '[data-fin-rest-row="invoices"]' : '.scroll-tabs [data-tab="invoices"]').locator('visible=true').click();
       await page.locator('[data-fin-invoices]').waitFor();
       await page.waitForTimeout(900);
       const sight = await page.evaluate(() => {
@@ -534,33 +526,33 @@ async function seed(page) {
       check(/900\.00/.test(await page.locator('[data-fin-old]').locator('visible=true').innerText()), `${name}: the old invoices' money — said on «Инвойсы» too`);
       // The cars spent on whose money is of another day: by car, the card's own sum, each says why it is not counted.
       const others = page.locator('[data-fin-other-cars]').locator('visible=true');
-      if (m.rows.cars) {
+      if (report.cars) {
         const said = await others.innerText();
-        check(Math.round(Number((await others.locator('.fin-card-title .tnum').innerText()).replace(/[^\d.]/g, '')) * 100) === m.rows.cars && (await others.locator('[data-fin-car]').count()) > 0, `${name}: the other cars — by car, the same sum`, said);
+        check(Math.round(Number((await others.locator('.fin-card-title .tnum').innerText()).replace(/[^\d.]/g, '')) * 100) === report.cars && (await others.locator('[data-fin-car]').count()) > 0, `${name}: the other cars — by car, the same sum`, said);
         check((await others.locator('.fin-job-sub').allInnerTexts()).every((x) => /инвойса ещё нет|ещё не оплачен|^оплачен|оплачено|без оплаты|no invoice yet|not paid yet|^paid|of |without payment/i.test(x)), `${name}: …and why each is not counted`, said);
       }
       // «Назад» — the card again, on the days asked for (v1.118: the list was written over it, and «Назад» left the tracker).
-      await page.locator(phone ? '.screen[data-role="top"] .nav-back' : '.desk-back').first().click();
+      if (phone) await page.locator('.screen[data-role="top"] .nav-back').first().click();
+      else await page.locator('.scroll-tabs [data-tab="overview"]').locator('visible=true').click();
       await page.waitForTimeout(1000);
       const backTo = await card();
       check(/money\/tracker\?/.test(page.url()) && /m=2027-03/.test(page.url()) && backTo.net === m.net, `${name}: «Назад» from the list — the card, the same days`, [page.url(), backTo.net]);
-      // From the figure on the overview straight to the car it is about.
-      await go('#/money/tracker?p=month&m=2027-03');
-      await page.locator('[data-fin-profit-check="noCost"]').locator('visible=true').first().click();
+      // The car with no cost: its chip on «Инвойсы».
+      await page.goto(BASE + '#/money/tracker/list?p=month&m=2027-03&tab=invoices&only=noCost');
       await page.locator('[data-fin-only="noCost"][data-active="true"]').waitFor();
       await page.waitForTimeout(700);
       const seen = await page.evaluate(() => {
         const b = document.querySelector('[data-fin-job]').getBoundingClientRect();
         return b.top > 0 && b.bottom < innerHeight;
       });
-      check(seen, `${name}: «машина без закупки» on the overview — that car in sight on «Инвойсы»`);
+      check(seen, `${name}: «Без закупки» by the address — that car in sight`);
       await page.locator('[data-fin-job]').first().click();
       await page.waitForTimeout(700);
       check(page.url().includes(ids.noCost), `${name}: …and its job`, page.url());
       // «Отчёты» is gone from the menus; its old address — the tracker, on the days it asks for.
       await go('#/reports?p=month&m=2027-03');
       const old = await card();
-      check(old.net === m.net && old.result === m.result, `${name}: the old address — the same card, the same days`, [old, m]);
+      check(old.net === m.net && old.in === m.in, `${name}: the old address — the same card, the same days`, [old, m]);
       await shot('9-old-address');
       await page.goto(BASE + (phone ? '#/more' : '#/'));
       if (phone) await page.locator('.more-menu').waitFor();

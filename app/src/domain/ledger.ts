@@ -47,7 +47,7 @@ export interface LedgerEntry {
   /** An expense taken on credit: what is still owed on it (v0.58). */
   leftFils?: number;
   /** On credit and paid from the shop's vouchers (v1.127, domain/voucher.ts): when and how much — no money moved, no line of its own. */
-  vouchers?: { date: string; fils: number }[];
+  vouchers?: { date: string; fils: number; /** The voucher it was taken from (its payment). */ of?: string }[];
   /** Our money left at a shop, of no purchase yet (v1.127): this payment is a voucher. */
   voucher?: true;
   /** An expense paid in parts: the id its parts share (v0.58). */
@@ -353,8 +353,8 @@ export function buildLedger(input: LedgerInput): LedgerResult {
     return { owedTo: to?.name, ...(shop ? { shop } : {}) };
   };
   for (const c of input.creditPayments ?? []) if (!c.voidedAt) paid.set(c.expenseId, (paid.get(c.expenseId) ?? 0) + c.amountFils);
-  const taken = new Map<string, { date: string; fils: number }[]>();
-  for (const c of input.creditPayments ?? []) if (c.voucherId && !c.voidedAt) taken.set(c.expenseId, [...(taken.get(c.expenseId) ?? []), { date: c.date, fils: c.amountFils }]);
+  const taken = new Map<string, { date: string; fils: number; of: string }[]>();
+  for (const c of input.creditPayments ?? []) if (c.voucherId && !c.voidedAt) taken.set(c.expenseId, [...(taken.get(c.expenseId) ?? []), { date: c.date, fils: c.amountFils, of: c.voucherId }]);
   const salaries = new Map((input.salaries ?? []).filter((p) => p.expenseId).map((p) => [p.expenseId!, p]));
   for (const e of input.expenses) {
     if (e.voidedAt) continue;

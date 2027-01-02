@@ -16,7 +16,6 @@ import { useLang } from '../../../ui/hooks';
 export type FinTone = 'in' | 'out' | 'move' | 'warn' | 'ink' | 'bad';
 
 const plain = (fils: number) => `${fils < 0 ? '−' : ''}${formatAed(Math.abs(fils), 'en', false)}`;
-const signed = (fils: number) => `${fils > 0 ? '+' : ''}${plain(fils)}`;
 
 export interface WaterStep {
   label: string;
@@ -143,8 +142,8 @@ export function ProfitBars({ slots, by, to, week, at, picked, onOver, onPick }: 
   const lang = useLang();
   const box = useRef<HTMLDivElement>(null);
   const count = by === 'day' ? slots.filter((s) => s.at <= to).length : slots.length;
-  const up = Math.max(...slots.map((s) => Math.max(0, s.net)), 0);
-  const down = Math.max(...slots.map((s) => Math.max(0, -s.net) + Math.max(0, s.general)), 0);
+  const up = Math.max(...slots.map((s) => s.in), 0);
+  const down = Math.max(...slots.map((s) => s.out), 0);
   const span = up + down || 1;
   const pct = (f: number) => `${(f / span) * 100}%`;
   const word = (d: string) => (by === 'day' ? `${d.slice(8)}/${d.slice(5, 7)}` : `${d.slice(5, 7)}/${d.slice(0, 4)}`);
@@ -255,11 +254,10 @@ export function ProfitBars({ slots, by, to, week, at, picked, onOver, onPick }: 
       data-fin-bars
     >
       {slots.map((s, i) => (
-        <button key={s.at} type="button" className="fin-pbar" disabled={i >= count} aria-label={`${word(s.at)}: ${t('fin.profit.title')} ${plain(s.net)}, ${t('fin.profit.general')} ${plain(-s.general)}, ${t('fin.profit.total')} ${plain(s.net - s.general)}`} aria-pressed={at === s.at} data-fin-bar={s.at}>
+        <button key={s.at} type="button" className="fin-pbar" disabled={i >= count} aria-label={`${word(s.at)}: ${t('fin.profit.in')} ${plain(s.in)}, ${t('fin.profit.out')} ${plain(s.out)}, ${t('fin.profit.title')} ${plain(s.in - s.out)}`} aria-pressed={at === s.at} data-fin-bar={s.at}>
           <span className="fin-pbar-in" aria-hidden>
-            {s.net > 0 ? <i data-of="net" style={{ bottom: pct(down), height: pct(s.net) }} /> : null}
-            {s.net < 0 ? <i data-of="loss" style={{ top: pct(up), height: pct(-s.net) }} /> : null}
-            {s.general > 0 ? <i data-of="general" style={{ top: pct(up + Math.max(0, -s.net)), height: pct(s.general) }} /> : null}
+            {s.in > 0 ? <i data-of="in" style={{ bottom: pct(down), height: pct(s.in) }} /> : null}
+            {s.out > 0 ? <i data-of="out" style={{ top: pct(up), height: pct(s.out) }} /> : null}
           </span>
           <span className="fin-pbar-day tnum" aria-hidden>
             {week ? <><span>{weekdayShort(`${s.at}T12:00:00Z`, lang)}</span> <span>{Number(s.at.slice(8))}</span></> : named(i) ? (by === 'day' ? Number(s.at.slice(8)) : word(s.at).slice(0, 2)) : ''}
@@ -299,14 +297,3 @@ export function CategoryBars({ bars, onPick }: { bars: { key?: string; label: st
   );
 }
 
-/** Money sellers gave back for no car's invoice: off the garage's own expenses — said, so their list adds up to the figure. */
-export function GeneralBack({ fils }: { fils: number }) {
-  const { t } = useTranslation();
-  if (!fils) return null;
-  return (
-    <div className="fin-general-back" data-fin-general-back={fils}>
-      <span>{t('report.back')}</span>
-      <span className="tnum">{signed(-fils)}</span>
-    </div>
-  );
-}

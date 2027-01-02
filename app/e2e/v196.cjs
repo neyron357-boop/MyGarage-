@@ -278,7 +278,7 @@ async function overflow(page, scope) {
     await shot('1-overview');
     await look('overview');
     if (full) {
-      await scrollTo('[data-fin-why]');
+      await scrollTo('[data-fin-notes]');
       await shot('2-overview-why');
       await top();
     }

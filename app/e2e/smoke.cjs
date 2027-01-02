@@ -2022,7 +2022,7 @@ async function launchBrowser() {
     await closeModal();
     await front('.list-row').filter({ hasText: 'Proof sale' }).first().getByLabel('Фото', { exact: true }).waitFor();
     await page.goto(BASE + '#/money/tracker');
-    await page.getByText('Чистая прибыль', { exact: true }).first().waitFor();
+    await page.getByText(/^Чистая прибыль/).first().waitFor();
     await shot('26-tracker', true);
     await page.goto(BASE + '#/parts');
     await shot('27-parts', true);
@@ -2031,33 +2031,24 @@ async function launchBrowser() {
     await page.goto(BASE + '#/settings?tab=rules');
     await shot('28-settings', true);
   });
-  await step('v0.22, v1.117: the net profit counts every sum with VAT — no VAT section, what is paid less those cars’ costs', async () => {
+  await step('v0.22, v1.167: the net profit counts every sum with VAT — no VAT section, what came less what was paid', async () => {
     await page.goto(BASE + '#/money/tracker');
-    await page.getByText('Чистая прибыль', { exact: true }).first().waitFor();
+    await page.getByText(/^Чистая прибыль/).first().waitFor();
     if (await page.getByText(/VAT с продаж|VAT в покупках|VAT к уплате|без VAT/).count()) throw new Error('the tracker takes VAT apart');
-    const said = await front('[data-fin-profit]').first().evaluate((c) => ({ net: Number(c.dataset.finProfit), result: Number(c.dataset.finResult), rows: Object.fromEntries([...c.querySelectorAll('[data-fin-profit-row]')].map((r) => [r.dataset.finProfitRow, Number(r.dataset.fils)])) }));
-    const v = (k) => said.rows[k] ?? 0;
-    if (said.net !== v('invoices') + v('costs') + v('old') + v('other') || said.result !== said.net + v('general')) throw new Error('report rows: ' + JSON.stringify(said));
-    // What customers paid this month for invoices in force («Оплата у главного» too), a prepayment on its invoice's day — counted here on its own.
+    const said = await front('[data-fin-profit]').first().evaluate((c) => ({ net: Number(c.dataset.finProfit), flow: Object.fromEntries([...c.querySelectorAll('[data-fin-money]')].map((r) => [r.dataset.finMoney, Number(r.dataset.fils)])), rows: Object.fromEntries([...c.querySelectorAll('[data-fin-out-rows] [data-fin-profit-row]')].map((r) => [r.dataset.finProfitRow, Number(r.dataset.fils)])) }));
+    if (said.net !== said.flow.in - said.flow.out || Object.values(said.rows).reduce((a, x) => a + x, 0) !== -said.flow.out) throw new Error('report rows: ' + JSON.stringify(said));
+    // All that customers paid this month into the garage's hands, and the other money in but the owner's — counted here on its own.
     const want = await page.evaluate(async () => {
       const { db } = await import('/src/db/db.ts');
       const { dubaiDate } = await import('/src/domain/dates.ts');
       const today = dubaiDate(new Date().toISOString());
-      const from = today.slice(0, 8) + '01';
-      const all = (await db.invoices.toArray()).filter((x) => x.type !== 'credit_note');
-      const pays = await db.payments.toArray();
-      let sum = 0;
-      for (const o of await db.orders.toArray()) {
-        const mine = all.filter((i) => i.orderId === o.id);
-        if (!mine.some((i) => i.status === 'issued')) continue;
-        const first = mine.map((i) => dubaiDate(i.issuedAt)).sort()[0];
-        const money = pays.filter((p) => p.orderId === o.id).map((p) => [dubaiDate(p.receivedAt), p.kind === 'refund' ? -p.amountFils : p.amountFils]);
-        if (o.waived?.via === 'owner') money.push([dubaiDate(o.waived.at), o.waived.fils]);
-        for (const [d, fils] of money) if ((d < first ? first : d) >= from && (d < first ? first : d) <= today) sum += fils;
-      }
-      return sum;
+      const now = (d) => d >= today.slice(0, 8) + '01' && d <= today;
+      const mine = (await db.settings.toArray()).flatMap((s) => s.owner?.categories ?? []);
+      const pays = (await db.payments.toArray()).filter((p) => p.kind !== 'refund' && p.method !== 'outside' && now(dubaiDate(p.receivedAt)));
+      const incomes = (await db.incomes.toArray()).filter((i) => i.method !== 'outside' && !mine.includes(i.category) && now(i.date));
+      return [...pays, ...incomes].reduce((s, x) => s + x.amountFils, 0);
     });
-    if (!want || v('invoices') !== want) throw new Error(`paid ${v('invoices')}, the month's payments ${want}`);
+    if (!want || said.flow.in !== want) throw new Error(`came ${said.flow.in}, the month's payments ${want}`);
   });
   await step('v0.22: «Удалить все данные» and «Убрать перенесённое» folded under «Сброс»', async () => {
     // A job as if carried over from Eaglecart: «Убрать перенесённое» has something to take.

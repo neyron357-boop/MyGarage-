@@ -1,7 +1,7 @@
 import { db, recordsOf } from '../db/db';
 import { ownerSetupOf, profitAside, type MoneyTagLike } from '../domain/finance';
 import { costCategories } from '../domain/profit';
-import { profitBook, profitSteps, reportOf, type ProfitBook, type ProfitStep, type Report, type ReportInput } from '../domain/reports';
+import { profitBook, reportOf, unpaidCars, type ProfitBook, type Report, type ReportInput } from '../domain/reports';
 import type { Expense, ExpenseCategory, Order } from '../domain/types';
 import { getSettings } from './settings';
 import { wholeTable } from './tableCache';
@@ -86,9 +86,5 @@ function bookOf(records: ReportRecords): ProfitBook {
 
 export const reportFor = (records: ReportRecords, from: string, to: string): Report => reportOf(bookOf(records), from, to);
 
-/** The bars of the period: by its days, a long one (more than two months) — by months. */
-export function stepsFor(records: ReportRecords, from: string, to: string): { by: 'day' | 'month'; steps: ProfitStep[] } {
-  const days = (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1;
-  const by = days > 62 ? 'month' : 'day';
-  return { by, steps: profitSteps(bookOf(records), from, to, by) };
-}
+/** The cars whose customers have not paid what they cost yet — for «Ещё вернётся» (domain/monthMoney.ts `toReturn`). */
+export const unpaidOf = (records: ReportRecords) => unpaidCars(bookOf(records));

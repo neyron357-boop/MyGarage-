@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeReport, profitBook, profitSteps, reportOf, type ReportInput } from './reports';
+import { computeReport, profitBook, reportOf, type ReportInput } from './reports';
 import type { Expense, Income, Invoice, Order, OrderItem, Payment } from './types';
 
 /*
@@ -394,9 +394,5 @@ describe('the net profit (v1.116)', () => {
     const own = new Set(month.jobs.map((j) => j.orderId));
     const placed = [...month.generalByCategory.flatMap((c) => c.expenseIds), ...month.otherCars.jobs.flatMap((c) => c.expenseIds), ...expenses.filter((e) => e.orderId && own.has(e.orderId)).map((e) => e.id)];
     expect(placed.sort()).toEqual(expenses.map((e) => e.id).sort());
-    const steps = profitSteps(book, '2027-03-01', '2027-03-31', 'day');
-    for (const s of steps) expect([s.net, s.general]).toEqual([days[Number(s.at.slice(8)) - 1].net, days[Number(s.at.slice(8)) - 1].general]);
-    expect(steps.reduce((x, s) => x + s.net - s.general, 0)).toBe(month.result);
-    expect(profitSteps(book, '2027-03-01', '2027-03-31', 'month')).toEqual([{ at: '2027-03', net: month.net, general: month.general }]);
   });
 });

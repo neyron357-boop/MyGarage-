@@ -84,9 +84,13 @@ async function seed(page) {
 const told = (page, from, to) =>
   page.evaluate(
     async ([a, b]) => {
-      const { loadReportRecords, reportFor } = await import('/src/services/report.ts');
-      const r = reportFor(await loadReportRecords(), a, b);
-      return { net: r.net, general: r.general, result: r.result, jobs: r.jobs.map((j) => [j.orderId, j.profit]) };
+      // (v1.167: all that came less all that was paid — domain/monthMoney.ts.)
+      const { loadFinance, reportOf } = await import('/src/services/finance.ts');
+      const { costCategories } = await import('/src/domain/profit.ts');
+      const { moneyOf } = await import('/src/domain/monthMoney.ts');
+      const data = await loadFinance();
+      const m = moneyOf(reportOf(data, { from: a, to: b }).ops, costCategories([...data.lookups.expenseCats.values()]));
+      return { net: m.net, in: m.inFils, out: m.outFils, rest: -(m.out.find((g) => g.key === 'rest')?.fils ?? 0) };
     },
     [from, to],
   );
@@ -175,14 +179,14 @@ async function screen(browser, S) {
     /* ---------- The month ---------- */
     check((await sum()) === month.net && (await open()) === '', 'the month: its net profit on top', [await sum(), month.net]);
     check((await top('[data-fin-bar]').count()) === end, 'a column each day of the month');
-    const said = await top('[data-fin-profit]').evaluate((e) => ({ net: +e.dataset.finProfit, result: +e.dataset.finResult }));
-    check(said.net - month.general === said.result && said.result === month.result, 'the general expenses between the two sums', said);
+    const said = await top('[data-fin-profit]').evaluate((e) => [+e.dataset.finProfit, ...['in', 'out'].map((k) => +e.querySelector(`[data-fin-money="${k}"]`).dataset.fils)]);
+    check(said[0] === said[1] - said[2] && said[1] === month.in && said[2] === month.out, 'what came less what went', said);
     const order = await page.evaluate((desk) => {
       const root = document.querySelector(desk ? '.fin' : '.screen[data-role="top"] .fin');
-      return ['[data-fin-top]', '.fin-sumup', '[data-fin-why]'].map((s) => root.querySelector(s).getBoundingClientRect().top);
+      return ['.fin-flows', '[data-fin-bars]', '[data-fin-notes]'].map((s) => root.querySelector(s).getBoundingClientRect().top);
     }, !!S.desk);
-    check(order[0] < order[1] && order[1] < order[2], 'the days, the result, what it is made of — in this order', order);
-    check((await top('[data-fin-why-open]').getAttribute('aria-expanded')) === String(!!S.desk), `«Из чего прибыль» — ${S.desk ? 'open on a PC' : 'folded'}`);
+    check(order[0] < order[1] && order[1] < order[2], 'the two sums, the days, what is to know — in this order', order);
+    check((await top('[data-fin-money="out"]').getAttribute('aria-expanded')) === 'false', '«Ушло» — folded');
     check((await page.locator('.fin .scroll-tabs:not([data-segmented]):visible').count()) === (S.desk ? 1 : 0) && (await top('[data-fin-rest-row]').count()) === (S.desk ? 0 : 5), S.desk ? 'a PC keeps its tabs' : 'the tabs are rows at the end');
     check(S.desk || (await page.locator('.screen[data-role="top"] .nav-heading').count()) === 0, 'the dates are said once');
     await fits('the month');
@@ -195,9 +199,9 @@ async function screen(browser, S) {
     await wait(600);
     check((await open()) === d(8) && (await sum()) === eighth.net, 'a tap on the 8th — its sum on top', [await open(), await sum(), eighth.net]);
     const rows = await top('[data-fin-day-rows] [data-fin-profit-row]').evaluateAll((e) => e.map((x) => [x.dataset.finProfitRow, +x.dataset.fils]));
-    check(rows.filter((x) => x[0] === 'car').length === 2 && rows.filter((x) => x[0] !== 'result').reduce((a, x) => a + x[1], 0) === eighth.result && rows.at(-1)[1] === eighth.result, 'its cars, its expenses — and the result they add up to', rows);
+    check(rows.filter((x) => x[0] === 'came').length === 2 && rows.reduce((a, x) => a + x[1], 0) === eighth.net, 'its cars, its expenses — they add up to its sum', rows);
     check(/p=month|m=/.test(await hash()) && (await top('[data-fin-period] [aria-selected="true"]').innerText()).length > 0 && (await hash()).includes(`m=${last}`), 'the month stays where it was');
-    check((await top('[data-fin-why]').count()) === 0, 'the month’s own rows are away');
+    check((await top('[data-fin-notes]').count()) === 0, 'the month’s own rows are away');
     await fits('the day');
     await shot('2-day');
 
@@ -205,9 +209,9 @@ async function screen(browser, S) {
     await press(top('[data-fin-top-back]'));
     await wait(500);
     check((await open()) === '' && (await sum()) === month.net, '«×» — the month again');
-    await tap(await barAt(d(12)));
+    await tap(await barAt(d(3)));
     await wait(500);
-    check((await sum()) < 0 && (await top('[data-fin-bar][aria-pressed="true"] [data-of="loss"]').count()) === 1, 'a day at a loss — a sum below zero, a bar down', await sum());
+    check((await sum()) < 0 && (await top('[data-fin-bar][aria-pressed="true"] [data-of="out"]').count()) === 1, 'a day of expenses only — a sum below zero, a bar down', await sum());
     await shot('3-loss');
     // Another day with one open: no step more.
     await tap(await barAt(d(4)));
@@ -220,14 +224,14 @@ async function screen(browser, S) {
     // A car — its job; back — the day as it was.
     await tap(await barAt(d(8)));
     await wait(600);
-    await press(top('[data-fin-profit-row="car"]').first());
+    await press(top('[data-fin-profit-row="came"]').first());
     await wait(1200);
     check(/#\/orders\//.test(await hash()), 'a car of the day — its job', await hash());
     await page.goBack();
     await wait(1200);
     check((await open()) === d(8), 'back from the job — the same day');
     // The general expenses of the day — their list, the same sum.
-    await press(top('[data-fin-profit-row="general"]'));
+    await press(top('[data-fin-day-rows] [data-fin-profit-row="rest"]'));
     await top('[data-fin-expenses]').waitFor();
     await wait(600);
     check(/90\.00/.test(await top('.fin-total b').innerText()) && !/2,600/.test(await top('[data-fin-expenses]').innerText()), 'the day’s general expenses — that day’s list', await top('.fin-total b').innerText());
@@ -310,7 +314,7 @@ async function screen(browser, S) {
     await wait(1100);
     const one = await told(page, day, day);
     check((await hash()).includes(`d=${day}`) && /p=day/.test(await hash()) && (await sum()) === one.net && (await top('[data-fin-bars]').count()) === 0, '«День» with a day open — that day', [day, await hash(), await sum(), one.net]);
-    check((await top('[data-fin-day-rows]').count()) === 1 && (await top('[data-fin-why]').count()) === 1, 'a day of its own: its cars, then what it is made of');
+    check((await top('[data-fin-day-rows]').count()) === 1 && (await top('[data-fin-notes]').count()) === 1, 'a day of its own: its cars, then what is to know');
     await fits('a day of its own');
     await shot('5-one-day');
     await press(top('[data-fin-period] [role="tab"]').nth(1));
@@ -342,7 +346,7 @@ async function screen(browser, S) {
     await wait(900);
     await tap(await barAt(d(16)));
     await wait(500);
-    check((await open()) === d(16) && (await top('[data-fin-profit-row="other"]').count()) === 1, 'the other money in — a row of its day');
+    check((await open()) === d(16) && /Scrap/.test(await top('[data-fin-day-rows]').innerText()), 'the other money in — a row of its day');
     await page.locator('[data-fin-period] .month-field button, [data-fin-period] [aria-label="Прошлый месяц"], [data-fin-period] [aria-label="Previous month"]').first().click();
     await wait(1100);
     check((await open()) === '' && (await hash()).includes(`m=${prev}`) && !/on=/.test(await hash()), 'another month — no day open in it', await hash());
@@ -354,31 +358,34 @@ async function screen(browser, S) {
 
     /* ---------- What it is made of, what makes it unsure ---------- */
     await go(monthUrl(last));
-    if (!S.desk) await press(top('[data-fin-why-open]'));
-    await press(top('[data-fin-unsure]'));
+    await press(top('[data-fin-money="out"]'));
     await wait(500);
-    const made = Object.fromEntries(await top('[data-fin-why] [data-fin-profit-row]').evaluateAll((e) => e.map((x) => [x.dataset.finProfitRow, +x.dataset.fils])));
-    check(made.invoices + made.costs + (made.other ?? 0) === month.net, 'the lines of it add up to the sum on top', made);
-    check((await top('[data-fin-unsure]').getAttribute('data-fin-unsure')) === '2' && (await top('[data-fin-profit-check]').count()) === 2, 'a car with no cost, a receipt with no job — two');
-    await top('[data-fin-why]').scrollIntoViewIfNeeded();
-    await page.evaluate(() => document.querySelector('.screen[data-role="top"] .screen-scroll')?.scrollTo(0, 400));
-    await wait(300);
-    await fits('what it is made of');
+    const made = Object.fromEntries(await top('[data-fin-out-rows] [data-fin-profit-row]').evaluateAll((e) => e.map((x) => [x.dataset.finProfitRow, +x.dataset.fils])));
+    check(Object.values(made).reduce((a, x) => a + x, 0) === -month.out && made.rest === month.rest, 'the lines of «Ушло» add up to it', made);
+    await fits('what it went on');
     await shot('7-why');
-    await press(top('[data-fin-profit-check="noCost"]'));
+    await press(top('[data-fin-loose-open]'));
+    await page.locator('.mantine-Modal-content .list-row').first().waitFor();
+    await wait(500);
+    check((await page.locator('.mantine-Modal-content .list-row').count()) === 1, 'a receipt with no job — its list');
+    await page.keyboard.press('Escape');
+    await wait(700);
+    // (A car with no cost — said on «Инвойсы».)
+    await go(`#/money/tracker/list?tab=invoices&p=month&m=${last}&only=noCost`);
     await top('[data-fin-only="noCost"][data-active="true"]').waitFor();
     check((await top('[data-fin-job]').count()) === 1, 'the car with no cost — on «Инвойсы»');
-    await page.goBack();
-    await wait(900);
-    // The general expenses — their list, with what they went on.
-    await press(top('.fin-sumup [data-fin-profit-row="general"]'));
+    await go(monthUrl(last));
+    // «Остальное» — its list, with what it went on.
+    if ((await top('[data-fin-money="out"]').getAttribute('aria-expanded')) === 'false') await press(top('[data-fin-money="out"]'));
+    await wait(400);
+    await press(top('[data-fin-out-rows] [data-fin-profit-row="rest"]'));
     await top('[data-fin-general] [data-fin-bar-cat]').first().waitFor();
     await wait(500);
-    check((await top('[data-fin-general] [data-fin-bar-cat]').count()) === 4, 'the general expenses by what they went on — over their list');
+    check((await top('[data-fin-general] [data-fin-bar-cat]').count()) === 2, 'the rest by what it went on — over its list');
     await shot('8-general');
     await press(top('[data-fin-general] [data-fin-bar-cat]').first());
     await wait(400);
-    check(/2,600\.00/.test(await top('.fin-total b').innerText()) && (await top('[data-fin-expense]').count()) === 1, 'one of them — its expenses');
+    check(/410\.00/.test(await top('.fin-total b').innerText()) && (await top('[data-fin-expense]').count()) === 1, 'one of them — its expenses');
     await page.goBack();
     await wait(900);
 

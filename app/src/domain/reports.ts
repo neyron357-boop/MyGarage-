@@ -1,6 +1,7 @@
 import { dubaiDate, inRange } from './dates';
 import { liveLines } from './flow';
 import { firstOf } from './jobCopy';
+import type { CarOwed, UnpaidCars } from './monthMoney';
 import { goneJob, heirsOf, jobOfCar, jobProfit, movedCosts, type CostCategories, type MovedCosts } from './profit';
 import type { CashClosing, Expense, Income, Invoice, Order, OrderItem, Payment } from './types';
 
@@ -487,25 +488,41 @@ export function reportOf(book: ProfitBook, from: string, to: string): Report {
 
 export const computeReport = (input: ReportInput): Report => reportOf(profitBook(input), input.from, input.to);
 
-/** The net profit and the garage's own expenses, day by day (or month by month) — the bars of the overview. The same sums as `reportOf`. */
-export interface ProfitStep {
-  /** The day, or the month (`YYYY-MM`). */
-  at: string;
-  net: number;
-  general: number;
-}
-
-export function profitSteps(book: ProfitBook, from: string, to: string, by: 'day' | 'month'): ProfitStep[] {
-  const steps = new Map<string, ProfitStep>();
-  const step = (d: string) => {
-    const at = by === 'day' ? d : d.slice(0, 7);
-    let s = steps.get(at);
-    if (!s) steps.set(at, (s = { at, net: 0, general: 0 }));
-    return s;
+/**
+ * What the cars cost and what their customers gave so far (v1.167, «Ещё вернётся» — domain/monthMoney.ts `toReturn`): a job with its invoice, one
+ * still waiting for it; the jobs of one split («Дублировать») together — their receipts pay for each other's lines. One gone — none.
+ */
+export function unpaidCars(book: ProfitBook): UnpaidCars {
+  const orders = new Map(book.input.orders.map((o) => [o.id, o]));
+  const splitOf = (id: string) => (orders.has(id) ? firstOf(orders.get(id)!, orders) : id);
+  const spent = new Map<string, number>();
+  const on = book.placed.flatMap(({ e, orderId, job, waiting }) => (orderId && (job || waiting) ? [{ e, orderId, car: splitOf(orderId) }] : []));
+  for (const { e, car } of on) {
+    spent.set(car, (spent.get(car) ?? 0) + e.amountFils);
+  }
+  const ahead = new Map<string, number>();
+  for (const x of book.early) if (!x.counts) ahead.set(splitOf(x.orderId), (ahead.get(splitOf(x.orderId)) ?? 0) + x.fils);
+  const refunds = byKey((book.input.refunds ?? []).filter((r) => r.orderId), (r) => splitOf(r.orderId!));
+  const cars = new Map<string, { jobs: CarOwed[]; refunds: Map<string, number> }>();
+  const at = (car: string) => cars.get(car) ?? cars.set(car, { jobs: [], refunds: new Map() }).get(car)!;
+  const invoiced = new Set<string>();
+  for (const j of book.jobs) {
+    invoiced.add(j.orderId);
+    if (spent.has(j.split)) at(j.split).jobs.push({ orderId: j.orderId, cost: j.cost.total, got: total(j.steps, (x) => x.received), cap: j.invoiced, none: j.free || j.toOwner });
+  }
+  for (const o of book.input.orders) {
+    const car = splitOf(o.id);
+    if (invoiced.has(o.id) || goneJob(o) || !spent.has(car)) continue;
+    const x = at(car);
+    // (Two of a split with no invoice yet: one and the same customer, one sum.)
+    if (x.jobs.some((j) => j.cap === undefined)) continue;
+    x.jobs.push({ orderId: o.id, cost: Math.max(0, spent.get(car)! - total(refunds.get(car) ?? [], (r) => r.amountFils) - total(x.jobs, (j) => j.cost)), got: ahead.get(car) ?? 0 });
+  }
+  // (A job with no invoice of its own stands on the one row of those still waiting — or, gone, on the first.)
+  const rowOf = (id: string, car: string) => {
+    const jobs = cars.get(car)?.jobs ?? [];
+    return (jobs.find((j) => j.orderId === id) ?? jobs.find((j) => j.cap === undefined) ?? jobs[0])?.orderId ?? id;
   };
-  for (const j of book.jobs) for (const x of j.steps) if (inRange(x.day, from, to)) step(x.day).net += x.received - x.parts - x.outside - x.other;
-  for (const x of [...book.other, ...book.old]) if (inRange(x.date, from, to)) step(x.date).net += x.fils;
-  for (const { e, job, waiting } of book.placed) if (!job && !waiting && inRange(e.date, from, to)) step(e.date).general += e.amountFils;
-  for (const b of book.back) if (inRange(b.date, from, to)) step(b.date).general -= b.fils;
-  return [...steps.values()].sort((a, b) => a.at.localeCompare(b.at));
+  for (const [car, list] of refunds) for (const r of list) if (cars.has(car)) at(car).refunds.set(rowOf(r.orderId!, car), (at(car).refunds.get(rowOf(r.orderId!, car)) ?? 0) + r.amountFils);
+  return { placeOf: new Map(on.map(({ e, orderId, car }) => [e.id, { car, job: rowOf(orderId, car) }])), cars };
 }

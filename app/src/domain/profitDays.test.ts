@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { slotAt, slotsOf, slotTapped, unsureOf, wholeOf } from './profitDays';
-import type { Report } from './reports';
+import { slotAt, slotsOf, slotTapped, wholeOf } from './profitDays';
 
-const step = (at: string, net: number, general = 0) => ({ at, net, general });
+const step = (at: string, came: number, went = 0) => ({ at, in: came, out: went });
 
 describe('the days under the net profit (v1.162, №36 «Сначала дни»)', () => {
   it('a column each day of the whole month — the days to come too', () => {
@@ -10,10 +9,10 @@ describe('the days under the net profit (v1.162, №36 «Сначала дни»
     expect(wholeOf('month', { from: '2026-12-01', to: '2026-12-31' })).toBe('2026-12-31');
     expect(wholeOf('week', { from: '2026-12-28', to: '2027-01-01' })).toBe('2027-01-03');
     expect(wholeOf('custom', { from: '2026-12-05', to: '2026-12-09' })).toBe('2026-12-09');
-    const s = slotsOf([step('2027-02-02', 500), step('2027-02-03', -100, 40)], 'day', '2027-02-01', '2027-02-28');
+    const s = slotsOf([step('2027-02-02', 500), step('2027-02-03', 0, 40)], 'day', '2027-02-01', '2027-02-28');
     expect(s).toHaveLength(28);
-    expect(s[0]).toEqual({ at: '2027-02-01', net: 0, general: 0, blank: true });
-    expect(s[2]).toEqual({ at: '2027-02-03', net: -100, general: 40, blank: false });
+    expect(s[0]).toEqual({ at: '2027-02-01', in: 0, out: 0, blank: true });
+    expect(s[2]).toEqual({ at: '2027-02-03', in: 0, out: 40, blank: false });
   });
   it('months begin with the first that has anything and go over the year', () => {
     expect(slotsOf([step('2026-11', 5), step('2027-01', 7)], 'month', '2020-01-01', '2027-01-15').map((s) => s.at)).toEqual(['2026-11', '2026-12', '2027-01']);
@@ -49,10 +48,5 @@ describe('the days under the net profit (v1.162, №36 «Сначала дни»
     expect(slotTapped(days, 200, 310, 3)).toBe(-1);
     expect(slotTapped(days, 42, 310, 3)).toBe(2);
     expect(slotTapped(days, 29, 310, 3)).toBe(1);
-  });
-  it('what makes the profit unsure: cars with no cost and receipts with no job, each once', () => {
-    const r = { jobs: [{ noCost: 2 }, { noCost: 0 }, { noCost: 1 }], loose: { ids: ['a'], gross: 100 } } as unknown as Report;
-    expect(unsureOf(r)).toEqual({ noCost: 2, loose: 1, total: 3 });
-    expect(unsureOf({ jobs: [], loose: { ids: [], gross: 0 } }).total).toBe(0);
   });
 });

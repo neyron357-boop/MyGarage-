@@ -324,33 +324,31 @@ async function seed(page) {
         await page.waitForTimeout(500);
         const said = await page.evaluate(() => ({
           fils: Number(document.querySelector('[data-fin-profit]').dataset.finProfit),
-          result: Number(document.querySelector('[data-fin-profit]').dataset.finResult),
+          flows: Object.fromEntries([...document.querySelectorAll('[data-fin-money]')].map((r) => [r.dataset.finMoney, Number(r.dataset.fils)])),
           sum: document.querySelector('.fin-profit-sum').textContent,
           rows: [...document.querySelectorAll('[data-fin-profit-row]')].map((r) => [r.dataset.finProfitRow, r.querySelector('.fin-profit-fils').textContent]),
           top: document.querySelector('[data-fin-profit]').getBoundingClientRect().top < (document.querySelector('[data-fin-kpis], [data-fin-rest]')?.getBoundingClientRect().top ?? 0) + 1,
         }));
-        // 4,200 invoiced; 1,500 rent, 315 on credit, 75 taxi — the garage's own (v1.116: off the result, not off the profit); the owner's 8,000 is not earned.
-        check(said.fils === 420_000 && said.result === 420_000 - 150_000 - 31_500 - 7_500, `${name} №134: the invoice, less every expense in the result, without the owner's money`, said);
-        check(said.top && said.rows.some(([k]) => k === 'invoices') && said.rows.some(([k]) => k === 'general') && !said.rows.some(([k]) => k === 'other'), `${name} №134: first on the page, what it is made of`, said);
+        // (v1.167) 4,200 came; 1,500 rent, 75 taxi and 60 out of the cash box went; 315 on credit is not paid yet; the owner's 8,000 is not earned.
+        check(said.flows.in === 420_000 && said.flows.out === 163_500 && said.fils === 420_000 - 163_500, `${name} №134: what came less what was paid, without the owner's money`, said);
+        check(said.top && said.rows.some(([k]) => k === 'rent') && said.rows.some(([k]) => k === 'rest'), `${name} №134: first on the page, what it is made of`, said);
         await shot('134-1-tracker');
         check((await spills()).length === 0, `${name} №134: nothing past the edge`, await spills());
-        // (v1.162: what it is made of — folded on a phone.)
-        const why = page.locator('[data-fin-why-open][aria-expanded="false"]');
-        if (await why.count()) await why.click();
-        await page.waitForTimeout(400);
-        await page.locator('[data-fin-profit-row="invoices"]').click();
-        await page.locator('[data-fin-invoices]').waitFor();
+        await page.locator('[data-fin-money="in"]').click();
+        await page.locator('[data-fin-income]').waitFor();
         await page.waitForTimeout(500);
-        const listed0 = Number(await page.locator('[data-fin-invoices-sum]').getAttribute('data-fin-invoices-sum'));
-        check(listed0 === said.fils, `${name} №134: «Инвойсы» — their list, the same figure`, [listed0, said.fils]);
-        await shot('134-2-invoices');
+        const cameTo = await page.locator('[data-fin-income] .fin-total b').innerText();
+        check(/^\+?4,200\.00$/.test(cameTo), `${name} №134: «Пришло» — its list, the same figure`, cameTo);
+        await shot('134-2-income');
         await go('#/money/tracker');
-        await page.locator('[data-fin-profit-row="general"]').click();
+        await page.locator('[data-fin-money="out"]').click();
+        await page.waitForTimeout(400);
+        await page.locator('[data-fin-profit-row="rent"]').click();
         await page.locator('[data-fin-expenses]').waitFor();
         await page.waitForTimeout(300);
         const listed = await page.locator('[data-fin-expenses] .fin-total b').innerText();
-        const row = said.rows.find(([k]) => k === 'general')[1];
-        check(listed.replace(/[^\d.,]/g, '') === row.replace(/[^\d.,]/g, ''), `${name} №134: «Общие расходы» — their list, the same figure`, [listed, row]);
+        const row = said.rows.find(([k]) => k === 'rent')[1];
+        check(listed.replace(/[^\d.,]/g, '') === row.replace(/[^\d.,]/g, ''), `${name} №134: «Аренда» — its list, the same figure`, [listed, row]);
         await shot('134-3-expenses');
         await page.locator('[data-fin-method="all"]').click();
         await page.waitForTimeout(300);

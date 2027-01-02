@@ -6,11 +6,13 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { isAdvance, mayBeAdvance, type FinOp } from '../../../domain/finance';
 import { expenseTotal, isExpenseOp, needsReceipt, type DayFlow } from '../../../domain/financeReport';
 import { dubaiDate, monthLong } from '../../../domain/dates';
+import { groupOf, IN_GROUPS, moneyOf, moneySteps, OUT_GROUPS, stepBy, toReturn, type CarCategories, type MoneyGroup } from '../../../domain/monthMoney';
+import { costCategories } from '../../../domain/profit';
 import type { Report } from '../../../domain/reports';
 import { loadOwing, OWING_TABLES } from '../../../services/debts';
 import { loadFinance, reportOf, type FinanceData } from '../../../services/finance';
 import { cashStatus, countReason, dmy, opView, reportView, type OpView, type ReportViewModel } from '../../../services/financeDocs';
-import { loadReportRecords, REPORT_TABLES, reportFor, stepsFor, type ReportRecords } from '../../../services/report';
+import { loadReportRecords, REPORT_TABLES, reportFor, unpaidOf, type ReportRecords } from '../../../services/report';
 import { useCalmQuery } from '../../../ui/calmQuery';
 import { EmptyState, PageHeader, PageSkeleton, ScrollTabs } from '../../../ui/components';
 import { Fold } from '../../../ui/Fold';
@@ -21,11 +23,11 @@ import { LazySheet, SheetFor } from '../../../ui/lazy';
 import { ownerAppOn } from '../../../services/ownerApp';
 import { EntryDetails, useCategoryLabel } from '../LedgerTab';
 import { OwnerAppSheet } from '../OwnerApp';
-import { BalanceLine, CategoryBars, GeneralBack, Waterfall, type FinTone, type WaterStep } from './charts';
-import { invoiceListOf, InvoicesTab, onlyOf, type InvoiceList, type Only } from './Invoices';
+import { BalanceLine, CategoryBars, Waterfall, type FinTone, type WaterStep } from './charts';
+import { InvoicesTab, onlyOf, type Only } from './Invoices';
 import { LooseSheet } from './Loose';
 import { askedPeriod, periodFor, PeriodPicker, type AskedPeriod } from './PeriodPicker';
-import { DayRows, GoRow, ProfitTop, ProfitWhy, SumUp, type ProfitLinks } from './ProfitCard';
+import { DayRows, GoRow, ProfitNotes, ProfitTop, type MoneyLinks } from './ProfitCard';
 import { amountWords, ExportSheet, FinChip, OpSheet, OwnerSheet, plain, ReceiveSheet, signedPlain, toneOf } from './sheets';
 import './tracker.css';
 import { expenseCatName } from '../../../domain/expenseCats';
@@ -52,10 +54,12 @@ import { expenseCatName } from '../../../domain/expenseCats';
  * the cash and the debts — on «По дням», «Сверка» and «Деньги», where they always were. A PC keeps its tabs and its second column.
  */
 
-type Tab = 'overview' | 'owner' | 'days' | 'invoices' | 'expenses' | 'count';
+type Tab = 'overview' | 'owner' | 'days' | 'invoices' | 'expenses' | 'count' | 'income';
 const TABS: Tab[] = ['overview', 'owner', 'days', 'invoices', 'expenses', 'count'];
+/** «Пришло» (v1.167) — a list of its own, opened by its figure: no tab. */
+const LISTS: Tab[] = [...TABS, 'income'];
 /** What a tab was asked to show of itself — of that tab only. */
-type Asked = { of?: SpentOf; cat?: string; only?: Only };
+type Asked = { of?: MoneyGroup; cat?: string; only?: Only };
 const NOTHING = { of: undefined, cat: undefined, only: undefined };
 /** The days of the address (tracker/PeriodPicker.tsx). */
 const DAYS = ['p', 'd', 'm', 'from', 'to'];
@@ -103,10 +107,10 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
     if (picked && stepped) afterStep(() => navigate(-1), () => set(q));
     else set(q);
   };
-  const tabIn = (TABS as string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as Tab) : 'overview';
+  const tabIn = (LISTS as string[]).includes(params.get('tab') ?? '') ? (params.get('tab') as Tab) : 'overview';
   const tab = list && tabIn === 'overview' ? 'invoices' : tabIn;
   // (A phone has no row of tabs: one asked for by the address is a screen of its own.)
-  const alone = list || (phone && tab !== 'overview');
+  const alone = list || tab === 'income' || (phone && tab !== 'overview');
   const data = useScreenLiveQuery(() => loadFinance(), []);
   // The net profit (v1.115): of every job, not of the money book — read beside it, the page does not wait for it.
   const records = useCalmQuery(REPORT_TABLES, loadReportRecords, [], 1000);
@@ -130,8 +134,6 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
   const [exporting, setExporting] = useState(false);
   const [receiving, setReceiving] = useState(false);
   const [owning, setOwning] = useState(false);
-  // (the list on «Инвойсы» a figure was tapped for: brought into sight once — coming back to the screen is not asking again)
-  const listShown = useCallback(() => set({ at: undefined }), [set]);
   // (the operations waiting for a word, asked for from the owner app's sheet: opened, brought into sight once)
   const [toAsk, setToAsk] = useState(false);
   const askShown = useCallback(() => setToAsk(false), []);
@@ -160,10 +162,12 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
 
   const periodTabs = <PeriodPicker asked={askedNow} onSet={setDays} />;
 
+  // (A line of «Ушло» opened: the list is named by it — its chip may stand past the edge of the row.)
+  const group = tab === 'expenses' ? OUT_GROUPS.find((k) => k === params.get('of')) : undefined;
   const head = (
     <PageHeader
       back
-      title={t(alone ? `fin.tab.${tab}` : 'fin.title')}
+      title={t(alone ? (group ? `fin.money.${group}` : `fin.tab.${tab}`) : 'fin.title')}
       subtitle={v && !phone ? v.periodLine : undefined}
       right={
         alone ? undefined : <Group gap={8} wrap="nowrap">
@@ -186,9 +190,9 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
   }
   // (With a day open — of that day: what opens says the same sum.)
   const openDays = picked ? (picked.length === 7 ? monthWithin(picked, asked, today) : { p: 'day', d: picked }) : undefined;
-  const openTab = (x: Tab, more?: Asked, at?: InvoiceList) => {
+  const openTab = (x: Tab, more?: Asked) => {
     const q = new URLSearchParams(openDays ? Object.entries(openDays).flatMap(([k, d]) => (d ? [[k, d]] : [])) : [...params].filter(([k]) => DAYS.includes(k)));
-    for (const [k, val] of Object.entries({ tab: x, ...more, at })) if (val) q.set(k, val);
+    for (const [k, val] of Object.entries({ tab: x, ...more })) if (val) q.set(k, val);
     navigate(`/money/tracker/list?${q}`);
   };
   const opNow = opOpen ? data.ops.find((o) => o.key === opOpen) : undefined;
@@ -214,8 +218,9 @@ export function MoneyTrackerPage({ list }: { list?: boolean } = {}) {
         />
       )}
       {tab === 'days' && <DaysTab v={v} onOp={openOp} />}
-      {tab === 'invoices' && <InvoicesTab r={profit} only={onlyOf(params.get('only'))} onOnly={(k) => set({ only: k === 'all' ? undefined : k })} at={invoiceListOf(params.get('at'))} onShown={listShown} onOld={() => navigate(`/money/payments?by=payment&of=old&from=${asked.from}&to=${asked.to}`)} />}
-      {tab === 'expenses' && <ExpensesTab v={v} data={data} profit={profit} onOp={openOp} of={params.get('of')} onOf={(of) => set({ of })} cat={params.get('cat')} onCat={(cat) => set({ cat })} />}
+      {tab === 'invoices' && <InvoicesTab r={profit} only={onlyOf(params.get('only'))} onOnly={(k) => set({ only: k === 'all' ? undefined : k })} onOld={() => navigate(`/money/payments?by=payment&of=old&from=${asked.from}&to=${asked.to}`)} />}
+      {tab === 'income' && <IncomeTab v={v} cats={carCats(data)} onOp={openOp} of={params.get('of')} onOf={(of) => set({ of })} />}
+      {tab === 'expenses' && <ExpensesTab v={v} data={data} onOp={openOp} of={params.get('of')} onOf={(of) => set(of && of !== 'rest' ? { of, cat: undefined } : { of })} cat={params.get('cat')} onCat={(cat) => set({ cat })} />}
       {tab === 'count' && <CountTab v={v} onOp={openOp} />}
 
       <SheetFor value={opNow && opWords ? { op: opNow, x: opWords } : null}>
@@ -263,8 +268,8 @@ function OwnerAppButton({ onClick }: { onClick: () => void }) {
 
 /* ---------------- Overview ---------------- */
 
-/** An expense's part in the profit (v1.116): the garage's own, or on another car. */
-type SpentOf = 'general' | 'cars';
+/** The expense categories of the cars: «Запчасти», the work outside. */
+const carCats = (data: FinanceData): CarCategories => costCategories([...data.lookups.expenseCats.values()]);
 
 function Overview({
   v,
@@ -293,7 +298,7 @@ function Overview({
   onAsk: () => void;
   onOp: (key: string) => void;
   onOwner: () => void;
-  onTab: (t: Tab, more?: Asked, at?: InvoiceList) => void;
+  onTab: (t: Tab, more?: Asked) => void;
   onMonth: (month: string) => void;
 }) {
   const { t } = useTranslation();
@@ -304,7 +309,7 @@ function Overview({
   const askRef = useRef<HTMLDivElement>(null);
   const proposals = v.r.summary.proposals;
   // (with a day open they are not there: asked for, they wait till it is closed — v1.164.1)
-  const askable = ask && !picked && !!profit && proposals.length > 0;
+  const askable = ask && !picked && proposals.length > 0;
   useEffect(() => {
     if (!askable) return;
     setAsking(true);
@@ -315,36 +320,45 @@ function Overview({
     return () => window.clearTimeout(at);
   }, [askable, onAsk]);
   const { from, to } = asked.period;
-  const bars = useMemo(() => (records && from !== to ? stepsFor(records, from, to) : undefined), [records, from, to]);
+  const cats = useMemo(() => carCats(data), [data]);
+  const ops = v.r.ops;
+  const money = useMemo(() => moneyOf(ops, cats, to), [ops, cats, to]);
+  const by = stepBy(from, to);
+  const steps = useMemo(() => moneySteps(ops, cats, by), [ops, cats, by]);
+  const back = useMemo(() => (records ? toReturn(data.ops, cats, unpaidOf(records), from, to) : undefined), [records, data, cats, from, to]);
   // The day open, or a month of a long time — no wider than the days asked.
   const part = useMemo(() => (!picked ? undefined : picked.length === 7 ? within(picked, asked.period, asked.today) : { from: picked, to: picked }), [picked, from, to, asked.today]); // eslint-disable-line react-hooks/exhaustive-deps
-  const of = useMemo(() => (records && part ? reportFor(records, part.from, part.to) : undefined), [records, part]);
-  const days = part ?? asked.period;
+  const partMoney = useMemo(() => (part ? moneyOf(ops.filter((o) => o.date >= part.from && o.date <= part.to), cats, part.to) : undefined), [ops, cats, part]);
+  const dayReport = useMemo(() => (records && part && part.from === part.to ? reportFor(records, part.from, part.to) : undefined), [records, part]);
   const catName = (id: string) => {
     const c = data.lookups.expenseCats.get(id);
     return c ? expenseCatName(c, v.lang) : t('fin.line.workshop');
   };
-  const links: ProfitLinks = {
-    onInvoices: () => onTab('invoices'),
-    onOther: () => onTab('invoices', undefined, 'other'),
-    onGeneral: () => onTab('expenses', { of: 'general' }),
-    onCars: () => onTab('expenses', { of: 'cars' }),
-    onOld: () => navigate(`/money/payments?by=payment&of=old&from=${days.from}&to=${days.to}`),
-    onPrepaid: () => onTab('invoices', undefined, 'prepaid'),
-    onNoCost: () => onTab('invoices', { only: 'noCost' }),
-    onLoose: () => setLoose(true),
+  const links: MoneyLinks = {
+    onIn: () => onTab('income'),
+    onOut: (group) => onTab('expenses', { of: group }),
+    onCash: () => onTab('days'),
     onJob: (id) => navigate(`/orders/${id}`),
+    onOp,
   };
-  const shown = of ?? profit;
+  // (A day — the one picked, or asked for alone: its money in rows.)
+  const oneDay = picked?.length === 10 || from === to;
+  const looseIds = profit?.loose.ids ?? [];
   const toCheck = phone ? v.checks.length : 0;
   return (
     <Stack gap="lg" className="fin-cols" data-fin-overview>
       <div className="fin-col">
-        <div className="fin-profit" {...(profit ? { 'data-fin-profit': profit.net, 'data-fin-result': profit.result } : {})}>
-          <ProfitTop r={profit} kind={asked.kind} period={asked.period} steps={bars?.steps} by={bars?.by ?? 'day'} picked={picked} onPick={onPick} />
-          {!shown ? null : picked?.length === 10 || asked.kind === 'day' ? <DayRows r={shown} links={links} /> : <SumUp r={shown} kind={of ? 'month' : asked.kind} links={links} onDays={of ? { label: t('fin.profit.byDaysOf', { month: monthLong(picked!, v.lang) }), go: () => onMonth(picked!) } : undefined} />}
-          {profit && !picked ? (
-            <ProfitWhy r={profit} links={links} desk={!phone}>
+        <div className="fin-profit" data-fin-profit={money.net}>
+          <ProfitTop money={money} part={partMoney} kind={asked.kind} period={asked.period} steps={steps} by={by} picked={picked} onPick={onPick} links={links} catName={catName} back={back?.by} under={oneDay} />
+          {oneDay ? <DayRows money={partMoney ?? money} report={picked ? dayReport : profit} words={v.ops} links={links} catName={catName} /> : null}
+          {picked?.length === 7 ? (
+            <div className="fin-card fin-go">
+              <GoRow label={t('fin.profit.byDaysOf', { month: monthLong(picked, v.lang) })} onClick={() => onMonth(picked)} data-fin-open-month />
+            </div>
+          ) : null}
+          {!picked ? (
+            <ProfitNotes money={money} back={back} links={links}>
+              {looseIds.length > 0 && <GoRow label={t('fin.profit.loose', { count: looseIds.length })} onClick={() => setLoose(true)} data-fin-loose-open />}
               {proposals.length > 0 && (
                 <div ref={askRef} data-fin-proposals>
                   <GoRow label={t('fin.ui.needs')} count={proposals.length} open={asking} onClick={() => setAsking((x) => !x)} data-fin-proposals-open />
@@ -357,7 +371,7 @@ function Overview({
                   </Fold>
                 </div>
               )}
-            </ProfitWhy>
+            </ProfitNotes>
           ) : null}
         </div>
         {!picked && !data.owner.confirmed && <OwnerQuestion data={data} onOwner={onOwner} />}
@@ -376,7 +390,7 @@ function Overview({
           <StatusLine v={v} checksOnly />
         </div>
       )}
-      <LazySheet opened={loose}>{(o) => <LooseSheet opened={o} onClose={() => setLoose(false)} expenses={records?.expenses.filter((e) => shown?.loose.ids.includes(e.id)) ?? []} cats={records?.cats ?? []} catName={catName} />}</LazySheet>
+      <LazySheet opened={loose}>{(o) => <LooseSheet opened={o} onClose={() => setLoose(false)} expenses={records?.expenses.filter((e) => looseIds.includes(e.id)) ?? []} cats={records?.cats ?? []} catName={catName} />}</LazySheet>
     </Stack>
   );
 }
@@ -817,19 +831,62 @@ function DayCard({ d, v, onOp }: { d: DayFlow; v: ReportViewModel; onOp: (key: s
   );
 }
 
+/* ---------------- What came in ---------------- */
+
+/** «Пришло» (v1.167): every sum of it, by what it is — the card's own figure. */
+function IncomeTab({ v, cats, onOp, of, onOf }: { v: ReportViewModel; cats: CarCategories; onOp: (key: string) => void; of: string | null; onOf: (of: MoneyGroup | undefined) => void }) {
+  const { t } = useTranslation();
+  const money = moneyOf(v.r.ops, cats);
+  if (!money.in.length) return <EmptyState title={t('fin.ui.noOps')} />;
+  const group = money.in.length > 1 ? money.in.find((g) => g.key === of) : undefined;
+  const shown = v.r.ops.filter((o) => {
+    const k = groupOf(o, cats);
+    return group ? k === group.key : (IN_GROUPS as readonly string[]).includes(k ?? '');
+  });
+  return (
+    <Stack gap="md" data-fin-income>
+      {money.in.length > 1 && (
+        <div className="chip-row fade-row">
+          <button type="button" className="chip" data-active={!group} aria-pressed={!group} onClick={() => onOf(undefined)}>
+            {t('fin.ui.all')}
+          </button>
+          {money.in.map((g) => (
+            <button key={g.key} type="button" className="chip" data-active={group === g} aria-pressed={group === g} onClick={() => onOf(group === g ? undefined : g.key)} data-fin-of={g.key}>
+              {t(`fin.money.${g.key}`)}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="fin-total">
+        <span>{t('fin.ui.incomeCount', { count: shown.length })}</span>
+        <b className="tnum" data-tone="in">
+          {plain(group ? group.fils : money.inFils)}
+        </b>
+      </div>
+      <div className="fin-card fin-list">
+        {shown.map((o) => {
+          const x = v.ops.get(o.key)!;
+          const car = [x.vehicle, x.order].filter(Boolean).join(' ');
+          // (Its car first: «Оплата клиента» is every second line here.)
+          const type = groupOf(o, cats) === 'shopBack' ? t('fin.money.shopBack') : x.type;
+          return <OpLine key={o.key} x={car ? { ...x, type, what: car, vehicle: '', order: '' } : { ...x, type }} onOp={onOp} when="day" />;
+        })}
+      </div>
+    </Stack>
+  );
+}
+
 /* ---------------- Every expense ---------------- */
 
 type MethodFilter = 'all' | 'cash' | 'card' | 'transfer' | 'cheque' | 'owner' | 'credit';
 
 /**
- * `of` (v1.116) — what a line of the net profit is made of, the same sum: the garage's own expenses (`general`), or bought for cars
- * not paid for in these days (`cars`). All money out has more in it — what was paid now for an earlier month's credit, given back
- * to a customer, taken from the cash box.
+ * `of` (v1.167) — one line of «Ушло», the same sum: money that went from the cash or the account (domain/monthMoney.ts `groupOf`). «Все» has more in
+ * it — bought on credit, paid by the owner himself.
  */
 function ExpensesTab({
   v,
   data,
-  profit,
   onOp,
   of,
   onOf,
@@ -838,10 +895,9 @@ function ExpensesTab({
 }: {
   v: ReportViewModel;
   data: FinanceData;
-  profit?: Report;
   onOp: (key: string) => void;
   of: string | null;
-  onOf: (of: SpentOf | undefined) => void;
+  onOf: (of: MoneyGroup | undefined) => void;
   cat: string | null;
   onCat: (cat: string | undefined) => void;
 }) {
@@ -850,31 +906,28 @@ function ExpensesTab({
   const [noReceipt, setNoReceipt] = useState(false);
   const outs = v.r.ops.filter(isExpenseOp);
   const methodOf = (o: FinOp): MethodFilter => (o.holder === 'owner' ? 'owner' : o.holder === 'none' ? 'credit' : o.method === 'card' || o.method === 'transfer' || o.method === 'cheque' ? o.method : 'cash');
-  const sets = useMemo(
-    () => ({
-      general: new Set((profit?.generalByCategory ?? []).flatMap((c) => c.expenseIds)),
-      cars: new Set((profit?.otherCars.jobs ?? []).flatMap((c) => c.expenseIds)),
-    }),
-    [profit],
-  );
-  const isOf = (o: FinOp, k: SpentOf) => o.entry?.source === 'expense' && sets[k].has(o.id);
-  const parts = (['general', 'cars'] as const).filter((k) => outs.some((o) => isOf(o, k)));
-  // (Asked for before the profit is read: the choice waits for it, it is not dropped.)
-  const part = of === 'general' || of === 'cars' ? of : undefined;
-  const cat = askedCat && outs.some((o) => o.categoryId === askedCat) ? askedCat : null;
-  const shown = outs.filter((o) => (!part || isOf(o, part)) && (method === 'all' || methodOf(o) === method) && (!cat || o.categoryId === cat) && (!noReceipt || (needsReceipt(o) && !o.receipt)));
-  const methods = (['all', 'cash', 'card', 'transfer', 'cheque', 'owner', 'credit'] as MethodFilter[]).filter((m) => m === 'all' || outs.some((o) => methodOf(o) === m));
-  const catOptions = [...new Set(outs.map((o) => o.categoryId).filter(Boolean) as string[])].map((id) => {
+  const carsOf = useMemo(() => carCats(data), [data]);
+  const isOf = (o: FinOp, k: MoneyGroup) => groupOf(o, carsOf) === k;
+  const part = OUT_GROUPS.find((k) => k === of);
+  // (The one asked for stands there in a month without it too: its zero is its own, not the month's.)
+  const parts = OUT_GROUPS.filter((k) => k === part || outs.some((o) => isOf(o, k)));
+  const within = part ? outs.filter((o) => isOf(o, part)) : outs;
+  // (A category is a choice within «Все» or «Остальное»: in no other group is it seen.)
+  const cat = askedCat && (!part || part === 'rest') && within.some((o) => o.categoryId === askedCat) ? askedCat : null;
+  const shown = within.filter((o) => (method === 'all' || methodOf(o) === method) && (!cat || o.categoryId === cat) && (!noReceipt || (needsReceipt(o) && !o.receipt)));
+  const methods = (['all', 'cash', 'card', 'transfer', 'cheque', 'owner', 'credit'] as MethodFilter[]).filter((m) => m === 'all' || m === method || within.some((o) => methodOf(o) === m));
+  const catOptions = [...new Set(within.map((o) => o.categoryId).filter(Boolean) as string[])].map((id) => {
     const c = data.lookups.expenseCats.get(id);
     return { value: id, label: c ? expenseCatName(c, v.lang) : id };
   });
-  const missing = outs.filter((o) => needsReceipt(o) && !o.receipt).length;
+  const missing = within.filter((o) => needsReceipt(o) && !o.receipt).length;
   // Credit counted once: a repayment of a purchase on credit shown here too is not added again.
-  const total = expenseTotal(shown);
-  // (Given back by a shop for no car's invoice: off the general expenses, so their list says the card's figure.)
-  const back = part === 'general' && method === 'all' && !cat && !noReceipt ? (profit?.generalBack ?? 0) : 0;
-  // The general expenses by what they went on (v1.162: here, at their list — on the overview they repeated its line).
-  const general = part === 'general' && method === 'all' && !cat && !noReceipt ? (profit?.generalByCategory ?? []).filter((c) => c.gross > 0) : [];
+  // (A group holds only money that went: nothing in it is there twice — a voucher too.)
+  const total = part ? { fils: shown.reduce((s, o) => s + o.amountFils, 0), repeatFils: 0 } : expenseTotal(shown);
+  // What «Остальное» went on — over its list.
+  const by = new Map<string, number>();
+  if (part === 'rest' && method === 'all' && !cat && !noReceipt) for (const o of shown) if (o.categoryId) by.set(o.categoryId, (by.get(o.categoryId) ?? 0) + o.amountFils);
+  const general = [...by].sort((a, b) => b[1] - a[1]);
   const methodWord = (m: MethodFilter) => (m === 'all' ? t('fin.ui.all') : m === 'owner' ? t('fin.holder.owner') : m === 'credit' ? t('fin.source.credit') : t(`fin.method.${m}`));
   if (!outs.length) return <EmptyState title={t('fin.doc.noExpenses')} />;
   return (
@@ -901,28 +954,32 @@ function ExpensesTab({
             return [
               chip,
               ...parts.map((k) => (
-                <button key={k} type="button" className="chip" data-active={part === k} aria-pressed={part === k} onClick={() => onOf(part === k ? undefined : k)} data-fin-of={k}>
-                  {t(`fin.ui.of.${k}`)}
+                <button key={k} type="button" className="chip" data-active={part === k} aria-pressed={part === k} onClick={() => {
+                    // (A group of its own ways of paying, its own receipts: a choice made in another is not carried into it.)
+                    setMethod('all');
+                    setNoReceipt(false);
+                    onOf(part === k ? undefined : k);
+                  }} data-fin-of={k}>
+                  {t(`fin.money.${k}`)}
                 </button>
               )),
             ];
           })}
-          {missing > 0 && (
+          {(missing > 0 || noReceipt) && (
             <button type="button" className="chip" data-active={noReceipt} onClick={() => setNoReceipt((n) => !n)} data-fin-no-receipt>
               <IconReceiptOff size={15} aria-hidden /> {t('fin.ui.noReceiptOnly')} · {missing}
             </button>
           )}
         </div>
-        {catOptions.length > 1 && <Select data={catOptions} value={cat} onChange={(c) => onCat(c ?? undefined)} clearable placeholder={t('fin.ui.catAll')} aria-label={t('fin.col.category')} comboboxProps={{ withinPortal: true }} />}
+        {catOptions.length > 1 && (!part || part === 'rest') && <Select data={catOptions} value={cat} onChange={(c) => onCat(c ?? undefined)} clearable placeholder={t('fin.ui.catAll')} aria-label={t('fin.col.category')} comboboxProps={{ withinPortal: true }} />}
       </div>
       {part ? null : <CreditBlock v={v} onOp={onOp} />}
       <div className="fin-total">
         <span>{t('fin.ui.expensesCount', { count: shown.length })}</span>
         <b className="tnum" data-tone="out">
-          {plain(total.fils - back)}
+          {plain(total.fils)}
         </b>
       </div>
-      <GeneralBack fils={back} />
       {total.repeatFils ? (
         <Text size="sm" c="dimmed" mt={-8} data-fin-credit-once>
           {t('fin.ui.creditOnce', { amount: plain(total.repeatFils) })}
@@ -930,7 +987,7 @@ function ExpensesTab({
       ) : null}
       {general.length > 1 && (
         <div className="fin-card" data-fin-general>
-          <CategoryBars bars={general.map((c) => ({ key: c.categoryId, label: catOptions.find((x) => x.value === c.categoryId)?.label ?? t('fin.line.workshop'), fils: c.gross }))} onPick={onCat} />
+          <CategoryBars bars={general.map(([id, fils]) => ({ key: id, label: catOptions.find((x) => x.value === id)?.label ?? t('fin.line.workshop'), fils }))} onPick={onCat} />
         </div>
       )}
       <div className="fin-card fin-list">

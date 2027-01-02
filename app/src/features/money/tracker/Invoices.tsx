@@ -1,5 +1,5 @@
 import type { TFunction } from 'i18next';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { formatDate } from '../../../domain/dates';
@@ -9,7 +9,6 @@ import { useCalmQuery } from '../../../ui/calmQuery';
 import { EmptyState, PageSkeleton } from '../../../ui/components';
 import { usePhone } from '../../../ui/hooks';
 import { useMoreRows } from '../../../ui/moreRows';
-import { useScreen } from '../../../ui/stack';
 import { CarThumb } from '../../job/CarCover';
 import { useIncomeCategories, useIncomeLabel } from '../MoneyEntry';
 import { plain, signedPlain } from './sheets';
@@ -19,7 +18,7 @@ import { plain, signedPlain } from './sheets';
  * уже есть в разделе деньги»; the lists of the page «Отчёт» are here, on the tracker's own tab): the invoices paid, one by one (v1.117: only
  * those) — a car, what was paid, what it cost, what is left — then what of the period is not in it and why: the cars spent on that are paid for
  * on another day or not yet, the prepayments; the payments of invoices from before the app and the other money in by source. Each list's sum
- * is the card's own figure. The general expenses, each expense for other cars — on «Расходы».
+ * is its own (v1.167: the month on the overview is the money that came less the money that went — domain/monthMoney.ts).
  */
 
 export type Only = 'all' | 'noCost' | 'loss';
@@ -29,10 +28,6 @@ const ONLY: Record<Only, (j: JobResult) => boolean> = {
   loss: (j) => j.profit < 0,
 };
 export const onlyOf = (v: string | null): Only => (v === 'noCost' || v === 'loss' ? v : 'all');
-
-/** The list a figure of the card asks for. */
-export type InvoiceList = 'prepaid' | 'other';
-export const invoiceListOf = (v: string | null): InvoiceList | undefined => (v === 'prepaid' || v === 'other' ? v : undefined);
 
 const dm = (day: string) => `${day.slice(8)}/${day.slice(5, 7)}`;
 
@@ -140,8 +135,7 @@ function CarLine({ id, car, fils, why, onOpen, to }: { id: string; car?: ReportC
   );
 }
 
-/** `at` — opened by a figure of the card: at that figure's own list (once: `onShown`). */
-export function InvoicesTab({ r, only, onOnly, at, onShown, onOld }: { r?: Report; only: Only; onOnly: (o: Only) => void; at?: InvoiceList; onShown: () => void; onOld: () => void }) {
+export function InvoicesTab({ r, only, onOnly, onOld }: { r?: Report; only: Only; onOnly: (o: Only) => void; onOld: () => void }) {
   const { t } = useTranslation();
   const phone = usePhone();
   const navigate = useNavigate();
@@ -150,22 +144,6 @@ export function InvoicesTab({ r, only, onOnly, at, onShown, onOld }: { r?: Repor
   const incomeLabel = useIncomeLabel(useIncomeCategories());
   const ids = useMemo(() => (r ? [...r.jobs, ...r.otherCars.jobs, ...r.prepaid.jobs].map((j) => j.orderId) : []), [r]);
   const cars = useCalmQuery(['orders', 'vehicles'], () => loadReportCars(ids), [ids.join()], 1000);
-  const root = useRef<HTMLDivElement>(null);
-  const screen = useScreen();
-  const ready = !!r;
-  useEffect(() => {
-    if (!ready || !at) return;
-    // (Once the screen has slid in.)
-    const timer = window.setTimeout(() => {
-      // (a car opened, «Назад» meanwhile: the address is another screen's)
-      if (screen?.front() === false) return;
-      const el = root.current?.querySelector(`[data-fin-${at}]`);
-      // (In sight already — a computer's right column, a short list: nothing moves.)
-      if (el && el.getBoundingClientRect().bottom > window.innerHeight - 100) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      onShown();
-    }, 450);
-    return () => window.clearTimeout(timer);
-  }, [ready, at, onShown, screen]);
   if (!r) return <PageSkeleton />;
   const rest = r.prepaid.jobs.length > 0 || r.otherIncomeBy.length > 0 || r.otherCars.jobs.length > 0 || r.oldInvoicesPaid !== 0;
   // Why a car's costs are not in the profit of these days.
@@ -173,7 +151,7 @@ export function InvoicesTab({ r, only, onOnly, at, onShown, onOld }: { r?: Repor
     c.paidOn ? t('report.paidOn', { date: formatDate(c.paidOn) }) : c.free ? t('report.flag.free') : c.part ? t('report.flag.part', { paid: plain(c.part.paid), of: plain(c.part.invoiced) }) : t(c.invoiced ? 'report.notPaid' : 'report.noInvoice');
   if (!r.jobs.length && !rest) return <EmptyState title={t('report.none')} />;
   return (
-    <div className={r.jobs.length > 0 && rest ? 'fin-cols fin-lists' : 'fin-lists'} data-fin-lists ref={root}>
+    <div className={r.jobs.length > 0 && rest ? 'fin-cols fin-lists' : 'fin-lists'} data-fin-lists>
       {r.jobs.length > 0 && (
         <div className="fin-col">
           <Invoices jobs={r.jobs} cars={cars} only={only} onOnly={onOnly} onOpen={openJob} few={phone && rest} />

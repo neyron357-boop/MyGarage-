@@ -204,15 +204,70 @@ button.fin-profit-row {
 .fin-profit-go {
   color: var(--app-label-3);
 }
-/* What was added is said stronger: the invoices' profit, the result. */
-.fin-profit-row[data-strong] {
-  font-weight: 700;
+/* «Пришло», «Ушло»: each as long as it is beside the other. */
+.fin-flows {
+  margin-top: 10px;
 }
-.fin-sumup .fin-profit-row[data-strong] .fin-profit-fils {
-  font-size: 20px;
+.fin-flow-row {
+  display: block;
+  width: 100%;
+  min-height: 48px;
+  padding: 5px 0 7px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+button.fin-flow-row {
+  cursor: pointer;
+}
+.fin-flow-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 17px;
+  line-height: 24px;
+}
+.fin-flow-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.fin-flow-fils {
+  font-weight: 600;
+  white-space: nowrap;
+}
+.fin-flow-fils .money {
+  font-size: inherit;
+}
+.fin-flow-track {
+  display: block;
+  height: 8px;
+  margin-top: 4px;
+}
+.fin-flow-track i {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: 4px;
+}
+.fin-flow-row[aria-expanded] .fin-profit-go {
+  transition: transform var(--dur-2) var(--ease-ios);
+}
+.fin-flow-row[data-open] .fin-profit-go {
+  transform: rotate(180deg);
+}
+.fin-flow-of {
+  padding: 2px 0 4px 12px;
+}
+.fin-flow-of[data-aside] {
+  opacity: 0.35;
 }
 .fin-profit-sub {
   display: block;
+  white-space: pre-line;
   font-size: 13px;
   font-weight: 400;
   color: var(--app-label-2);
@@ -238,8 +293,7 @@ button.fin-profit-row {
   cursor: pointer;
 }
 .fin-go > * + .fin-go-row,
-.fin-go > * + [data-fin-proposals],
-.fin-unsure > .fin-go-row {
+.fin-go > * + [data-fin-proposals] {
   border-top: 0.5px solid var(--app-hairline);
 }
 .fin-go-label {
@@ -247,8 +301,13 @@ button.fin-profit-row {
   min-width: 0;
   line-height: 1.3;
 }
-.fin-go-row[data-tone='warn'] .fin-go-label {
+.fin-go-sum {
+  flex: none;
   font-weight: 600;
+  white-space: nowrap;
+}
+.fin-go-row[data-tone='warn'] .fin-go-sum {
+  color: var(--fin-warn);
 }
 .fin-go-count {
   flex: none;
@@ -269,23 +328,6 @@ button.fin-profit-row {
 .fin-why .fin-op-row:last-child {
   padding-bottom: 0;
 }
-.fin-unsure > .fin-go-row {
-  padding-left: 44px;
-}
-/* Not in it: said, small and grey. */
-.fin-profit-out {
-  margin-top: 6px;
-  padding: 10px 12px 2px;
-  border-radius: 14px;
-  background: var(--app-soft, rgba(120, 120, 128, 0.08));
-}
-.fin-profit-outhead {
-  padding-bottom: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--app-label-2);
-}
-
 /* A card's title with its sum at the end of the line. */
 .fin-card-sum {
   display: flex;
@@ -294,17 +336,15 @@ button.fin-profit-row {
   gap: 10px;
 }
 
-/* The net profit day by day: up — what came, down — what the garage spent on itself. */
-[data-of='net'] {
+/* Day by day: up — what came, down — what went. */
+[data-of='in'] {
   --bar: var(--fin-good);
 }
-[data-of='loss'] {
-  --bar: var(--fin-bad);
-}
-[data-of='general'] {
+[data-of='out'] {
   --bar: var(--app-label-3);
 }
-.fin-pbar-in i {
+.fin-pbar-in i,
+.fin-flow-track i {
   background: var(--bar);
 }
 .fin-pbars {
@@ -360,10 +400,10 @@ button.fin-profit-row {
   min-height: 2px;
   margin: 0 auto;
 }
-.fin-pbar-in i[data-of='net'] {
+.fin-pbar-in i[data-of='in'] {
   border-radius: 3px 3px 0 0;
 }
-.fin-pbar-in i:is([data-of='general'], [data-of='loss']) {
+.fin-pbar-in i[data-of='out'] {
   border-radius: 0 0 3px 3px;
 }
 /* (Wider than a day's column: in the middle under its bar.) */
@@ -456,19 +496,6 @@ button.fin-profit-row {
 }
 .fin-jobs-how {
   margin: -2px 0 8px;
-}
-.fin-general-back {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: 8px;
-  font-size: 15px;
-}
-.fin-total + .fin-general-back {
-  margin-top: -6px;
-  padding: 0 2px;
-  font-size: 13px;
-  color: var(--app-label-2);
 }
 
 /* An invoice, a car: its photo, its name, what it left. */
