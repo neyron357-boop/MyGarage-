@@ -5,12 +5,15 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import { formatDate } from '../../domain/dates';
 import type { Settings } from '../../domain/types';
+import { camButtonCan } from '../../services/camButton';
+import { accountNow } from '../../services/sync/identity';
 import { AppearanceRows } from '../../ui/Appearance';
 import { List, ListRow } from '../../ui/components';
 import { Fold } from '../../ui/Fold';
 import { haptic, isApple } from '../../ui/haptics';
 import { LazySheet } from '../../ui/lazy';
 import { waTab } from '../../ui/tabBar';
+import { waNever } from '../../services/whatsapp';
 import { BoardViewSheet } from '../board/BoardViewSheet';
 import { CamButtonSheet, useCamButton } from '../more/CamButtonSheet';
 import { TransferSheet } from '../more/Transfer';
@@ -54,7 +57,7 @@ export function OwnScreenRows() {
     <List>
       <ListRow left={sign(IconBell, 'red')} title={t('notify.title')} data-route="/notify" onClick={() => navigate('/notify')} chevron />
       {/* (the chats are in the bar — here how WhatsApp is set up; no server yet — their screen says what is missing) */}
-      {waTab() ? (
+      {waNever() ? null : waTab() ? (
         <ListRow left={sign(IconBrandWhatsapp, 'green')} title={<span data-wa-setup-btn>{t('more.waSetup')}</span>} data-route="/whatsapp/setup" onClick={() => navigate('/whatsapp/setup')} chevron />
       ) : (
         <ListRow left={sign(IconBrandWhatsapp, 'green')} title={t('nav.whatsapp')} data-route="/whatsapp" onClick={() => navigate('/whatsapp')} chevron />
@@ -89,7 +92,7 @@ export function PhoneDeviceRows() {
       <div className="group-title settings-group">{t('settings.device')}</div>
       <List>
         <ListRow left={sign(IconLayoutList, 'gray')} title={<span data-more-board>{t('more.boardView')}</span>} onClick={() => setView(true)} chevron />
-        {isApple() && (
+        {isApple() && camButtonCan() && (
           <ListRow
             left={sign(IconCamera, 'gray')}
             title={<span data-more-cam>{t('camButton.title')}</span>}
@@ -98,7 +101,7 @@ export function PhoneDeviceRows() {
             chevron
           />
         )}
-        <TransferRow />
+        {!accountNow() && <TransferRow />}
         <ListRow
           left={sign(IconPalette, 'indigo')}
           title={
@@ -138,9 +141,11 @@ export const AppVersion = () => (
 export function DeskDeviceTab() {
   return (
     <Stack gap="lg">
-      <List>
-        <TransferRow />
-      </List>
+      {!accountNow() && (
+        <List>
+          <TransferRow />
+        </List>
+      )}
       <AppearanceRows bare />
       <AppVersion />
     </Stack>

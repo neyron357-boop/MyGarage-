@@ -1,5 +1,6 @@
 import { newPress, PRESS_SECONDS } from '../domain/camSignal';
 import { uid } from '../db/db';
+import { syncConfig } from './sync/config';
 import { RELAY } from './sync/relay';
 
 /*
@@ -33,7 +34,9 @@ const write = (k: string, v: string | null) => {
 };
 
 /** The button is set up on this phone. */
-export const camButtonOn = (): boolean => !!read(KEY) && !read(OFF);
+export const camButtonOn = (): boolean => camButtonCan() && !!read(KEY) && !read(OFF);
+/** With the commercial server the public relay is never asked: no such button there. */
+export const camButtonCan = (): boolean => !syncConfig()?.cloud;
 
 /** Turned on, or off. Off keeps its name on the relay: on again, the shortcut made before works as it is. */
 export function setCamButton(on: boolean): void {

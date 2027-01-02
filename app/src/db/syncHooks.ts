@@ -152,11 +152,18 @@ function collectGone(trans: unknown, d: LocalDelete) {
   root.__mgGone.push(d);
 }
 
+/** Asked before anything is written (services/sync/config.ts): throws in a window whose base has become another garage's. */
+let guard: (() => void) | undefined;
+export function setWriteGuard(fn: () => void) {
+  guard = fn;
+}
+
 export function installSyncHooks(db: Dexie) {
   for (const table of db.tables) {
     if (LOCAL_TABLES.has(table.name)) continue;
     const name = table.name;
     table.hook('creating', function (key, obj, trans) {
+      guard?.();
       if (isRemote(trans)) return;
       (obj as Record<string, unknown>)[STAMP] = nextStamp();
       onChange?.();
@@ -164,6 +171,7 @@ export function installSyncHooks(db: Dexie) {
       collect(trans, { table: name, key: String(key ?? rec.id ?? ''), obj: rec, kind: 'create' });
     });
     table.hook('updating', function (mods, key, obj, trans) {
+      guard?.();
       if (isRemote(trans)) return;
       const keys = Object.keys(mods as object);
       if (keys.length === 1 && keys[0] === STAMP) return;
@@ -174,6 +182,7 @@ export function installSyncHooks(db: Dexie) {
       return { [STAMP]: nextStamp() };
     });
     table.hook('deleting', function (key, obj, trans) {
+      guard?.();
       if (isRemote(trans)) return;
       if (obj) collectGone(trans, { table: name, key: String(key), was: obj as Record<string, unknown> });
       trans.on('complete', () => {
@@ -187,6 +196,7 @@ export function installSyncHooks(db: Dexie) {
   }
   // A photo's files wait to be sent to the server — unless they came from it.
   db.table('mediaBlobs').hook('creating', function (_key, obj, trans) {
+    guard?.();
     const o = obj as { up?: number };
     if (o.up === undefined) o.up = isRemote(trans) ? 1 : 0;
     if (!o.up) onChange?.();

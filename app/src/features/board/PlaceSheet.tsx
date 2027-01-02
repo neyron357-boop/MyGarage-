@@ -1,3 +1,4 @@
+import { mechanicWord } from '../account/mechanicWord';
 import { Modal } from '@mantine/core';
 import { IconCalendarOff, IconCheck, IconChevronDown, IconPlayerPlay } from '@tabler/icons-react';
 import { useState } from 'react';
@@ -25,10 +26,11 @@ export function JobStatusPill({ b }: { b: OrderBundle }) {
   const [open, setOpen] = useState(false);
   const st = statusOf(b);
   const m = metaOf(st);
-  const time = statusTime(st, lang, t, b.order.bookedFor);
+  const mech = mechanicWord(t, b.order, st);
+  const time = statusTime(mech?.st ?? st, lang, t, b.order.bookedFor);
   // «Стоит»: its reason (the facts — in the sheet's title and for a screen reader: «Клиент думает · Сказать цену · 2 · 1 мин» did
   // not fit a phone's head).
-  const words = statusWords(t, st);
+  const words = mech?.words ?? statusWords(t, st);
   const said = st.hold ? `${words} · ${factWords(t, st)}` : words;
   const style = { '--phase': `var(--mantine-color-${m.color}-6)` } as React.CSSProperties;
   // Gone or closed: said, nothing to put by hand.

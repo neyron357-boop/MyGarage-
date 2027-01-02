@@ -122,6 +122,7 @@ export function createGarages({ config, control, log = () => {}, fetchImpl, now 
     };
     return {
       ...store,
+      epoch,
       deviceOf: (token) => own(store.deviceOf(token)),
       mediaDevice: (...a) => own(store.mediaDevice(...a)),
       pull: (...a) => ({ ...store.pull(...a), epoch }),
@@ -193,6 +194,8 @@ export function createGarages({ config, control, log = () => {}, fetchImpl, now 
       // The links of this garage are written down in the control base as they are made: by them alone a page finds its garage.
       const clientPages = {
         ...pages,
+        // (no AI here: the page offers no assistant that would only refuse)
+        page: (...a) => ({ ...pages.page(...a), ai: false }),
         put(body) {
           const page = body?.id;
           if (typeof page === 'string' && PAGE_ID.test(page) && !control.claimLink('c', sha(page), id)) throw httpError(409, 'this link is taken');

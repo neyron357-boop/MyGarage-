@@ -1,4 +1,4 @@
-import type { SyncConfig } from './config';
+import { moved, staleWindow, type SyncConfig } from './config';
 import { SyncError } from './error';
 import { partLost, partSize, partWent, sendParts, type PartAnswer } from './parts';
 import { serverFetch } from './route';
@@ -13,7 +13,7 @@ export { SyncError };
 /** The address as typed or pasted: a host, an https://… address, or the server page's link with its code. */
 export function parseAddress(input: string): { url: string; code?: string } {
   let s = input.trim();
-  const code = /#pair=(\d{6})/.exec(s)?.[1];
+  const code = /#pair=(\d{6,20})/.exec(s)?.[1];
   s = s.replace(/#.*$/, '').trim();
   if (!s) return { url: '' };
   if (!/^https?:\/\//i.test(s)) s = `https://${s}`;
@@ -32,11 +32,16 @@ export function addressAllowed(url: string): boolean {
 
 /** A call to the server's `path` (where and how it goes — route.ts), given up after `ms`. */
 async function timed(cfg: Pick<SyncConfig, 'url' | 'token'>, path: string, init: RequestInit & { headers?: Record<string, string> }, ms: number): Promise<Response> {
+  // This device's base has become another garage's: nothing of the one before goes with this key, no answer to it is taken.
+  if (cfg.token && staleWindow()) throw moved();
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
   try {
-    return await serverFetch(cfg, path, { ...init, signal: ctl.signal, cache: 'no-store' });
+    const res = await serverFetch(cfg, path, { ...init, signal: ctl.signal, cache: 'no-store' });
+    if (cfg.token && staleWindow()) throw moved();
+    return res;
   } catch (e) {
+    if (e instanceof SyncError) throw e;
     throw new SyncError(0, (e as Error)?.name === 'AbortError' ? 'timeout' : 'offline');
   } finally {
     clearTimeout(t);
@@ -45,12 +50,14 @@ async function timed(cfg: Pick<SyncConfig, 'url' | 'token'>, path: string, init:
 
 async function failure(res: Response): Promise<SyncError> {
   let msg = res.statusText;
+  let body: SyncError['body'] = {};
   try {
-    msg = ((await res.json()) as { error?: string }).error ?? msg;
+    body = ((await res.json()) ?? {}) as SyncError['body'];
+    msg = (body as { error?: string }).error ?? msg;
   } catch {
     // not JSON
   }
-  return new SyncError(res.status, msg);
+  return new SyncError(res.status, msg, body);
 }
 
 export async function callJson<T>(cfg: Pick<SyncConfig, 'url' | 'token'>, path: string, init: { method?: string; body?: unknown; timeout?: number } = {}): Promise<T> {
@@ -143,6 +150,14 @@ async function putParts(cfg: SyncConfig, id: string, variant: Variant, blob: Blo
     },
   );
   reached.delete(key);
+}
+
+/** Whether the server has this file (no body is asked for). */
+export async function hasFile(cfg: SyncConfig, id: string, variant: Variant): Promise<boolean> {
+  const res = await timed(cfg, `/api/media/${encodeURIComponent(id)}/${variant}`, { method: 'HEAD', headers: { Authorization: `Bearer ${cfg.token}` } }, 30_000);
+  if (res.status === 404) return false;
+  if (!res.ok) throw new SyncError(res.status, res.statusText);
+  return true;
 }
 
 /** A file back from the server (none — not there). */

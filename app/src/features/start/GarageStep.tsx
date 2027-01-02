@@ -1,4 +1,4 @@
-import { Button, Input, Stack, TextInput } from '@mantine/core';
+import { Button, Input, Stack, Text, TextInput } from '@mantine/core';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,9 +9,12 @@ import { createGarage, firstStep, firstStepAtStart } from '../../services/firstS
 import { useSync } from '../../services/sync/config';
 import { Logo } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
-import { useAction } from '../../ui/hooks';
-import { LazySheet } from '../../ui/lazy';
-import { PairSheet } from '../settings/ServerCard';
+import { useAction, useLang } from '../../ui/hooks';
+import { setLang } from '../../i18n';
+import { SheetFor } from '../../ui/lazy';
+import { serverInfo } from '../../services/sync/account';
+import { PairSheet } from '../account/ConnectSheet';
+import { SERVER } from '../../server';
 import './start.css';
 
 /**
@@ -38,20 +41,34 @@ export function useGarageStep(): 'ask' | 'wait' | undefined {
 export function GarageStep({ wait }: { wait: boolean }) {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const lang = useLang();
   const { config } = useSync();
   const { run, busy } = useAction({ exclusive: true });
   const [name, setName] = useState('');
   const [country, setCountry] = useState<Country>();
   const [phone, setPhone] = useState('');
-  const [pairing, setPairing] = useState(false);
+  const [pairing, setPairing] = useState<'new' | 'login' | null>(null);
+  // The build's own server did not answer, or takes no new garages now: said — the garage begins on this device alone by his word only.
+  const [no, setNo] = useState<'away' | 'closed'>();
   const ready = garageNamed(name) && !!country;
+  const begin = async () => {
+    await createGarage({ name, country: country!, phone });
+    haptic('success');
+  };
   return (
     <main className="garage-step" data-garage-step>
       <form
         className="garage-step-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (ready && !wait) void run(async () => (await createGarage({ name, country, phone }), haptic('success')));
+          if (!ready || wait) return;
+          void run(async () => {
+            // The build's own server: the garage is made there, with its owner's login.
+            if (!SERVER || config) return begin();
+            const said = await serverInfo(SERVER).catch(() => undefined);
+            setNo(said?.signup ? undefined : said ? 'closed' : 'away');
+            if (said?.signup) setPairing('new');
+          });
         }}
       >
         <Logo size={44} />
@@ -97,21 +114,34 @@ export function GarageStep({ wait }: { wait: boolean }) {
             data-start-phone
           />
           <Button type="submit" size="lg" loading={busy || wait} disabled={!ready} data-start-go>
-            {t('start.go')}
+            {t(no === 'away' ? 'start.retry' : 'start.go')}
           </Button>
+          {no && !config && (
+            <div role="alert" data-start-no={no}>
+              <Text size="sm" ta="center" c="orange">
+                {t(`start.no.${no}`)}
+              </Text>
+              <Button fullWidth mt={4} variant="subtle" color="gray" disabled={!ready || busy} onClick={() => void run(begin)} data-start-alone>
+                {t('start.alone')}
+              </Button>
+            </div>
+          )}
         </Stack>
       </form>
       <div className="garage-step-other">
         {!config && (
-          <Button variant="subtle" onClick={() => setPairing(true)} data-start-connect>
-            {t('start.connect')}
+          <Button variant="subtle" onClick={() => setPairing('login')} data-start-connect>
+            {t(SERVER ? 'account.signIn' : 'start.connect')}
           </Button>
         )}
         <Button variant="subtle" onClick={() => navigate('/settings?tab=data')} data-start-data>
           {t('start.data')}
         </Button>
+        <Button variant="subtle" onClick={() => setLang(lang === 'ru' ? 'en' : 'ru')} lang={lang === 'ru' ? 'en' : 'ru'} data-start-lang>
+          {lang === 'ru' ? 'English' : 'Русский'}
+        </Button>
       </div>
-      <LazySheet opened={pairing}>{(o) => <PairSheet opened={o} onClose={() => setPairing(false)} />}</LazySheet>
+      <SheetFor value={pairing}>{(how, o) => <PairSheet opened={o} start={how} garage={how === 'new' ? { name: name.trim(), country, phone } : undefined} onClose={() => setPairing(null)} />}</SheetFor>
     </main>
   );
 }

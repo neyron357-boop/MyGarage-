@@ -6,12 +6,16 @@ import type { Media, MediaBlob } from '../../domain/types';
 import { garageNamed } from '../../product';
 import { inLanes } from '../lanes';
 import { cardOf } from '../photoSize';
+import { SERVER } from '../../server';
+import { filesAgain, heardEpoch, recordsAgain } from './again';
 import { addressAllowed, callJson, getFile, parseAddress, putFile, SyncError } from './api';
+import { stillMine } from './baseMark';
+import { accountNow, isMechanic, sends, type Account } from './identity';
 import { jobsSure, topUpNumbers } from './numbers';
 import { readRelay, RELAY } from './relay';
 import { dropStarter, markLost } from './lost';
 import { NEAR, nearNow, onNearLost, serverBase, serverFetch, setNear } from './route';
-import { installId, offloadOn, resetSyncState, setSyncConfig, setSyncState, syncConfig, syncState, type SyncConfig } from './config';
+import { baseMoved, installId, offloadOn, onConfigElsewhere, resetSyncState, setSyncConfig, setSyncState, staleWindow, syncConfig, syncState, type SyncConfig } from './config';
 
 /*
  * Syncing with the garage's server (v0.40): the app keeps working on its own data; in the background it sends what
@@ -39,13 +43,20 @@ export interface Change {
   c?: 1;
 }
 
+/** A change that waits for its job to come back to the garage (sync/again.ts). */
+export interface Apart {
+  t: string;
+  k: string;
+  c?: 1;
+}
+
 /** A file this size and up leaves the phone once the server has it (a signature, a logo stay). */
 const OFFLOAD_MIN = 48 * 1024;
 
-const synced = (): Table[] => db.tables.filter((t) => !LOCAL_TABLES.has(t.name));
+export const synced = (): Table[] => db.tables.filter((t) => !LOCAL_TABLES.has(t.name));
 const tableOf = (name: string): Table | undefined => (LOCAL_TABLES.has(name) ? undefined : db.tables.find((t) => t.name === name));
-const keyOf = (table: Table, row: Row) => String(row[table.schema.primKey.keyPath as string]);
-function strip(row: Row): Row {
+export const keyOf = (table: Table, row: Row) => String(row[table.schema.primKey.keyPath as string]);
+export function strip(row: Row): Row {
   const { [STAMP]: _stamp, ...rest } = row;
   return rest;
 }
@@ -59,6 +70,72 @@ async function filesWaiting(ids: string[]): Promise<Set<string>> {
   return new Set(ids.filter((_, i) => rows[i] && rows[i]!.up !== 1 && rows[i]!.ready !== 1));
 }
 
+/** Sent in parts. Given back: what has to wait for its job (`no_job`, mechanic.mjs) — kept here, sent again when more has come. */
+async function sendChanges(cfg: SyncConfig, changes: Change[]): Promise<Apart[]> {
+  const apart: Apart[] = [];
+  let batch: Change[] = [];
+  let size = 0;
+  const flush = async () => {
+    while (batch.length) {
+      await stillMine();
+      try {
+        await callJson(cfg, '/api/sync/push', { method: 'POST', body: { changes: batch }, timeout: 90_000 });
+        batch = [];
+      } catch (e) {
+        const waits = e instanceof SyncError && e.body.code === 'no_job' ? new Set((e.body.waits ?? []).map((w) => `${w.t} ${w.k}`)) : undefined;
+        if (waits?.size) {
+          const left = batch.filter((c) => !waits.has(`${c.t} ${c.k}`));
+          if (left.length === batch.length) throw e;
+          apart.push(...batch.filter((c) => !left.includes(c)).map(({ t, k, c }) => ({ t, k, ...(c ? { c } : {}) })));
+          batch = left;
+          continue;
+        }
+        // Not a mechanic's to change: this one is put back as the server has it, the rest goes on.
+        const at = refusedOne(e) ? batch.findIndex((c) => c.t === (e as SyncError).body.t && c.k === (e as SyncError).body.k) : -1;
+        if (at < 0) throw e;
+        await putBack(batch[at], (e as SyncError).body.d);
+        batch.splice(at, 1);
+      }
+    }
+    size = 0;
+  };
+  for (const c of changes) {
+    const s = c.d ? JSON.stringify(c.d).length : 8;
+    if (batch.length && (batch.length >= 400 || size + s > 1_500_000)) await flush();
+    batch.push(c);
+    size += s;
+  }
+  await flush();
+  return apart;
+}
+/** …and when they were last tried: at which of the server's changes (each start — once more). */
+let apartAt: number | undefined;
+
+/** The commercial server took a batch of a mechanic's for one change in it that is not his to make. */
+const refusedOne = (e: unknown): boolean => e instanceof SyncError && e.status === 403 && !!e.body.t && !!e.body.k;
+/** The garage is suspended: nothing is taken, everything is given. */
+const suspendedNow = (e: unknown): boolean => e instanceof SyncError && e.status === 403 && e.body.code === 'suspended';
+
+/** A change refused for good (v. mechanic.mjs): the server's record in its place — none there: gone here too — and he is told once. */
+async function putBack(c: Change, theirs: Row | null | undefined): Promise<void> {
+  const table = tableOf(c.t);
+  if (!table) return;
+  await db.transaction('rw', table, async () => {
+    markRemote(Dexie.currentTransaction);
+    const row = (await table.get(c.k)) as Row | undefined;
+    if (theirs) await table.put({ ...theirs, [table.schema.primKey.keyPath as string]: c.k, [STAMP]: 0 });
+    else if (theirs === null || !row) await table.delete(c.k);
+    else await table.put({ ...row, [STAMP]: 0 });
+  });
+  // (a copy sent again is nothing he did)
+  if (!c.c) setSyncState({ refused: (syncState().refused ?? 0) + 1 });
+}
+
+const withApart = (was: Apart[], more: Apart[]): Apart[] | undefined => {
+  const all = [...new Map([...was, ...more].map((x) => [`${x.t} ${x.k}`, x])).values()];
+  return all.length ? all : undefined;
+};
+
 /** What changed here since the last push (everything, the first time), sent in parts. */
 async function pushRecords(cfg: SyncConfig): Promise<number> {
   const st = syncState();
@@ -67,7 +144,7 @@ async function pushRecords(cfg: SyncConfig): Promise<number> {
   const changes: Change[] = [];
   const tombs = await db.syncTombs.toArray();
   for (const tomb of tombs) {
-    const table = tableOf(tomb.t);
+    const table = sends(tomb.t) ? tableOf(tomb.t) : undefined;
     // Brought back since («Отменить»): sent as it is now, not as deleted.
     if (!table || (await table.get(tomb.k))) continue;
     changes.push({ t: tomb.t, k: tomb.k, d: null });
@@ -76,6 +153,7 @@ async function pushRecords(cfg: SyncConfig): Promise<number> {
   const held = new Set(st.held ?? []);
   const sent = new Set<string>();
   for (const table of synced()) {
+    if (!sends(table.name)) continue;
     const rows = (st.initialDone ? await table.where(STAMP).above(st.pushedT).toArray() : await table.toArray()) as Row[];
     const waiting = table.name === 'media' ? await filesWaiting(rows.map((r) => keyOf(table, r))) : undefined;
     for (const row of rows) {
@@ -100,25 +178,22 @@ async function pushRecords(cfg: SyncConfig): Promise<number> {
       if (row && !sent.has(k)) changes.push({ t: 'media', k, d: strip(row) });
     }
   }
-  let batch: Change[] = [];
-  let size = 0;
-  const flush = async () => {
-    if (!batch.length) return;
-    await callJson(cfg, '/api/sync/push', { method: 'POST', body: { changes: batch }, timeout: 90_000 });
-    batch = [];
-    size = 0;
-  };
-  for (const c of changes) {
-    const s = c.d ? JSON.stringify(c.d).length : 8;
-    if (batch.length && (batch.length >= 400 || size + s > 1_500_000)) await flush();
-    batch.push(c);
-    size += s;
+  // What waited for its job: once more, when something has come since.
+  const waited = st.apart ?? [];
+  const again = waited.length > 0 && apartAt !== st.cursor;
+  if (again) {
+    const going = new Set(changes.map((c) => `${c.t} ${c.k}`));
+    for (const { t, k, c } of waited) {
+      const row = going.has(`${t} ${k}`) ? undefined : ((await tableOf(t)?.get(k)) as Row | undefined);
+      if (row) changes.push({ t, k, d: strip(row), ...(c ? { c } : {}) });
+    }
+    apartAt = st.cursor;
   }
-  await flush();
+  const apart = await sendChanges(cfg, changes);
   // The server has these jobs now: their numbers are its own (taken as they were, or renumbered — that comes next).
   jobsSure(changes.filter((c) => c.t === 'orders').map((c) => c.k));
   if (tombs.length) await db.syncTombs.bulkDelete(tombs.map((t) => t.n!));
-  setSyncState({ pushedT: Math.max(st.pushedT, mark), initialDone: true, held: [...held] });
+  setSyncState({ pushedT: Math.max(st.pushedT, mark), initialDone: true, held: [...held], apart: withApart(again ? [] : waited, apart) });
   return changes.length;
 }
 
@@ -135,7 +210,9 @@ export function onDataChanged(fn: () => void): () => void {
 const dataChanged = () => dataSubs.forEach((f) => f());
 
 export async function applyChanges(changes: Change[]): Promise<void> {
-  const pushedT = syncState().pushedT;
+  const { pushedT, apart } = syncState();
+  // (his change waits for its job: the server's record does not go over it)
+  const waits = new Set((apart ?? []).filter((x) => !x.c).map((x) => `${x.t} ${x.k}`));
   const tables = [...new Set(changes.map((c) => c.t))].map(tableOf).filter((t): t is Table => !!t);
   if (!tables.length) return;
   // Deleted here and not sent yet (audit 25/11): this device's deletion goes up next and wins, as a change here does —
@@ -150,7 +227,7 @@ export async function applyChanges(changes: Change[]): Promise<void> {
       if (!table) continue;
       const local = (await table.get(c.k)) as Row | undefined;
       // Changed here and not sent yet: this device's goes up next (and wins).
-      if (local && Number(local[STAMP] ?? 0) > pushedT) continue;
+      if (local && (Number(local[STAMP] ?? 0) > pushedT || waits.has(`${c.t} ${c.k}`))) continue;
       if (!local && gone.has(`${c.t}\u0000${c.k}`)) continue;
       if (c.d === null) {
         if (local) await table.delete(c.k);
@@ -256,7 +333,7 @@ async function pullRecords(cfg: SyncConfig): Promise<number> {
   for (;;) {
     // After a loss (v1.133.1, lost.ts) this device's own records too: they are nowhere else.
     const refill = !!syncState().refill;
-    const res = await callJson<{ changes: Change[]; cursor: number; more: boolean; main?: MainDevice | null; mediaKey?: string; relay?: { url: string } }>(cfg, `/api/sync/pull?since=${cursor}&limit=1000${refill ? '&own=1' : ''}`, { timeout: 90_000 });
+    const res = await callJson<{ changes: Change[]; cursor: number; more: boolean; main?: MainDevice | null; mediaKey?: string; relay?: { url: string }; epoch?: number }>(cfg, `/api/sync/pull?since=${cursor}&limit=1000${refill ? '&own=1' : ''}`, { timeout: 90_000 });
     // Started again from the beginning while this was asked: its answer is of the base before.
     if (syncState().cursor !== cursor) {
       cursor = syncState().cursor;
@@ -268,6 +345,7 @@ async function pullRecords(cfg: SyncConfig): Promise<number> {
       continue;
     }
     if (res.main !== undefined) setSyncState({ main: res.main });
+    heardEpoch(res.epoch);
     // This device's key for its pictures and videos (given since v0.41.3) and where the server leaves its address
     // (v0.42.2): kept with the connection.
     const now = syncConfig();
@@ -340,6 +418,20 @@ async function pushMedia(server: SyncConfig): Promise<boolean> {
   }
   const ids = await db.mediaBlobs.where('up').equals(0).primaryKeys();
   let released = false;
+  // (a file that is not this mechanic's to give: kept here, sent no more)
+  const kept = new Set<string>();
+  const given = async (id: string, variant: 'thumb' | 'card' | 'blob', file: Blob) => {
+    await stillMine();
+    try {
+      await putFile(cfg, id, variant, file);
+      return true;
+    } catch (e) {
+      if (!refusedOne(e)) throw e;
+      await db.mediaBlobs.update(id, { up: 1 });
+      kept.add(id);
+      return false;
+    }
+  };
   const release = (id: string) => {
     if (syncState().held?.includes(id)) {
       released = true;
@@ -353,12 +445,13 @@ async function pushMedia(server: SyncConfig): Promise<boolean> {
     const row = await db.mediaBlobs.get(id);
     if (!row || row.up) return;
     const media = await db.media.get(id);
+    await stillMine();
     sent.push({ id, row, media });
     // (sent before, its original not: the small ones are there already)
     if (!media || row.ready) return;
-    if (row.thumb) await putFile(cfg, id, 'thumb', row.thumb);
-    if (media.kind === 'photo' && row.blob) {
-      const card = row.card ?? (await cardOf(row.blob));
+    if (row.thumb && !(await given(id, 'thumb', row.thumb))) return;
+    if (media.kind === 'photo' && (row.blob || row.card)) {
+      const card = row.card ?? (await cardOf(row.blob!));
       if (card) {
         await putFile(cfg, id, 'card', card);
         if (!row.card) await db.mediaBlobs.update(id, { card });
@@ -374,7 +467,8 @@ async function pushMedia(server: SyncConfig): Promise<boolean> {
   });
   sent.sort((x, y) => ids.indexOf(x.id) - ids.indexOf(y.id));
   await inLanes(sent, FILE_LANES, async ({ id, row, media }) => {
-    if (media && row.blob) await putFile(cfg, id, 'blob', row.blob);
+    if (kept.has(id)) return;
+    if (media && row.blob && !(await given(id, 'blob', row.blob))) return;
     const off = !!media && offloadOn() && !!row.blob && row.blob.size >= OFFLOAD_MIN && media.kind !== 'signature';
     await db.mediaBlobs
       .where('id')
@@ -384,7 +478,8 @@ async function pushMedia(server: SyncConfig): Promise<boolean> {
         // A file never changes (a turned photo is a new one): the one sent is the one here.
         if (off) delete r.blob;
       });
-    if (!media) return;
+    // (its original is not here to be sent: not told as one that went)
+    if (!media || row.lost) return release(id);
     const st = syncState();
     setSyncState({ uploaded: (st.uploaded ?? 0) + 1, freedBytes: (st.freedBytes ?? 0) + (off ? row.blob!.size : 0) });
     // Its record waited for it: it goes now, while the next photos are still being sent.
@@ -457,7 +552,7 @@ const phoneLike = () => typeof navigator !== 'undefined' && /iPhone|iPad|iPod|An
  */
 export async function findNearServer(): Promise<boolean> {
   const cfg = syncConfig();
-  if (!cfg || phoneLike() || typeof fetch === 'undefined' || cfg.url === NEAR) return false;
+  if (!cfg || cfg.cloud || phoneLike() || typeof fetch === 'undefined' || cfg.url === NEAR) return false;
   const was = nearNow();
   if (was?.token === cfg.token && (was.ok || Date.now() < was.again)) return was.ok;
   setNear({ token: cfg.token, ok: false, at: Date.now(), again: Date.now() + 10 * 60_000 });
@@ -534,10 +629,14 @@ let fileRun: Promise<void> | null = null;
 let fileAgain = false;
 let failures = 0;
 
-async function pendingCount(): Promise<number> {
+export async function pendingCount(): Promise<number> {
   const st = syncState();
   let n = (await db.syncTombs.count()) + (await db.mediaBlobs.where('up').equals(0).count());
-  for (const table of synced()) n += await table.where(STAMP).above(st.pushedT).count();
+  for (const table of synced()) if (sends(table.name)) n += await table.where(STAMP).above(st.pushedT).count();
+  for (const { t, k, c } of st.apart ?? []) {
+    const row = c ? undefined : ((await tableOf(t)?.get(k)) as Row | undefined);
+    if (row && !(Number(row[STAMP] ?? 0) > st.pushedT)) n++;
+  }
   return n;
 }
 
@@ -552,7 +651,17 @@ export function lastingError(e: unknown): 'revoked' | 'update' | 'main' | undefi
   return e.status === 401 ? 'revoked' : e.status === 426 ? 'update' : e.status === 409 ? 'main' : undefined;
 }
 
-function failed(e: unknown) {
+/** Signed out by the commercial server (its key works no more): nothing is asked of it till the person signs in again. */
+const signedOut = (cfg: SyncConfig): boolean => !!cfg.cloud && syncState().lastError === 'revoked';
+
+function failed(e: unknown, cfg: SyncConfig) {
+  // (this base is another garage's now: the window opens anew)
+  if (staleWindow() || (e as Error)?.message === 'moved') return baseMoved();
+  // The key it was sent with was changed for a new one meanwhile (signed in again): the word is of the old one.
+  if (e instanceof SyncError && e.status === 401 && syncConfig() && syncConfig()!.token !== cfg.token) {
+    setSyncState({ busy: false }, false);
+    return scheduleSync(0);
+  }
   failures++;
   const err = lastingError(e);
   setSyncState({ lastError: err, busy: false });
@@ -578,12 +687,14 @@ export function findServer(now = false): Promise<boolean> {
   const cfg = syncConfig();
   if (!cfg || (!now && Date.now() - lookedAt < 30_000)) return Promise.resolve(false);
   if (typeof navigator !== 'undefined' && navigator.onLine === false) return Promise.resolve(false);
+  // The commercial server is where the build says, nowhere else is asked: a device connected at its address of before moves over.
+  if (cfg.cloud && (!SERVER || SERVER === cfg.url)) return Promise.resolve(false);
   lookedAt = Date.now();
   finding = (async () => {
     try {
       const relay = cfg.relayUrl ?? RELAY;
-      if (!addressAllowed(relay)) return false;
-      const left = await readRelay(relay, cfg.token);
+      if (!cfg.cloud && !addressAllowed(relay)) return false;
+      const left = cfg.cloud ? { u: SERVER } : await readRelay(relay, cfg.token);
       const url = left ? parseAddress(left.u).url : '';
       if (!url || url === cfg.url || !addressAllowed(url)) return false;
       await callJson({ url, token: cfg.token }, '/api/status', { timeout: 15_000 });
@@ -602,6 +713,16 @@ export function findServer(now = false): Promise<boolean> {
   return finding;
 }
 
+/** A garage suspended takes nothing: asked with a word whether it is active again, not by sending everything each time. */
+async function mayWrite(cfg: SyncConfig): Promise<boolean> {
+  if (!syncState().suspended) return true;
+  const me = await callJson<{ garage?: { state?: string } }>(cfg, '/api/account/me', { timeout: 30_000 });
+  if (me.garage?.state !== 'active') return false;
+  setSyncState({ suspended: undefined });
+  scheduleSync(0);
+  return true;
+}
+
 /** Records: send, take — once at a time (asked again meanwhile: once more after). */
 export function syncRecords(): Promise<void> {
   if (recRun) {
@@ -610,25 +731,43 @@ export function syncRecords(): Promise<void> {
   }
   const cfg = syncConfig();
   // Not connected: nothing to do (checked before the run is set — a run that ended at once would leave it set).
-  if (!cfg) return Promise.resolve();
+  if (!cfg || signedOut(cfg) || staleWindow()) return Promise.resolve();
   recRun = (async () => {
     setSyncState({ busy: true }, false);
     try {
       do {
         recAgain = false;
         const replacing = syncState().replacing;
-        if (replacing) await mayBeMain(cfg);
-        await pushRecords(cfg);
-        if (replacing && syncState().replacing) await replaceServer(cfg);
+        if (await mayWrite(cfg)) {
+          try {
+            if (replacing) await mayBeMain(cfg);
+            await pushRecords(cfg);
+            if (replacing && syncState().replacing) await replaceServer(cfg);
+          } catch (e) {
+            if (!suspendedNow(e)) throw e;
+            setSyncState({ suspended: true });
+          }
+        }
         await pullRecords(cfg);
+        // Brought back from a copy: what it lost is here (sync/again.ts).
+        if (syncState().again && !syncState().again!.files && !syncState().suspended) {
+          await recordsAgain(async (list) => {
+            const apart = await sendChanges(cfg, list);
+            if (apart.length) setSyncState({ apart: withApart(syncState().apart ?? [], apart) });
+          });
+          // (a job's number may have been taken meanwhile: its own comes back)
+          recAgain = true;
+        }
+        // (something came: what waits for its job is tried once more)
+        if (syncState().apart && apartAt !== syncState().cursor && !syncState().suspended) recAgain = true;
         // A few job numbers kept for this device, for jobs made without the server (v0.84.2). Inside the loop: a sync
         // asked for meanwhile (making this device the main one) is not lost.
-        await topUpNumbers(cfg);
+        if (!isMechanic() && !syncState().suspended) await topUpNumbers(cfg);
       } while (recAgain);
       failures = 0;
       setSyncState({ lastAt: nowIso(), lastError: undefined, busy: false });
     } catch (e) {
-      failed(e);
+      failed(e, cfg);
     } finally {
       recRun = null;
     }
@@ -643,20 +782,24 @@ function syncFiles(): Promise<void> {
     return fileRun;
   }
   const cfg = syncConfig();
-  if (!cfg) return Promise.resolve();
+  if (!cfg || staleWindow()) return Promise.resolve();
+  // (nothing goes now: how much waits is still said)
+  if (signedOut(cfg) || syncState().suspended) return pendingCount().then((pending) => setSyncState({ pending }, false));
   fileRun = (async () => {
     try {
       let released = false;
       do {
         fileAgain = false;
         if (await pushMedia(cfg)) released = true;
+        await filesAgain({ ...cfg, url: filesBase(cfg) }, FILE_LANES);
         await offloadSent();
       } while (fileAgain);
       // The photos' records that waited for their files: sent (the last of them is in by the time this ends).
       if (released) await syncRecords();
       setSyncState({ pending: await pendingCount() }, false);
     } catch (e) {
-      failed(e);
+      if (suspendedNow(e)) setSyncState({ suspended: true });
+      else failed(e, cfg);
     } finally {
       fileRun = null;
     }
@@ -899,7 +1042,7 @@ async function asking(cfg: SyncConfig, base: string, ctl: AbortController): Prom
  */
 function listen() {
   const cfg = syncConfig();
-  if (!started || !cfg || stream) return;
+  if (!started || !cfg || stream || signedOut(cfg) || staleWindow()) return;
   clearTimeout(reopen);
   // this computer's own server (v1.89): its stream, straight; else the device's address
   const base = serverBase(cfg);
@@ -914,7 +1057,9 @@ function listen() {
     } finally {
       if (stream === ctl) stream = null;
       setSyncState({ live: false }, false);
-      if (ended === 'revoked') setSyncState({ lastError: 'revoked' });
+      if (ended === 'revoked') {
+        if (syncConfig()?.token === cfg.token) setSyncState({ lastError: 'revoked' });
+      }
       else if (syncConfig()?.token === cfg.token && (ended === 'held' || ended === 'old')) {
         // The other way, at once.
         if (ended === 'held') askOnly.add(base);
@@ -948,7 +1093,7 @@ export function listenForTests(ask: boolean): () => void {
 }
 
 /** The stream opened anew (back in the app, online again, a new address or connection), or closed when disconnected. */
-function relisten() {
+export function relisten() {
   void findNearServer();
   stream?.abort();
   stream = null;
@@ -980,6 +1125,13 @@ export function startSync() {
     relisten();
     scheduleSync(0);
   });
+  // Signed in again (or out) in another window.
+  onConfigElsewhere(() => {
+    relisten();
+    scheduleSync(0);
+  });
+  // (the commercial server moved to another address: the new build says it)
+  if (syncConfig()?.cloud && SERVER && syncConfig()!.url !== SERVER) void findServer(true);
   let ticks = 0;
   setInterval(() => {
     // A stream silent for long (its pings stopped) is a dead one.
@@ -1010,6 +1162,12 @@ export interface Pairing {
   main: MainDevice | null;
   /** The same app connected again (its install): it stays what it was — its data and the server's are put together. */
   rejoined: boolean;
+  /** The commercial server's (sync/account.ts): whose device this is, and the garage's count of returns from a copy. */
+  account?: Account;
+  epoch?: number;
+  suspended?: boolean;
+  /** Of a garage made on its first step: true — new, and empty; false — he had it already (made from another device). */
+  fresh?: boolean;
 }
 
 /** This device paired with the server (the code shown on the computer): how much each side has; nothing synced yet. */
@@ -1054,6 +1212,8 @@ export function cancelPairing(p: Pairing) {
 
 /** This device's data becomes the garage's: sent whole; what it does not have goes from the server and the others. */
 export async function makeMain(): Promise<void> {
+  // (the commercial server lets an owner alone replace the garage's data)
+  if (accountNow() && accountNow()!.role !== 'owner') return syncNow();
   // A part of the garage's data is never made the whole of it (v1.133.1): what is not here yet would be deleted everywhere.
   if (syncState().refill) return syncNow();
   if (syncState().part) return sendLocalData();

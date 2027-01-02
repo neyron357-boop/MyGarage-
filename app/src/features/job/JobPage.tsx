@@ -249,6 +249,7 @@ import { InvoiceConfirmBody, useRoundTotal } from './InvoiceConfirm';
 import { ShelfLineNote, ShelfUseSheetFor, useJobShelf } from './ShelfUse';
 import { inLitres, lineRoles, packOf, type PlannedUse } from '../../domain/shelf';
 import type { JobShelf } from '../../services/shelf';
+import { accountNow } from '../../services/sync/identity';
 import { metaOf, PhaseTrack, useMetaGlow } from './phase';
 import { consentOf } from '../../domain/jobStatus';
 import { JobStatusPill } from '../board/PlaceSheet';
@@ -1020,6 +1021,12 @@ const JobLine = memo(function JobLine({
   const word: PillWord = noPrice && !ready ? pill : 'price';
   const roughAside = noPrice && !ready && !!rough && word !== 'price';
   const facts: ReactNode[] = [
+    // The commercial server's garage: done, by the mechanic's word (features/mechanic).
+    i.done && !!accountNow() && (
+      <span key="done" className="part-note" style={{ color: 'var(--mantine-color-green-light-color)' }} data-line-done>
+        {t('mechApp.done')}
+      </span>
+    ),
     outNote && (
       <span key="out" data-line-doer={i.outsource?.supplierId ?? ''}>
         {outNote}

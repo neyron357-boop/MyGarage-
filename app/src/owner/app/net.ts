@@ -1,3 +1,4 @@
+import { SERVER } from '../../server';
 import { readRelay, RELAY } from '../../services/sync/relay';
 import type { InvoicePaper } from '../feed';
 import type { FeedHead, FeedInvoice, FeedOp } from '../types';
@@ -44,7 +45,8 @@ try {
 } catch {
   // found anew
 }
-const at = () => devServer() ?? base;
+// (the commercial server is where the build says)
+const at = () => devServer() ?? (SERVER || base);
 
 async function post(url: string, body: object, ms: number, signal?: AbortSignal): Promise<Response> {
   const ctl = new AbortController();
@@ -71,7 +73,7 @@ let looking: Promise<boolean> | undefined;
 let looked = 0;
 /** The server's address now, from the relay; true — another one than we had. Not more than once in five seconds. */
 export function findServer(key: string): Promise<boolean> {
-  if (devServer()) return Promise.resolve(false);
+  if (devServer() || SERVER) return Promise.resolve(false);
   looking ??= (async () => {
     if (Date.now() - looked < 5000) return false;
     looked = Date.now();

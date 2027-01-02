@@ -15,6 +15,7 @@
     "launchScanner": false,
     "feedbackPencil": false
   },
+  "server": "",
   "pages": {
     "app": "",
     "car": "",

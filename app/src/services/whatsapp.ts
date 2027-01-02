@@ -73,8 +73,10 @@ export function setWaTransport(t: Transport | undefined, src?: (kind: 'media' | 
   emit();
 }
 
+/** Signed in to the commercial server: there is no WhatsApp there — none is shown, nothing is asked (docs/production/server.md). */
+export const waNever = (): boolean => !transport && !!syncConfig()?.cloud;
 /** A device paired with the garage's server may have WhatsApp there. */
-export const waCan = (): boolean => !!transport || !!syncConfig();
+export const waCan = (): boolean => !!transport || (!!syncConfig() && !waNever());
 
 /* ---------- What is kept while the app is open ---------- */
 
@@ -398,7 +400,7 @@ export const runPhoneHistory = (): Promise<PhoneHistoryState> => call<PhoneHisto
 async function call<T>(path: string, init: WaCallInit = {}): Promise<T> {
   if (transport) return (await transport(path, init)) as T;
   const cfg = syncConfig();
-  if (!cfg) throw new SyncError(0, 'no server');
+  if (!cfg || waNever()) throw new SyncError(0, 'no server');
   const q = init.query ? `?${new URLSearchParams(init.query).toString()}` : '';
   if (init.file) {
     // A file goes as it is (not as JSON) — on the computer the server runs on, straight to it.
@@ -1521,7 +1523,7 @@ export async function chatOfNumber(phone: string | undefined): Promise<string | 
 function fileAddress(kind: 'media' | 'avatar', id: string): string | undefined {
   if (transportSrc) return transportSrc(kind, id);
   const cfg = syncConfig();
-  if (!cfg?.mediaKey) return undefined;
+  if (!cfg?.mediaKey || waNever()) return undefined;
   return `${filesBase(cfg)}/api/wa/${kind}?id=${encodeURIComponent(id)}&d=${encodeURIComponent(cfg.deviceId)}&k=${encodeURIComponent(cfg.mediaKey)}`;
 }
 /** A message's file, as an address a picture, a video or a sound element loads by itself (in parts: a video plays as it comes). */

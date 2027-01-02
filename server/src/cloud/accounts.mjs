@@ -182,7 +182,8 @@ export function createAccounts({ config, control, garages, log = () => {}, now =
     const code = newCode(digits);
     const until = now() + ttl;
     control.addInvite({ hash: sha(code), kind, garage, user, role, name, by, until });
-    return { code, until: new Date(until).toISOString() };
+    // (`minutes` — to be said: the phone's own clock and time zone may be any)
+    return { code, until: new Date(until).toISOString(), minutes: Math.round(ttl / MIN) };
   }
 
   const userView = (id) => {
@@ -253,7 +254,8 @@ export function createAccounts({ config, control, garages, log = () => {}, now =
       const had = person.user && sameGarage(person.user, words);
       const { garage, user } = had ?? makeGarage({ ...words, person });
       if (!had) log(`a garage made: ${garage.slice(0, 9)}`);
-      return entered(issue({ garage, user, role: 'owner', name: b.device, install: b.install }), garage, user);
+      // (`made: false` — the one he made a moment ago: what is in it stays, the app sends nothing starter over it)
+      return { ...entered(issue({ garage, user, role: 'owner', name: b.device, install: b.install }), garage, user), made: !had };
     },
 
     async login(b, { who }) {
@@ -268,6 +270,12 @@ export function createAccounts({ config, control, garages, log = () => {}, now =
         return { choose: list.map((g) => ({ id: g.id, name: g.name, role: g.role })) };
       }
       return entered(issue({ garage: wanted.id, user: user.id, role: wanted.role, name: b.device, install: b.install }), wanted.id, user.id);
+    },
+
+    /** What a code is for, before it is used: a new person of this garage — he gives his name and a login (`join`) — or one more device of somebody's. */
+    async code(b, { who }) {
+      const row = invited(b.code, who);
+      return { kind: row.kind, ...(row.kind === 'member' ? { role: row.role } : {}), garage: control.garage(row.garage_id).name };
     },
 
     /** Asked in by a code: with a login of one's own, a new one or the one he has in another garage. */

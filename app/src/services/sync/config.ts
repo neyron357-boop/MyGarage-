@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from 'react';
+import { setWriteGuard } from '../../db/syncHooks';
+import { SyncError } from './error';
 
 /*
  * The connection to the garage's server (v0.40) and how syncing stands, kept on this device (localStorage — the key
@@ -17,6 +19,8 @@ export interface SyncConfig {
   mediaKey?: string;
   /** Where the server leaves its address, sealed, when it changes (v0.42.2; none said — ntfy.sh): found there by itself. */
   relayUrl?: string;
+  /** The commercial server (docs/production/server.md): only its own address is ever asked — no relay, no server on this computer. */
+  cloud?: true;
 }
 
 export interface SyncState {
@@ -71,6 +75,16 @@ export interface SyncState {
   numbers?: number[];
   /** Jobs made here whose number the server has not had yet — the device's guess (v0.84.2). */
   unsure?: string[];
+  /** The commercial server's count of the times this garage was brought back from a copy, as this device last answered it. */
+  epoch?: number;
+  /** Brought back from a copy since: what is here is being sent again (sync/again.ts) — how far it is. */
+  again?: { epoch: number; t?: string; k?: string; files?: true; file?: string };
+  /** The garage is suspended: everything is read, nothing is sent till it is active again. */
+  suspended?: true;
+  /** Changes of this mechanic's device the server refused and that were put back, not told to him yet. */
+  refused?: number;
+  /** …and those that wait for their job to come back, in a garage brought back from a copy (sync/engine.ts `sendChanges`). */
+  apart?: { t: string; k: string; c?: 1 }[];
 }
 
 const CONFIG_KEY = 'mygarage.sync';
@@ -82,6 +96,19 @@ const INITIAL: SyncState = { cursor: 0, pushedT: 0, initialDone: false };
 /** localStorage, or memory where there is none (tests, a refused storage). */
 const memory = new Map<string, string>();
 const kv = {
+  keys(): string[] {
+    try {
+      if (globalThis.localStorage) return Array.from({ length: globalThis.localStorage.length }, (_, i) => globalThis.localStorage.key(i)!);
+    } catch {
+      // memory
+    }
+    return [...memory.keys()];
+  },
+  /** The base's mark as this window's own (sync/account.ts: it is the one that hands the base over). */
+  take(k: string, v: string) {
+    kv.set(k, v);
+    mark = v;
+  },
   get(k: string): string | null {
     try {
       return globalThis.localStorage ? globalThis.localStorage.getItem(k) : (memory.get(k) ?? null);
@@ -104,6 +131,40 @@ const kv = {
   },
 };
 
+/*
+ * Whose base this is (sync/account.ts): each time the base on this device becomes another garage's or person's, it gets a new mark. A
+ * window that opened with the mark before — another tab, or this one till it opens again — writes nothing any more: not into the base,
+ * not into the connection, and sends nothing (sync/api.ts).
+ */
+const BASE_KEY = 'mygarage.base';
+let mark = kv.get(BASE_KEY);
+export const staleWindow = (): boolean => kv.get(BASE_KEY) !== mark;
+/** The mark this window opened with. */
+export const windowMark = (): string | null => mark;
+export const moved = () => new SyncError(0, 'moved');
+setWriteGuard(() => {
+  if (staleWindow()) throw moved();
+});
+/** What another base's window does when it hears of it (main.tsx: opens again). */
+let tellMoved: (() => void) | undefined;
+/** Found out by itself (sync/baseMark.ts), before the other window's word came. */
+export const baseMoved = () => tellMoved?.();
+export function onBaseMoved(fn: () => void): void {
+  tellMoved = fn;
+  globalThis.addEventListener?.('storage', (e: Event) => {
+    const { key } = e as StorageEvent;
+    if ((key === BASE_KEY || key === null) && staleWindow()) fn();
+  });
+}
+/** What this window has read of the connection already is of the base before: read anew (sync/account.ts). */
+export function rereadDevice() {
+  configCache = undefined;
+  stateCache = undefined;
+  mark = kv.get(BASE_KEY);
+}
+/** The device's own storage for the account (sync/account.ts). */
+export { kv as deviceKv, BASE_KEY, STATE_KEY };
+
 const subs = new Set<() => void>();
 let version = 0;
 const notify = () => {
@@ -123,6 +184,7 @@ export function syncConfig(): SyncConfig | null {
   return configCache;
 }
 export function setSyncConfig(c: SyncConfig | null) {
+  if (staleWindow()) return;
   configCache = c;
   kv.set(CONFIG_KEY, c ? JSON.stringify(c) : null);
   notify();
@@ -141,6 +203,7 @@ export function syncState(): SyncState {
 }
 export function setSyncState(patch: Partial<SyncState>, keep = true) {
   stateCache = { ...syncState(), ...patch };
+  if (staleWindow()) keep = false;
   // The moment-to-moment (busy, pending) is not worth a write each time.
   if (keep) {
     const { busy: _b, pending: _p, live: _l, ...lasting } = stateCache;
@@ -153,9 +216,21 @@ export function resetSyncState(patch: Partial<SyncState> = {}) {
   // «На связи» at all); only what is kept starts again.
   const { live, busy } = syncState();
   stateCache = { ...INITIAL, live, busy, ...patch };
+  if (staleWindow()) return;
   const { busy: _b, pending: _p, live: _l, ...lasting } = stateCache;
   kv.set(STATE_KEY, JSON.stringify(lasting));
   notify();
+}
+
+/** Another window signed in again, or out (the same base): its connection is this one's too. */
+export function onConfigElsewhere(fn: () => void): void {
+  globalThis.addEventListener?.('storage', (e: Event) => {
+    if ((e as StorageEvent).key !== CONFIG_KEY || staleWindow()) return;
+    configCache = undefined;
+    stateCache = { ...syncState(), lastError: undefined };
+    notify();
+    fn();
+  });
 }
 
 /** Another window of this app found the database lost (v1.133.1): its word taken instead of this window's own, older one. */
@@ -236,4 +311,5 @@ export function forgetSyncMemory() {
   memory.clear();
   configCache = undefined;
   stateCache = undefined;
+  mark = kv.get(BASE_KEY);
 }

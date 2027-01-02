@@ -28,7 +28,7 @@ import {
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ContextType, type CSSProperties, type ReactNode } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { HashRouter, Link, MemoryRouter, Route, Routes, UNSAFE_LocationContext, UNSAFE_RouteContext, useLocation, useNavigate, useNavigationType, type Location } from 'react-router-dom';
+import { HashRouter, Link, MemoryRouter, Navigate, Route, Routes, UNSAFE_LocationContext, UNSAFE_RouteContext, useLocation, useNavigate, useNavigationType, type Location } from 'react-router-dom';
 import { ClaimPage } from './features/claims/ClaimPage';
 import { setRouteOpener } from './ui/openRoute';
 import { BoardPage } from './features/board/BoardPage';
@@ -60,7 +60,7 @@ import { SettingsPage } from './features/settings/SettingsPage';
 import { WaAutoPage } from './features/whatsapp/WaAutoPage';
 import { WaSetupPage } from './features/whatsapp/WaSetupPage';
 import { WhatsAppPage } from './features/whatsapp/WhatsAppPage';
-import { refreshWa } from './services/whatsapp';
+import { refreshWa, waNever } from './services/whatsapp';
 import { WaCount } from './ui/WaCount';
 import { AppearanceControls, useStatusBarColor } from './ui/Appearance';
 import { useResolvedScheme } from './ui/scheme';
@@ -155,10 +155,10 @@ function AppRoutes({ location }: { location: Location }) {
       <Route path="/todo/all" element={<TodoPage />} />
       <Route path="/notify" element={<NotifyPage />} />
       {/* v0.78: the garage's WhatsApp — its chats, a chat, its setup (the server is a linked device of the account). */}
-      <Route path="/whatsapp" element={<WhatsAppPage />} />
-      <Route path="/whatsapp/chat/:id" element={<WhatsAppPage />} />
-      <Route path="/whatsapp/setup" element={<WaSetupPage />} />
-      <Route path="/whatsapp/auto" element={<WaAutoPage />} />
+      <Route path="/whatsapp" element={waNever() ? <Navigate to="/" replace /> : <WhatsAppPage />} />
+      <Route path="/whatsapp/chat/:id" element={waNever() ? <Navigate to="/" replace /> : <WhatsAppPage />} />
+      <Route path="/whatsapp/setup" element={waNever() ? <Navigate to="/" replace /> : <WaSetupPage />} />
+      <Route path="/whatsapp/auto" element={waNever() ? <Navigate to="/" replace /> : <WaAutoPage />} />
       <Route path="*" element={<BoardPage />} />
     </Routes>
   );
@@ -289,7 +289,7 @@ function SideNav() {
           <div key={g.key} className="desk-nav-group">
             {/* (v1.118: «Деньги» is alone in its group — «Деньги» over «Деньги» says nothing.) */}
             {g.items.length > 1 && <div className="nav-group">{t(g.key)}</div>}
-            {g.items.map((s) => {
+            {g.items.filter(({ to }) => to !== '/whatsapp' || !waNever()).map((s) => {
               const on = isActive(s.to, s.end);
               return (
                 <Link key={s.to} to={s.to} className="desk-nav-item" data-active={on || undefined} aria-current={on ? 'page' : undefined} data-route={s.to}>
@@ -458,7 +458,7 @@ function TwinBar({ tab, side }: { tab: string; side: boolean }) {
   };
   return (
     <div className="desk-twin-bar" role="toolbar" aria-label={t(side ? 'desk.twinRight' : 'desk.twinLeft')}>
-      {TWIN_PLACES.map((pl) => {
+      {TWIN_PLACES.filter(({ to }) => to !== '/whatsapp' || !waNever()).map((pl) => {
         const on = pl.end ? pathname === pl.to : placeOf(pathname).startsWith(pl.to);
         return (
           // A symbol each (its name under the mouse — ui/deskTips.tsx): all of them and «×» fit half a window.

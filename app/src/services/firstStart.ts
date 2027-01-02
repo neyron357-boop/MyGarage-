@@ -6,6 +6,7 @@ import { dataWhole } from './customers';
 import { AppError } from './errors';
 import { getSettings, saveSettings } from './settings';
 import { syncConfig, syncState } from './sync/config';
+import { accountNow } from './sync/identity';
 
 /*
  * The first step of a new garage (features/start/GarageStep.tsx): an empty base with no name asks who it is. Never on a device left half
@@ -20,7 +21,8 @@ const opened = new Date().toISOString();
 /** `wait` — connected, whether the garage has a name is not known yet. */
 export async function firstStep(): Promise<FirstStep> {
   const { refill, part, lastAt, replacing } = syncState();
-  if (refill || part) return undefined;
+  // (a garage of the commercial server has its name from there: services/sync/account.ts)
+  if (refill || part || accountNow()) return undefined;
   const s = await db.settings.get('main');
   if (!s || garageNamed(s.name) || (await db.orders.count()) > 0) return undefined;
   return syncConfig() && (!dataWhole() || !!replacing || lastAt! < opened) ? 'wait' : 'ask';

@@ -1,6 +1,7 @@
 import '@fontsource/oswald/latin-600.css';
 import './client.css';
 import type { ClientPage, ClientState, PageAdvice, PageLine, PageMedia, PageQuote, PageVisit } from '../domain/clientPage';
+import { SERVER } from '../server';
 import { readRelay, RELAY } from '../services/sync/relay';
 import { assistant } from './chat';
 import { circleList, playCircles, type CircleGroup } from './circles';
@@ -448,6 +449,8 @@ function render(page: ClientPage, base: string, stale: boolean) {
     return { quotesSection, adviceSection };
   };
 
+  // (a server with no AI says so: no assistant is offered that would only refuse)
+  const helps = (page as ClientPage & { ai?: boolean }).ai !== false;
   const helper = assistant(page, async (q, talk) => {
     const r = await fetchJson(`${base}/api/c/${id}/ask`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ q, h: talk }) }, 40_000);
     return { status: r.status, a: (r.body as { a?: string } | undefined)?.a };
@@ -461,7 +464,7 @@ function render(page: ClientPage, base: string, stale: boolean) {
       [!!photos, 'photos', 'nav.photos'],
       [page.visits.some((v) => v.quotes?.length), 'quotes', 'nav.quotes'],
       [page.visits.some((v) => v.advice?.length), 'advice', 'nav.advice'],
-      [true, 'ask', 'nav.ask'],
+      [helps, 'ask', 'nav.ask'],
     ] as [boolean, string, WordKey][]
   ).filter(([on]) => on);
   const nav = h('nav', { class: 'cp-nav', 'aria-label': c.title }, ...sections.map(([, to, k]) => h('a', { href: `#${to}`, class: 'cp-nav-a', 'data-to': to, onclick: (e: Event) => (e.preventDefault(), document.getElementById(to)?.scrollIntoView({ behavior: 'smooth', block: 'start' })) }, w(k))));
@@ -487,7 +490,7 @@ function render(page: ClientPage, base: string, stale: boolean) {
       { class: 'cp-bar-in' },
       digits ? h('a', { class: 'cp-bar-btn', href: `https://wa.me/${digits}`, target: '_blank', rel: 'noopener' }, icon(ICONS.whatsapp, 20), w('whatsapp')) : null,
       digits ? h('a', { class: 'cp-bar-btn', href: `tel:+${digits}` }, icon(ICONS.phone, 20), w('call')) : null,
-      h('button', { type: 'button', class: 'cp-bar-btn cp-bar-ask', onclick: () => helper.open() }, icon(ICONS.sparkle, 18), w('askShort')),
+      helps ? h('button', { type: 'button', class: 'cp-bar-btn cp-bar-ask', onclick: () => helper.open() }, icon(ICONS.sparkle, 18), w('askShort')) : null,
     ),
   );
 
@@ -517,7 +520,7 @@ function render(page: ClientPage, base: string, stale: boolean) {
   // v1.63: the rating at the very bottom (the owner: «этот опрос… перенести на самый вниз»).
   const main = h('main', { class: 'cp' }, brand, stale ? h('div', { class: 'cp-stale' }, w('saved')) : null, head, nav, nowSection, circles, photos);
   for (const el of [nowSection, circles, photos]) el?.setAttribute('data-reveal', '');
-  root.replaceChildren(main, bar);
+  root.replaceChildren(main, ...(digits || helps ? [bar] : []));
   // Alive: parts come up into place, numbers count, «updated N min ago» stays true.
   reveal(main);
   counters(main);
@@ -529,8 +532,8 @@ function render(page: ClientPage, base: string, stale: boolean) {
     setTimeout(() => {
       if (drawn !== drawing) return;
       const rest = later();
-      for (const el of [rest.quotesSection, rest.adviceSection, helper.card, rateCard]) el?.setAttribute('data-reveal', '');
-      main.append(...[rest.quotesSection, rest.adviceSection, next, helper.card, rateCard, footer].filter((x): x is HTMLElement => !!x));
+      for (const el of [rest.quotesSection, rest.adviceSection, helps ? helper.card : null, rateCard]) el?.setAttribute('data-reveal', '');
+      main.append(...[rest.quotesSection, rest.adviceSection, next, helps ? helper.card : null, rateCard, footer].filter((x): x is HTMLElement => !!x));
       for (const [, to] of sections) {
         const el = document.getElementById(to);
         if (el) spy.observe(el);
@@ -555,7 +558,8 @@ async function look(first: boolean, keptPage?: { page: ClientPage; base: string 
   let got: Got = base ? await fetchJson(`${base}/api/c/${id}`) : { status: 0 };
   // Not there (the garage's computer restarted — its address changed): the address it left, sealed with the code.
   if (got.status === 0 || got.status >= 500) {
-    const found = await readRelay(RELAY, g);
+    // (the commercial server is where the build says: no relay is asked)
+    const found = SERVER ? undefined : await readRelay(RELAY, g);
     if (found?.u && found.u !== base) {
       base = found.u;
       warm(base);
@@ -640,7 +644,7 @@ async function start() {
     shown = JSON.stringify([same, keptPage.base]);
     render(keptPage.page, keptPage.base, false);
   } else root.replaceChildren(h('main', { class: 'cp cp-note' }, h('div', { class: 'cp-spin' }), h('p', { class: 'cp-muted' }, w('loading'))));
-  base = devServer() ?? localStorage.getItem(ADDR_KEY) ?? keptPage?.base ?? '';
+  base = devServer() ?? (SERVER || (localStorage.getItem(ADDR_KEY) ?? keptPage?.base ?? ''));
   // The way to the garage's server opened before anything is asked of it (its name, TLS — a tunnel's few hundred ms saved).
   warm(base);
   await look(true, keptPage);

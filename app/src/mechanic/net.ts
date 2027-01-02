@@ -1,3 +1,4 @@
+import { SERVER } from '../server';
 import { readRelay, RELAY } from '../services/sync/relay';
 import type { Lang } from './strings';
 
@@ -54,7 +55,8 @@ function devServer(): string | undefined {
   if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return undefined;
   return new URLSearchParams(location.search).get('server')?.replace(/\/+$/, '') || undefined;
 }
-const at = () => devServer() ?? base;
+// (the commercial server is where the build says)
+const at = () => devServer() ?? (SERVER || base);
 
 export function setLink(l: { g: string; k: string }) {
   link = l;
@@ -91,7 +93,7 @@ let looking: Promise<boolean> | undefined;
 let looked = 0;
 /** The server's address now; true — another one than we had. Not more than once in five seconds. */
 function findServer(): Promise<boolean> {
-  if (devServer()) return Promise.resolve(false);
+  if (devServer() || SERVER) return Promise.resolve(false);
   looking ??= (async () => {
     if (Date.now() - looked < 5000) return false;
     looked = Date.now();

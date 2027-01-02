@@ -7,6 +7,7 @@ import { AppError } from './errors';
 import { dataUrlToBlob } from './media';
 import { setSyncState } from './sync/config';
 import { forgetSync } from './sync/engine';
+import { setAccount } from './sync/identity';
 import { onPurpose } from './sync/lost';
 
 const FORMAT = 'mygarage-backup';
@@ -196,6 +197,7 @@ export async function wipeAll(): Promise<void> {
     globalThis.localStorage?.removeItem('mygarage.wa.self.todo');
     // Everything here is gone: this device is no longer paired with the garage's server (its data there stays).
     forgetSync();
+    setAccount(undefined);
     setSyncState({ part: undefined });
   });
 }

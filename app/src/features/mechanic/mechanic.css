@@ -1,0 +1,95 @@
+/* A mechanic's own app (MechanicApp.tsx): the garage's lists and rows, in one column. */
+.mech-wide {
+  max-width: 720px;
+  min-height: 100dvh;
+  margin: 0 auto;
+  padding: 24px 24px 64px;
+}
+.mech-photo {
+  display: block;
+  position: relative;
+  width: 88px;
+  height: 60px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--mantine-color-default-hover);
+}
+.mech-find {
+  margin-bottom: 12px;
+}
+.mech-row-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+/* (the lists stand one after another here, with no section of their own) */
+.mech-group {
+  margin-top: 20px;
+}
+.mech-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+.mech-vin {
+  color: var(--mantine-color-dimmed);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+/* (the mark is 26, its tap — 44) */
+.mech-check {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px -9px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: transparent;
+}
+.mech-check > svg {
+  box-sizing: content-box;
+  padding: 3px;
+  border: 1.5px solid var(--mantine-color-gray-5);
+  border-radius: 50%;
+}
+.mech-check[aria-checked='true'] > svg {
+  border-color: var(--mantine-color-green-6);
+  background: var(--mantine-color-green-6);
+  color: #fff;
+}
+.mech-check:disabled > svg {
+  opacity: 0.35;
+}
+.mech-note {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.mech-note > :first-child {
+  flex: 1;
+}
+.mech-notes {
+  display: grid;
+  gap: 14px;
+  margin: 16px 0 0;
+  padding: 0 0 24px;
+  list-style: none;
+}
+.mech-video {
+  width: 100%;
+  max-width: 320px;
+  border-radius: 12px;
+}
+.mech-audio {
+  width: 100%;
+  max-width: 360px;
+}
+/* (beside the title there is room for the arrow alone) */
+.mech-wide .nav-back-label {
+  display: none;
+}

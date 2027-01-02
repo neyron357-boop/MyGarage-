@@ -42,6 +42,7 @@ import { moneyLeft } from '../../services/archiveCheck';
 import { ArchiveSheet } from './ArchiveSheet';
 import { BoardLists, type BoardList } from './BoardLists';
 import { InsecureWarning, PushOffLine } from './BoardNotices';
+import { AccountNotice } from '../account/SyncState';
 import { BoardViewSheet } from './BoardViewSheet';
 import { changedAt, OFF_BOARD, readWhole, WHOLE_TABLES } from './boardFresh';
 import { DeskBoard } from './DeskBoard';
@@ -512,6 +513,7 @@ export function BoardPage() {
       <>
         {header}
         <InsecureWarning />
+        <AccountNotice />
         <PushOffLine />
         {findBar}
         <Box mt="xl">
@@ -573,6 +575,7 @@ export function BoardPage() {
       <span ref={glowRef} hidden />
       {header}
       <InsecureWarning />
+      <AccountNotice />
       <PushOffLine />
       {archiveSheet}
       {mobile ? (

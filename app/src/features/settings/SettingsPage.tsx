@@ -47,6 +47,7 @@ import {
   IconTrash,
   IconUpload,
   IconUsers,
+  IconUsersGroup,
   IconHammer,
   type Icon,
 } from '@tabler/icons-react';
@@ -63,8 +64,10 @@ import type { Employee, ExpenseCategory, IncomeCategory, JobTemplate, Settings, 
 import { saveBackupFile, wipeAll } from '../../services/backup';
 import { RestoreModal } from './RestoreModal';
 import { ServerCard } from './ServerCard';
+import { TeamTab } from '../account/TeamTab';
 import { loadDemoData } from '../../services/demo';
-import { syncConfig } from '../../services/sync/config';
+import { syncConfig, useSync } from '../../services/sync/config';
+import { accountNow } from '../../services/sync/identity';
 import { addIncomeCategory, loadIncomeCategories, saveIncomeCategory } from '../../services/incomeCategories';
 import { AiMark } from '../ai/Ai';
 import { blobToDataUrl } from '../../services/media';
@@ -694,6 +697,8 @@ function DataTab() {
           <Button leftSection={<IconDownload size={18} />} loading={busy} onClick={() => run(() => saveBackupFile(`${PRODUCT_FILE}-backup-${dubaiDate()}.mygarage`), 'settings.backupDone')}>
             {t('settings.export')}
           </Button>
+          {/* (a file put over a garage of the commercial server is an owner's word) */}
+          {(accountNow()?.role ?? 'owner') === 'owner' && (
           <FileButton onChange={(f) => f && setRestoreFile(f)}>
             {(props) => (
               <Button variant="default" leftSection={<IconUpload size={18} />} {...props}>
@@ -701,6 +706,7 @@ function DataTab() {
               </Button>
             )}
           </FileButton>
+          )}
         </Group>
         <Text size="xs" c="dimmed" mt="xs">
           {t('settings.importWarning')}
@@ -715,6 +721,8 @@ function DataTab() {
           </Button>
         </Card>
       )}
+      {/* (signed in to the commercial server: «Выйти» takes everything off this device) */}
+      {!accountNow() && (
       <List animate className="reset-list">
         <ListRow
           left={
@@ -730,6 +738,7 @@ function DataTab() {
         {reset && feature('eaglecartImport') && <EaglecartUndoRow />}
         {reset && <ListRow left={<span className="row-icon" aria-hidden />} title={<span className="danger-text">{t('settings.wipe')}</span>} onClick={() => setWipe(true)} />}
       </List>
+      )}
       <RestoreModal file={restoreFile} onClose={() => setRestoreFile(null)} title={t('settings.restoreTitle')} confirmLabel={t('settings.restore')} text={t('settings.restoreText')} />
       <LazySheet opened={wipe}>
         {(o) => (
@@ -767,6 +776,8 @@ const TABS: { key: string; icon: Icon; color: string }[] = [
   { key: 'business', icon: IconBuildingStore, color: 'indigo' },
   { key: 'rules', icon: IconSettings, color: 'gray' },
   { key: 'texts', icon: IconFileText, color: 'teal' },
+  // The commercial server's people: who is in, asked in, let go (features/account/TeamTab.tsx).
+  { key: 'team', icon: IconUsersGroup, color: 'blue' },
   { key: 'staff', icon: IconUsers, color: 'orange' },
   { key: 'prices', icon: IconList, color: 'green' },
   { key: 'labour', icon: IconHammer, color: 'violet' },
@@ -784,6 +795,7 @@ export function SettingsPage() {
   // The test build's own section is named by its own words (as src/devtools/diag/strings.ts), not the app's dictionaries.
   const tabLabel = (key: string) => (key === 'device' ? t('settings.device') : __DIAG__ && key === 'diag' ? DIAG_TITLE[i18n.language.startsWith('en') ? 'en' : 'ru'] : t(`settings.tab.${key}`));
   const s = useSettings();
+  const { config } = useSync();
   const mobile = useMediaQuery('(max-width: 62em)', true, { getInitialValueInEffect: false });
   const phone = usePhone();
   const [params, setParams] = useSearchParams();
@@ -794,7 +806,7 @@ export function SettingsPage() {
   // An old or mistyped link opens the first tab, not an empty screen.
   const asked = params.get('tab') ?? 'business';
   // v1.70 (PC audit Р6): «Диагностика iPhone» is the iPhone's own section — not on a PC.
-  const tabs = TABS.filter((x) => x.key !== (phone ? 'device' : 'diag'));
+  const tabs = TABS.filter((x) => x.key !== (phone ? 'device' : 'diag') && (x.key !== 'team' || !!config?.cloud));
   const tab = tabs.some((x) => x.key === asked) ? asked : 'business';
   // (a section opens at its top, the list comes back where it was left — one screen, v1.164.1)
   useTabScroll(listOnly ? '' : tab, phone);
@@ -848,6 +860,7 @@ export function SettingsPage() {
       {tab === 'business' && <BusinessTab s={s} />}
       {tab === 'rules' && <RulesTab s={s} />}
       {tab === 'texts' && <TextsTab s={s} />}
+      {tab === 'team' && <TeamTab />}
       {tab === 'staff' && <StaffTab />}
       {tab === 'prices' && <PricesTab />}
       {tab === 'labour' && <LabourTab s={s} />}

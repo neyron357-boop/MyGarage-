@@ -13,6 +13,7 @@ import { bundleAmountDue, type OrderBundle } from '../../services/orders';
 import { metaOf, statusWords } from '../job/phase';
 import type { TFunction } from 'i18next';
 import { orderFlags } from '../orders/flags';
+import { mechanicWord } from '../account/mechanicWord';
 
 /**
  * The steps of a car in the workshop in the order the day goes: cars to look at first. A car gone with money due
@@ -44,10 +45,12 @@ export function jobTotal(b: OrderBundle): number {
 export function jobFacts(b: OrderBundle, phase: Phase, lang: Lang, t: TFunction) {
   // v1.52 (the status audit 05/12): the card says the job's one status — what we wait for, from whom, since when
   // (domain/jobStatus.ts), «Стоит» over it while it holds; red after a day of the same wait (the owner: «один порог — 1 день»).
-  const st = statusOf(b);
+  const fact = statusOf(b);
+  const said = mechanicWord(t, b.order, fact);
+  const st = said?.st ?? fact;
   const m = metaOf(st);
   const { flags } = orderFlags(b);
-  const stepName = statusWords(t, st);
+  const stepName = said?.words ?? statusWords(t, st);
   // A car to come says when it is due (red once that time has passed), not how long it was booked.
   const booked = !st.hold && st.kind === 'coming' ? b.order.bookedFor : undefined;
   const late = st.late;

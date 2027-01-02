@@ -10,6 +10,7 @@ import { createGarage, firstStep } from '../firstStart';
 import { ensureSeed } from '../seed';
 import { getSettings, saveSettings } from '../settings';
 import { forgetSyncMemory, resetSyncState, restoreInstallId, setSyncConfig, syncConfig, syncState } from './config';
+import { serverInfo } from './account';
 import { finishPairing, pairDevice, syncNow } from './engine';
 
 /*
@@ -77,6 +78,8 @@ afterAll(() => {
 it('connected to an empty server first: the name and the country are still asked, by the second device too until one says them', async () => {
   await as('first');
   expect(await firstStep()).toBe('ask');
+  // (a garage's own server: its six digits are asked, not a login)
+  expect(await serverInfo(url)).toEqual({ cloud: false, signup: false });
   const p = await pairDevice(url, await newCode(), 'iPhone');
   expect(p.server).toBe(0);
   // Connected, the server's answer not here yet: not known.

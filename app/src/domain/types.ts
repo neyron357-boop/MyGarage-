@@ -1150,6 +1150,8 @@ export interface MediaBlob {
   up?: number;
   /** Its preview and card are on the server (v0.41.3): the photo shows on the other devices while the original goes. */
   ready?: number;
+  /** Its original stayed on the garage's server of before (services/sync/account.ts `enter`): only the small ones were sent. */
+  lost?: 1;
   /**
    * The photo at a board card's size (1080 px, v0.37), made the first time a card shows it and kept: not made again at
    * every start. A photo's file never changes (a turned photo is a new one), so this copy never goes stale.

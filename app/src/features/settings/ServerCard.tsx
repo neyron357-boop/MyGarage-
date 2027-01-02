@@ -1,18 +1,25 @@
 import { Button, Loader, Modal, Stack, Switch, Text, TextInput } from '@mantine/core';
 import { IconCloud, IconCloudOff, IconPhoto, IconRefresh } from '@tabler/icons-react';
-import { useEffect, useRef, useState } from 'react';
+import { useLiveQuery } from 'dexie-react-hooks';
+import { useEffect, useState } from 'react';
+import { db } from '../../db/db';
 import { useTranslation } from 'react-i18next';
 import { dayShort, formatDateTime } from '../../domain/dates';
 import { aiStatus } from '../../services/ai';
-import { parseAddress, SyncError } from '../../services/sync/api';
+import { SyncError } from '../../services/sync/api';
 import { setOffload, useSync } from '../../services/sync/config';
-import { cancelPairing, changeServerAddress, finishPairing, forgetSync, makeMain, pairDevice, syncNow, type Pairing } from '../../services/sync/engine';
+import { changeServerAddress, forgetSync, makeMain, syncNow } from '../../services/sync/engine';
 import { ConfirmModal, FormRow, RowGroup } from '../../ui/components';
 import { haptic } from '../../ui/haptics';
 import { formatBytes } from '../../ui/device';
 import { useLang } from '../../ui/hooks';
 import { LazySheet } from '../../ui/lazy';
 import { AiMark } from '../ai/Ai';
+import { PairSheet } from '../account/ConnectSheet';
+import { isMobileDevice } from '../account/words';
+import { SignOutRow } from '../account/SignOut';
+import { SyncRow } from '../account/SyncState';
+import { SERVER } from '../../server';
 
 /*
  * «Настройки → Данные → Сервер» (v0.40): this device paired with the garage's server on the computer — the address and
@@ -23,19 +30,6 @@ import { AiMark } from '../ai/Ai';
  * (the server's and the other devices' replaced); a computer with data, connecting to a garage that has data, takes it.
  * Nothing is synced before the choice; two sets of data are never mixed.
  */
-
-/** What this device is called on the server's page. */
-function deviceName(): string {
-  const ua = navigator.userAgent;
-  if (/iPhone/.test(ua)) return 'iPhone';
-  if (/iPad|Macintosh.*Mobile/.test(ua)) return 'iPad';
-  if (/Android/.test(ua)) return 'Android';
-  if (/Windows/.test(ua)) return 'Windows PC';
-  if (/Mac OS X/.test(ua)) return 'Mac';
-  return 'Device';
-}
-/** A phone (or a tablet): its data may become the garage's. */
-const mobile = (name: string) => /^(iPhone|iPad|Android)$/.test(name);
 
 function useErrorText() {
   const { t } = useTranslation();
@@ -49,110 +43,6 @@ function useErrorText() {
     if (s?.status === 0) return t('sync.err.offline');
     return t('sync.err.other', { message: (e as Error)?.message ?? String(e) });
   };
-}
-
-export function PairSheet({ opened, onClose }: { opened: boolean; onClose: () => void }) {
-  const { t } = useTranslation();
-  const errorText = useErrorText();
-  const [address, setAddress] = useState('');
-  const [code, setCode] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  /** Both have data: this phone's may become the garage's, or this device takes the garage's. */
-  const [ask, setAsk] = useState<{ canMain: boolean } | null>(null);
-  // Paired, the choice not made: kept here, not in state — a sheet closing after the choice must not see it as cancelled.
-  const pending = useRef<Pairing | null>(null);
-  const finish = (how: 'send' | 'main' | 'take') => {
-    const p = pending.current;
-    pending.current = null;
-    setAsk(null);
-    onClose();
-    if (p) void finishPairing(p, how);
-  };
-  const pair = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      const name = deviceName();
-      const r = await pairDevice(address, code, name);
-      pending.current = r;
-      haptic('success');
-      // An empty server: this device's data goes there (a phone's becomes the garage's — the main one).
-      if (!r.server) finish(mobile(name) && r.local ? 'main' : 'send');
-      else if (!r.local) finish('take');
-      // The same app connected again: it stays what it was; its data and the garage's are put together.
-      else if (r.rejoined) finish('send');
-      else setAsk({ canMain: mobile(name) && !r.main });
-    } catch (e) {
-      haptic('error');
-      setError(errorText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <>
-      <Modal opened={opened && !ask} onClose={onClose} title={t('sync.connect')}>
-        <Stack gap="md">
-          <TextInput
-            label={t('sync.address')}
-            placeholder="https://….ts.net"
-            value={address}
-            onChange={(e) => {
-              const v = e.currentTarget.value;
-              setAddress(v);
-              // The server page's link carries its code: both fields at once.
-              const c = parseAddress(v).code;
-              if (c) setCode(c);
-            }}
-            autoCapitalize="none"
-            autoCorrect="off"
-            inputMode="url"
-          />
-          <TextInput label={t('sync.code')} placeholder="000000" value={code} onChange={(e) => setCode(e.currentTarget.value.replace(/\D/g, '').slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" />
-          {error && (
-            <Text c="red" size="sm">
-              {error}
-            </Text>
-          )}
-          <Button size="lg" loading={busy} disabled={!address.trim() || code.length !== 6} onClick={() => void pair()}>
-            {t('sync.connect')}
-          </Button>
-        </Stack>
-      </Modal>
-      <ConfirmModal
-        opened={!!ask}
-        onClose={() => {
-          // Closed without a choice: not connected (nothing was sent), the server forgets this device.
-          if (pending.current) cancelPairing(pending.current);
-          pending.current = null;
-          setAsk(null);
-          onClose();
-        }}
-        title={t('sync.takeTitle')}
-        confirmLabel={ask?.canMain ? t('sync.mainAsk') : t('sync.take')}
-        color={ask?.canMain ? undefined : 'red'}
-        secondary={
-          ask?.canMain
-            ? {
-                label: t('sync.take'),
-                color: 'red',
-                onClick: async () => {
-                  finish('take');
-                  return true;
-                },
-              }
-            : undefined
-        }
-        onConfirm={async () => {
-          finish(ask?.canMain ? 'main' : 'take');
-          return true;
-        }}
-      >
-        <Text size="sm">{ask?.canMain ? t('sync.mainText') : t('sync.takeText')}</Text>
-      </ConfirmModal>
-    </>
-  );
 }
 
 /** The server's new address (the same server: this device keeps its key). */
@@ -200,6 +90,8 @@ export function ServerCard() {
   const { t } = useTranslation();
   const lang = useLang();
   const { config, state, offload } = useSync();
+  // (their originals stayed on the garage's server of before — services/sync/account.ts `enter`)
+  const lost = useLiveQuery(async () => (config?.cloud ? db.mediaBlobs.filter((r) => !!r.lost).count() : 0), [config?.cloud]);
   const [pairing, setPairing] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const [moving, setMoving] = useState(false);
@@ -208,8 +100,8 @@ export function ServerCard() {
   // The garage's AI (v0.48): on the server or not.
   const [ai, setAi] = useState<Awaited<ReturnType<typeof aiStatus>>>();
   useEffect(() => {
-    if (config?.url) void aiStatus().then(setAi);
-  }, [config?.url]);
+    if (config?.url && !config.cloud) void aiStatus().then(setAi);
+  }, [config?.url, config?.cloud]);
   // v1.48: since when the AI is silent — the time today, «вчера 18:40», else the day and time.
   const sinceWhen = (iso: string) => {
     const d = dayShort(iso);
@@ -229,6 +121,40 @@ export function ServerCard() {
         <LazySheet opened={pairing}>{(o) => <PairSheet opened={o} onClose={() => setPairing(false)} />}</LazySheet>
       </>
     );
+  // The commercial server: whose it is and the team — in «Команда»; it has no main device, no AI, no address of its own to look for.
+  if (config.cloud)
+    return (
+      <>
+        <RowGroup title={t('sync.title')} mt={0} note={state.pending ? t('sync.pending', { count: state.pending }) : undefined}>
+          {!SERVER && (
+            <FormRow label={t('sync.server')} onClick={() => setMoving(true)} chevron>
+              <Text truncate size="sm" c="dimmed" data-sync-host>
+                {config.url.replace(/^https?:\/\//, '')}
+              </Text>
+            </FormRow>
+          )}
+          <SyncRow />
+          <FormRow label={t('sync.photos')}>
+            <Text size="sm" c="dimmed">
+              {(state.uploaded ?? 0).toLocaleString(lang)}
+              {state.freedBytes ? ` · ${t('sync.freed', { size: formatBytes(state.freedBytes, lang) })}` : ''}
+            </Text>
+          </FormRow>
+          {!!lost && (
+            <FormRow label={t('account.noOriginal')}>
+              <Text size="sm" c="orange" data-sync-lost>
+                {lost.toLocaleString(lang)}
+              </Text>
+            </FormRow>
+          )}
+          <FormRow label={t('sync.offload')}>
+            <Switch checked={offload} onChange={(e) => setOffload(e.currentTarget.checked)} aria-label={t('sync.offload')} />
+          </FormRow>
+          <SignOutRow />
+        </RowGroup>
+        <LazySheet opened={moving}>{(o) => <AddressSheet opened={o} current={config.url} onClose={() => setMoving(false)} />}</LazySheet>
+      </>
+    );
   const host = config.url.replace(/^https?:\/\//, '');
   const last = state.lastAt ? dayShort(state.lastAt) : undefined;
   const when = state.lastAt ? (last?.word ? `${t(`common.${last.word}`)} ${formatDateTime(state.lastAt).slice(11)}` : formatDateTime(state.lastAt)) : t('sync.never');
@@ -238,7 +164,7 @@ export function ServerCard() {
   const isMain = !!state.main && state.main.id === config.deviceId;
   // A phone may make its data the garage's while there is no main device (or it is the main one: sent again).
   // Never while its own data is being taken again after a loss (v1.133.1): a part of it would replace the whole.
-  const mayMain = mobile(config.deviceName) && (!state.main || isMain) && !state.refill;
+  const mayMain = isMobileDevice(config.deviceName) && (!state.main || isMain) && !state.refill;
   return (
     <>
       <RowGroup title={t('sync.title')} mt={0} note={state.pending ? t('sync.pending', { count: state.pending }) : undefined}>

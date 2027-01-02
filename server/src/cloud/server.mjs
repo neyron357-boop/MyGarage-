@@ -24,7 +24,8 @@ export function createCloud({ config, log = () => {}, now, limits, fetchImpl, re
   const server = createServer((req, res) => {
     // Stopping: nothing new is begun, the connection is not kept.
     if (state === 'stopping') {
-      res.writeHead(503, { 'Content-Type': 'application/json', Connection: 'close' });
+      const origin = config.origins.includes(req.headers.origin) ? { 'Access-Control-Allow-Origin': req.headers.origin, Vary: 'Origin' } : {};
+      res.writeHead(503, { 'Content-Type': 'application/json', Connection: 'close', ...origin });
       return res.end('{"ok":false,"code":"stopping","error":"the server is being restarted"}');
     }
     return api(req, res);

@@ -6,6 +6,28 @@
  *   ENGINE=webkit                — Safari's engine for the looks
  * Shots — test-results/owner/.
  */
+/*
+ * Its day is one and the same: a working day in the middle of a month, noon in Dubai — here, in the server's code and in the browser. The
+ * invented garage is made of «today»: on the 1st and the 2nd its last invoices are in the month before, after a holiday a day has no cash.
+ */
+const SHIFT = Date.parse('2027-01-15T12:00:00+04:00') - Date.now();
+const shiftClock = (shift) => {
+  const Real = Date;
+  // (a page opened, and another script of it: once)
+  if (Real.shifted) return;
+  class Shifted extends Real {
+    constructor(...a) {
+      if (a.length) super(...a);
+      else super(Real.now() + shift);
+    }
+    static now() {
+      return Real.now() + shift;
+    }
+  }
+  Shifted.shifted = true;
+  globalThis.Date = Shifted;
+};
+shiftClock(SHIFT);
 const fs = require('fs');
 const http = require('http');
 const os = require('os');
@@ -117,6 +139,7 @@ const ANDROID = 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KH
 /** A phone with the app on it: `app` — opened from the Home Screen. */
 async function phone(browser, g, { w = 390, h = 844, scheme = 'light', lang = 'en', ua = IOS(26), app = true, asked = true, px, motion = 'reduce', url, route } = {}) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, hasTouch: true, isMobile: browser.browserType().name() === 'chromium', userAgent: ua, colorScheme: scheme, reducedMotion: motion, timezoneId: 'Asia/Dubai', serviceWorkers: 'block' });
+  await ctx.addInitScript(shiftClock, SHIFT);
   await ctx.addInitScript(
     ({ app, asked, lang, px }) => {
       // (a headless browser says of notifications now «not asked», now «denied»)

@@ -163,7 +163,13 @@ export function createCloudApi({ config, control, garages, log = () => {}, now =
     req.headers['cf-connecting-ip'] = who;
 
     const at = routeOf(req.url);
-    if (at?.path === '/api/health' && (req.method === 'GET' || req.method === 'HEAD')) return send(res, 200, { ok: true, app: 'mygarage-server', version: VERSION, api: API });
+    // The app asks it before it shows its ways in: what this server is, whether a garage can be made here.
+    const health = (r) => r?.path === '/api/health' && (req.method === 'GET' || req.method === 'HEAD');
+    const well = () => send(res, 200, { ok: true, app: 'mygarage-server', version: VERSION, api: API, kind: 'cloud', signup: config.signup === 'open' });
+    if (health(at)) {
+      corsOf(req, res);
+      return well();
+    }
     if (at?.path === '/api/ready' && (req.method === 'GET' || req.method === 'HEAD')) {
       const ok = ready();
       return send(res, ok ? 200 : 503, { ok, api: API });
@@ -185,6 +191,7 @@ export function createCloudApi({ config, control, garages, log = () => {}, now =
       if (!route || route.path === VIA || route.parts[1] === 'c' || route.path === '/api/o' || route.path === '/api/m') throw refuse(400, 'bad_path', 'bad X-Path');
     }
     if (!route) throw refuse(404, 'not_found', 'not found');
+    if (health(route)) return well();
 
     if (route.parts[1] === 'account') return account(req, res, route, who);
     if (route.path === '/api/pair') {

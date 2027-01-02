@@ -46,8 +46,10 @@ import { startExpenseCats } from './services/expenseCats';
 import { startHeardNotes } from './services/heardNotes';
 import { resumeDiag } from './devtools/diag/resume';
 import { reopenForDb, watchDbOnReturn } from './ui/dbLost';
-import { refilled, syncConfig, syncState } from './services/sync/config';
-import { keepBaseOpen, watchBaseLost } from './services/sync/lost';
+import { onBaseMoved, refilled, syncConfig, syncState } from './services/sync/config';
+import { nameFromAccount, openAnewOnce, settleMove } from './services/sync/account';
+import { isMechanic } from './services/sync/identity';
+import { baseLost, keepBaseOpen, watchBaseLost } from './services/sync/lost';
 import { feature, PRODUCT } from './product';
 
 /** The Mini App owns vertical swipes inside its webview. Telegram's header still handles dismissal. */
@@ -71,6 +73,23 @@ function blockPinchZoom() {
   const stop = (e: Event) => e.preventDefault();
   document.addEventListener('gesturestart', stop);
   document.addEventListener('gesturechange', stop);
+}
+
+/**
+ * A mechanic's device (services/sync/identity.ts): his own small app, and syncing. None of what works behind the screens for the garage —
+ * the starter lists, numbers, AI, reports, plans, the customers' pages — runs here: the server takes none of it from him.
+ */
+async function startMechanic(dressed: Promise<unknown>) {
+  await baseLost();
+  const [{ MechanicApp }] = await Promise.all([import('./features/mechanic/MechanicApp'), dressed]);
+  ReactDOM.createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <MechanicApp />
+    </React.StrictMode>,
+  );
+  watchDbOnReturn();
+  keepBaseOpen();
+  startSync();
 }
 
 async function start() {
@@ -111,7 +130,11 @@ async function start() {
     // (the write that opened it — a photo just taken — is finished first)
     if (running) setTimeout(reopenForDb, 2500);
   });
+  // Another window handed this device's base over to another garage or person: this one opens anew, on theirs.
+  onBaseMoved(openAnewOnce);
   try {
+    await settleMove();
+    if (isMechanic()) return await startMechanic(dressed);
     await ensureSeed(i18n.language === 'en' ? 'en' : 'ru');
     await lookFirstStep();
     running = true;
@@ -153,7 +176,10 @@ async function start() {
   if (syncState().refill) {
     await refilled();
     // (disconnected instead — a part of the data is here: nothing starter beside it)
-    if (syncConfig() && !syncState().refill) await ensureSeed(i18n.language === 'en' ? 'en' : 'ru', true);
+    if (syncConfig() && !syncState().refill) {
+      await ensureSeed(i18n.language === 'en' ? 'en' : 'ru', true);
+      await nameFromAccount();
+    }
   }
   // The garage's WhatsApp by itself (v0.79): reports, the outbox kept here, the suppliers' answers read.
   startWaAutomation();

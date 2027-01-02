@@ -201,6 +201,19 @@ const ADD = {
   },
 };
 
+/**
+ * In a garage brought back from a copy (`epoch`): what this change is of is not here — and was not deleted. It is on the garage's other
+ * devices, or on his, and comes back with them: till then his change is neither taken nor refused for good (`no_job` — his device keeps
+ * it and sends it again).
+ */
+function away({ t, k, d, c }, { record, wasDeleted, user, epoch }) {
+  if (!epoch || !isObj(d) || (c && (!ADD[t] || d.byUser !== user))) return false;
+  const lost = (table, key) => id(key) && !record(table, key) && !wasDeleted(table, key);
+  if (t === 'orders') return lost('orders', k);
+  if (t === 'items') return lost('items', k) || (!!record('items', k) && lost('orders', record('items', k).orderId));
+  return (t === 'notes' || t === 'events') && !record(t, k) && lost('orders', d.orderId);
+}
+
 /** The same whatever the order of the fields. */
 const canon = (v) => JSON.stringify(v, (_k, x) => (isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
 const same = (a, b) => canon(a) === canon(b);
@@ -217,14 +230,18 @@ export function mergeChange({ t, k, d, c }, ctx) {
   if (!Object.hasOwn(TABLES, table) || (!EDIT[table] && !ADD[table])) throw refused('forbidden', table.slice(0, 40), key.slice(0, 120));
   if (!isObj(d)) throw refused(d === null || d === undefined ? 'no_delete' : 'bad_record', table, key.slice(0, 120));
   if (!KEY.test(key)) throw refused('bad_record', table, key.slice(0, 120));
-  // A copy taken from the server and never changed (a first connection): nothing of it is news.
-  if (c) return {};
   const have = ctx.record(table, key);
+  // A copy of what the server had: nothing of it is news — but what he himself made and a base brought back from a copy has not.
+  if (c && (have || !ADD[table] || d.byUser !== ctx.user || ctx.wasDeleted(table, key))) return {};
   if (!have) {
     if (ctx.wasDeleted(table, key)) return { gone: true };
     const add = ADD[table];
     const rec = { ...d, id: key };
-    if (!add || !add.need(rec, ctx)) throw refused('no_create', table, key);
+    if (!add || !add.need(rec, ctx)) {
+      // (a copy of what is of a job deleted since: nothing to say)
+      if (c) return {};
+      throw refused('no_create', table, key);
+    }
     const out = { id: key };
     for (const [f, ok] of Object.entries(add.fields)) {
       if (rec[f] === undefined || rec[f] === null) continue;
@@ -303,7 +320,7 @@ const withId = (d, k) => (isObj(d) ? { ...d, id: d.id ?? k } : d);
 
 /** `user` — whose device it is: what he adds is signed with it. */
 export function limitedStore(store, user) {
-  const ctx = { record: store.record, wasDeleted: store.wasDeleted, user };
+  const own = { record: store.record, wasDeleted: store.wasDeleted, user };
   // His files on their way lie apart: an upload of his never touches one of the garage's own.
   const dataDir = path.join(store.dataDir, DIRS.service, 'mechanics', user);
   fs.mkdirSync(path.join(dataDir, DIRS.tmp), { recursive: true });
@@ -351,13 +368,24 @@ export function limitedStore(store, user) {
         if (changes.some((x) => x.t !== DIAG_TABLE && x.t !== SCANNER_TABLE)) throw httpError(403, 'forbidden');
         return store.push(deviceId, changes, { server: true });
       }
+      // All of them at once: one answer, not one for each.
+      const ctx = { ...own, epoch: store.epoch ?? 0 };
+      const waits = ctx.epoch ? changes.filter((x) => isObj(x) && away(x, ctx)).map((x) => ({ t: String(x.t), k: String(x.k) })) : [];
+      if (waits.length) throw Object.assign(httpError(403, 'no_job'), { body: { ok: false, code: 'no_job', ...waits[0], waits } });
       const over = new Map();
       const at = (t, k) => JSON.stringify([t, k]);
       const now = { ...ctx, record: (t, k) => over.get(at(t, k)) ?? store.record(t, k) };
       const out = [];
       let back = false;
       for (const x of changes) {
-        const r = mergeChange(x ?? {}, now);
+        let r;
+        try {
+          r = mergeChange(x ?? {}, now);
+        } catch (e) {
+          // (with the record as he sees it: his device puts it back in the place of what is refused)
+          if (e.body?.k) e.body.d = viewOf(String(e.body.t), withId(store.record(e.body.t, e.body.k), e.body.k)) ?? null;
+          throw e;
+        }
         if (r.gone) {
           // Deleted by the garage meanwhile: not brought back — his device hears of it once more.
           out.push({ t: x.t, k: String(x.k), d: null });
@@ -380,7 +408,9 @@ export function limitedStore(store, user) {
       const rec = store.record('media', mediaId);
       const had = store.file(mediaId, variant);
       const again = had && had.sha256 === hash;
-      const fits = !rec || (!!mediaOf(mediaId) && ((variant === 'blob' && rec.sha256 === hash) || (rec.byUser === user && (variant !== 'blob' || !/^[0-9a-f]{64}$/.test(String(rec.sha256))))));
+      // (his own, of a job not back yet in a garage brought back from a copy: kept for it)
+      const wait = rec?.byUser === user && Object.hasOwn(MEDIA_OWNERS, String(rec.ownerType)) && !store.record(MEDIA_OWNERS[rec.ownerType], String(rec.ownerId)) && !store.wasDeleted(MEDIA_OWNERS[rec.ownerType], String(rec.ownerId));
+      const fits = !rec || ((wait || !!mediaOf(mediaId)) && ((variant === 'blob' && rec.sha256 === hash) || (rec.byUser === user && (variant !== 'blob' || !/^[0-9a-f]{64}$/.test(String(rec.sha256))))));
       if (!fits || (had && !again) || !/^(?:image|video|audio)\//.test(String(type))) {
         fs.rmSync(tmp, { force: true });
         throw refused('forbidden', 'media', mediaId);
